@@ -105,6 +105,7 @@ class FanDaemon:
     def set_level(self, level: str) -> bool:
         if level == "curve":
             self.mode = "curve"
+            self.curve.reset()
             target = self.curve.calculate_target_level(self.cached_status.get("temp", 50.0))
             self.hardware.write_fan_level(target)
             return True

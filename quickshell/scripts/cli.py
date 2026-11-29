@@ -1462,6 +1462,8 @@ ACTIONS: List[ActionSpec] = [
                ("rec",), cli_hint="cli record [screen|region|window|stop]", kind="special"),
     ActionSpec("stats", "system", "󰄪", "system monitor (btop)", "open stats dashboard or btop",
                ("system", "btop"), cli_hint="cli stats | btop", kind="special"),
+    ActionSpec("fan", "system", "󰈐", "fan control", "open thinkpad fan control gui or forward args to fanctl",
+               ("fanctl", "thermals"), cli_hint="cli fan [subcmd...]", kind="special"),
     ActionSpec("lock", "system", "󰌾", "lock session", "lock desktop session immediately",
                (), ("lock-session", "toggle"), ("lock", "lock"), "cli lock"),
     ActionSpec("powermenu", "system", "󰐥", "power menu", "open shutdown / reboot / suspend menu",
@@ -1634,6 +1636,19 @@ def dispatch_action(
             return False, "btop not found on path"
         ok, err = launch_in_terminal(["btop"])
         return ok, "launched btop" if ok else err
+
+    if act in ("fan", "fanctl", "thermals"):
+        if args:
+            if not shutil.which("fanctl"):
+                return False, "fanctl binary not found on path"
+            if interactive_passthrough:
+                r = subprocess.run(["fanctl", *args])
+                return r.returncode == 0, "" if r.returncode == 0 else f"fanctl exited {r.returncode}"
+            r = subprocess.run(["fanctl", *args], capture_output=True, text=True)
+            return r.returncode == 0, (r.stdout.strip() or r.stderr.strip() or f"fanctl {' '.join(args)}")
+        if shutil.which("fan-control"):
+            return launch_detached(["fan-control"])
+        return False, "fan-control binary not found on path"
 
     if in_gnome_session():
         gnome_res = _dispatch_gnome_action(act, args)
@@ -2012,6 +2027,7 @@ def print_help():
         row("cli studio [tab] | motion", "bar studio tabs or motion sandbox"),
         row("cli lock | power | caffeine", "lock session, power menu, or idle inhibit"),
         row("cli keybinds | welcome | stats", "shortcuts overlay, welcome wizard, or btop"),
+        row("cli fan [subcmd...]", "open fan-control gui or forward args to fanctl"),
         row("cli act <name> [args] | ipc ...", "dispatch custom shell action or raw qs ipc"),
     ]
     title = f"{S.cyan}{S.bold}󰄛 cli · keyboard-driven desktop controller{S.reset}"

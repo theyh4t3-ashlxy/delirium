@@ -12,6 +12,8 @@ local -a commands=(
     'json:dump live thermal and fan status as json'
     '--json:dump live thermal and fan status as json'
     'watch:live updating one-line terminal monitor'
+    'ui:launch the gtk4/libadwaita fan control gui'
+    'gui:launch the gtk4/libadwaita fan control gui'
     'help:show fanctl usage'
     'auto:shortcut for set auto'
     'full:shortcut for set full-speed'

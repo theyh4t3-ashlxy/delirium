@@ -210,10 +210,6 @@ why() {
 }
 alias ouch="why"
 
-# desktop shell switching & management
-alias qs-switch="cli shell"
-alias qs-reload="cli reload"
-
 # repeat last command with sudo
 please() {
     local last_cmd=$(fc -ln -1 | sed 's/^[[:space:]]*//')

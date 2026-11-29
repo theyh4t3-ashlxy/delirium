@@ -3,6 +3,8 @@ import os
 import sys
 import json
 import time
+import shutil
+import subprocess
 
 # ensure fanctl package is discoverable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -204,6 +206,7 @@ def print_help():
   watchdog <on|off>         enable or disable auto-unstick watchdog
   json | --json             dump live status as json (for quickshell / scripts)
   watch [interval]          live updating one-line terminal monitor
+  ui | gui                  launch the gtk4/libadwaita fan control app
   help                      show this help
 
 {C_BOLD}shortcuts:{C_RESET}
@@ -247,6 +250,13 @@ def main():
     elif cmd in ["watch", "-w"]:
         interval = float(args[1]) if len(args) > 1 else 1.0
         cmd_watch(proxy, interval)
+    elif cmd in ["ui", "gui"]:
+        gui_bin = shutil.which("fan-control")
+        if gui_bin:
+            subprocess.Popen([gui_bin], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        else:
+            local_app = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py")
+            subprocess.Popen([sys.executable, local_app], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     else:
         print(f"{C_RED}unknown command:{C_RESET} '{cmd}'. try 'fanctl help'", file=sys.stderr)
         sys.exit(1)

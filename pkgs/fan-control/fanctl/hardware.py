@@ -1,4 +1,5 @@
 import os
+import re
 import glob
 import threading
 from fanctl.config import PROC_FAN
@@ -102,10 +103,14 @@ class HardwareController:
         # thermal fallback so we dont melt
         primary_temp = package_temp if package_temp else (max(cpu_temps) if cpu_temps else 45.0)
 
+        def _core_sort_key(item: dict) -> tuple[int, str]:
+            m = re.search(r"(\d+)$", item["label"])
+            return (int(m.group(1)) if m else 0, item["label"])
+
         return {
             "cpu_temp": round(primary_temp, 1),
             "package_temp": round(package_temp, 1) if package_temp else None,
-            "core_temps": sorted(core_temps, key=lambda x: x["label"]),
+            "core_temps": sorted(core_temps, key=_core_sort_key),
             "nvme_temps": nvme_temps,
             "gpu_temp": gpu_temp,
             "max_temp": round(max(cpu_temps), 1) if cpu_temps else round(primary_temp, 1),

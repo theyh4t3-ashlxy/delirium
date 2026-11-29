@@ -1,4 +1,4 @@
-#compdef cli qs-switch
+#compdef cli
 
 local curcontext="$curcontext" state line
 typeset -A opt_args
@@ -50,6 +50,8 @@ local -a commands=(
     'power:open power menu'
     'stats:open stats / btop'
     'btop:launch btop'
+    'fan:open fan-control gui or forward args to fanctl'
+    'fanctl:forward args to fanctl'
     'config:open shell settings or gnome control center'
     'keybinds:view keybindings cheatsheet'
     'welcome:open welcome wizard'

@@ -59,12 +59,6 @@ dots_help() {
         "win + i / j / k / l      | focus window (win + shift + ijkl moves window)"
         "win + alt + w / end      | random wallpaper / lock screen"
         "print                    | native screen capture overlay"
-        "GAP:"
-        "HEADER:󰍹 gnome hotkeys (dconf.ini)"
-        "super + t / q / f        | kitty terminal / close / toggle fullscreen"
-        "super + e / v / b        | nautilus files / clipboard / do-not-disturb"
-        "super + alt + w          | roll random wallpaper & matugen theme"
-        "super + l / super + end  | lock session"
     )
 
     local line cmd desc

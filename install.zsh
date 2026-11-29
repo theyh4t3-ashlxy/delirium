@@ -383,10 +383,6 @@ install_cli_bins() {
         fi
     done
 
-    if [[ -e "$bin_dir/cli" ]]; then
-        execute ln -sfn "$bin_dir/cli" "$bin_dir/qs-switch"
-    fi
-
     # ensure quickshell wrapper exists if nixpkgs qs is on the system
     if [[ -x /run/current-system/sw/bin/qs && ! -e "$bin_dir/qs" ]]; then
         if [[ "$DRY_RUN" == "true" ]]; then
@@ -730,7 +726,7 @@ doctor_check() {
 
     print ""
     log_info "checking ~/.local/bin user clis..."
-    local -a user_clis=(cli qs-switch wp shot pick net pwr session wx clip sync-gnome-wallpapers)
+    local -a user_clis=(cli wp shot pick net pwr session wx clip sync-gnome-wallpapers)
     local bin_dir="$HOME/.local/bin"
     for b in "${user_clis[@]}"; do
         if [[ -x "$bin_dir/$b" ]]; then

@@ -119,8 +119,7 @@ in
     };
   };
 
-  # 1.7 thermal & flash longevity: protecting silicon from our questionable lifestyle choices
-  # note: thinkpad_acpi dytc already governs thermals in firmware, so we let lenovo ec handle cooling
+  # 1.8 storage, memory compression & flash longevity (thinkpad fan curves handled above by fan-control)
   services.fstrim = {
     enable = true; # reminding the nvme controller that dead blocks exist so write speeds don't decay into a floppy drive
     interval = "weekly";
@@ -272,6 +271,11 @@ EOF
   services.journald.settings.Journal = {
     SystemMaxUse = "100M";
   };
+
+  # chi chi chi chiaka ching (nintendo switch joycons for chiaki)
+  services.joycond.enable = true;
+
+
   documentation.nixos.enable = false;
   documentation.doc.enable = false;
 

@@ -9,9 +9,13 @@ class CurveController:
     def set_profile(self, profile: str) -> bool:
         if profile in CURVE_PROFILES:
             self.profile = profile
-            self.ticks_below = 0
+            self.reset()
             return True
         return False
+
+    def reset(self) -> None:
+        self.current_level = "0"
+        self.ticks_below = 0
 
     def get_profile(self) -> str:
         return self.profile
