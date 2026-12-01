@@ -1,16 +1,16 @@
 # delirium
 
 > [!WARNING]
-> if you need this machine to work tomorrow, close this tab.
-> these dotfiles stay upright by coincidence and get edited overnight by local agents that routinely break qml layouts before morning.
-> install [ml4w](https://github.com/mylinuxforwork/dotfiles) or [caelestia](https://github.com/caelestia-dots/caelestia) if you expect a desktop to survive first boot.
+> if you need your laptop to boot tomorrow, close this tab.
+> this repository is edited overnight by local agents that break qml anchors and never read the logs.
+> install [ml4w](https://github.com/mylinuxforwork/dotfiles) or [caelestia](https://github.com/caelestia-dots/caelestia) if you want a desktop that works after login.
 
 ## preview
 
-recorded shortly before hyprland dropped a dead layer-shell surface and returned to `tty1`:
+recorded right before hyprland dropped a dead layer-shell surface and exited to `tty1`:
 
 > [!NOTE]
-> if github fails to stream the mp4 or your browser gives up decoding it, keep scrolling. nothing notable happens.
+> if github fails to stream the mp4 or your browser drops the codec, move on. it is a status bar and a terminal.
 
 <div align="center">
   <video src="https://github.com/user-attachments/assets/bbc2284c-7273-48a3-8108-871a036a0b3f" controls="controls" style="max-width: 100%; height: auto;">
@@ -30,23 +30,23 @@ recorded shortly before hyprland dropped a dead layer-shell surface and returned
 
 ## other setups vs this
 
-there is no reason to clone this onto your disk. most people browsing hyprland dots are 13, finished season one of mr. robot last night, and need a transparent terminal to feel busy. the rest want a status bar that still prints the time after an update. both groups are in the wrong repository.
+there is no reason to clone this. half the crowd searching for hyprland dotfiles are 12 years old, finished season one of mr. robot last night, and think a transparent terminal running `cmatrix` makes them an exploit developer. the other half want a panel that still displays the clock after a package update. both groups are looking at the wrong repository.
 
 sorted by stability, highest to lowest (late 2026 numbers):
 
 | setup | stack | stars | typical user | reason to pick it | stability |
 |---|---|---|---|---|---|
-| **[ml4w](https://github.com/mylinuxforwork/dotfiles)** | quickshell, optional waybar, shell, css, live iso | ~5.1k | people who think dotfiles should install on the first click | scripted installer, live iso, tested releases (v2.17+) | very high |
-| **[HyDE](https://github.com/HyDE-Project/HyDE)** | waybar, rofi, `wallbash`, shell, lua, python | ~9.8k | arch beginners who download 70 themes before learning what wayland is | regular releases, separate nixos port (`hydenix`) | high |
-| **[caelestia](https://github.com/caelestia-dots/caelestia)** | quickshell, typescript, python (`caelestia-cli`), lua | ~4.8k (~13.5k shell) | r/unixporn regulars who still use their laptop afterward | active maintainers, official nix flake | high |
-| **[end4-pC](https://github.com/pctrade/end4-pC)** | qml fork on `illogical-impulse`, quickshell | ~3.9k | people who judge a desktop by how many graphs fit on screen | active fork, lyrics, community preset gallery | moderate |
-| **delirium** *(this repo)* | quickshell, python, hyprland lua, nixos | irrelevant | me | none. copy a python script and close the tab | none |
+| **[ml4w](https://github.com/mylinuxforwork/dotfiles)** | quickshell, optional waybar, shell, css, live iso | ~5.1k | former windows users who still double-click shell scripts | scripted installer, live iso, tested releases (v2.17+) | very high |
+| **[HyDE](https://github.com/HyDE-Project/HyDE)** | waybar, rofi, `wallbash`, shell, lua, python | ~9.8k | 14-year-olds installing 70 themes on day one of arch before learning what a compositor does | regular releases, separate nixos port (`hydenix`) | high |
+| **[caelestia](https://github.com/caelestia-dots/caelestia)** | quickshell, typescript, python (`caelestia-cli`), lua | ~4.8k (~13.5k shell) | r/unixporn users who post a `fastfetch` screenshot and then actually open a browser | active maintainers, official nix flake | high |
+| **[end4-pC](https://github.com/pctrade/end4-pC)** | qml fork on `illogical-impulse`, quickshell | ~3.9k | anyone who needs six cpu graphs and a lyrics box open to watch youtube | active fork, lyrics, community preset gallery | moderate |
+| **delirium** *(this repo)* | quickshell, python, hyprland lua, nixos | n/a | me | none. copy a python script and leave | none |
 
 ### why i didn't use those
 
-all four projects above give you working volume sliders, normal bluetooth pairing, and screenshots you do not have to crop. they assume you intend to get work done.
+all four setups above ship working volume sliders, functional bluetooth pairing, and screenshots you do not need to crop. they are built for people who use linux to get tasks done.
 
-this repository is an offsite copy for when i wipe my drive at 4 am. if `cli.py`, the bezier screen corners, `screenshot.py`, `battery.py`, or the fan watchdog look useful, take them and leave.
+this repository exists as an offsite backup for when i wipe my drive at 4 am. if `cli.py`, the bezier screen corners, `screenshot.py`, `battery.py`, or the fan watchdog look useful, copy them and close the tab.
 
 ---
 
@@ -60,7 +60,7 @@ add these to `/etc/nixos/configuration.nix` (or your flake module) before touchi
     enable = true;
     withUWSM = true; # needed so install.zsh can restart quickshell via 'uwsm app -- qs -d'
   };
-  programs.zsh.enable = true;   # keeps you from getting locked out of tty1 on chsh
+  programs.zsh.enable = true;   # prevents locking yourself out of tty1 on chsh
   programs.dconf.enable = true; # needed for gtk dark-mode toggles to persist
 
   # 2. packages checked by './install.zsh --doctor' and helper scripts
@@ -85,7 +85,7 @@ add these to `/etc/nixos/configuration.nix` (or your flake module) before touchi
     fontconfig           # fc-list / fc-cache tools
 
     # terminal utilities
-    micro                # fallback editor for people who freeze inside vi
+    micro                # fallback editor
     neovim               # configured with ijkl navigation
     fastfetch            # system info readout
     eza                  # ls replacement
@@ -161,4 +161,4 @@ interactive prompts read directly from `/dev/tty`.
 
 - **bugs and pull requests:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **security:** [SECURITY.md](SECURITY.md)
-- **lore:** [BACKSTORY.md](BACKSTORY.md)
+- **history:** [BACKSTORY.md](BACKSTORY.md)
