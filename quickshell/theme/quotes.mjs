@@ -1,4 +1,4 @@
-// theme/quotes.mjs — separated quote & chaotic action pools, time/byte formatters, cover URL helper & font weights
+// theme/quotes.mjs — separated quote & unhinged action pools, dynamic splash pools, time/byte formatters, cover URL helper & font weights
 
 // actual attributed quotes by real people, authors, shows, and pioneers.
 export const QUOTES = Object.freeze({
@@ -515,7 +515,13 @@ export const ACTIONS = Object.freeze({
 // compatibility alias pointing to the actions pool.
 export const FLAVOR_QUOTES = ACTIONS;
 
-// upstream hyprland nsplashes pool (no compositor restart needed to reroll).
+// resolves [insert year] dynamically to current year + 1 (forever perpetually next year).
+function resolveInsertYear(list, now = new Date()) {
+    const nextYear = String(now.getFullYear() + 1);
+    return list.map(s => s.replace(/\[insert year\]/gi, nextYear));
+}
+
+// upstream hyprland NSplashes::SPLASHES pool (68 entries, no compositor restart needed to reroll).
 export const HYPRLAND_SPLASHES = Object.freeze([
     "woo, animations!",
     "it's like hypr, but better.",
@@ -613,18 +619,18 @@ function getHyprlandNewYearSplashes(now = new Date()) {
 function getHyprlandSeasonPool(now = new Date()) {
     const mon = now.getMonth();
     const day = now.getDate();
+    let pool = HYPRLAND_SPLASHES;
     if (mon === 11 && day >= 20 && day <= 27) {
-        return HYPRLAND_SPLASHES.concat(HYPRLAND_SPLASHES_CHRISTMAS);
+        pool = pool.concat(HYPRLAND_SPLASHES_CHRISTMAS);
+    } else if ((mon === 11 && day >= 29) || (mon === 0 && day <= 5)) {
+        pool = pool.concat(getHyprlandNewYearSplashes(now));
     }
-    if ((mon === 11 && day >= 29) || (mon === 0 && day <= 5)) {
-        return HYPRLAND_SPLASHES.concat(getHyprlandNewYearSplashes(now));
-    }
-    return HYPRLAND_SPLASHES;
+    return resolveInsertYear(pool, now);
 }
 
-// delirium splashes: mirrors hyprland's splash style & classics, remixed and localized to ashley's dotfiles with deadpan realism and intentional typos.
+// delirium splashes: mirrors all 68 upstream hyprland splashes in order, remixed for ashley's dotfiles, plus deadpan realism and intentional typos.
 export const DELIRIUM_SPLASHES = Object.freeze([
-    // hyprland classics remixed for delirium, quickshell, ashley, seth & nixos
+    // 1-to-1 remixes of upstream hyprland NSplashes::SPLASHES
     "woo, 60hz spring animations!",
     "it's like my_hyprland_dots, but better.",
     "release 0.1 when?",
@@ -697,6 +703,7 @@ export const DELIRIUM_SPLASHES = Object.freeze([
     "hourly dose of qml hot-reloads",
     "removed jules",
     "removed electron",
+    "i'm literally already running quickshell, stop asking",
     "you should try end-4! (if you have a sleep schedule)",
     "he was a waybar boy, she was a quickshell girl...",
     "how do i exit tty1????",
@@ -782,13 +789,13 @@ function getDeliriumNewYearSplashes(now = new Date()) {
 function getDeliriumSeasonPool(now = new Date()) {
     const mon = now.getMonth();
     const day = now.getDate();
+    let pool = DELIRIUM_SPLASHES;
     if (mon === 11 && day >= 20 && day <= 27) {
-        return DELIRIUM_SPLASHES.concat(DELIRIUM_SPLASHES_CHRISTMAS);
+        pool = pool.concat(DELIRIUM_SPLASHES_CHRISTMAS);
+    } else if ((mon === 11 && day >= 29) || (mon === 0 && day <= 5)) {
+        pool = pool.concat(getDeliriumNewYearSplashes(now));
     }
-    if ((mon === 11 && day >= 29) || (mon === 0 && day <= 5)) {
-        return DELIRIUM_SPLASHES.concat(getDeliriumNewYearSplashes(now));
-    }
-    return DELIRIUM_SPLASHES;
+    return resolveInsertYear(pool, now);
 }
 
 export function normalizeFlavorMode(mode) {
