@@ -31,7 +31,7 @@ left windows because the `Administrator` account does not own the filesystem. `S
 
 ### arch and `atomic-lockfile`
 
-most claims that arch breaks itself on `pacman -Syu` are user error. my install ran fine until i executed `npm install atomic-lockfile` from the june 2026 atomic arch campaign on bare metal with no vm or sandbox just to observe the payload. there were no ssh keys on disk, so thirty seconds later its post-install hook scraped discord tokens, exfiltrated them to a telegram bot, and checked for persistence. watching live credentials leave ram settled whether i should keep a stateful root partition. i booted a live iso, ran `blkdiscard` across the drive, and moved on.
+most claims that arch breaks itself on `pacman -Syu` are user error. my install ran fine until i executed `npm install atomic-lockfile` from the june 2026 atomic arch campaign on bare metal with no vm or sandbox just to observe the payload. there were no ssh keys on disk, so its `preinstall` hook ran the bundled binary, scraped discord tokens, uploaded them to `temp.sh` with tor c2, and attempted systemd persistence. watching live credentials leave ram settled whether i should keep a stateful root partition. i booted a live iso, ran `blkdiscard` across the drive, and moved on.
 
 ### five hours of gentoo
 
