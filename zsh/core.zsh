@@ -69,11 +69,14 @@ local zcomp_dir="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
 local _compdir="${ZDOTDIR:-$HOME/.config/zsh}/completions"
 [[ -d "$_compdir" ]] && fpath=("$_compdir" $fpath)
 
+local -a _compinit_flags=()
+(( EUID == 0 )) && _compinit_flags=(-u)
+
 local zcomp="$zcomp_dir/zcompdump-${ZSH_VERSION}"
 if [[ -n ${zcomp}(#qN.mh-24) ]]; then
-    compinit -C -d "$zcomp"
+    compinit "${_compinit_flags[@]}" -C -d "$zcomp"
 else
-    compinit -d "$zcomp"
+    compinit "${_compinit_flags[@]}" -d "$zcomp"
     touch "$zcomp"
     { zcompile -R "$zcomp" } >/dev/null 2>&1 &!
 fi
