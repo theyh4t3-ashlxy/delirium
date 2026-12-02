@@ -33,7 +33,7 @@ UI_CSS = """
     background-color: @accent_bg_color;
 }
 .thermal-bar.bar-warm progress {
-    background-color: #d9822b;
+    background-color: @warning_color;
 }
 .thermal-bar.bar-hot progress {
     background-color: @error_color;
@@ -145,6 +145,7 @@ class FanControlWindow(Adw.ApplicationWindow):
         self.emergency_group = EmergencyGroup(
             on_unstick_cb=self.trigger_unstick,
             on_toggle_watchdog_cb=self.toggle_watchdog,
+            on_toggle_policy_cb=self.toggle_policy,
         )
         page_box.append(self.emergency_group)
 
@@ -275,6 +276,19 @@ class FanControlWindow(Adw.ApplicationWindow):
             lambda proxy, res: self._finish_action(proxy, res, f"watchdog {state_text}"),
         )
 
+    def toggle_policy(self, enable: bool):
+        if not self.dbus_proxy:
+            return
+        state_text = "enabled" if enable else "disabled"
+        self.dbus_proxy.call(
+            "SetAutoPowerPolicy",
+            GLib.Variant("(b)", (enable,)),
+            Gio.DBusCallFlags.NONE,
+            2000,
+            None,
+            lambda proxy, res: self._finish_action(proxy, res, f"ac/bat auto policy {state_text}"),
+        )
+
     def _finish_action(self, proxy, res, ok_msg: str):
         try:
             out = proxy.call_finish(res)
@@ -327,11 +341,13 @@ class FanControlWindow(Adw.ApplicationWindow):
         level = str(data.get("level", "unknown"))
         curve_prof = str(data.get("curve_profile", "balanced"))
         auto_unstick = bool(data.get("auto_unstick", True))
+        auto_policy = bool(data.get("auto_power_policy", True))
         is_locked = bool(data.get("is_locked", False))
         is_shocking = bool(data.get("is_shocking", False))
 
         self.last_status_text = f"{temp:.1f}°c | {rpm} rpm | {cpu} mhz | mode: {mode} (lvl {level})"
-        self.title_widget.set_subtitle(f"{temp:.1f}°c · {rpm} rpm · {mode}")
+        src_tag = " · ac" if data.get("ac_online") is True else (" · bat" if data.get("ac_online") is False else "")
+        self.title_widget.set_subtitle(f"{temp:.1f}°c · {rpm} rpm · {mode}{src_tag}")
 
         if is_locked:
             self._banner_kind = "locked"
@@ -351,7 +367,7 @@ class FanControlWindow(Adw.ApplicationWindow):
         self.presets_group.sync_state(mode, level)
         self.curve_config_group.sync_state(curve_prof, temp, mode)
         self.slider_group.sync_state(mode, level)
-        self.emergency_group.sync_state(auto_unstick, is_shocking)
+        self.emergency_group.sync_state(auto_unstick, is_shocking, auto_policy)
         self.sensors_expander.update(data)
 
 

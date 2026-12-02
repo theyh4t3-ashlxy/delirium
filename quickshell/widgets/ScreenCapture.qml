@@ -1024,6 +1024,18 @@ BarPill {
                         }
 
                         MiniChip {
+                            icon: Theme.iconText
+                            label: "ocr"
+                            onClicked: root.triggerScreenshot("ocr")
+                        }
+
+                        MiniChip {
+                            icon: Theme.iconQr
+                            label: "qr"
+                            onClicked: root.triggerScreenshot("qr")
+                        }
+
+                        MiniChip {
                             visible: ScreenshotService.lastCapture !== null
                             icon: Theme.iconPin
                             label: "pin last"

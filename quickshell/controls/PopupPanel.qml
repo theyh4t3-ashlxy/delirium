@@ -10,7 +10,9 @@ PanelWindow {
 
     property bool open: false
     property bool pinned: false
-    property bool cardHovered: open && ((cardHoverArea && cardHoverArea.containsMouse) || (cardHoverHandler && cardHoverHandler.hovered))
+    property int openOverlayCount: 0
+    property bool overlayHovered: false
+    property bool cardHovered: open && ((cardHoverArea && cardHoverArea.containsMouse) || (cardHoverHandler && cardHoverHandler.hovered) || overlayHovered)
     property real targetRelativeX: 0
     property real targetRelativeY: 0
 
@@ -161,6 +163,10 @@ PanelWindow {
     }
 
     onOpenChanged: {
+        if (!open) {
+            root.openOverlayCount = 0;
+            root.overlayHovered = false;
+        }
         let targetProgress = open ? 1.0 : 0.0;
         let distance = Math.abs(targetProgress - root.morphProgress);
         let baseDuration = open ? (Theme?.expressiveDefault ?? 260) : (Theme?.expressiveFast ?? 160);

@@ -40,12 +40,55 @@ BarPill {
         return Pipewire.nodes.values.filter(n => n && n.isStream && !n.isSink && n.audio);
     }
 
+    // apps actively capturing audio from a mic/input
+    readonly property var captureStreams: {
+        if (!Pipewire.nodes?.values) return [];
+        return Pipewire.nodes.values.filter(n => n && n.isStream && n.isSink && n.audio);
+    }
+
+    readonly property var outputDeviceItems: {
+        let out = [];
+        for (let i = 0; i < outputDevices.length; i++) {
+            let d = outputDevices[i];
+            if (!d) continue;
+            out.push({
+                id: d.id,
+                value: d.id,
+                label: (d.description || d.nickname || d.name || ("sink " + d.id)).toLowerCase(),
+                node: d
+            });
+        }
+        return out;
+    }
+
+    readonly property var inputDeviceItems: {
+        let out = [];
+        for (let i = 0; i < inputDevices.length; i++) {
+            let d = inputDevices[i];
+            if (!d) continue;
+            out.push({
+                id: d.id,
+                value: d.id,
+                label: (d.description || d.nickname || d.name || ("input " + d.id)).toLowerCase(),
+                node: d
+            });
+        }
+        return out;
+    }
+
     /*
     quickshell refuses to populate .audio or .properties unless the node is
     Explicitly tracked here, so throw the whole party into PwObjectTracker
     */
     PwObjectTracker {
-        objects: [volRoot.sink, volRoot.source, ...volRoot.outputDevices, ...volRoot.inputDevices, ...volRoot.appStreams].filter(Boolean)
+        objects: [
+            volRoot.sink,
+            volRoot.source,
+            ...volRoot.outputDevices,
+            ...volRoot.inputDevices,
+            ...volRoot.appStreams,
+            ...volRoot.captureStreams
+        ].filter(Boolean)
     }
 
     readonly property bool ready: sink?.ready ?? false
@@ -55,9 +98,30 @@ BarPill {
     readonly property real maxVolRatio: Math.max(1.0, (Settings?.volumeMax ?? 150) / 100.0)
     readonly property real micMaxRatio: (micBoost || ((source?.audio?.volume ?? 0) > 1.01)) ? 1.5 : 1.0
     readonly property bool isOverdriven: !muted && vol > 1.005
-    readonly property string mixerScript: Qt.resolvedUrl("../scripts/open-mixer.zsh").toString().replace(/^file:\/\//, "")
+    readonly property string mixerScript: decodeURIComponent(Qt.resolvedUrl("../scripts/open-mixer.zsh").toString().replace(/^file:\/\//, ""))
 
-    property bool showInputs: false
+    function setDefaultDeviceById(devId, isInput) {
+        if (devId === null || devId === undefined) return;
+        let list = isInput ? inputDevices : outputDevices;
+        let target = list.find(d => d && d.id === devId);
+        if (!target) return;
+        if (isInput) {
+            Pipewire.preferredDefaultAudioSource = target;
+        } else {
+            Pipewire.preferredDefaultAudioSink = target;
+        }
+        if (target.id) {
+            Quickshell.execDetached(["wpctl", "set-default", String(target.id)]);
+        }
+    }
+
+    function routeStream(streamNode, targetDevId, isCapture) {
+        if (!streamNode || !streamNode.id || targetDevId === null || targetDevId === undefined) return;
+        let list = isCapture ? inputDevices : outputDevices;
+        let target = list.find(d => d && d.id === targetDevId);
+        let serial = target?.properties?.["object.serial"] ?? targetDevId;
+        Quickshell.execDetached(["pw-metadata", "-n", "default", String(streamNode.id), "target.object", String(serial)]);
+    }
 
     Row {
         id: row
@@ -172,7 +236,7 @@ BarPill {
     PopupPanel {
         id: popup
         screen: volRoot.barScreen
-        cardWidth: 400
+        cardWidth: 424
         cardHeight: Math.max(Theme.popupMinHeight, Math.min(Theme.popupMaxHeight, volContentLayout.implicitHeight + (Theme.popupPadding * 2)))
 
         content: ColumnLayout {
@@ -346,6 +410,13 @@ BarPill {
 
                                 onPressed: (mouse) => applySinkVolume(mouse.x)
                                 onPositionChanged: (mouse) => { if (pressed) applySinkVolume(mouse.x); }
+                                onWheel: (wheel) => {
+                                    if (!volRoot.sink?.audio || wheel.angleDelta.y === 0) return;
+                                    let step = (Settings?.volumeStep ?? 5) / 100.0;
+                                    let next = volRoot.sink.audio.volume + (wheel.angleDelta.y > 0 ? step : -step);
+                                    volRoot.sink.audio.volume = Math.max(0.0, Math.min(volRoot.maxVolRatio, next));
+                                    if (wheel.angleDelta.y > 0 && volRoot.sink.audio.muted) volRoot.sink.audio.muted = false;
+                                }
                             }
                         }
                     }
@@ -413,57 +484,14 @@ BarPill {
                         }
                     }
 
-                    // quick one-click default output switcher when multiple sinks exist
-                    RowLayout {
+                    Dropdown {
                         Layout.fillWidth: true
-                        spacing: 4
-                        visible: volRoot.outputDevices.length > 1
-
-                        Repeater {
-                            model: volRoot.outputDevices.slice(0, 3)
-
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool isCur: modelData?.id === volRoot.sink?.id
-                                readonly property string shortName: ((modelData?.nickname || modelData?.description || modelData?.name || "sink")).toLowerCase()
-
-                                Layout.fillWidth: true
-                                height: 22
-                                radius: Theme.radiusPill
-                                color: isCur
-                                    ? Theme.primary_overlay
-                                    : (quickSinkMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                                border.color: isCur ? Theme.primary : Theme.pillBorder
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    width: parent.width - 12
-                                    text: parent.shortName
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignHCenter
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: 10
-                                    font.weight: isCur ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: isCur ? Theme.primary : Theme.on_surface_variant
-                                }
-
-                                MouseArea {
-                                    id: quickSinkMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (!modelData) return;
-                                        Pipewire.preferredDefaultAudioSink = modelData;
-                                        if (modelData.id) {
-                                            Quickshell.execDetached(["wpctl", "set-default", String(modelData.id)]);
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        visible: volRoot.outputDeviceItems.length > 0
+                        icon: Theme.iconHeadphones
+                        placeholder: "select output device..."
+                        model: volRoot.outputDeviceItems
+                        currentValue: volRoot.sink?.id ?? null
+                        onActivated: (_, devId) => volRoot.setDefaultDeviceById(devId, false)
                     }
                 }
             }
@@ -573,6 +601,13 @@ BarPill {
 
                                 onPressed: (mouse) => applyMicVolume(mouse.x)
                                 onPositionChanged: (mouse) => { if (pressed) applyMicVolume(mouse.x); }
+                                onWheel: (wheel) => {
+                                    if (!volRoot.source?.audio || wheel.angleDelta.y === 0) return;
+                                    let step = (Settings?.volumeStep ?? 5) / 100.0;
+                                    let next = volRoot.source.audio.volume + (wheel.angleDelta.y > 0 ? step : -step);
+                                    volRoot.source.audio.volume = Math.max(0.0, Math.min(volRoot.micMaxRatio, next));
+                                    if (wheel.angleDelta.y > 0 && volRoot.source.audio.muted) volRoot.source.audio.muted = false;
+                                }
                             }
                         }
                     }
@@ -635,17 +670,32 @@ BarPill {
                             }
                         }
                     }
+
+                    Dropdown {
+                        Layout.fillWidth: true
+                        visible: volRoot.inputDeviceItems.length > 0
+                        icon: Theme.iconMic
+                        placeholder: "select microphone..."
+                        model: volRoot.inputDeviceItems
+                        currentValue: volRoot.source?.id ?? null
+                        onActivated: (_, devId) => volRoot.setDefaultDeviceById(devId, true)
+                    }
                 }
             }
 
-            // per-application volume mixer so it actually earns the word "mixer"
+            // per-application playback & capture mixer + live sink/mic routing
             ColumnLayout {
                 Layout.fillWidth: true
-                visible: volRoot.appStreams.length > 0
+                visible: volRoot.appStreams.length > 0 || volRoot.captureStreams.length > 0
                 spacing: 6
 
                 Text {
-                    text: "active applications (" + volRoot.appStreams.length + ")"
+                    text: {
+                        let p = [];
+                        if (volRoot.appStreams.length > 0) p.push(volRoot.appStreams.length + " playback");
+                        if (volRoot.captureStreams.length > 0) p.push(volRoot.captureStreams.length + " recording");
+                        return "active applications (" + p.join(", ") + ")";
+                    }
                     font.family: Theme.fontFamily
                     font.variableAxes: Theme.sansAxes
                     font.pixelSize: Theme.fontSizeXs
@@ -655,7 +705,7 @@ BarPill {
 
                 Flickable {
                     Layout.fillWidth: true
-                    implicitHeight: Math.min(130, streamCol.implicitHeight)
+                    implicitHeight: Math.min(200, streamCol.implicitHeight)
                     contentHeight: streamCol.implicitHeight
                     clip: true
 
@@ -672,11 +722,24 @@ BarPill {
                                 required property var modelData
 
                                 Layout.fillWidth: true
-                                height: 38
+                                implicitHeight: streamCardCol.implicitHeight + 12
                                 radius: Theme.radiusSm
                                 color: Theme.cardBg
                                 border.color: Theme.cardBorder
                                 border.width: 1
+
+                                PwNodeLinkTracker {
+                                    id: linkTracker
+                                    node: streamCard.modelData
+                                }
+
+                                readonly property var routedSink: {
+                                    const lgs = linkTracker.linkGroups || [];
+                                    for (let i = 0; i < lgs.length; i++) {
+                                        if (lgs[i] && lgs[i].target) return lgs[i].target;
+                                    }
+                                    return volRoot.sink;
+                                }
 
                                 readonly property string appName: {
                                     let p = modelData?.properties;
@@ -691,289 +754,231 @@ BarPill {
                                 readonly property real streamVol: modelData?.audio?.volume ?? 1.0
                                 readonly property bool streamMuted: modelData?.audio?.muted ?? false
 
-                                RowLayout {
+                                ColumnLayout {
+                                    id: streamCardCol
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
-                                    spacing: 8
+                                    anchors.margins: 6
+                                    spacing: 5
 
-                                    Rectangle {
-                                        width: 24
-                                        height: 24
-                                        radius: Theme.radiusXs
-                                        color: Theme.pillBg
-
-                                        IconImage {
-                                            id: sIcon
-                                            anchors.centerIn: parent
-                                            width: 16
-                                            height: 16
-                                            source: streamCard.appIconSource
-                                            visible: source !== "" && status !== Image.Error
-                                        }
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            visible: !sIcon.visible
-                                            text: streamCard.streamMuted ? Theme.iconVolMute : Theme.iconMusic
-                                            font.family: Theme.fontIcon
-                                            font.variableAxes: Theme.iconAxes
-                                            font.pixelSize: Theme.fontSizeSm
-                                            color: streamCard.streamMuted ? Theme.on_surface_disabled : Theme.primary
-                                        }
-
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (streamCard.modelData?.audio) {
-                                                    streamCard.modelData.audio.muted = !streamCard.modelData.audio.muted;
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Text {
-                                        text: streamCard.appName
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightMedium
-                                        color: streamCard.streamMuted ? Theme.on_surface_disabled : Theme.on_surface
-                                        elide: Text.ElideRight
-                                        Layout.preferredWidth: 105
-                                    }
-
-                                    Item {
+                                    RowLayout {
                                         Layout.fillWidth: true
-                                        height: 18
+                                        spacing: 6
 
                                         Rectangle {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: parent.width
-                                            height: 6
-                                            radius: Theme.radiusPill
+                                            width: 22
+                                            height: 22
+                                            radius: Theme.radiusXs
                                             color: Theme.pillBg
 
-                                            Rectangle {
-                                                width: parent.width * Math.min(1.0, Math.max(0.0, streamCard.streamVol))
-                                                height: parent.height
-                                                radius: Theme.radiusPill
-                                                color: streamCard.streamMuted ? Theme.on_surface_disabled : Theme.secondary
-                                            }
-                                        }
-
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            preventStealing: true
-
-                                            function setStreamVol(px) {
-                                                if (!streamCard.modelData?.audio || width <= 0) return;
-                                                let v = Math.max(0.0, Math.min(1.0, px / width));
-                                                streamCard.modelData.audio.volume = v;
-                                                if (streamCard.modelData.audio.muted && v > 0) streamCard.modelData.audio.muted = false;
+                                            IconImage {
+                                                id: sIcon
+                                                anchors.centerIn: parent
+                                                width: 14
+                                                height: 14
+                                                source: streamCard.appIconSource
+                                                visible: source !== "" && status !== Image.Error
                                             }
 
-                                            onPressed: (mouse) => setStreamVol(mouse.x)
-                                            onPositionChanged: (mouse) => { if (pressed) setStreamVol(mouse.x); }
+                                            Text {
+                                                anchors.centerIn: parent
+                                                visible: !sIcon.visible
+                                                text: streamCard.streamMuted ? Theme.iconVolMute : Theme.iconMusic
+                                                font.family: Theme.fontIcon
+                                                font.variableAxes: Theme.iconAxes
+                                                font.pixelSize: 12
+                                                color: streamCard.streamMuted ? Theme.on_surface_disabled : Theme.primary
+                                            }
                                         }
-                                    }
-
-                                    Text {
-                                        text: Math.round(streamCard.streamVol * 100) + "%"
-                                        font.family: Theme.fontMono
-                                        font.variableAxes: Theme.monoAxes
-                                        font.weight: Theme.monoWeightRegular
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: streamCard.streamMuted ? Theme.on_surface_disabled : Theme.on_surface_variant
-                                        Layout.preferredWidth: 34
-                                        horizontalAlignment: Text.AlignRight
-                                    }
-
-                                    Rectangle {
-                                        width: 22
-                                        height: 22
-                                        radius: Theme.radiusSm
-                                        color: streamCard.streamMuted
-                                            ? Theme.error_overlay
-                                            : (sMuteMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                                        border.color: streamCard.streamMuted ? Theme.error : Theme.pillBorder
-                                        border.width: 1
 
                                         Text {
-                                            anchors.centerIn: parent
-                                            text: streamCard.streamMuted ? Theme.iconVolMute : Theme.iconVolHigh
-                                            font.family: Theme.fontIcon
-                                            font.variableAxes: Theme.iconAxes
-                                            font.pixelSize: 12
-                                            color: streamCard.streamMuted ? Theme.error : Theme.on_surface_variant
+                                            text: streamCard.appName
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: Theme.fontWeightMedium
+                                            color: streamCard.streamMuted ? Theme.on_surface_disabled : Theme.on_surface
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
                                         }
 
-                                        MouseArea {
-                                            id: sMuteMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (streamCard.modelData?.audio) {
-                                                    streamCard.modelData.audio.muted = !streamCard.modelData.audio.muted;
+                                        Dropdown {
+                                            Layout.preferredWidth: 150
+                                            visible: volRoot.outputDeviceItems.length > 1
+                                            placeholder: "output..."
+                                            model: volRoot.outputDeviceItems
+                                            currentValue: streamCard.routedSink?.id ?? volRoot.sink?.id ?? null
+                                            onActivated: (_, targetSinkId) => volRoot.routeStream(streamCard.modelData, targetSinkId, false)
+                                        }
+
+                                        Rectangle {
+                                            width: 22
+                                            height: 22
+                                            radius: Theme.radiusSm
+                                            color: streamCard.streamMuted
+                                                ? Theme.error_overlay
+                                                : (sMuteMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
+                                            border.color: streamCard.streamMuted ? Theme.error : Theme.pillBorder
+                                            border.width: 1
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: streamCard.streamMuted ? Theme.iconVolMute : Theme.iconVolHigh
+                                                font.family: Theme.fontIcon
+                                                font.variableAxes: Theme.iconAxes
+                                                font.pixelSize: 12
+                                                color: streamCard.streamMuted ? Theme.error : Theme.on_surface_variant
+                                            }
+
+                                            MouseArea {
+                                                id: sMuteMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (streamCard.modelData?.audio) {
+                                                        streamCard.modelData.audio.muted = !streamCard.modelData.audio.muted;
+                                                    }
                                                 }
                                             }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Item {
+                                            Layout.fillWidth: true
+                                            height: 16
+
+                                            Rectangle {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width
+                                                height: 6
+                                                radius: Theme.radiusPill
+                                                color: Theme.pillBg
+
+                                                Rectangle {
+                                                    width: parent.width * Math.min(1.0, Math.max(0.0, streamCard.streamVol / volRoot.maxVolRatio))
+                                                    height: parent.height
+                                                    radius: Theme.radiusPill
+                                                    color: streamCard.streamMuted
+                                                        ? Theme.on_surface_disabled
+                                                        : (streamCard.streamVol > 1.005 ? Theme.warn : Theme.secondary)
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                preventStealing: true
+
+                                                function setStreamVol(px) {
+                                                    if (!streamCard.modelData?.audio || width <= 0) return;
+                                                    let v = Math.max(0.0, Math.min(volRoot.maxVolRatio, (px / width) * volRoot.maxVolRatio));
+                                                    streamCard.modelData.audio.volume = v;
+                                                    if (streamCard.modelData.audio.muted && v > 0) streamCard.modelData.audio.muted = false;
+                                                }
+
+                                                onPressed: (mouse) => setStreamVol(mouse.x)
+                                                onPositionChanged: (mouse) => { if (pressed) setStreamVol(mouse.x); }
+                                                onWheel: (wheel) => {
+                                                    if (!streamCard.modelData?.audio || wheel.angleDelta.y === 0) return;
+                                                    let step = (Settings?.volumeStep ?? 5) / 100.0;
+                                                    let next = streamCard.modelData.audio.volume + (wheel.angleDelta.y > 0 ? step : -step);
+                                                    streamCard.modelData.audio.volume = Math.max(0.0, Math.min(volRoot.maxVolRatio, next));
+                                                    if (wheel.angleDelta.y > 0 && streamCard.modelData.audio.muted) streamCard.modelData.audio.muted = false;
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: Math.round(streamCard.streamVol * 100) + "%"
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.weight: Theme.monoWeightRegular
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: streamCard.streamMuted ? Theme.on_surface_disabled : (streamCard.streamVol > 1.005 ? Theme.warn : Theme.on_surface_variant)
+                                            Layout.preferredWidth: 38
+                                            horizontalAlignment: Text.AlignRight
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                height: Theme.popupDividerHeight
-                color: Theme.cardBorder
-            }
-
-            // hardware device switcher with tabs for output vs input
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 6
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    Rectangle {
-                        height: 22
-                        implicitWidth: outTabTxt.implicitWidth + 16
-                        radius: Theme.radiusPill
-                        color: !volRoot.showInputs ? Theme.primary_overlay : Theme.pillBg
-                        border.color: !volRoot.showInputs ? Theme.primary : Theme.pillBorder
-                        border.width: 1
-
-                        Text {
-                            id: outTabTxt
-                            anchors.centerIn: parent
-                            text: "outputs (" + volRoot.outputDevices.length + ")"
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            font.weight: !volRoot.showInputs ? Theme.fontWeightBold : Theme.fontWeightMedium
-                            color: !volRoot.showInputs ? Theme.primary : Theme.on_surface_variant
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: volRoot.showInputs = false
-                        }
-                    }
-
-                    Rectangle {
-                        height: 22
-                        implicitWidth: inTabTxt.implicitWidth + 16
-                        radius: Theme.radiusPill
-                        color: volRoot.showInputs ? Theme.primary_overlay : Theme.pillBg
-                        border.color: volRoot.showInputs ? Theme.primary : Theme.pillBorder
-                        border.width: 1
-
-                        Text {
-                            id: inTabTxt
-                            anchors.centerIn: parent
-                            text: "inputs (" + volRoot.inputDevices.length + ")"
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            font.weight: volRoot.showInputs ? Theme.fontWeightBold : Theme.fontWeightMedium
-                            color: volRoot.showInputs ? Theme.primary : Theme.on_surface_variant
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: volRoot.showInputs = true
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-                }
-
-                Flickable {
-                    Layout.fillWidth: true
-                    implicitHeight: Math.min(110, Math.max(36, devCol.implicitHeight))
-                    contentHeight: devCol.implicitHeight
-                    clip: true
-
-                    ColumnLayout {
-                        id: devCol
-                        width: parent.width
-                        spacing: 4
 
                         Repeater {
-                            model: volRoot.showInputs ? volRoot.inputDevices : volRoot.outputDevices
+                            model: volRoot.captureStreams
 
                             delegate: Rectangle {
-                                id: devDelegate
+                                id: capCard
                                 required property var modelData
 
                                 Layout.fillWidth: true
-                                height: 32
+                                implicitHeight: 36
                                 radius: Theme.radiusSm
-                                readonly property bool isCurrent: volRoot.showInputs
-                                    ? (modelData?.id === volRoot.source?.id)
-                                    : (modelData?.id === volRoot.sink?.id)
-
-                                color: isCurrent
-                                    ? Theme.primary_overlay
-                                    : (devMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                                border.color: isCurrent ? Theme.primary : Theme.pillBorder
+                                color: Theme.cardBg
+                                border.color: Theme.alpha(Theme.tertiary, 0.35)
                                 border.width: 1
 
-                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                PwNodeLinkTracker {
+                                    id: capLinkTracker
+                                    node: capCard.modelData
+                                }
+
+                                readonly property var routedSource: {
+                                    const lgs = capLinkTracker.linkGroups || [];
+                                    for (let i = 0; i < lgs.length; i++) {
+                                        if (lgs[i] && lgs[i].source) return lgs[i].source;
+                                    }
+                                    return volRoot.source;
+                                }
+
+                                readonly property string appName: {
+                                    let p = modelData?.properties;
+                                    return ((p ? (p["application.name"] || p["media.name"]) : "") || modelData?.description || modelData?.name || "mic stream").toLowerCase();
+                                }
+                                readonly property bool capMuted: modelData?.audio?.muted ?? false
 
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: 8
                                     anchors.rightMargin: 8
-                                    spacing: 8
+                                    spacing: 6
 
                                     Text {
-                                        text: devDelegate.isCurrent
-                                            ? Theme.iconCheckCircle
-                                            : (volRoot.showInputs ? Theme.iconMic : Theme.iconHeadphones)
+                                        text: capCard.capMuted ? Theme.iconMicMute : Theme.iconMic
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        color: devDelegate.isCurrent ? Theme.primary : Theme.on_surface_variant
+                                        font.pixelSize: 12
+                                        color: capCard.capMuted ? Theme.error : Theme.tertiary
                                     }
 
                                     Text {
-                                        text: ((devDelegate.modelData.description || devDelegate.modelData.nickname || devDelegate.modelData.name || "audio device")).toLowerCase()
+                                        text: capCard.appName
                                         font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
-                                        font.weight: devDelegate.isCurrent ? Theme.fontWeightBold : Theme.fontWeightRegular
-                                        color: devDelegate.isCurrent ? Theme.primary : Theme.on_surface
+                                        color: capCard.capMuted ? Theme.on_surface_disabled : Theme.on_surface
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
-                                }
 
-                                MouseArea {
-                                    id: devMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (!devDelegate.modelData) return;
-                                        if (volRoot.showInputs) {
-                                            Pipewire.preferredDefaultAudioSource = devDelegate.modelData;
-                                        } else {
-                                            Pipewire.preferredDefaultAudioSink = devDelegate.modelData;
-                                        }
-                                        if (devDelegate.modelData.id) {
-                                            Quickshell.execDetached(["wpctl", "set-default", String(devDelegate.modelData.id)]);
+                                    Dropdown {
+                                        Layout.preferredWidth: 150
+                                        visible: volRoot.inputDeviceItems.length > 1
+                                        placeholder: "mic..."
+                                        model: volRoot.inputDeviceItems
+                                        currentValue: capCard.routedSource?.id ?? volRoot.source?.id ?? null
+                                        onActivated: (_, targetSrcId) => volRoot.routeStream(capCard.modelData, targetSrcId, true)
+                                    }
+
+                                    IconButton {
+                                        icon: capCard.capMuted ? Theme.iconMicMute : Theme.iconMic
+                                        iconSize: 12
+                                        highlighted: capCard.capMuted
+                                        tooltip: capCard.capMuted ? "unmute app mic" : "mute app mic"
+                                        onClicked: {
+                                            if (capCard.modelData?.audio) capCard.modelData.audio.muted = !capCard.modelData.audio.muted;
                                         }
                                     }
                                 }

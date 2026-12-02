@@ -1,18 +1,18 @@
 # gnome
 
-declarative `gnome 51` skinning layered onto the `thinkpad t16 gen 1` session so leaving `hyprland` under `sddm` drops into the same wallpaper palette and variable fonts instead of stock adwaita drywall.
+`gnome 51` fallback session sharing the same wallpaper palette and variable fonts as `hyprland` when switching sessions from `sddm`.
 
-no fake tiling window manager replication (`forge` / `paperwm` / `tiling-shell` omitted on purpose). gnome remains a standard mouse-and-overview desktop while `matugen` rewrites `gnome-shell.css`, panel workspace pills, dock dots, rounded corner borders, accent color, and `dconf` wallpaper pointers dynamically on every `wp` run.
+tiling extensions (`forge`, `paperwm`, `tiling-shell`) are excluded on purpose. gnome stays a floating desktop while `matugen` updates `gnome-shell.css`, workspace pills, dock indicators, window corner borders, accent color, and `dconf` wallpaper paths whenever `wp` runs.
 
 ## stack
 
-- **shell theme (`matugen/templates/gnome-shell.css`)**: imports `resource:///org/gnome/shell/theme/gnome-shell-{dark,light}.css` cleanly and re-skins `#panel`, `.quick-settings`, `.popup-menu-content`, `.calendar`, `.message`, `.notification-banner`, `.osd-window`, `.search-entry`, `#dash`, and `.unlock-dialog` with compiled material 3 tokens and `Google Sans Flex` / `Segoe UI Variable` typography.
-- **extensions (`nixos/configuration.nix`)**: `user-themes`, `blur-my-shell`, `dash-to-dock`, `just-perfection`, `rounded-window-corners-reborn` (`16px` radii with `tweak-kitty-terminal`), `space-bar` workspace pills, `caffeine`, `clipboard-indicator` (`<Super>v`), `appindicator`, `alphabetical-app-grid`, plus `MoreWaita` icons and `Windows-Aero` cursors.
-- **live sync (`matugen/post-hook-scripts/gnome-theme-reload.zsh`)**: updates `/org/gnome/desktop/background/picture-uri*`, `screensaver/picture-uri`, closest `accent-color` enum, `space-bar` pill colors, `dash-to-dock` dots, `rounded-window-corners-reborn` `borderColor`, and toggles `user-theme` (`Matugen`).
+- **shell theme (`matugen/templates/gnome-shell.css`)**: imports `resource:///org/gnome/shell/theme/gnome-shell-{dark,light}.css` and restyles `#panel`, `.quick-settings`, `.popup-menu-content`, `.calendar`, `.message`, `.notification-banner`, `.osd-window`, `.search-entry`, `#dash`, and `.unlock-dialog` using generated material 3 colors and `Google Sans Flex` / `Segoe UI Variable` fonts.
+- **extensions (`nixos/configuration.nix`)**: `user-themes`, `blur-my-shell`, `dash-to-dock`, `just-perfection`, `rounded-window-corners-reborn` (`16px` radius with `tweak-kitty-terminal`), `space-bar`, `caffeine`, `clipboard-indicator` (`<Super>v`), `appindicator`, `alphabetical-app-grid`, `MoreWaita` icons, and `Windows-Aero` cursors.
+- **live sync (`matugen/post-hook-scripts/gnome-theme-reload.zsh`)**: writes `/org/gnome/desktop/background/picture-uri*`, `screensaver/picture-uri`, the nearest `accent-color` value, `space-bar` pill colors, `dash-to-dock` dot colors, and `rounded-window-corners-reborn` `borderColor`, then reloads `user-theme` (`Matugen`).
 
 ## apply
 
 ```zsh
-~/.local/share/dotfiles/gnome/apply.zsh   # load dconf.ini + sync active palette
-wp random                                 # recolor shell + wallpaper under gnome or hyprland
+~/.local/share/dotfiles/gnome/apply.zsh   # load dconf.ini and sync current palette
+wp random                                 # set new wallpaper and recolor gnome or hyprland
 ```

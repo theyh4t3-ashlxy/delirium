@@ -34,6 +34,7 @@ Dropdown                 controls/Dropdown.qml
 Slider                   controls/Slider.qml
 CollapsibleSection       controls/CollapsibleSection.qml
 HoverFlyoutHandler       controls/HoverFlyoutHandler.qml
+TagColorRow              controls/TagColorRow.qml
 ScratchBlock             controls/ScratchBlock.qml
 CategoryHeader           controls/CategoryHeader.qml
 SettingCard              controls/SettingCard.qml

@@ -149,24 +149,58 @@ def _detect_power_state() -> dict:
     return info
 
 
-def _detect_dgpu_status() -> tuple[int, str]:
+def _detect_ac_online() -> bool | None:
+    mains: list[bool] = []
+    for ps_dir in sorted(glob.glob("/sys/class/power_supply/*")):
+        if _read_text(os.path.join(ps_dir, "type")) != "Mains":
+            continue
+        online_raw = _read_text(os.path.join(ps_dir, "online"))
+        if not online_raw:
+            continue
+        is_on = online_raw == "1"
+        if os.path.basename(ps_dir).startswith(("AC", "ADP")):
+            return is_on
+        mains.append(is_on)
+    return any(mains) if mains else None
+
+
+def _find_dgpu_device() -> str | None:
+    for card in sorted(glob.glob("/sys/class/drm/card[0-9]")):
+        dev = os.path.join(card, "device")
+        vendor = _read_text(os.path.join(dev, "vendor")).lower()
+        if vendor and vendor != "0x8086":
+            return os.path.realpath(dev)
+    cards = sorted(glob.glob("/sys/class/drm/card[0-9]"))
+    if len(cards) > 1:
+        for c in reversed(cards):
+            dev = os.path.join(c, "device")
+            if _read_text(os.path.join(dev, "power/runtime_status")):
+                return os.path.realpath(dev)
+    return None
+
+
+def _detect_dgpu_info() -> tuple[int, dict[str, object]]:
     cards = sorted(glob.glob("/sys/class/drm/card[0-9]"))
     gpu_count = len(cards)
-    dgpu_state = ""
-    # Prefer non-boot / discrete runtime PM card if multiple GPUs exist
-    for c in cards:
-        vendor = _read_text(os.path.join(c, "device/vendor")).lower()
-        rt = _read_text(os.path.join(c, "device/power/runtime_status"))
-        if vendor and vendor != "0x8086" and rt:
-            dgpu_state = rt
-            break
-    if not dgpu_state and gpu_count > 1:
-        for c in reversed(cards):
-            rt = _read_text(os.path.join(c, "device/power/runtime_status"))
-            if rt:
-                dgpu_state = rt
-                break
-    return gpu_count, dgpu_state
+    info: dict[str, object] = {
+        "state": "",
+        "control": "",
+        "driver": "",
+        "pci": "",
+        "autosuspend_ms": None,
+    }
+    dev = _find_dgpu_device()
+    if dev:
+        info["pci"] = os.path.basename(dev)
+        drv_link = os.path.join(dev, "driver")
+        if os.path.islink(drv_link):
+            info["driver"] = os.path.basename(os.path.realpath(drv_link))
+        info["state"] = _read_text(os.path.join(dev, "power/runtime_status"))
+        info["control"] = _read_text(os.path.join(dev, "power/control"))
+        delay = _read_text(os.path.join(dev, "power/autosuspend_delay_ms"))
+        if delay.lstrip("-").isdigit():
+            info["autosuspend_ms"] = int(delay)
+    return gpu_count, info
 
 
 def _detect_fan_telemetry() -> dict:
@@ -185,6 +219,10 @@ def _detect_fan_telemetry() -> dict:
             out["cpu_locked"] = "1" if data.get("is_locked") else "0"
             out["auto_unstick"] = "1" if data.get("auto_unstick", True) else "0"
             out["is_shocking"] = "1" if data.get("is_shocking") else "0"
+            if data.get("ac_online") is not None:
+                out["ac_online"] = "1" if data.get("ac_online") else "0"
+            if "auto_power_policy" in data:
+                out["auto_power_policy"] = "1" if data.get("auto_power_policy", True) else "0"
             nvmes = data.get("nvme_temps") or []
             if nvmes:
                 comp = next((n for n in nvmes if "composite" in str(n.get("label", "")).lower()), nvmes[0])
@@ -259,15 +297,29 @@ def probe_battery() -> None:
     if loadavg:
         print(f"load={loadavg.split()[0]}")
 
-    gpus, dgpu_state = _detect_dgpu_status()
+    gpus, dgpu = _detect_dgpu_info()
     print(f"gpus={gpus}")
-    if dgpu_state:
-        print(f"dgpu_state={dgpu_state}")
+    if dgpu["state"]:
+        print(f"dgpu_state={dgpu['state']}")
+    if dgpu["control"]:
+        print(f"dgpu_control={dgpu['control']}")
+    if dgpu["driver"]:
+        print(f"dgpu_driver={dgpu['driver']}")
+    if dgpu["pci"]:
+        print(f"dgpu_pci={dgpu['pci']}")
+    if dgpu["autosuspend_ms"] is not None:
+        print(f"dgpu_autosuspend={dgpu['autosuspend_ms']}")
+
+    ac_on = _detect_ac_online()
+    if ac_on is not None:
+        print(f"ac_online={'1' if ac_on else '0'}")
 
     for k, v in _detect_power_state().items():
         print(f"{k}={v}")
 
     for k, v in _detect_fan_telemetry().items():
+        if k == "ac_online" and ac_on is not None:
+            continue
         print(f"{k}={v}")
 
 
@@ -283,6 +335,12 @@ def set_profile(target: str) -> None:
             capture_output=True, text=True, check=False, timeout=5
         )
         if res.returncode == 0:
+            print(f"ok=true\nprofile={norm}")
+            return
+
+    if shutil.which("tlp"):
+        ok, err = _run_root(f"tlp {norm}", timeout=10)
+        if ok:
             print(f"ok=true\nprofile={norm}")
             return
 
@@ -394,6 +452,8 @@ def run_fan_action(sub: str, arg: str = "") -> None:
         cmd = ["fanctl", "unstick"]
     elif sub == "watchdog" and arg in ("on", "off"):
         cmd = ["fanctl", "watchdog", arg]
+    elif sub == "policy" and arg in ("on", "off"):
+        cmd = ["fanctl", "policy", arg]
     else:
         print("ok=false\nerror=invalid fan command")
         return
@@ -408,11 +468,58 @@ def run_fan_action(sub: str, arg: str = "") -> None:
         print(f"ok=false\nerror={exc}")
 
 
+def run_dgpu_action(mode: str = "status", as_json: bool = False) -> None:
+    dev = _find_dgpu_device()
+    if not dev:
+        if as_json:
+            print(json.dumps({"present": False}))
+        else:
+            print("ok=false\nerror=no discrete gpu detected")
+        return
+
+    act = (mode or "status").strip().lower()
+    if act in ("auto", "sleep", "suspend", "powersave"):
+        ctrl = "auto"
+    elif act in ("on", "active", "awake", "wake"):
+        ctrl = "on"
+    elif act in ("status", "show", "get"):
+        ctrl = ""
+    else:
+        print(f"ok=false\nerror=invalid dgpu mode {mode}")
+        sys.exit(1)
+
+    if ctrl:
+        cmds = [f"printf '%s\\n' '{ctrl}' > '{os.path.join(dev, 'power/control')}'"]
+        delay_path = os.path.join(dev, "power/autosuspend_delay_ms")
+        if ctrl == "auto" and os.path.exists(delay_path):
+            cmds.append(f"printf '1500\\n' > '{delay_path}'")
+        ok, err = _run_root(" && ".join(cmds), timeout=8)
+        _, info = _detect_dgpu_info()
+        if as_json:
+            print(json.dumps({"ok": ok, **info, "error": err if not ok else ""}, indent=2))
+            return
+        print(f"ok={'true' if ok else 'false'}")
+        if info["state"]:
+            print(f"dgpu_state={info['state']}")
+        if info["control"]:
+            print(f"dgpu_control={info['control']}")
+        if not ok:
+            print(f"error={err}")
+        return
+
+    _, info = _detect_dgpu_info()
+    if as_json:
+        print(json.dumps({"present": True, **info}, indent=2))
+    else:
+        print(f"dgpu_pci={info['pci']}\ndgpu_driver={info['driver']}\ndgpu_state={info['state']}\ndgpu_control={info['control']}\ndgpu_autosuspend={info['autosuspend_ms']}")
+
+
 def _pretty_status(as_json: bool = False) -> None:
     from _cli_ui import get_style, render_box, term_size
 
     bat = _discover_battery()
     data: dict[str, object] = {}
+    data["ac_online"] = _detect_ac_online()
     if bat:
         bname = os.path.basename(bat)
         cap = _read_text(os.path.join(bat, "capacity"))
@@ -431,8 +538,8 @@ def _pretty_status(as_json: bool = False) -> None:
         }
     data["power"] = _detect_power_state()
     data["fan"] = _detect_fan_telemetry()
-    gpus, dgpu_state = _detect_dgpu_status()
-    data["gpus"] = {"count": gpus, "dgpu_state": dgpu_state}
+    gpus, dgpu = _detect_dgpu_info()
+    data["gpus"] = {"count": gpus, **dgpu}
 
     if as_json:
         print(json.dumps(data, indent=2))
@@ -442,15 +549,20 @@ def _pretty_status(as_json: bool = False) -> None:
     binfo = data.get("battery") or {}
     pinfo = data["power"]
     finfo = data["fan"]
+    dgpu_state = dgpu.get("state") or ""
+    dgpu_ctrl = dgpu.get("control") or ""
+    ac_online = data.get("ac_online")
+    src_label = f"{st.green}ac online{st.reset}" if ac_online else (f"{st.yellow}battery{st.reset}" if ac_online is False else f"{st.dim}unknown{st.reset}")
     turbo = "on" if pinfo.get("turbo", "1") == "1" else "off"
+    pol_str = "on" if finfo.get("auto_power_policy", "1") == "1" else "off"
     lines = [
-        f" {st.dim}├─{st.reset} {st.bold}{'battery:':<14}{st.reset} {st.green}{binfo.get('capacity', '?')}%{st.reset} ({binfo.get('status', '?')}) · thresh {binfo.get('start', '?')}-{binfo.get('stop', '?')}% · health {binfo.get('health_pct', '?')}% ({binfo.get('cycles', '?')} cyc)",
+        f" {st.dim}├─{st.reset} {st.bold}{'battery:':<14}{st.reset} {st.green}{binfo.get('capacity', '?')}%{st.reset} ({binfo.get('status', '?')}) · src {src_label} · thresh {binfo.get('start', '?')}-{binfo.get('stop', '?')}% · health {binfo.get('health_pct', '?')}%",
         f" {st.dim}├─{st.reset} {st.bold}{'power:':<14}{st.reset} {st.cyan}{pinfo.get('profile', '?')}{st.reset} · epp={st.magenta}{pinfo.get('epp', '?')}{st.reset} · gov={pinfo.get('governor', '?')} · turbo={turbo}",
-        f" {st.dim}├─{st.reset} {st.bold}{'thermals:':<14}{st.reset} cpu {finfo.get('cpu_mhz', '?')}mhz @ {finfo.get('cpu_temp', '?')}°c · nvme {finfo.get('nvme_temp', '?')}°c · fan {finfo.get('fan_rpm', '?')} rpm ({finfo.get('curve_profile', '?')})",
-        f" {st.dim}└─{st.reset} {st.bold}{'gpus:':<14}{st.reset} {gpus} detected · dgpu={dgpu_state or 'n/a'} · backend={pinfo.get('backend', '?')}",
+        f" {st.dim}├─{st.reset} {st.bold}{'thermals:':<14}{st.reset} cpu {finfo.get('cpu_mhz', '?')}mhz @ {finfo.get('cpu_temp', '?')}°c · nvme {finfo.get('nvme_temp', '?')}°c · fan {finfo.get('fan_rpm', '?')} rpm ({finfo.get('curve_profile', '?')} · ac/bat={pol_str})",
+        f" {st.dim}└─{st.reset} {st.bold}{'gpus:':<14}{st.reset} {gpus} detected · dgpu={dgpu_state or 'n/a'} ({dgpu_ctrl or 'n/a'}) · backend={pinfo.get('backend', '?')}",
     ]
     cols, _ = term_size()
-    print("\n".join(render_box(lines, width=min(cols, 92), title=f"{st.cyan}{st.bold}󰁹 pwr · power & thermals{st.reset}", style=st, border_color=st.cyan)))
+    print("\n".join(render_box(lines, width=min(cols, 98), title=f"{st.cyan}{st.bold}󰁹 pwr · power & thermals{st.reset}", style=st, border_color=st.cyan)))
 
 
 def _print_help() -> None:
@@ -461,11 +573,13 @@ def _print_help() -> None:
 {st.bold}usage:{st.reset}
   pwr [status] [--json]            show battery, power profile, clocks, and fan status
   pwr watch [sec]                  live refreshing thermal/power view
+  pwr ac [--json]                  check ac vs battery online state
+  pwr dgpu [status|auto|on]        inspect or toggle discrete gpu runtime pm
   pwr profile <performance|balanced|power-saver>
   pwr epp <default|performance|balance_performance|balance_power|power>
   pwr turbo <on|off>               toggle intel_pstate turbo boost
   pwr thresholds <start> <stop>    set thinkpad battery charge thresholds
-  pwr fan <curve|level|unstick|watchdog> ...
+  pwr fan <curve|level|unstick|watchdog|policy> ...
   pwr probe                        raw k=v output (for quickshell)""")
 
 
@@ -479,8 +593,8 @@ def main() -> None:
         return
 
     as_json = "--json" in args
-    clean_args = [a for a in args if a not in ("--json", "--pretty", "--kv")]
-    pretty = is_pretty_cli(sys.argv, ("pwr", "battery"), raw_cmds=("probe", "set-profile", "set-epp", "set-turbo", "set-thresholds", "fan-curve", "fan-level", "fan-unstick", "fan-watchdog"))
+    clean_args = [a for a in args if a not in ("--json", "--pretty", "--kv", "--no-color")]
+    pretty = is_pretty_cli(sys.argv, ("pwr", "battery"), raw_cmds=("probe", "set-profile", "set-epp", "set-turbo", "set-thresholds", "fan-curve", "fan-level", "fan-unstick", "fan-watchdog", "fan-policy", "dgpu", "ac"))
 
     if not clean_args:
         if pretty:
@@ -492,6 +606,14 @@ def main() -> None:
     cmd = clean_args[0].lower()
     if cmd == "status":
         _pretty_status(as_json=as_json)
+    elif cmd == "ac":
+        ac_on = _detect_ac_online()
+        if as_json:
+            print(json.dumps({"ac_online": ac_on}))
+        else:
+            print("ac" if ac_on else ("bat" if ac_on is False else "unknown"))
+    elif cmd == "dgpu":
+        run_dgpu_action(clean_args[1] if len(clean_args) > 1 else "status", as_json=as_json)
     elif cmd == "watch":
         interval = float(clean_args[1]) if len(clean_args) > 1 else 1.5
         try:
@@ -523,8 +645,11 @@ def main() -> None:
         run_fan_action("unstick")
     elif cmd == "fan-watchdog" and len(clean_args) >= 2:
         run_fan_action("watchdog", clean_args[1])
+    elif cmd == "fan-policy" and len(clean_args) >= 2:
+        run_fan_action("policy", clean_args[1])
     else:
-        probe_battery()
+        print(f"error=unknown command or missing args: {' '.join(clean_args)}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

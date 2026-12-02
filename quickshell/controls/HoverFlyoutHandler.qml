@@ -10,8 +10,27 @@ Item {
 
     readonly property bool enabled: Settings?.hoverToOpen ?? false
     readonly property int openDelay: Settings?.hoverDelay ?? 220
-    readonly property int closeDelay: 350
+    readonly property int closeDelay: 420
     readonly property bool autoClose: Settings?.hoverAutoClose ?? true
+
+    function isKeepAliveActive(): bool {
+        if (!root.popup) return false;
+        return Boolean((root.popup.openOverlayCount ?? 0) > 0 || root.popup.overlayHovered);
+    }
+
+    function scheduleCloseIfIdle(): void {
+        if (!root.popup || !root.autoClose || !root.popup.open || root.popup.pinned) {
+            closeTimer.stop();
+            return;
+        }
+        let mouseInPill = root.mouseArea && root.mouseArea.containsMouse;
+        let mouseInCard = root.popup.cardHovered || root.isKeepAliveActive();
+        if (!mouseInPill && !mouseInCard) {
+            closeTimer.restart();
+        } else {
+            closeTimer.stop();
+        }
+    }
 
     Timer {
         id: openTimer
@@ -33,7 +52,7 @@ Item {
         onTriggered: {
             if (root.autoClose && root.popup && !root.popup.pinned) {
                 let mouseInPill = root.mouseArea && root.mouseArea.containsMouse;
-                let mouseInCard = root.popup.cardHovered;
+                let mouseInCard = root.popup.cardHovered || root.isKeepAliveActive();
                 if (!mouseInPill && !mouseInCard) {
                     root.popup.open = false;
                 }
@@ -51,23 +70,21 @@ Item {
         }
         function onExited() {
             openTimer.stop();
-            if (root.autoClose && root.popup && root.popup.open && !root.popup.pinned) {
-                closeTimer.restart();
-            }
+            root.scheduleCloseIfIdle();
         }
     }
 
     Connections {
         target: root.popup
+        ignoreUnknownSignals: true
         function onCardHoveredChanged() {
-            if (root.popup.cardHovered) {
-                closeTimer.stop();
-            } else {
-                let mouseInPill = root.mouseArea && root.mouseArea.containsMouse;
-                if (!mouseInPill && root.autoClose && root.popup.open && !root.popup.pinned) {
-                    closeTimer.restart();
-                }
-            }
+            root.scheduleCloseIfIdle();
+        }
+        function onOpenOverlayCountChanged() {
+            root.scheduleCloseIfIdle();
+        }
+        function onOverlayHoveredChanged() {
+            root.scheduleCloseIfIdle();
         }
     }
 

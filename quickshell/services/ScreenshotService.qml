@@ -23,9 +23,12 @@ Singleton {
     // post-capture HUD & floating reference pins
     property var lastCapture: null
     property bool hudVisible: false
-    property string hudMode: "capture" // capture | color | message
+    property string hudMode: "capture" // capture | color | message | scan
     property string pickedColorHex: ""
     property string hudMessage: ""
+    property string hudScanKind: "" // ocr | qr
+    property string hudScanText: ""
+    property string hudScanUrl: ""
     property var pinnedShots: []
     property int _pinCounter: 0
 
@@ -83,11 +86,11 @@ Singleton {
         let now = new Date();
         let extra = suffix ? ("_" + suffix) : "";
         if (pattern === "compact") {
-            let stamp = Qt.formatDateTime(now, "yyyyMMdd_hhmmss");
+            let stamp = Qt.formatDateTime(now, "yyyyMMdd_HHmmss");
             return dir + "/shot_" + stamp + extra + "." + ext;
         }
         let scrSuffix = screenName ? ("_" + screenName) : "";
-        let timestamp = Qt.formatDateTime(now, "yyyy-MM-dd_hh-mm-ss") + scrSuffix + extra;
+        let timestamp = Qt.formatDateTime(now, "yyyy-MM-dd_HH-mm-ss") + scrSuffix + extra;
         return dir + "/Screenshot_" + timestamp + "." + ext;
     }
 
@@ -312,7 +315,7 @@ Singleton {
             activeMode = m;
             startAnnotating = (m !== "eyedropper" && m !== "record" && Boolean(Settings?.screenshotDefaultAnnotate ?? false));
         }
-        if (activeMode !== "fullscreen") {
+        if (activeMode !== "fullscreen" && activeMode !== "eyedropper") {
             seedClientsFromToplevels();
             clientsProcess.running = true;
         }
@@ -409,6 +412,52 @@ Singleton {
         pickedColorHex = hex;
         hudMode = "color";
         hudVisible = true;
+    }
+
+    property var _pendingScanMeta: ({})
+    property Process scanProc: Process {
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let res = root.parseScriptKv(text);
+                let meta = root._pendingScanMeta || {};
+                if (meta.removeRaw && meta.rawPath) {
+                    Quickshell.execDetached(["rm", "-f", "--", meta.rawPath]);
+                }
+                if (res.ok === "true") {
+                    root.hudScanKind = res.kind || meta.kind || "ocr";
+                    root.hudScanText = res.text || "";
+                    root.hudScanUrl = res.url || "";
+                    root.hudMode = "scan";
+                    root.hudVisible = true;
+                } else {
+                    root.showMessageHud(res.error || ((meta.kind === "qr") ? "no qr code detected" : "no text detected"));
+                }
+            }
+        }
+    }
+
+    function submitScan(rawPath: string, kind: string, removeRaw: bool): void {
+        let p = String(rawPath || "").replace(/^file:\/\//, "").trim();
+        let k = (kind === "qr") ? "qr" : "ocr";
+        if (!p) return;
+        _pendingScanMeta = { rawPath: p, kind: k, removeRaw: Boolean(removeRaw) };
+        if (scanProc.running) scanProc.running = false;
+        scanProc.command = ["python3", root.scriptPath, k, p, "--kv"];
+        scanProc.running = true;
+    }
+
+    function openOcr(): void {
+        open("ocr");
+    }
+
+    function openQr(): void {
+        open("qr");
+    }
+
+    function copyText(rawText: string): void {
+        let t = String(rawText ?? "");
+        if (!t) return;
+        Quickshell.execDetached(["wl-copy", t]);
     }
 
     function submitExport(rawPath, action, screenName, logicalW, logicalH, redactRects, prettifyOverride, pinAfter) {

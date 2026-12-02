@@ -28,6 +28,13 @@ DBUS_XML = """
     <method name="GetCurveProfile">
       <arg type="s" name="profile" direction="out"/>
     </method>
+    <method name="SetAutoPowerPolicy">
+      <arg type="b" name="enable" direction="in"/>
+      <arg type="b" name="success" direction="out"/>
+    </method>
+    <method name="GetAutoPowerPolicy">
+      <arg type="b" name="enable" direction="out"/>
+    </method>
   </interface>
 </node>
 """

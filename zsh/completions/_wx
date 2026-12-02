@@ -3,5 +3,6 @@
 _arguments -s \
     '(-f --force)'{-f,--force}'[bypass cache and refresh open-meteo]' \
     '--json[emit json output]' \
+    '--no-color[disable ansi colors]' \
     '(-h --help)'{-h,--help}'[show wx help]' \
     '*:target:(status)'

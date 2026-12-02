@@ -8,5 +8,5 @@ unconfigured gtk3 file pickers open directly into a raw `#ffffff` slab with zero
 
 - `settings.ini`: locks `gtk-application-prefer-dark-theme`, kills light adwaita fallbacks, and enforces consistent font and cursor metrics.
 - `gtk.css`: pulls generated palette tokens and amputates leftover client-side borders.
-- `colors.css`: rewritten continuously by `matugen` so legacy tools inherit wallpaper luminance instead of resetting to bone white.
+- `matugen.css`: rewritten by `matugen` on every wallpaper/mode swap so legacy tools inherit wallpaper luminance instead of resetting to bone white.
 - `bookmarks`: pinned directory anchors preventing prolonged wandering through `/home` while searching for one path.

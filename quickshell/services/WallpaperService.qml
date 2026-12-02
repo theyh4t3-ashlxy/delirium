@@ -17,6 +17,7 @@ QtObject {
     property bool mpvActive: false
     property var monitorWallpapers: ({})
     property bool isBusy: false
+    property var _pendingWpCmd: null
 
     signal wallpapersUpdated()
     signal commandFinished(bool success)
@@ -47,22 +48,28 @@ QtObject {
     // run scan/set through a tracked Process so we always reload saved_wp when python finishes
     property Process wpProc: Process {
         running: false
-        onRunningChanged: service.isBusy = Boolean(running || scanProc.running)
+        onRunningChanged: service.isBusy = Boolean(wpProc.running || scanProc.running)
         onExited: (exitCode) => {
-            service.isBusy = Boolean(running || scanProc.running);
+            service.isBusy = Boolean(wpProc.running || scanProc.running || service._pendingWpCmd !== null);
             service.savedWpFile.reload();
             service.parseSavedWp();
             service.queryAwwwState();
             service.commandFinished(exitCode === 0);
+            if (service._pendingWpCmd) {
+                let nextArgs = service._pendingWpCmd;
+                service._pendingWpCmd = null;
+                wpProc.command = ["python3", service.scriptPath, ...nextArgs];
+                wpProc.running = true;
+            }
         }
     }
 
     property Process scanProc: Process {
         command: ["python3", service.scriptPath, "scan"]
         running: false
-        onRunningChanged: service.isBusy = Boolean(wpProc.running || running)
+        onRunningChanged: service.isBusy = Boolean(wpProc.running || scanProc.running)
         onExited: {
-            service.isBusy = Boolean(wpProc.running || running);
+            service.isBusy = Boolean(wpProc.running || scanProc.running || service._pendingWpCmd !== null);
             service.savedWpFile.reload();
             service.parseSavedWp();
         }
@@ -123,7 +130,7 @@ QtObject {
 
     function runWpCmd(args) {
         if (wpProc.running) {
-            Quickshell.execDetached(["python3", scriptPath, ...args]);
+            service._pendingWpCmd = args;
         } else {
             wpProc.command = ["python3", scriptPath, ...args];
             wpProc.running = true;
@@ -236,28 +243,6 @@ QtObject {
             return item?.path ?? item?.url ?? "";
         }
         return currentWallpaperPath;
-    }
-
-    function getTransitionArgs(monitor) {
-        let tType = Settings?.awwwTransitionType ?? "wipe";
-        let tAngle = "" + (Settings?.awwwTransitionAngle ?? 30);
-        let tStep = "" + (Settings?.awwwTransitionStep ?? 90);
-        let tDur = "" + (Settings?.awwwTransitionDuration ?? 3);
-        let tFps = "" + (Settings?.awwwTransitionFps ?? 60);
-        let tFilter = Settings?.awwwFilter ?? "Lanczos3";
-        let mode = currentMode ?? "dark";
-        let scheme = currentSchemeType ?? "scheme-tonal-spot";
-        let mon = monitor || targetMonitor || "all";
-        let panscan = "" + (Settings?.mpvPanscan ?? 1.0);
-        let audio = Settings?.mpvAudio ? "true" : "false";
-        let resize = Settings?.awwwResize ?? "crop";
-        let pos = Settings?.awwwTransitionPos ?? "center";
-        let gravity = Settings?.awwwCropGravity ?? "center";
-        let fill = Settings?.awwwFillColor ?? "auto";
-        let bezier = Settings?.awwwTransitionBezier ?? ".54,0,.34,.99";
-        let wave = Settings?.awwwTransitionWave ?? "20,20";
-        let invY = Settings?.awwwInvertY ? "true" : "false";
-        return [tType, tAngle, tStep, tDur, tFps, tFilter, mode, scheme, mon, panscan, audio, resize, pos, gravity, fill, bezier, wave, invY];
     }
 
     function getTransitionFlags(monitor) {

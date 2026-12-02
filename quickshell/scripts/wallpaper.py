@@ -1518,7 +1518,7 @@ def _active_preview_path(cfg: dict) -> str:
   cur = resolve_wallpaper_path(cfg.get("currentWallpaper", ""))
   if cur and os.path.isfile(cur):
     if Path(cur).suffix.lower() in VIDEO_EXTS:
-      v_hash = hashlib.md5(cur.encode("utf-8")).hexdigest()[:12]
+      v_hash = hashlib.md5(cur.encode("utf-8")).hexdigest()
       v_thumb = THUMB_DIR / f"{v_hash}.jpg"
       if v_thumb.is_file():
         return str(v_thumb)
@@ -1535,7 +1535,7 @@ def preview_wallpaper(args) -> bool:
     log_warn("no previewable image found")
     return False
   if Path(target).suffix.lower() in VIDEO_EXTS:
-    v_hash = hashlib.md5(target.encode("utf-8")).hexdigest()[:12]
+    v_hash = hashlib.md5(target.encode("utf-8")).hexdigest()
     v_thumb = THUMB_DIR / f"{v_hash}.jpg"
     if not v_thumb.is_file():
       make_video_thumb(target, v_thumb)

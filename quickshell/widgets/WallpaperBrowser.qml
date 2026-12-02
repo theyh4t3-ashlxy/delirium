@@ -34,9 +34,11 @@ BarPill {
     property string activeTab: "local"
     property string localCategoryFilter: "all"
     property string localSubCategoryFilter: "all"
+    property string localTagFilter: "all"
     property string localMediaFilter: "all" // "all" | "images" | "gif" | "video"
     property string localSortMode: "name"   // "name" | "category"
     property string localSearchQuery: ""
+    property string onlineTagFilter: "all"
     property string onlineQuery: ""
     property string onlineSorting: "date_added"
     property string onlineOrder: "desc"
@@ -54,13 +56,71 @@ BarPill {
     property bool onlineShowSavedOnly: false
     property bool showApiKeyRow: false
 
+    property bool showWpTagStudio: false
+    property var tagAssignTarget: null
+    property string newWpTagName: ""
+    property string newWpTagColor: ""
+    property string editingWpTagId: ""
+    property string editWpTagName: ""
+    property string editWpTagColor: ""
+
     readonly property string wallhavenConfPath: (Quickshell?.env("HOME") || "/home/ashley") + "/.local/state/quickshell/wallhaven.conf"
     readonly property string wallhavenFavsPath: (Quickshell?.env("HOME") || "/home/ashley") + "/.local/share/quickshell/wallpaper_favs.conf"
     property var wallhavenFavs: []
     property var selectedDetailItem: null
     property var detailMeta: ({ loaded: false, loading: false, error: "", uploader: "", fileSize: "", purity: "", category: "", views: 0, favorites: 0, ratio: "", colors: [], tags: [] })
 
-    readonly property var displayedOnlineWallpapers: root.onlineShowSavedOnly ? root.wallhavenFavs : root.onlineWallpapers
+    function getWpKey(item): string {
+        if (!item) return "";
+        if (item.path) return String(item.path);
+        if (item.id) return "wh:" + String(item.id).toLowerCase();
+        return String(item.url || item.fullUrl || "");
+    }
+
+    function getWallpaperTags(wpKey): var {
+        if (!wpKey) return [];
+        let k = String(wpKey);
+        let tags = Settings?.wallpaperCustomTags ?? [];
+        let res = [];
+        for (let i = 0; i < tags.length; i++) {
+            let t = tags[i];
+            if (!t || !Array.isArray(t.wallpapers)) continue;
+            if (t.wallpapers.indexOf(k) !== -1) {
+                res.push({
+                    id: t.id,
+                    name: t.name,
+                    color: ConfFmt.normalizeTagColor(t.color)
+                });
+            }
+        }
+        return res;
+    }
+
+    function wpMatchesCustomTag(wpKey, tagId): bool {
+        if (!tagId || tagId === "all") return true;
+        if (!wpKey) return false;
+        let tags = Settings?.wallpaperCustomTags ?? [];
+        let t = tags.find(x => x && x.id === tagId);
+        if (!t || !Array.isArray(t.wallpapers)) return false;
+        return t.wallpapers.indexOf(String(wpKey)) !== -1;
+    }
+
+    function openTagAssign(item, isOnline) {
+        if (!item) return;
+        let k = getWpKey(item);
+        if (!k) return;
+        root.tagAssignTarget = {
+            key: k,
+            label: isOnline ? ("wallhaven #" + (item.id || "")) : (item.name || getBasename(k)),
+            thumb: isOnline ? (item.thumbUrl || "") : (item.thumb || item.path || "")
+        };
+    }
+
+    readonly property var displayedOnlineWallpapers: {
+        if (!root.onlineShowSavedOnly) return root.onlineWallpapers;
+        if (root.onlineTagFilter === "all") return root.wallhavenFavs;
+        return (root.wallhavenFavs || []).filter(item => root.wpMatchesCustomTag(root.getWpKey(item), root.onlineTagFilter));
+    }
 
     readonly property string nativeRes: {
         if (root.barScreen?.width && root.barScreen?.height) {
@@ -853,13 +913,16 @@ BarPill {
         property bool selected: false
         property string label: ""
         property string icon: ""
+        property string swatchColor: ""
         property real chipHeight: 26
         property real chipRadius: Theme.radiusPill
         property int fontSize: Theme.fontSizeXs
         property bool fillWidth: false
-        property color activeBg: Theme.primary_overlay
+        readonly property bool hasSwatch: swatchColor !== ""
+        readonly property color chipAccent: hasSwatch ? swatchColor : Theme.primary
+        property color activeBg: hasSwatch ? Theme.alpha(swatchColor, 0.22) : Theme.primary_overlay
         property color inactiveBg: Theme.widgetBg
-        property color activeFg: Theme.primary
+        property color activeFg: hasSwatch ? swatchColor : Theme.primary
         property color inactiveFg: Theme.on_surface_variant
         signal clicked()
 
@@ -868,7 +931,7 @@ BarPill {
         Layout.preferredWidth: fillWidth ? -1 : (chipRow.implicitWidth + 20)
         radius: chipRadius
         color: selected ? activeBg : (chipMouse.containsMouse ? Theme.widgetHover : inactiveBg)
-        border.color: selected ? Theme.primary : (chipMouse.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder)
+        border.color: selected ? chipAccent : (chipMouse.containsMouse ? Theme.alpha(chipAccent, 0.45) : (hasSwatch ? Theme.alpha(chipAccent, 0.35) : Theme.widgetBorder))
         border.width: 1
 
         Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
@@ -879,13 +942,21 @@ BarPill {
             anchors.centerIn: parent
             spacing: 5
 
+            Rectangle {
+                visible: chipRoot.hasSwatch
+                width: 7
+                height: 7
+                radius: 4
+                color: chipRoot.chipAccent
+            }
+
             Text {
                 visible: chipRoot.icon !== "" && (!Theme.isTextIconSet || chipRoot.label === "")
                 text: chipRoot.icon
                 font.family: Theme.fontIcon
                 font.variableAxes: Theme.iconAxes
                 font.pixelSize: chipRoot.fontSize
-                color: chipRoot.selected ? chipRoot.activeFg : chipRoot.inactiveFg
+                color: chipRoot.selected ? chipRoot.activeFg : (chipRoot.hasSwatch ? chipRoot.chipAccent : chipRoot.inactiveFg)
             }
 
             Text {
@@ -974,12 +1045,15 @@ BarPill {
         property bool allowDownload: false
         property bool allowDetails: false
         property bool allowFavorite: false
+        property bool allowTag: false
         property bool isFavorite: false
         property var colorsPreview: []
+        property var customTags: []
         signal applyRequested()
         signal downloadRequested()
         signal detailsRequested()
         signal favoriteRequested()
+        signal tagRequested()
 
         color: "transparent"
 
@@ -1118,8 +1192,49 @@ BarPill {
                 onClicked: (mouse) => {
                     if (mouse.button === Qt.RightButton && cardRoot.allowDetails) {
                         cardRoot.detailsRequested();
+                    } else if (mouse.button === Qt.RightButton && cardRoot.allowTag) {
+                        cardRoot.tagRequested();
                     } else {
                         cardRoot.applyRequested();
+                    }
+                }
+            }
+
+            Row {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.topMargin: (cardRoot.badgeText !== "" ? 32 : 8)
+                anchors.leftMargin: 8
+                spacing: 4
+                z: 2
+                visible: Array.isArray(cardRoot.customTags) && cardRoot.customTags.length > 0
+
+                Repeater {
+                    model: Array.isArray(cardRoot.customTags) ? cardRoot.customTags.slice(0, 2) : []
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool hasColor: Boolean(modelData?.color && modelData.color !== "")
+                        readonly property color tCol: hasColor ? modelData.color : Theme.primary
+                        height: 18
+                        width: wpTagBadgeRow.implicitWidth + 10
+                        radius: Theme.radiusPill
+                        color: hasColor ? Theme.alpha(tCol, 0.85) : Theme.alpha(Theme.surface, 0.86)
+                        border.color: tCol
+                        border.width: 1
+
+                        Row {
+                            id: wpTagBadgeRow
+                            anchors.centerIn: parent
+                            spacing: 3
+                            Text {
+                                text: String(modelData?.name || "").toLowerCase()
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: 9
+                                font.weight: Theme.monoWeightBold
+                                color: hasColor ? "#101214" : Theme.on_surface
+                            }
+                        }
                     }
                 }
             }
@@ -1192,6 +1307,41 @@ BarPill {
                         anchorItem: parent
                         active: favMouse.containsMouse
                         text: cardRoot.isFavorite ? "remove bookmark" : "bookmark wallpaper"
+                    }
+                }
+
+                Rectangle {
+                    width: 22
+                    height: 22
+                    radius: Theme.radiusPill
+                    readonly property bool hasTags: Array.isArray(cardRoot.customTags) && cardRoot.customTags.length > 0
+                    color: wpTagBtnMouse.containsMouse ? Theme.primary : (hasTags ? Theme.alpha(cardRoot.customTags[0].color || Theme.primary, 0.85) : Theme.alpha(Theme.surface, 0.82))
+                    border.color: hasTags ? (cardRoot.customTags[0].color || Theme.primary) : Theme.widgetBorder
+                    border.width: 1
+                    visible: cardRoot.allowTag && (cardMouse.containsMouse || hasTags)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "#"
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        font.weight: Theme.monoWeightBold
+                        color: (wpTagBtnMouse.containsMouse || parent.hasTags) ? Theme.on_primary : Theme.on_surface
+                    }
+
+                    MouseArea {
+                        id: wpTagBtnMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: cardRoot.tagRequested()
+                    }
+
+                    CustomTooltip {
+                        anchorItem: parent
+                        active: wpTagBtnMouse.containsMouse
+                        text: "assign custom tags"
                     }
                 }
 
@@ -1636,9 +1786,10 @@ BarPill {
                             || (mFilter === "video" && isVid)
                             || (mFilter === "gif" && isGif)
                             || (mFilter === "images" && !isVid && !isGif);
+                        let tMatch = root.wpMatchesCustomTag(root.getWpKey(item), root.localTagFilter);
                         let searchMatch = sQuery === "" || nameStr.indexOf(sQuery) !== -1 || catStr.indexOf(sQuery) !== -1;
 
-                        if (pMatch && subMatch && mMatch && searchMatch) result.push(item);
+                        if (pMatch && subMatch && mMatch && tMatch && searchMatch) result.push(item);
                     }
                     if (root.localSortMode === "name") {
                         result.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
@@ -1848,6 +1999,37 @@ BarPill {
                                 onClicked: root.localSubCategoryFilter = modelData
                             }
                         }
+
+                        Rectangle {
+                            Layout.preferredWidth: 1
+                            Layout.preferredHeight: 16
+                            Layout.leftMargin: 4
+                            Layout.rightMargin: 4
+                            color: Theme.widgetBorder
+                        }
+
+                        Repeater {
+                            model: Settings?.wallpaperCustomTags ?? []
+                            delegate: Chip {
+                                required property var modelData
+                                label: "#" + String(modelData?.name || "").toLowerCase()
+                                swatchColor: ConfFmt.normalizeTagColor(modelData?.color)
+                                selected: root.localTagFilter === modelData?.id
+                                chipHeight: 26
+                                onClicked: root.localTagFilter = (root.localTagFilter === modelData.id ? "all" : modelData.id)
+                            }
+                        }
+
+                        Chip {
+                            icon: Theme.iconTag
+                            label: "+ tag"
+                            chipHeight: 26
+                            inactiveBg: Theme.cardBg
+                            onClicked: {
+                                root.editingWpTagId = "";
+                                root.showWpTagStudio = true;
+                            }
+                        }
                     }
                 }
 
@@ -1877,7 +2059,10 @@ BarPill {
                         tagText: modelData?.isVideo ? "live" : (modelData?.isGif ? "gif" : (modelData?.ext ?? ""))
                         tagAccent: Boolean(modelData?.isLive || modelData?.isVideo)
                         isSelected: modelData?.path === WallpaperService?.currentWallpaperPath
+                        allowTag: true
+                        customTags: root.getWallpaperTags(root.getWpKey(modelData))
                         onApplyRequested: if (WallpaperService?.applyLocalWallpaper) WallpaperService.applyLocalWallpaper(modelData?.path)
+                        onTagRequested: root.openTagAssign(modelData, false)
                     }
                 }
 
@@ -2263,12 +2448,15 @@ BarPill {
                         allowDownload: true
                         allowDetails: true
                         allowFavorite: true
+                        allowTag: true
                         isFavorite: root.isFavWallhaven(modelData?.id)
                         colorsPreview: Array.isArray(modelData?.colors) ? modelData.colors : []
+                        customTags: root.getWallpaperTags(root.getWpKey(modelData))
                         onApplyRequested: if (WallpaperService?.setWallpaper) WallpaperService.setWallpaper(modelData.fullUrl)
                         onDownloadRequested: root.downloadUrls([modelData.fullUrl])
                         onDetailsRequested: root.openWallpaperDetails(modelData)
                         onFavoriteRequested: root.toggleFavWallhaven(modelData)
+                        onTagRequested: root.openTagAssign(modelData, true)
                     }
                 }
 
@@ -2394,11 +2582,14 @@ BarPill {
                         tagText: modelData?.ext || "live"
                         tagAccent: true
                         isSelected: targetPath !== "" && targetPath === WallpaperService?.currentWallpaperPath
+                        allowTag: true
+                        customTags: root.getWallpaperTags(root.getWpKey(modelData))
                         onApplyRequested: {
                             if (WallpaperService?.applyLocalWallpaper) {
                                 WallpaperService.applyLocalWallpaper(targetPath);
                             }
                         }
+                        onTagRequested: root.openTagAssign(modelData, false)
                     }
                 }
 
@@ -3504,6 +3695,14 @@ BarPill {
                             }
                         }
 
+                        Chip {
+                            icon: Theme.iconTag
+                            label: "tag"
+                            chipHeight: 34
+                            inactiveBg: Theme.widgetBg
+                            onClicked: root.openTagAssign(root.selectedDetailItem, true)
+                        }
+
                         Item { Layout.fillWidth: true }
 
                         Chip {
@@ -3525,6 +3724,422 @@ BarPill {
                                 if (root.selectedDetailItem?.fullUrl && WallpaperService?.setWallpaper) {
                                     WallpaperService.setWallpaper(root.selectedDetailItem.fullUrl);
                                     root.selectedDetailItem = null;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // custom wallpaper tag manager overlay
+        Rectangle {
+            id: wpTagStudioOverlay
+            anchors.fill: parent
+            z: 65
+            visible: root.showWpTagStudio
+            radius: Theme.radiusMd
+            color: Theme.alpha(Theme.background, 0.86)
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    root.editingWpTagId = "";
+                    root.showWpTagStudio = false;
+                }
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 28, 490)
+                height: Math.min(parent.height - 28, 440)
+                radius: Theme.radiusLg
+                color: Theme.surface
+                border.color: Theme.primary
+                border.width: 1
+
+                MouseArea { anchors.fill: parent }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            text: "wallpaper custom tags"
+                            font.family: Theme.fontDisplay
+                            font.variableAxes: Theme.displayAxes
+                            font.pixelSize: Theme.fontSizeMd
+                            font.weight: Theme.fontWeightBold
+                            color: Theme.on_surface
+                            Layout.fillWidth: true
+                        }
+
+                        Chip {
+                            label: "done"
+                            chipHeight: 28
+                            selected: true
+                            onClicked: {
+                                root.editingWpTagId = "";
+                                root.showWpTagStudio = false;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: createWpTagCol.implicitHeight + 18
+                        radius: Theme.radiusMd
+                        color: Theme.cardBg
+                        border.color: Theme.cardBorder
+                        border.width: 1
+
+                        ColumnLayout {
+                            id: createWpTagCol
+                            anchors.fill: parent
+                            anchors.margins: 9
+                            spacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 32
+                                    radius: Theme.radiusMd
+                                    color: Theme.widgetBg
+                                    border.color: newWpTagInput.activeFocus ? Theme.primary : Theme.widgetBorder
+                                    border.width: 1
+
+                                    TextInput {
+                                        id: newWpTagInput
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.textPrimary
+                                        selectByMouse: true
+
+                                        Text {
+                                            text: "new wallpaper tag (e.g. night, minimal, dual)..."
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.on_surface_disabled
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            visible: !newWpTagInput.text && !newWpTagInput.inputMethodComposing
+                                        }
+
+                                        onAccepted: {
+                                            if (newWpTagInput.text.trim() !== "" && Settings?.addWallpaperTag) {
+                                                Settings.addWallpaperTag(newWpTagInput.text.trim(), root.newWpTagColor);
+                                                newWpTagInput.text = "";
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Chip {
+                                    label: "+ add"
+                                    chipHeight: 32
+                                    selected: newWpTagInput.text.trim() !== ""
+                                    onClicked: {
+                                        if (newWpTagInput.text.trim() !== "" && Settings?.addWallpaperTag) {
+                                            Settings.addWallpaperTag(newWpTagInput.text.trim(), root.newWpTagColor);
+                                            newWpTagInput.text = "";
+                                        }
+                                    }
+                                }
+                            }
+
+                            TagColorRow {
+                                Layout.fillWidth: true
+                                selectedColor: root.newWpTagColor
+                                onColorPicked: (c) => root.newWpTagColor = c
+                            }
+                        }
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 6
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: Settings?.wallpaperCustomTags ?? []
+
+                        delegate: Rectangle {
+                            id: wpTagRowCard
+                            required property var modelData
+                            readonly property bool isEditing: root.editingWpTagId === modelData.id
+                            readonly property string normCol: ConfFmt.normalizeTagColor(modelData.color)
+                            readonly property color tagAccent: normCol !== "" ? normCol : Theme.primary
+                            width: parent ? parent.width : 440
+                            implicitHeight: isEditing ? (wpEditCol.implicitHeight + 18) : 46
+                            radius: Theme.radiusMd
+                            color: Theme.cardBg
+                            border.color: isEditing ? tagAccent : (normCol !== "" ? Theme.alpha(tagAccent, 0.45) : Theme.cardBorder)
+                            border.width: 1
+
+                            ColumnLayout {
+                                id: wpEditCol
+                                anchors.fill: parent
+                                anchors.margins: 9
+                                spacing: 7
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Rectangle {
+                                        width: 12
+                                        height: 12
+                                        radius: 6
+                                        color: wpTagRowCard.tagAccent
+                                    }
+
+                                    Text {
+                                        visible: !wpTagRowCard.isEditing
+                                        text: "#" + String(modelData.name || "").toLowerCase()
+                                        font.family: Theme.fontDisplay
+                                        font.pixelSize: Theme.fontSizeSm
+                                        font.weight: Theme.fontWeightBold
+                                        color: wpTagRowCard.normCol !== "" ? wpTagRowCard.tagAccent : Theme.textPrimary
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Rectangle {
+                                        visible: wpTagRowCard.isEditing
+                                        Layout.fillWidth: true
+                                        height: 26
+                                        radius: Theme.radiusSm
+                                        color: Theme.widgetBg
+                                        border.color: Theme.primary
+                                        border.width: 1
+
+                                        TextInput {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 8
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            font.family: Theme.fontDisplay
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.textPrimary
+                                            text: root.editWpTagName
+                                            onTextEdited: root.editWpTagName = text
+                                            onAccepted: {
+                                                if (Settings?.updateWallpaperTag) Settings.updateWallpaperTag(modelData.id, root.editWpTagName, root.editWpTagColor);
+                                                root.editingWpTagId = "";
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: !wpTagRowCard.isEditing
+                                        text: (modelData.wallpapers ? modelData.wallpapers.length : 0) + " items"
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.textSecondary
+                                    }
+
+                                    Chip {
+                                        label: wpTagRowCard.isEditing ? "save" : "edit"
+                                        chipHeight: 24
+                                        selected: wpTagRowCard.isEditing
+                                        onClicked: {
+                                            if (wpTagRowCard.isEditing) {
+                                                if (Settings?.updateWallpaperTag) Settings.updateWallpaperTag(modelData.id, root.editWpTagName, root.editWpTagColor);
+                                                root.editingWpTagId = "";
+                                            } else {
+                                                root.editingWpTagId = modelData.id;
+                                                root.editWpTagName = modelData.name || "";
+                                                root.editWpTagColor = wpTagRowCard.normCol;
+                                            }
+                                        }
+                                    }
+
+                                    IconButton {
+                                        icon: Theme.iconTrash
+                                        iconSize: Theme.fontSizeXs
+                                        tooltip: "delete tag"
+                                        onClicked: {
+                                            if (root.localTagFilter === modelData.id) root.localTagFilter = "all";
+                                            if (root.onlineTagFilter === modelData.id) root.onlineTagFilter = "all";
+                                            if (root.editingWpTagId === modelData.id) root.editingWpTagId = "";
+                                            if (Settings?.removeWallpaperTag) Settings.removeWallpaperTag(modelData.id);
+                                        }
+                                    }
+                                }
+
+                                TagColorRow {
+                                    visible: wpTagRowCard.isEditing
+                                    Layout.fillWidth: true
+                                    selectedColor: root.editWpTagColor
+                                    onColorPicked: (c) => root.editWpTagColor = c
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // per-wallpaper tag assignment overlay
+        Rectangle {
+            id: wpTagAssignOverlay
+            anchors.fill: parent
+            z: 70
+            visible: root.tagAssignTarget !== null && Boolean(root.tagAssignTarget?.key)
+            radius: Theme.radiusMd
+            color: Theme.alpha(Theme.background, 0.86)
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.tagAssignTarget = null
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 40, 390)
+                height: Math.min(parent.height - 40, 360)
+                radius: Theme.radiusLg
+                color: Theme.surface
+                border.color: Theme.primary
+                border.width: 1
+
+                MouseArea { anchors.fill: parent }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Text {
+                                text: "assign custom tags"
+                                font.family: Theme.fontDisplay
+                                font.pixelSize: Theme.fontSizeMd
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.on_surface
+                            }
+                            Text {
+                                text: String(root.tagAssignTarget?.label || "").toLowerCase()
+                                font.family: Theme.fontMono
+                                font.pixelSize: Theme.fontSizeXs
+                                color: Theme.on_surface_variant
+                                elide: Text.ElideMiddle
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        Chip {
+                            label: "manage"
+                            chipHeight: 26
+                            inactiveBg: Theme.widgetBg
+                            onClicked: {
+                                root.tagAssignTarget = null;
+                                root.showWpTagStudio = true;
+                            }
+                        }
+
+                        Chip {
+                            label: "done"
+                            chipHeight: 26
+                            selected: true
+                            onClicked: root.tagAssignTarget = null
+                        }
+                    }
+
+                    Text {
+                        visible: (Settings?.wallpaperCustomTags ?? []).length === 0
+                        text: "no custom wallpaper tags yet — click manage to create one"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeXs
+                        color: Theme.on_surface_variant
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
+                    ListView {
+                        visible: (Settings?.wallpaperCustomTags ?? []).length > 0
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 6
+                        model: Settings?.wallpaperCustomTags ?? []
+
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property string wpKey: root.tagAssignTarget?.key || ""
+                            readonly property bool isAssigned: wpKey !== "" && Array.isArray(modelData?.wallpapers) && modelData.wallpapers.indexOf(wpKey) !== -1
+                            readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
+                            readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
+                            width: parent ? parent.width : 360
+                            height: 36
+                            radius: Theme.radiusMd
+                            color: isAssigned ? Theme.alpha(tagCol, 0.16) : Theme.widgetBg
+                            border.color: isAssigned ? Theme.alpha(tagCol, 0.6) : Theme.widgetBorder
+                            border.width: 1
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                spacing: 8
+
+                                Rectangle {
+                                    width: 10
+                                    height: 10
+                                    radius: 5
+                                    color: tagCol
+                                }
+
+                                Text {
+                                    text: "#" + String(modelData?.name || "").toLowerCase()
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: isAssigned ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                    color: isAssigned ? tagCol : Theme.on_surface
+                                    Layout.fillWidth: true
+                                }
+
+                                Rectangle {
+                                    width: 18
+                                    height: 18
+                                    radius: Theme.radiusSm
+                                    color: isAssigned ? tagCol : "transparent"
+                                    border.color: isAssigned ? tagCol : Theme.widgetBorder
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: isAssigned
+                                        text: Theme.iconCheck
+                                        font.family: Theme.fontIcon
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.on_primary
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (Settings?.toggleWallpaperInTag && wpKey !== "") {
+                                        Settings.toggleWallpaperInTag(modelData.id, wpKey);
+                                    }
                                 }
                             }
                         }

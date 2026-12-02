@@ -19,10 +19,15 @@ class FanDaemon:
         self.hardware = HardwareController()
         self.curve = CurveController()
         self.unstick = UnstickEngine(self.hardware)
-        
-        self.mode = "auto"
+
+        self.mode = "curve"
         self.auto_unstick = True
+        self.auto_power_policy = True
+        self._last_ac_state = None
+        self._manual_curve_override = False
+        self._last_warn_ts = 0.0
         self.running = True
+        self.loop = None
         self.cached_status = {
             "temp": 45.0,
             "max_temp": 45.0,
@@ -32,7 +37,7 @@ class FanDaemon:
             "gpu_temp": None,
             "speed_rpm": 0,
             "level": "auto",
-            "mode": "auto",
+            "mode": "curve",
             "curve_profile": "balanced",
             "cpu_mhz": 0,
             "cpu_min_mhz": 0,
@@ -41,6 +46,11 @@ class FanDaemon:
             "load_1m": 0.0,
             "auto_unstick": True,
             "is_shocking": False,
+            "ac_online": True,
+            "auto_power_policy": True,
+            "dgpu_state": "",
+            "dgpu_control": "",
+            "dgpu_autosuspend_ms": None,
         }
 
         if not self.hardware.check_fan_support():
@@ -59,14 +69,29 @@ class FanDaemon:
         else:
             self.hardware.write_fan_level(self.mode)
 
+    def _apply_power_source_policy(self, ac_online: bool | None) -> None:
+        if not self.auto_power_policy or ac_online is None:
+            return
+        if self._last_ac_state != ac_online:
+            self._last_ac_state = ac_online
+            self._manual_curve_override = False
+            target_curve = "balanced" if ac_online else "quiet"
+            if self.curve.get_profile() != target_curve:
+                self.curve.set_profile(target_curve)
+            self.hardware.tune_dgpu_runtime_pm(5000 if ac_online else 1500, control="auto")
+
     def _monitor_loop(self):
         while self.running:
             try:
                 sensors = self.hardware.read_sensors()
                 cpu_freq = self.hardware.read_cpu_frequencies()
                 fan_info = self.hardware.read_fan_status()
+                ac_online = self.hardware.read_ac_online()
+                self._apply_power_source_policy(ac_online)
+                dgpu = self.hardware.read_dgpu_status()
 
                 cpu_temp = sensors.get("cpu_temp", 45.0)
+                on_battery = (ac_online is False)
 
                 if not self.unstick.is_shocking:
                     if self.mode == "curve":
@@ -75,7 +100,7 @@ class FanDaemon:
                             self.hardware.write_fan_level(target_level)
 
                     if self.auto_unstick:
-                        self.unstick.evaluate(cpu_freq, restore_callback=self._restore_mode)
+                        self.unstick.evaluate(cpu_freq, restore_callback=self._restore_mode, on_battery=on_battery)
 
                 self.cached_status = {
                     "temp": cpu_temp,
@@ -95,10 +120,17 @@ class FanDaemon:
                     "load_1m": cpu_freq.get("load_1m", 0.0),
                     "auto_unstick": self.auto_unstick,
                     "is_shocking": self.unstick.is_shocking,
+                    "ac_online": ac_online,
+                    "auto_power_policy": self.auto_power_policy,
+                    "dgpu_state": dgpu.get("runtime_status", ""),
+                    "dgpu_control": dgpu.get("control", ""),
+                    "dgpu_autosuspend_ms": dgpu.get("autosuspend_ms"),
                 }
             except Exception as e:
-                # ignoring random sysfs read blips
-                pass
+                now = time.time()
+                if now - self._last_warn_ts >= 30.0:
+                    self._last_warn_ts = now
+                    print(f"[WARN] fanctl monitor blip: {e}", file=sys.stderr, flush=True)
 
             time.sleep(1.0)
 
@@ -127,13 +159,23 @@ class FanDaemon:
 
     def set_curve_profile(self, profile: str) -> bool:
         res = self.curve.set_profile(profile)
-        if res and self.mode == "curve":
-            target = self.curve.calculate_target_level(self.cached_status.get("temp", 50.0))
-            self.hardware.write_fan_level(target)
+        if res:
+            self._manual_curve_override = True
+            if self.mode == "curve":
+                target = self.curve.calculate_target_level(self.cached_status.get("temp", 50.0))
+                self.hardware.write_fan_level(target)
         return res
 
     def get_curve_profile(self) -> str:
         return self.curve.get_profile()
+
+    def set_auto_power_policy(self, enable: bool) -> bool:
+        self.auto_power_policy = bool(enable)
+        if self.auto_power_policy:
+            self._last_ac_state = None
+            ac_online = self.hardware.read_ac_online()
+            self._apply_power_source_policy(ac_online)
+        return True
 
     def handle_method_call(self, conn, sender, object_path, interface_name, method_name, parameters, invocation):
         args = parameters.unpack()
@@ -165,6 +207,13 @@ class FanDaemon:
             prof = self.get_curve_profile()
             invocation.return_value(GLib.Variant("(s)", (prof,)))
 
+        elif method_name == "SetAutoPowerPolicy":
+            res = self.set_auto_power_policy(bool(args[0]))
+            invocation.return_value(GLib.Variant("(b)", (res,)))
+
+        elif method_name == "GetAutoPowerPolicy":
+            invocation.return_value(GLib.Variant("(b)", (bool(self.auto_power_policy),)))
+
 def on_bus_acquired(conn, name, daemon):
     node_info = Gio.DBusNodeInfo.new_for_xml(DBUS_XML)
     conn.register_object(
@@ -178,12 +227,21 @@ def on_bus_acquired(conn, name, daemon):
 
 def main():
     daemon = FanDaemon()
+    loop = GLib.MainLoop()
+    daemon.loop = loop
+    cleaned = {"done": False}
 
-    def _sig_handler(sig, frame):
-        # resetting fan to auto before dying
+    def _cleanup():
+        if cleaned["done"]:
+            return
+        cleaned["done"] = True
         daemon.running = False
         daemon.hardware.write_fan_level("auto")
-        sys.exit(0)
+
+    def _sig_handler(_sig, _frame):
+        _cleanup()
+        if loop.is_running():
+            loop.quit()
 
     signal.signal(signal.SIGINT, _sig_handler)
     signal.signal(signal.SIGTERM, _sig_handler)
@@ -197,11 +255,12 @@ def main():
         lambda conn, name: print("[FATAL] lost dbus name") or sys.exit(1),
     )
 
-    loop = GLib.MainLoop()
     try:
         loop.run()
-    except (KeyboardInterrupt, SystemExit):
-        _sig_handler(None, None)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        _cleanup()
 
 if __name__ == "__main__":
     main()

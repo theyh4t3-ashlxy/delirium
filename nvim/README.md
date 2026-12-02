@@ -53,6 +53,7 @@ toggle notifications off with `:RoastToggle` or `<leader>rt` if the nagging star
   - `roast.lua`: arrow-key trap and notify spam.
   - `cheatsheet.lua`: modal overlay.
   - `statusline.lua`: minimal fallback bar.
-  - `theme.lua` & `colors.lua`: material token parser; re-syncs syntax groups to wallpaper state.
+  - `theme.lua`: active ANSI 0–15 palette (`termguicolors = false`) that inherits wallpaper changes live through kitty `SIGUSR1`.
+  - `colors.lua` & `lua/plugins/color.lua`: ANSI `lualine` mapping by default plus `matugen`-generated truecolor fallback/OptionSet support if `:set termguicolors` is enabled.
   - `lazy.lua`: plugin loader spec.
 - `lua/plugins/`: `lsp/lsp.lua`, `nvim-cmp.lua`, `treesitter.lua`, `telescope.lua`, `neotree.lua`, `render-markdown.lua`, `markdown-preview.lua`, `which-key.lua`, `gitsigns.lua`, `autopairs.lua`, `color.lua`.

@@ -24,25 +24,33 @@ local -a commands=(
     'quicksettings:toggle quicksettings'
     'notifs:toggle notification center'
     'dnd:toggle do not disturb (quickshell & gnome)'
-    'clip:toggle clipboard history'
+    'clip:toggle clipboard history or forward args to clip'
     'notes:toggle quick notes / kanban'
     'files:open preferred file manager'
     'wp:roll wallpaper or pass subcommands to wp'
     'wall:roll random wallpaper & regenerate tokens'
     'audio:open audio control'
+    'vol:pipewire volume, sinks, sources & per-app routing'
     'mixer:toggle audio mixer'
     'mic:toggle microphone popup'
     'media:toggle now playing popup'
     'wifi:network controls'
+    'net:network manager status, qr & vpn cli'
     'bt:bluetooth controls'
     'vpn:vpn toggle'
     'hotspot:wireless hotspot toggle'
     'capture:open screen capture studio / gnome screenshot'
     'ss:open screenshot studio / gnome screenshot'
+    'shot:screenshot studio & ocr/qr cli'
     'screenshot:capture screenshot'
+    'ocr:extract screen text via tesseract'
+    'qr:scan screen qr/barcodes via zbarimg'
     'pick:sample screen pixel hex color and copy'
     'eyedropper:sample screen pixel hex color and copy'
     'record:screen recording controls'
+    'pwr:battery, tlp/fanctl & dgpu power cli'
+    'wx:cached open-meteo weather forecast'
+    'session:desktop lock, sleep & caffeine cli'
     'studio:open bar studio'
     'motion:open bar studio motion sandbox'
     'caffeine:toggle sleep inhibitor popup'
@@ -104,8 +112,44 @@ case $state in
                     'scheme:switch matugen scheme'
                     'reload:reapply current wallpaper & colors'
                     'scan:rescan wallpaper folders'
+                    'preview:preview current wallpaper in kitty'
+                    'awww-toggle:toggle awww playback'
                 )
                 _describe -t wp_cmds 'wp action' wp_cmds
+                ;;
+            vol)
+                local -a vol_cmds=(
+                    'status:show sink, mic & active streams'
+                    'up:raise volume'
+                    'down:lower volume'
+                    'mute:toggle mute'
+                    'mic:control microphone volume/mute'
+                    'sink:switch default output sink'
+                    'source:switch default input source'
+                    'app:control or reroute app stream'
+                )
+                _describe -t vol_cmds 'vol subcommand' vol_cmds
+                ;;
+            clip|clipboard|v)
+                local -a clip_cmds=(status list copy decode thumb open open-pin pin add-pin edit-pin snippet ttl sweep wipe)
+                _describe -t clip_cmds 'clip subcommand' clip_cmds
+                ;;
+            ss|shot|screenshot)
+                local -a shot_cmds=(open region window full annotate picker ocr qr pin clearpins last clip delay)
+                _describe -t shot_cmds 'shot subcommand' shot_cmds
+                ;;
+            ocr|qr)
+                local -a scan_targets=(overlay region full)
+                _describe -t scan_targets 'scan target' scan_targets
+                _files
+                ;;
+            pwr|battery)
+                local -a pwr_cmds=(status watch ac dgpu profile epp turbo thresholds fan-curve fan-level fan-unstick fan-watchdog fan-policy probe)
+                _describe -t pwr_cmds 'pwr subcommand' pwr_cmds
+                ;;
+            fan|fanctl|thermals)
+                local -a fan_cmds=(status set curve unstick watchdog policy json watch ui gui)
+                _describe -t fan_cmds 'fanctl subcommand' fan_cmds
                 ;;
             logs|log)
                 local -a log_opts=('-f:follow log stream' '40:last 40 lines' '100:last 100 lines')

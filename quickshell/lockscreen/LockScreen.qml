@@ -212,7 +212,7 @@ Scope {
     }
     readonly property bool matugenIsLight: surfaceLuminance > 0.5
     readonly property bool globalCfgLight: (typeof Settings !== "undefined" && Settings)
-        ? Boolean(Settings.lightMode || Settings.isLight || Settings.themeMode === "light" || Settings.colorScheme === "light")
+        ? Boolean(Settings.matugenMode === "light" || Settings.lightMode || Settings.isLight || Settings.themeMode === "light" || Settings.colorScheme === "light")
         : false
     readonly property bool isLight: backdropMode === "light" || (backdropMode === "auto" && (matugenIsLight || globalCfgLight))
 

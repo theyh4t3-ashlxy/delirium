@@ -62,10 +62,11 @@ in
       CPU_SCALING_GOVERNOR_ON_AC = "powersave";
       CPU_SCALING_GOVERNOR_ON_BAT = "powersave";
 
-      # Energy Performance Preference: balance_performance on AC, balance_power on battery
+      # Energy Performance Preference: balance_performance on AC, balance_power on battery/low-power
       # Never use "power" on Alder Lake hybrid architecture unless you enjoy 400MHz sludge
       CPU_ENERGY_PERF_POLICY_ON_AC = "balance_performance";
       CPU_ENERGY_PERF_POLICY_ON_BAT = "balance_power";
+      CPU_ENERGY_PERF_POLICY_ON_SAV = "balance_power";
 
       # Dynamic boost: allow burst performance on battery so UI doesn't stutter
       CPU_BOOST_ON_AC = 1;
@@ -76,6 +77,7 @@ in
       # Platform profile sync with Lenovo DYTC ACPI firmware
       PLATFORM_PROFILE_ON_AC = "performance";
       PLATFORM_PROFILE_ON_BAT = "balanced";
+      PLATFORM_PROFILE_ON_SAV = "low-power";
 
       # Intel Iris Xe Graphics: full 1400MHz clock ceiling so Hyprland stays 60fps on battery
       INTEL_GPU_MIN_FREQ_ON_AC = 300;
@@ -85,13 +87,15 @@ in
       INTEL_GPU_BOOST_FREQ_ON_AC = 1400;
       INTEL_GPU_BOOST_FREQ_ON_BAT = 1400;
 
-      # Allow Nvidia MX550 to sleep in runtime power management when idle
+      # Allow Nvidia MX550 (nouveau) to sleep in D3cold runtime PM when idle
       RUNTIME_PM_ON_AC = "auto";
       RUNTIME_PM_ON_BAT = "auto";
+      RUNTIME_PM_DRIVER_DENYLIST = "amdgpu mei_me nvidia xhci_hcd";
 
       # PCIe ASPM & Audio power save
       PCIE_ASPM_ON_AC = "default";
-      PCIE_ASPM_ON_BAT = "powersave";
+      PCIE_ASPM_ON_BAT = "powersupersave";
+      PCIE_ASPM_ON_SAV = "powersupersave";
       SOUND_POWER_SAVE_ON_AC = 1;
       SOUND_POWER_SAVE_ON_BAT = 1;
 
@@ -333,6 +337,8 @@ EOF
     slurp             # screen coordinate surveyor
     wf-recorder       # screen recording so we can submit bug reports to github issues at 3 am
     wtype             # simulated keystroke injection for widgets pretending to be a keyboard
+    tesseract         # optical text recognition from screen regions
+    zbar              # qr / barcode extraction from screen regions
 
     # terminal cosplay to pretend we understand rust cli tooling
     micro
@@ -367,8 +373,9 @@ EOF
     # i need a way on how to use the 5tb of google ai pro before next year
     rclone
 
-    # i want btop
+    # i want btop & gpu vitals
     btop
+    nvtop
 
     # thinkpad fan curve and thermal control (gui + cli)
     fanControlPkg

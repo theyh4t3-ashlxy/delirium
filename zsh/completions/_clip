@@ -4,18 +4,29 @@ local curcontext="$curcontext" state line
 typeset -A opt_args
 
 local -a commands=(
-    'status:show clipboard count, pins, and watcher state'
+    'status:show clipboard count, pins, snippets, ttl, and watcher state'
     'list:list clipboard history & pinned items'
     'copy:copy history entry by id'
+    'decode:print full raw entry payload'
+    'thumb:decode and cache resized thumbnail for id'
+    'open:decode full history url and open'
+    'open-pin:decode full pinned url and open'
     'pin:pin history entry by id'
     'unpin:remove pin by id'
     'copy-pin:copy pinned item by id'
+    'add-pin:save custom pinned text or snippet'
+    'edit-pin:edit existing pinned text or label'
+    'snippet:manage labeled snippets (list|add|edit)'
+    'ttl:get or set auto-expire ttl (off|15m|1h|24h)'
+    'sweep:prune expired history items immediately'
     'delete:delete history item by id'
     'wipe:wipe full clipboard history'
 )
 
 _arguments -C \
     '--json[emit json list output]' \
+    '--kv[emit raw conf record output]' \
+    '--no-color[disable ansi colors]' \
     '(-h --help)'{-h,--help}'[show clip help]' \
     '1: :->command' \
     '*: :->args'
@@ -23,5 +34,17 @@ _arguments -C \
 case $state in
     command)
         _describe -t commands 'clip command' commands
+        ;;
+    args)
+        case $line[1] in
+            snippet)
+                local -a scmds=(list add edit)
+                _describe -t scmds 'snippet action' scmds
+                ;;
+            ttl)
+                local -a tvals=(off 15m 1h 24h status)
+                _describe -t tvals 'auto-expire ttl' tvals
+                ;;
+        esac
         ;;
 esac

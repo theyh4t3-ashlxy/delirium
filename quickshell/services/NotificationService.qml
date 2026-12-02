@@ -20,7 +20,10 @@ QtObject {
                 root.dndRemainingSec -= 1;
             } else {
                 root.dndRemainingSec = 0;
-                if (Settings) Settings.dnd = false;
+                if (Settings) {
+                    Settings._suppressNextDndOsd = true;
+                    Settings.dnd = false;
+                }
             }
         }
     }

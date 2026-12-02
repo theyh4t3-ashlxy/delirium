@@ -33,7 +33,10 @@ if [[ ! -f "$THEME_CSS" ]] && (( $+commands[matugen] )) && [[ -e "$HOME/.curr_wa
     matugen image "$(readlink -f "$HOME/.curr_wall_static.jpg")" -m dark -t scheme-tonal-spot --source-color-index 0 >/dev/null 2>&1 || true
 fi
 
-if [[ -x "$RELOAD_HOOK" ]]; then
-    "$RELOAD_HOOK" || true
-    print -P "%F{120}󰄲%f synced matugen gnome shell theme, accent, and wallpaper"
-fi
+HOOK_DIR="$HOME/.local/share/dotfiles/matugen/post-hook-scripts"
+for hook in gtk-themes-reload.zsh qt-kde-theme-reload.zsh gnome-theme-reload.zsh; do
+    if [[ -x "$HOOK_DIR/$hook" ]]; then
+        "$HOOK_DIR/$hook" || true
+    fi
+done
+print -P "%F{120}󰄲%f synced matugen gnome shell, gtk, qt/kde, and wallpaper"

@@ -13,6 +13,7 @@ local -a commands=(
 
 _arguments -C \
     '--json[emit json output]' \
+    '--no-color[disable ansi colors]' \
     '(-h --help)'{-h,--help}'[show net help]' \
     '1: :->command' \
     '*: :->args'

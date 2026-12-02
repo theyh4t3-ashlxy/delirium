@@ -141,6 +141,10 @@ class VitalsGroup(Adw.PreferencesGroup):
         is_shocking = bool(data.get("is_shocking", False))
 
         mode_summary = _format_mode_summary(mode, level, curve_profile, is_shocking)
+        if data.get("ac_online") is True:
+            mode_summary += " · ac"
+        elif data.get("ac_online") is False:
+            mode_summary += " · bat"
         self.mode_pill.set_label(mode_summary)
         self.mode_pill.remove_css_class("pill-warn")
         self.mode_pill.remove_css_class("pill-accent")
@@ -182,7 +186,13 @@ class VitalsGroup(Adw.PreferencesGroup):
             self.chip_nvme.set_label("nvme n/a")
 
         gpu_temp = data.get("gpu_temp")
-        self.chip_gpu.set_label(f"dgpu {float(gpu_temp):.1f}°c" if gpu_temp is not None else "dgpu asleep")
+        dgpu_state = str(data.get("dgpu_state") or "")
+        if gpu_temp is not None:
+            self.chip_gpu.set_label(f"dgpu {float(gpu_temp):.1f}°c")
+        elif dgpu_state:
+            self.chip_gpu.set_label(f"dgpu {dgpu_state}")
+        else:
+            self.chip_gpu.set_label("dgpu asleep")
 
 
 class PresetsGroup(Adw.PreferencesGroup):
@@ -404,10 +414,18 @@ class ManualSliderGroup(Adw.PreferencesGroup):
 
 
 class EmergencyGroup(Adw.PreferencesGroup):
-    def __init__(self, on_unstick_cb, on_toggle_watchdog_cb):
-        super().__init__(title="bd prochot watchdog")
+    def __init__(self, on_unstick_cb, on_toggle_watchdog_cb, on_toggle_policy_cb=None):
+        super().__init__(title="bd prochot watchdog & power policy")
         self.on_unstick = on_unstick_cb
         self.on_toggle_watchdog = on_toggle_watchdog_cb
+        self.on_toggle_policy = on_toggle_policy_cb
+
+        self.switch_policy = Adw.SwitchRow(
+            title="auto ac / battery power policy",
+            subtitle="switches curve (balanced/quiet) and dgpu sleep on power source change",
+        )
+        self.policy_signal = self.switch_policy.connect("notify::active", self._on_policy_switch)
+        self.add(self.switch_policy)
 
         self.switch_watchdog = Adw.SwitchRow(
             title="auto 400mhz unstick watchdog",
@@ -427,10 +445,18 @@ class EmergencyGroup(Adw.PreferencesGroup):
         unstick_row.add_suffix(self.btn_unstick)
         self.add(unstick_row)
 
+    def _on_policy_switch(self, _widget, _param):
+        if self.on_toggle_policy:
+            self.on_toggle_policy(self.switch_policy.get_active())
+
     def _on_switch(self, _widget, _param):
         self.on_toggle_watchdog(self.switch_watchdog.get_active())
 
-    def sync_state(self, active: bool, is_shocking: bool):
+    def sync_state(self, active: bool, is_shocking: bool, auto_policy: bool = True):
+        if self.switch_policy.get_active() != auto_policy:
+            self.switch_policy.handler_block(self.policy_signal)
+            self.switch_policy.set_active(auto_policy)
+            self.switch_policy.handler_unblock(self.policy_signal)
         if self.switch_watchdog.get_active() != active:
             self.switch_watchdog.handler_block(self.switch_signal)
             self.switch_watchdog.set_active(active)

@@ -276,13 +276,14 @@ link_selected_configurations() {
         if [[ "$folder" == "gtk-3.0" || "$folder" == "gtk-4.0" ]]; then
             execute mkdir -p "$target"
             if (( $+commands[rsync] )); then
-                execute rsync -a --exclude='matugen.css' --exclude='colors.css' --exclude='servers' --exclude='gtk.css' "$src/" "$target/"
+                execute rsync -a --exclude='matugen.css' --exclude='colors.css' --exclude='servers' --exclude='gtk.css' --exclude='README.md' "$src/" "$target/"
             else
                 for item in "$src"/*(N.); do
-                    [[ "${item:t}" == (matugen.css|colors.css|servers|gtk.css) ]] && continue
+                    [[ "${item:t}" == (matugen.css|colors.css|servers|gtk.css|README.md) ]] && continue
                     execute cp -f "$item" "$target/"
                 done
             fi
+            execute rm -f "$target/README.md"
             if [[ -f "$src/gtk.css" && ! -f "$target/gtk.css" ]]; then
                 execute cp -f "$src/gtk.css" "$target/gtk.css"
             fi
@@ -517,7 +518,7 @@ initial_theming() {
     if [[ -f "$DOTS_DIR/quickshell/scripts/wallpaper.py" ]] && (( $+commands[python3] && $+commands[matugen] )); then
         log_info "scanning wallpapers & applying unified matugen theme..."
         execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" scan >/dev/null 2>&1 || true
-        if execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" set "$target_wp" --dark --scheme scheme-smart >/dev/null 2>&1; then
+        if execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" set "$target_wp" --mode dark --scheme scheme-smart >/dev/null 2>&1; then
             applied_via_wp=true
             log_ok "unified wallpaper & matugen palette applied."
         fi

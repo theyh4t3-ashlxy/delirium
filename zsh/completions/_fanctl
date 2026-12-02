@@ -9,6 +9,7 @@ local -a commands=(
     'curve:view or switch fan curve profile'
     'unstick:shock embedded controller to clear 400mhz lock'
     'watchdog:enable or disable auto-unstick watchdog'
+    'policy:view or toggle ac/battery auto curve & dgpu policy'
     'json:dump live thermal and fan status as json'
     '--json:dump live thermal and fan status as json'
     'watch:live updating one-line terminal monitor'
@@ -42,9 +43,9 @@ case $state in
                 )
                 _describe -t curves 'curve profile' curves
                 ;;
-            watchdog)
+            watchdog|policy)
                 local -a modes=(on off)
-                _describe -t modes 'watchdog state' modes
+                _describe -t modes 'state' modes
                 ;;
             watch)
                 _message 'poll interval in seconds (e.g. 1.0)'

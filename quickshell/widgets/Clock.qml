@@ -999,6 +999,7 @@ BarPill {
                 Layout.fillWidth: true
                 spacing: 12
                 visible: calPopup.activeTab === "timer"
+                property bool showStopwatch: typeof TimerService !== "undefined" && Boolean(TimerService?.stopwatchRunning)
 
                 Rectangle {
                     Layout.fillWidth: true
@@ -1046,7 +1047,7 @@ BarPill {
                             Layout.alignment: Qt.AlignHCenter
                             text: {
                                 if (typeof TimerService === "undefined" || !TimerService) return "00:00";
-                                if (TimerService.stopwatchRunning || TimerService.stopwatchElapsed > 0) {
+                                if (timerSection.showStopwatch) {
                                     return TimerService.stopwatchDisplay;
                                 }
                                 return TimerService.timerDisplay;
@@ -1055,7 +1056,7 @@ BarPill {
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: 44
                             font.weight: Theme.monoWeightBold
-                            color: (typeof TimerService !== "undefined" && TimerService?.timerRunning && TimerService.timerRemaining <= 30) ? Theme.error : Theme.primary
+                            color: (!timerSection.showStopwatch && typeof TimerService !== "undefined" && TimerService?.timerRunning && TimerService.timerRemaining <= 30) ? Theme.error : Theme.primary
                         }
 
                         // Live timer progress bar
@@ -1064,7 +1065,7 @@ BarPill {
                             height: 6
                             radius: 3
                             color: Theme.surface_container_highest
-                            visible: typeof TimerService !== "undefined" && (TimerService?.timerRunning || TimerService?.timerPaused)
+                            visible: !timerSection.showStopwatch && typeof TimerService !== "undefined" && (TimerService?.timerRunning || TimerService?.timerPaused)
                             clip: true
 
                             Rectangle {
@@ -1111,7 +1112,10 @@ BarPill {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: TimerService?.addTimerSeconds(modelData.sec)
+                                        onClicked: {
+                                            timerSection.showStopwatch = false;
+                                            TimerService?.addTimerSeconds(modelData.sec);
+                                        }
                                     }
                                 }
                             }
@@ -1234,7 +1238,7 @@ BarPill {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (typeof TimerService === "undefined" || !TimerService) return;
-                                        if (TimerService.stopwatchRunning || TimerService.stopwatchElapsed > 0) {
+                                        if (timerSection.showStopwatch) {
                                             TimerService.toggleStopwatch();
                                         } else {
                                             TimerService.toggleTimer();
@@ -1266,8 +1270,11 @@ BarPill {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (typeof TimerService === "undefined" || !TimerService) return;
-                                        TimerService.resetTimer();
-                                        TimerService.resetStopwatch();
+                                        if (timerSection.showStopwatch) {
+                                            TimerService.resetStopwatch();
+                                        } else {
+                                            TimerService.resetTimer();
+                                        }
                                     }
                                 }
                             }
@@ -1283,7 +1290,7 @@ BarPill {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: (typeof TimerService !== "undefined" && (TimerService?.stopwatchRunning || TimerService?.stopwatchElapsed > 0)) ? "switch to timer" : "switch to stopwatch"
+                                text: timerSection.showStopwatch ? "switch to timer" : "switch to stopwatch"
                                 font.family: Theme.fontSans
                                 font.variableAxes: Theme.sansAxes
                                 font.weight: Theme.fontWeightRegular
@@ -1293,15 +1300,7 @@ BarPill {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (typeof TimerService === "undefined" || !TimerService) return;
-                                    if (TimerService.stopwatchRunning || TimerService.stopwatchElapsed > 0) {
-                                        TimerService.resetStopwatch();
-                                    } else {
-                                        TimerService.resetTimer();
-                                        TimerService.startStopwatch();
-                                    }
-                                }
+                                onClicked: timerSection.showStopwatch = !timerSection.showStopwatch
                             }
                         }
                     }

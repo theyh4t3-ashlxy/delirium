@@ -17,9 +17,72 @@ Item {
     property int maxVisibleItems: 7
     property int menuMinWidth: 0
     property color accentColor: Theme.primary
+    property var _registeredHostWin: null
+    property bool _countedInHost: false
+    property bool _hoveredInHost: false
 
     signal activated(int index, var value)
     signal selected(var value)
+
+    function _syncHostOverlay(isOpen) {
+        let host = headerButton.QsWindow?.window ?? null;
+        if (root._countedInHost && root._registeredHostWin && root._registeredHostWin !== host) {
+            if (typeof root._registeredHostWin.openOverlayCount === "number") {
+                root._registeredHostWin.openOverlayCount = Math.max(0, root._registeredHostWin.openOverlayCount - 1);
+            }
+            root._countedInHost = false;
+        }
+        if (isOpen && host) {
+            root._registeredHostWin = host;
+            if (!root._countedInHost && typeof host.openOverlayCount === "number") {
+                host.openOverlayCount = host.openOverlayCount + 1;
+                root._countedInHost = true;
+            }
+        } else if (!isOpen && root._countedInHost && root._registeredHostWin) {
+            if (typeof root._registeredHostWin.openOverlayCount === "number") {
+                root._registeredHostWin.openOverlayCount = Math.max(0, root._registeredHostWin.openOverlayCount - 1);
+            }
+            root._countedInHost = false;
+        }
+    }
+
+    function _syncHostHover(hovered) {
+        let host = root._registeredHostWin ?? headerButton.QsWindow?.window ?? null;
+        if (root._hoveredInHost === hovered) return;
+        root._hoveredInHost = hovered;
+        if (host && typeof host.overlayHovered === "boolean") {
+            host.overlayHovered = hovered;
+        }
+    }
+
+    function toggleMenu() {
+        if (!root.expanded) {
+            updateMenuAnchor();
+            root.expanded = true;
+        } else {
+            root.expanded = false;
+        }
+    }
+
+    onExpandedChanged: {
+        _syncHostOverlay(root.expanded);
+        if (!root.expanded) _syncHostHover(false);
+    }
+
+    Component.onDestruction: {
+        _syncHostHover(false);
+        _syncHostOverlay(false);
+    }
+
+    Connections {
+        target: root._registeredHostWin
+        ignoreUnknownSignals: true
+        function onOpenChanged() {
+            if (root._registeredHostWin && !root._registeredHostWin.open && root.expanded) {
+                root.expanded = false;
+            }
+        }
+    }
 
     implicitWidth: 200
     implicitHeight: headerButton.height
@@ -203,13 +266,13 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.expanded = !root.expanded
+            onClicked: root.toggleMenu()
         }
     }
 
     PopupWindow {
         id: menuWin
-        visible: root.expanded
+        visible: root.expanded && menuWin.anchor.window !== null
         grabFocus: true
         color: "transparent"
         implicitWidth: Math.max(headerButton.width, root.menuMinWidth)
@@ -232,6 +295,11 @@ Item {
             border.width: 1
             border.color: Theme.alpha(root.accentColor, 0.55)
             focus: root.expanded
+
+            HoverHandler {
+                id: menuHover
+                onHoveredChanged: root._syncHostHover(hovered)
+            }
 
             opacity: menuWin.visible ? 1.0 : 0.0
             scale: menuWin.visible ? 1.0 : 0.96

@@ -217,7 +217,7 @@ BarPill {
             if (mouse.button === Qt.LeftButton) {
                 root.togglePopup();
             } else if (mouse.button === Qt.RightButton || mouse.button === Qt.MiddleButton) {
-                NotificationService?.setDndForMinutes(root.isDnd ? 0 : 0);
+                if (NotificationService) NotificationService.dndRemainingSec = 0;
                 if (typeof Settings !== "undefined" && Settings) {
                     Settings.dnd = !Settings.dnd;
                 }

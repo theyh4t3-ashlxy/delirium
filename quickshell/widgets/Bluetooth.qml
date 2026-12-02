@@ -53,48 +53,21 @@ BarPill {
     // WirePlumber BlueZ audio profile map keyed by normalized MAC/name
     property var audioProfilesByAddr: ({})
 
+    Timer {
+        id: profileRefreshDelayTimer
+        interval: 900
+        repeat: false
+        onTriggered: root.refreshAudioProfiles()
+    }
+
     function refreshAudioProfiles() {
         if (!root.isPowered || !root.hasConnectedDevice) {
             root.audioProfilesByAddr = ({});
             return;
         }
-        let py = "import re, subprocess\n" +
+        let py = "import json, subprocess\n" +
             "def esc(s): return s.replace('\\\\','\\\\\\\\').replace('\\n','\\\\n').replace('=','\\\\e').replace(',','\\\\c').replace(';','\\\\s').replace('|','\\\\p')\n" +
             "try:\n" +
-            "  st = subprocess.check_output(['wpctl', 'status'], text=True, timeout=2)\n" +
-            "except Exception:\n" +
-            "  print('count=0'); raise SystemExit(0)\n" +
-            "in_audio = False\n" +
-            "in_devs = False\n" +
-            "dev_ids = []\n" +
-            "for line in st.splitlines():\n" +
-            "  s = line.strip()\n" +
-            "  if s == 'Audio': in_audio = True; in_devs = False; continue\n" +
-            "  if s in ('Video', 'Settings'): in_audio = False; in_devs = False; continue\n" +
-            "  if in_audio and 'Devices:' in s: in_devs = True; continue\n" +
-            "  if in_audio and in_devs:\n" +
-            "    if any(h in s for h in ('Sinks:', 'Sources:', 'Filters:', 'Streams:')):\n" +
-            "      in_devs = False; continue\n" +
-            "    m = re.match(r'^[^0-9]*(\\d+)\\.\\s+(.*)$', s)\n" +
-            "    if m and '[bluez5]' in m.group(2).lower():\n" +
-            "      dev_ids.append(m.group(1))\n" +
-            "cards = []\n" +
-            "for did in dev_ids:\n" +
-            "  try:\n" +
-            "    ins = subprocess.check_output(['wpctl', 'inspect', did], text=True, timeout=2)\n" +
-            "  except Exception: continue\n" +
-            "  mac = ''\n" +
-            "  for ln in ins.splitlines():\n" +
-            "    mm = re.search(r'([0-9a-fA-F]{2}(?:[:_-][0-9a-fA-F]{2}){5})', ln)\n" +
-            "    if mm: mac = mm.group(1).replace('-', ':').replace('_', ':').upper(); break\n" +
-            "  # query profiles from wpctl status -n or inspect settings\n" +
-            "  profs = []\n" +
-            "  cur_idx = ''\n" +
-            "  # wpctl inspect prints * index lines under Profiles section if available\n" +
-            "  cards.append((did, mac))\n" +
-            "# Also try pw-dump for exact profiles + active index\n" +
-            "try:\n" +
-            "  import json\n" +
             "  objs = json.loads(subprocess.check_output(['pw-dump'], text=True, timeout=3))\n" +
             "  out = []\n" +
             "  for o in objs:\n" +
@@ -572,12 +545,6 @@ BarPill {
                                             }
                                             profileRefreshDelayTimer.restart();
                                         }
-                                    }
-
-                                    Timer {
-                                        id: profileRefreshDelayTimer
-                                        interval: 900
-                                        onTriggered: root.refreshAudioProfiles()
                                     }
 
                                     ColumnLayout {

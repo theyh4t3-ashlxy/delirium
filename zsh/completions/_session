@@ -1,5 +1,8 @@
 #compdef session
 
+local curcontext="$curcontext" state line
+typeset -A opt_args
+
 local -a actions=(
     'status:show active desktop, lock state & caffeine timeout'
     'lock:lock current desktop session'
@@ -11,4 +14,15 @@ local -a actions=(
     'poweroff:shut down machine'
     'caffeine:toggle idle inhibit (quickshell / gnome idle-delay)'
 )
-_describe -t actions 'session action' actions
+
+_arguments -C \
+    '--json[emit json output]' \
+    '--no-color[disable ansi color output]' \
+    '(-h --help)'{-h,--help}'[show session help]' \
+    '1: :->action'
+
+case $state in
+    action)
+        _describe -t actions 'session action' actions
+        ;;
+esac

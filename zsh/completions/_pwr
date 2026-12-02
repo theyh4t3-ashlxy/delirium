@@ -6,8 +6,10 @@ typeset -A opt_args
 local -a commands=(
     'status:show battery, watt draw, profile, epp, cpu, and fan summary'
     'watch:live updating battery and thermal monitor'
+    'ac:check ac online vs battery state'
+    'dgpu:inspect or toggle discrete gpu runtime pm (status|auto|on)'
     'probe:print raw battery.py key-value telemetry'
-    'profile:switch acpi platform_profile'
+    'profile:switch tlp / acpi power profile'
     'epp:set intel hwp energy performance preference'
     'turbo:enable or disable cpu turbo boost'
     'thresholds:set charge start and stop percentages'
@@ -15,10 +17,12 @@ local -a commands=(
     'fan-level:set fanctl speed level'
     'fan-unstick:pulse ec fan controller'
     'fan-watchdog:toggle 400mhz lock watchdog'
+    'fan-policy:toggle ac/battery auto curve & dgpu sleep policy'
 )
 
 _arguments -C \
     '--json[emit json output]' \
+    '--no-color[disable ansi color output]' \
     '(-h --help)'{-h,--help}'[show pwr help]' \
     '1: :->command' \
     '*: :->args'
@@ -29,6 +33,10 @@ case $state in
         ;;
     args)
         case $line[1] in
+            dgpu)
+                local -a dmodes=(status auto on)
+                _describe -t dmodes 'dgpu runtime pm' dmodes
+                ;;
             profile)
                 local -a profs=(performance balanced power-saver)
                 _describe -t profs 'platform profile' profs
@@ -38,16 +46,16 @@ case $state in
                 _describe -t epps 'energy pref' epps
                 ;;
             turbo)
-                local -a bools=(true false)
-                _describe -t bools 'turbo enabled' bools
+                local -a bools=(on off)
+                _describe -t bools 'turbo state' bools
                 ;;
             fan-curve)
                 local -a curves=(quiet balanced aggressive)
                 _describe -t curves 'fan curve' curves
                 ;;
-            fan-watchdog)
+            fan-watchdog|fan-policy)
                 local -a wd=(on off)
-                _describe -t wd 'watchdog' wd
+                _describe -t wd 'state' wd
                 ;;
         esac
         ;;

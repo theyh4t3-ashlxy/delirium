@@ -11,7 +11,7 @@ BarPill {
 
     readonly property string dataDir: (Quickshell.env("XDG_DATA_HOME") || ((Quickshell.env("HOME") || "") + "/.local/share")) + "/quickshell"
     readonly property string pinsFilePath: dataDir + "/clip_pins.conf"
-    readonly property string scriptPath: Qt.resolvedUrl("../scripts/clipboard.py").toString().replace(/^file:\/\//, "")
+    readonly property string scriptPath: decodeURIComponent(Qt.resolvedUrl("../scripts/clipboard.py").toString().replace(/^file:\/\//, ""))
 
     property var clipEntries: []
     property var pinEntries: []
@@ -19,6 +19,10 @@ BarPill {
     property string activeFilter: "all" // "all" | "text" | "images" | "links" | "pinned"
     property int selectedIndex: 0
     property bool copiedFeedback: false
+    property bool showSnippetEditor: false
+    property string editingPinId: ""
+    property var _thumbQueue: []
+    property string _fetchingThumbId: ""
 
     active: popup.open
     hovered: clipMouse.containsMouse
@@ -36,7 +40,7 @@ BarPill {
             if (f === "images" && item.kind !== "image") return false;
             if (f === "links" && item.kind !== "link") return false;
             if (q !== "") {
-                let hay = (item.preview + " " + item.meta + " " + (item.text || "")).toLowerCase();
+                let hay = (item.preview + " " + item.meta + " " + (item.label || "") + " " + (item.text || "")).toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
@@ -53,6 +57,7 @@ BarPill {
                     meta: p.meta || "",
                     thumb: p.thumb || "",
                     text: p.text || "",
+                    label: p.label || "",
                     pinned: true
                 });
             }
@@ -69,6 +74,7 @@ BarPill {
                         meta: c.meta || "",
                         thumb: c.thumb || "",
                         text: "",
+                        label: "",
                         pinned: false
                     });
                 }
@@ -87,7 +93,90 @@ BarPill {
 
     function applyClipList(raw) {
         let recs = ConfFmt.parseRecords(raw || "", "clip");
-        root.clipEntries = Array.isArray(recs) ? recs : [];
+        let list = Array.isArray(recs) ? recs : [];
+        root.clipEntries = list;
+        let q = [];
+        for (let i = 0; i < list.length; i++) {
+            let item = list[i];
+            if (item && item.kind === "image" && (!item.thumb || item.thumb === "")) {
+                q.push(item.id);
+            }
+        }
+        root._thumbQueue = q;
+        root._drainThumbQueue();
+    }
+
+    function _drainThumbQueue() {
+        if (thumbProc.running || root._thumbQueue.length === 0) return;
+        let nextId = root._thumbQueue.shift();
+        root._fetchingThumbId = nextId;
+        thumbProc.command = ["python3", root.scriptPath, "thumb", nextId];
+        thumbProc.running = true;
+    }
+
+    function applyThumbResult(raw) {
+        let kv = ConfFmt.parseFlatConf(raw || "");
+        let cid = ConfFmt.unescapeField(kv.id || root._fetchingThumbId || "");
+        let tpath = ConfFmt.unescapeField(kv.thumb || "");
+        root._fetchingThumbId = "";
+        if (cid && tpath) {
+            let updated = [];
+            for (let i = 0; i < root.clipEntries.length; i++) {
+                let c = root.clipEntries[i];
+                if (c && c.id === cid) {
+                    let copy = Object.assign({}, c, { thumb: tpath });
+                    updated.push(copy);
+                } else {
+                    updated.push(c);
+                }
+            }
+            root.clipEntries = updated;
+        }
+        root._drainThumbQueue();
+    }
+
+    function formatTtlChip(sec) {
+        let s = Number(sec || 0);
+        if (s <= 0) return "ttl: off";
+        if (s < 3600) return "ttl: " + Math.round(s / 60) + "m";
+        return "ttl: " + Math.round(s / 3600) + "h";
+    }
+
+    function cycleAutoExpireTtl() {
+        if (!Settings) return;
+        let steps = [0, 900, 3600, 86400];
+        let cur = Settings.clipAutoExpireSeconds ?? 0;
+        let idx = steps.indexOf(cur);
+        let next = steps[(idx + 1) % steps.length];
+        Settings.clipAutoExpireSeconds = next;
+        if (Settings.save) Settings.save();
+        runClipAction(["ttl", String(next)], false);
+    }
+
+    function openSnippetModal(entry) {
+        if (entry && entry.pinned && entry.kind !== "image") {
+            root.editingPinId = entry.id || "";
+            snippetLabelInput.text = entry.label || "";
+            snippetBodyInput.text = entry.text || entry.preview || "";
+        } else {
+            root.editingPinId = "";
+            snippetLabelInput.text = "";
+            snippetBodyInput.text = "";
+        }
+        root.showSnippetEditor = true;
+        snippetLabelInput.forceActiveFocus();
+    }
+
+    function saveSnippetModal() {
+        let lbl = snippetLabelInput.text.trim();
+        let body = snippetBodyInput.text;
+        if (body.trim() === "") return;
+        if (root.editingPinId !== "") {
+            runClipAction(["edit-pin", root.editingPinId, body, "--label", lbl], false);
+        } else {
+            runClipAction(["add-pin", body, "--label", lbl], false);
+        }
+        root.showSnippetEditor = false;
     }
 
     function applyPins(raw) {
@@ -98,6 +187,7 @@ BarPill {
     function refreshHistory() {
         pinsFile.reload();
         listProc.running = false;
+        listProc.command = ["python3", root.scriptPath, "list", "80"];
         listProc.running = true;
     }
 
@@ -147,10 +237,22 @@ BarPill {
     }
 
     Process {
+        id: syncTtlProc
+        command: ["python3", root.scriptPath, "ttl", String(Settings?.clipAutoExpireSeconds ?? 0)]
+    }
+
+    Process {
         id: listProc
         command: ["python3", root.scriptPath, "list", "80"]
         stdout: StdioCollector {
             onStreamFinished: root.applyClipList(text)
+        }
+    }
+
+    Process {
+        id: thumbProc
+        stdout: StdioCollector {
+            onStreamFinished: root.applyThumbResult(text)
         }
     }
 
@@ -173,6 +275,7 @@ BarPill {
 
     Component.onCompleted: {
         ensureWatchProc.running = true;
+        if ((Settings?.clipAutoExpireSeconds ?? 0) > 0) syncTtlProc.running = true;
         pinsFile.reload();
     }
 
@@ -286,8 +389,13 @@ BarPill {
             spacing: 10
             Keys.onPressed: (event) => {
                 if (event.key === Qt.Key_Escape) {
-                    popup.pinned = false;
-                    popup.open = false;
+                    if (root.showSnippetEditor) {
+                        root.showSnippetEditor = false;
+                        clipInput.forceActiveFocus();
+                    } else {
+                        popup.pinned = false;
+                        popup.open = false;
+                    }
                     event.accepted = true;
                 }
             }
@@ -329,6 +437,68 @@ BarPill {
                 }
 
                 Item { Layout.fillWidth: true }
+
+                Rectangle {
+                    height: 22
+                    implicitWidth: ttlTxt.implicitWidth + 12
+                    radius: Theme.radiusPill
+                    readonly property bool ttlOn: (Settings?.clipAutoExpireSeconds ?? 0) > 0
+                    color: ttlMouse.containsMouse
+                        ? Theme.primary_overlay
+                        : (ttlOn ? Theme.alpha(Theme.primary, 0.14) : Theme.surface_container_high)
+                    border.color: ttlOn ? Theme.primary : Theme.outline_variant
+                    border.width: 1
+
+                    Text {
+                        id: ttlTxt
+                        anchors.centerIn: parent
+                        text: root.formatTtlChip(Settings?.clipAutoExpireSeconds ?? 0)
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: 9
+                        font.weight: Theme.monoWeightBold
+                        color: parent.ttlOn ? Theme.primary : Theme.on_surface_variant
+                    }
+
+                    MouseArea {
+                        id: ttlMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.cycleAutoExpireTtl()
+                    }
+                }
+
+                Rectangle {
+                    height: 22
+                    implicitWidth: newSnipTxt.implicitWidth + 12
+                    radius: Theme.radiusPill
+                    color: (newSnipMouse.containsMouse || root.showSnippetEditor) ? Theme.primary_overlay : Theme.surface_container_high
+                    border.color: root.showSnippetEditor ? Theme.primary : Theme.outline_variant
+                    border.width: 1
+
+                    Text {
+                        id: newSnipTxt
+                        anchors.centerIn: parent
+                        text: root.showSnippetEditor ? "back" : "+ snippet"
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: 9
+                        font.weight: Theme.monoWeightBold
+                        color: (newSnipMouse.containsMouse || root.showSnippetEditor) ? Theme.primary : Theme.on_surface
+                    }
+
+                    MouseArea {
+                        id: newSnipMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (root.showSnippetEditor) root.showSnippetEditor = false;
+                            else root.openSnippetModal(null);
+                        }
+                    }
+                }
 
                 IconButton {
                     icon: Theme.iconRefresh
@@ -498,12 +668,170 @@ BarPill {
                 }
             }
 
+            // snippet create/edit card
+            Rectangle {
+                visible: root.showSnippetEditor
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                radius: Theme.widgetRadius
+                color: Theme.surface_container_low
+                border.color: Theme.primary
+                border.width: 1
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 8
+
+                    Text {
+                        text: root.editingPinId !== "" ? "edit snippet" : "new saved snippet"
+                        font.family: Theme.fontFamily
+                        font.variableAxes: Theme.sansAxes
+                        font.pixelSize: Theme.fontSizeSm
+                        font.weight: Theme.fontWeightBold
+                        color: Theme.primary
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 32
+                        radius: Theme.radiusSm
+                        color: Theme.surface_container_highest
+                        border.color: snippetLabelInput.activeFocus ? Theme.primary : Theme.widgetBorder
+                        border.width: 1
+
+                        TextInput {
+                            id: snippetLabelInput
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            verticalAlignment: TextInput.AlignVCenter
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: Theme.fontSizeXs
+                            color: Theme.on_surface
+                            selectByMouse: true
+
+                            Text {
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                text: "label (optional, e.g. ssh, template, url)"
+                                font: parent.font
+                                color: Theme.on_surface_disabled
+                                visible: parent.text.length === 0
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        radius: Theme.radiusSm
+                        color: Theme.surface_container_highest
+                        border.color: snippetBodyInput.activeFocus ? Theme.primary : Theme.widgetBorder
+                        border.width: 1
+                        clip: true
+
+                        Flickable {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            contentWidth: width
+                            contentHeight: Math.max(height, snippetBodyInput.paintedHeight)
+                            clip: true
+
+                            TextEdit {
+                                id: snippetBodyInput
+                                width: parent.width
+                                height: Math.max(parent.height, paintedHeight)
+                                wrapMode: TextEdit.Wrap
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                color: Theme.on_surface
+                                selectByMouse: true
+
+                                Text {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    text: "snippet text or command..."
+                                    font: parent.font
+                                    color: Theme.on_surface_disabled
+                                    visible: parent.text.length === 0
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Item { Layout.fillWidth: true }
+
+                        Rectangle {
+                            height: 26
+                            implicitWidth: snipCancelTxt.implicitWidth + 16
+                            radius: Theme.radiusPill
+                            color: snipCancelMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_high
+                            border.color: Theme.outline_variant
+                            border.width: 1
+
+                            Text {
+                                id: snipCancelTxt
+                                anchors.centerIn: parent
+                                text: "cancel"
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: 10
+                                color: Theme.on_surface_variant
+                            }
+
+                            MouseArea {
+                                id: snipCancelMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.showSnippetEditor = false
+                            }
+                        }
+
+                        Rectangle {
+                            height: 26
+                            implicitWidth: snipSaveTxt.implicitWidth + 18
+                            radius: Theme.radiusPill
+                            color: snippetBodyInput.text.trim() !== ""
+                                ? (snipSaveMouse.containsMouse ? Theme.alpha(Theme.primary, 0.85) : Theme.primary)
+                                : Theme.surface_container_high
+
+                            Text {
+                                id: snipSaveTxt
+                                anchors.centerIn: parent
+                                text: root.editingPinId !== "" ? "update" : "save snippet"
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: 10
+                                font.weight: Theme.monoWeightBold
+                                color: snippetBodyInput.text.trim() !== "" ? Theme.on_primary : Theme.on_surface_disabled
+                            }
+
+                            MouseArea {
+                                id: snipSaveMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: snippetBodyInput.text.trim() !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: root.saveSnippetModal()
+                            }
+                        }
+                    }
+                }
+            }
+
             // clips list
             FlickList {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                visible: root.visibleEntries.length > 0
+                visible: !root.showSnippetEditor && root.visibleEntries.length > 0
 
                 Repeater {
                     model: root.visibleEntries
@@ -567,9 +895,9 @@ BarPill {
                                     Text {
                                         id: kindTxt
                                         anchors.centerIn: parent
-                                        text: clipDelegate.modelData.pinned
-                                            ? ("pin • " + clipDelegate.modelData.kind)
-                                            : clipDelegate.modelData.kind
+                                        text: clipDelegate.modelData.label !== ""
+                                            ? clipDelegate.modelData.label
+                                            : (clipDelegate.modelData.pinned ? ("pin • " + clipDelegate.modelData.kind) : clipDelegate.modelData.kind)
                                         font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
                                         font.pixelSize: 9
@@ -627,8 +955,38 @@ BarPill {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            Quickshell.execDetached(["xdg-open", clipDelegate.modelData.preview.trim()]);
+                                            Quickshell.execDetached([
+                                                "python3",
+                                                root.scriptPath,
+                                                clipDelegate.modelData.pinned ? "open-pin" : "open",
+                                                clipDelegate.modelData.id
+                                            ]);
                                         }
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: clipDelegate.modelData.pinned && clipDelegate.modelData.kind !== "image"
+                                    width: 22
+                                    height: 22
+                                    radius: Theme.radiusSm
+                                    color: editMouse.containsMouse ? Theme.primary_overlay : "transparent"
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: Theme.iconEdit
+                                        font.family: Theme.fontIcon
+                                        font.variableAxes: Theme.iconAxes
+                                        font.pixelSize: 12
+                                        color: editMouse.containsMouse ? Theme.primary : Theme.on_surface_variant
+                                    }
+
+                                    MouseArea {
+                                        id: editMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.openSnippetModal(clipDelegate.modelData)
                                     }
                                 }
 
@@ -727,7 +1085,7 @@ BarPill {
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: root.visibleEntries.length === 0
+                visible: !root.showSnippetEditor && root.visibleEntries.length === 0
 
                 Text {
                     text: Theme.iconClipboard + "\n" + (root.searchFilter.length > 0 ? "no matching clips" : "clipboard history is empty")

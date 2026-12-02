@@ -10,6 +10,8 @@ Item {
     signal saveClicked()
     signal bothClicked()
     signal pinClicked()
+    signal ocrClicked()
+    signal qrClicked()
     signal recordClicked()
     signal fullClicked()
     signal windowClicked()
@@ -369,6 +371,22 @@ Item {
                 icon: Theme.iconPin
                 label: "pin"
                 onClicked: root.pinClicked()
+            }
+
+            ActionBtn {
+                visible: !root.isRecordMode && root.activeMode !== "eyedropper"
+                icon: Theme.iconText
+                label: "ocr"
+                selected: root.activeMode === "ocr"
+                onClicked: root.ocrClicked()
+            }
+
+            ActionBtn {
+                visible: !root.isRecordMode && root.activeMode !== "eyedropper"
+                icon: Theme.iconQr
+                label: "qr"
+                selected: root.activeMode === "qr"
+                onClicked: root.qrClicked()
             }
 
             ActionBtn {

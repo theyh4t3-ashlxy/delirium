@@ -124,7 +124,7 @@ QtObject {
 
     function _executeLaunch(target, regionGeom) {
         let dir = root.outputDirectory;
-        let timestamp = Qt.formatDateTime(new Date(), "yyyy-MM-dd_hh-mm-ss");
+        let timestamp = Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss");
         let scrName = Hyprland?.focusedMonitor?.name || "screen";
         root.currentFilePath = dir + "/Recording_" + timestamp + "_" + scrName + ".mp4";
         root._discarding = false;
@@ -172,9 +172,11 @@ QtObject {
         // SIGINT allows gpu-screen-recorder to cleanly write the MP4 moov atom
         if (recProc.processId) {
             Quickshell.execDetached(["kill", "-INT", recProc.processId.toString()]);
+        } else if (root.currentFilePath) {
+            // Failsafe matching instance path in case processId binding is delayed
+            let escapedPath = root.currentFilePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            Quickshell.execDetached(["pkill", "-f", "-INT", "gpu-screen-recorder.*" + escapedPath]);
         }
-        // Failsafe matching instance path in case processId binding is delayed
-        Quickshell.execDetached(["pkill", "-f", "-INT", "gpu-screen-recorder.*" + root.currentFilePath]);
     }
 
     function discardRecording() {

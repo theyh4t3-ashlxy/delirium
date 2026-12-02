@@ -47,7 +47,11 @@ PanelWindow {
 
     property bool justCopied: false
     property int remainingMs: 5200
-    readonly property int totalDurationMs: ScreenshotService.hudMode === "capture" ? 5600 : 3200
+    readonly property int totalDurationMs: {
+        if (ScreenshotService.hudMode === "capture") return 5600;
+        if (ScreenshotService.hudMode === "scan") return 8500;
+        return 3200;
+    }
 
     Timer {
         id: copiedFlashTimer
@@ -83,6 +87,13 @@ PanelWindow {
             hudRoot.remainingMs = hudRoot.totalDurationMs;
         }
         function onPickedColorHexChanged() {
+            hudRoot.remainingMs = hudRoot.totalDurationMs;
+        }
+        function onHudScanTextChanged() {
+            hudRoot.justCopied = false;
+            hudRoot.remainingMs = hudRoot.totalDurationMs;
+        }
+        function onHudModeChanged() {
             hudRoot.remainingMs = hudRoot.totalDurationMs;
         }
     }
@@ -157,8 +168,9 @@ PanelWindow {
         readonly property var cap: ScreenshotService.lastCapture
         readonly property bool isCaptureMode: ScreenshotService.hudMode === "capture" && cap !== null
         readonly property bool isColorMode: ScreenshotService.hudMode === "color"
+        readonly property bool isScanMode: ScreenshotService.hudMode === "scan"
 
-        width: isCaptureMode ? 364 : 290
+        width: (isCaptureMode || isScanMode) ? 430 : 290
         height: contentCol.implicitHeight + 20
         radius: Theme.radiusLg
         color: Theme.popupBg
@@ -334,6 +346,24 @@ PanelWindow {
                     }
                 }
 
+                HudActionChip {
+                    icon: Theme.iconText
+                    label: "ocr"
+                    onClicked: {
+                        let p = hudCard.cap?.previewPath || hudCard.cap?.destPath;
+                        if (p) ScreenshotService.submitScan(p, "ocr", false);
+                    }
+                }
+
+                HudActionChip {
+                    icon: Theme.iconQr
+                    label: "qr"
+                    onClicked: {
+                        let p = hudCard.cap?.previewPath || hudCard.cap?.destPath;
+                        if (p) ScreenshotService.submitScan(p, "qr", false);
+                    }
+                }
+
                 Item { Layout.fillWidth: true }
 
                 HudActionChip {
@@ -397,9 +427,92 @@ PanelWindow {
                 }
             }
 
+            // ocr / qr scan result mode body
+            ColumnLayout {
+                visible: hudCard.isScanMode
+                Layout.fillWidth: true
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        text: ScreenshotService.hudScanKind === "qr" ? Theme.iconQr : Theme.iconText
+                        font.family: Theme.fontIcon
+                        font.variableAxes: Theme.iconAxes
+                        font.pixelSize: Theme.fontSizeMd
+                        color: Theme.primary
+                    }
+
+                    Text {
+                        text: ScreenshotService.hudScanKind === "qr" ? "qr decoded & copied" : "ocr text copied"
+                        font.family: Theme.fontFamily
+                        font.variableAxes: Theme.sansAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        font.weight: Theme.fontWeightBold
+                        color: Theme.on_surface
+                        Layout.fillWidth: true
+                    }
+
+                    HudActionChip {
+                        visible: ScreenshotService.hudScanUrl !== ""
+                        icon: Theme.iconExternalLink
+                        label: "open url"
+                        accent: true
+                        onClicked: {
+                            let url = ScreenshotService.hudScanUrl;
+                            if (url) Quickshell.execDetached(["xdg-open", url]);
+                            ScreenshotService.dismissHud();
+                        }
+                    }
+
+                    HudActionChip {
+                        icon: Theme.iconCopy
+                        label: hudRoot.justCopied ? "copied" : "copy"
+                        onClicked: {
+                            ScreenshotService.copyText(ScreenshotService.hudScanText);
+                            hudRoot.justCopied = true;
+                            copiedFlashTimer.restart();
+                        }
+                    }
+
+                    IconButton {
+                        icon: Theme.iconClose
+                        iconSize: 12
+                        implicitWidth: 22
+                        implicitHeight: 22
+                        onClicked: ScreenshotService.dismissHud()
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: Math.min(84, scanTxt.implicitHeight + 12)
+                    radius: Theme.radiusMd
+                    color: Theme.surface_container_highest
+                    border.color: Theme.outline_variant
+                    border.width: 1
+
+                    Text {
+                        id: scanTxt
+                        anchors.fill: parent
+                        anchors.margins: 6
+                        text: ScreenshotService.hudScanText
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: 10
+                        color: Theme.on_surface
+                        wrapMode: Text.WrapAnywhere
+                        maximumLineCount: 4
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+
             // message fallback mode body
             RowLayout {
-                visible: !hudCard.isCaptureMode && !hudCard.isColorMode
+                visible: !hudCard.isCaptureMode && !hudCard.isColorMode && !hudCard.isScanMode
                 Layout.fillWidth: true
                 spacing: 8
 

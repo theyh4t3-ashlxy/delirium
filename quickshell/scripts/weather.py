@@ -194,7 +194,7 @@ def main() -> None:
     force = "--force" in args or "-f" in args
     loc_args = [
         a for a in args
-        if a.lower() not in ("--force", "-f", "fetch", "status", "show", "--json", "--pretty", "--kv")
+        if a.lower() not in ("--force", "-f", "fetch", "status", "show", "--json", "--pretty", "--kv", "--no-color", "--color")
     ]
     loc = " ".join(loc_args).strip()
 

@@ -1,9 +1,24 @@
 #!/usr/bin/env zsh
-# gtk-themes-reload.zsh - refresh GTK3/4 themes, typography, icons, cursors, and xsettingsd
+# gtk-themes-reload.zsh - refresh GTK3/4 themes, typography, icons, cursors, and dconf/xsettingsd
+
+zmodload -F zsh/stat b:zstat 2>/dev/null || true
 
 if [[ ! -f /.flatpak-info ]] && [[ "${DBUS_SESSION_BUS_ADDRESS:-}" == *"/run/flatpak/bus"* || -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     _host_bus="${XDG_RUNTIME_DIR:-/run/user/$UID}/bus"
     [[ -S "$_host_bus" ]] && export DBUS_SESSION_BUS_ADDRESS="unix:path=$_host_bus"
+fi
+
+# Wait briefly if matugen compiled gtk3 before concurrent gtk4 template finished
+_gtk3_css="$HOME/.config/gtk-3.0/matugen.css"
+_gtk4_css="$HOME/.config/gtk-4.0/matugen.css"
+if (( $+builtins[zstat] )) && [[ -f "$_gtk3_css" && -f "$_gtk4_css" ]]; then
+    local -A _s3 _s4
+    zstat -H _s3 "$_gtk3_css" 2>/dev/null || true
+    for _ in {1..30}; do
+        zstat -H _s4 "$_gtk4_css" 2>/dev/null || true
+        (( ${_s4[mtime]:-0} + 2 >= ${_s3[mtime]:-0} )) && break
+        sleep 0.05
+    done
 fi
 
 # 1. Detect active light/dark mode
@@ -89,8 +104,8 @@ for app_cfg in $HOME/.var/app/*/config(N/); do
     cp -f "$HOME/.config/gtk-3.0/settings.ini" "$app_cfg/gtk-3.0/settings.ini" 2>/dev/null || true
 done
 
-# 4. Update xsettingsd configuration
-if [[ -f "$HOME/.config/xsettingsd/xsettingsd.conf" ]]; then
+# 4. Update xsettingsd configuration only if xsettingsd is installed
+if (( $+commands[xsettingsd] )) && [[ -f "$HOME/.config/xsettingsd/xsettingsd.conf" ]]; then
     sed -i \
         -e "s|^Net/ThemeName .*|Net/ThemeName \"$target_theme\"|" \
         -e "s|^Net/IconThemeName .*|Net/IconThemeName \"$icon_theme\"|" \
@@ -99,8 +114,12 @@ if [[ -f "$HOME/.config/xsettingsd/xsettingsd.conf" ]]; then
         "$HOME/.config/xsettingsd/xsettingsd.conf" 2>/dev/null || true
 fi
 
-# 5. Pulse portal and dconf so libadwaita and GTK4 apps reload live
+# 5. Sync dconf interface keys & pulse color-scheme/gtk-theme so libadwaita/GTK apps reload live
 if (( $+commands[dconf] )); then
+    dconf write /org/gnome/desktop/interface/icon-theme "'$icon_theme'" 2>/dev/null || true
+    dconf write /org/gnome/desktop/interface/cursor-theme "'$cursor_theme'" 2>/dev/null || true
+    dconf write /org/gnome/desktop/interface/font-name "'$font_name'" 2>/dev/null || true
+
     dconf write /org/gnome/desktop/interface/color-scheme "'$pulse_scheme'"
     sleep 0.08
     dconf write /org/gnome/desktop/interface/color-scheme "'$target_scheme'"
@@ -109,6 +128,10 @@ if (( $+commands[dconf] )); then
     sleep 0.05
     dconf write /org/gnome/desktop/interface/gtk-theme "'$target_theme'"
 elif (( $+commands[gsettings] )); then
+    gsettings set org.gnome.desktop.interface icon-theme "$icon_theme" 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface cursor-theme "$cursor_theme" 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface font-name "$font_name" 2>/dev/null || true
+
     gsettings set org.gnome.desktop.interface color-scheme "$pulse_scheme" 2>/dev/null || true
     sleep 0.08
     gsettings set org.gnome.desktop.interface color-scheme "$target_scheme" 2>/dev/null || true
@@ -118,6 +141,6 @@ elif (( $+commands[gsettings] )); then
     gsettings set org.gnome.desktop.interface gtk-theme "$target_theme" 2>/dev/null || true
 fi
 
-if pgrep -x "xsettingsd" > /dev/null 2>&1; then
+if (( $+commands[xsettingsd] )) && pgrep -x "xsettingsd" > /dev/null 2>&1; then
     pkill -HUP xsettingsd 2>/dev/null || true
 fi

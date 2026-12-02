@@ -135,6 +135,8 @@ color() {
 alias weather="wx"
 alias batstat="pwr"
 alias netstat-ui="net"
+if (( ! $+commands[ocr] )); then alias ocr="shot ocr"; fi
+if (( ! $+commands[qr] )); then alias qr="shot qr"; fi
 
 # directory stack & jumps
 alias d="dirs -v"

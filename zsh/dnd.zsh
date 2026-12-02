@@ -21,11 +21,19 @@ dnd() {
 
     _dnd_write_conf() {
         local val="$1"
-        if grep -q '^dnd=' "$conf_file"; then
-            sed -i "s|^dnd=.*|dnd=${val}|" "$conf_file"
+        local tmp_conf
+        tmp_conf=$(mktemp "${conf_file}.XXXXXX") || return 1
+        if [[ -s "$conf_file" ]]; then
+            awk -v v="$val" '
+                BEGIN { done = 0 }
+                /^dnd=/ { print "dnd=" v; done = 1; next }
+                { print }
+                END { if (!done) print "dnd=" v }
+            ' "$conf_file" > "$tmp_conf"
         else
-            print -r -- "dnd=${val}" >> "$conf_file"
+            print -r -- "dnd=${val}" > "$tmp_conf"
         fi
+        mv -f -- "$tmp_conf" "$conf_file"
     }
 
     case "$arg" in
@@ -46,12 +54,16 @@ dnd() {
                 print -P "%F{green}󰂚 dnd is inactive%f (%F{dim}toasts unmuted%f)"
             fi
             ;;
-        toggle|*)
+        toggle)
             if [[ "$current_dnd" == "true" ]]; then
                 dnd off
             else
                 dnd on
             fi
+            ;;
+        *)
+            print -P "%F{3}󰀦 usage: dnd [toggle|on|off|status]%f" >&2
+            return 1
             ;;
     esac
 }

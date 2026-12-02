@@ -146,6 +146,8 @@ ShellRoot {
         function window(): void { ScreenshotService.open("window"); }
         function annotate(): void { ScreenshotService.openAnnotate(); }
         function picker(): void { ScreenshotService.openEyedropper(); }
+        function ocr(): void { ScreenshotService.openOcr(); }
+        function qr(): void { ScreenshotService.openQr(); }
         function delay(sec: int): void { ScreenshotService.openDelayed("region", sec > 0 ? sec : (Settings?.screenshotDelay || 3)); }
         function editFile(path: string): void { ScreenshotService.editFile(path); }
         function editLast(): void { ScreenshotService.editLast(); }
@@ -209,10 +211,11 @@ ShellRoot {
             if (sink && sink.audio) sink.audio.muted = !sink.audio.muted;
         }
         function up(delta: real): void {
+            let maxRatio = Math.max(1.0, (Settings?.volumeMax ?? 150) / 100.0);
             let step = (delta > 0 ? delta : (Settings?.volumeStep ?? 5)) / 100.0;
             let sink = Pipewire.defaultAudioSink;
             if (sink && sink.audio) {
-                sink.audio.volume = Math.min(1.5, sink.audio.volume + step);
+                sink.audio.volume = Math.min(maxRatio, sink.audio.volume + step);
                 sink.audio.muted = false;
             }
         }
@@ -230,6 +233,26 @@ ShellRoot {
         function toggle(): void { Settings.requestVolumeToggle(); }
         function open(): void { Settings.requestVolumeOpen(); }
         function close(): void { Settings.requestVolumeClose(); }
+        function mute(): void {
+            let sink = Pipewire.defaultAudioSink;
+            if (sink && sink.audio) sink.audio.muted = !sink.audio.muted;
+        }
+        function up(delta: real): void {
+            let maxRatio = Math.max(1.0, (Settings?.volumeMax ?? 150) / 100.0);
+            let step = (delta > 0 ? delta : (Settings?.volumeStep ?? 5)) / 100.0;
+            let sink = Pipewire.defaultAudioSink;
+            if (sink && sink.audio) {
+                sink.audio.volume = Math.min(maxRatio, sink.audio.volume + step);
+                sink.audio.muted = false;
+            }
+        }
+        function down(delta: real): void {
+            let step = (delta > 0 ? delta : (Settings?.volumeStep ?? 5)) / 100.0;
+            let sink = Pipewire.defaultAudioSink;
+            if (sink && sink.audio) {
+                sink.audio.volume = Math.max(0.0, sink.audio.volume - step);
+            }
+        }
     }
 
     // network & wifi IPC: wifi, ethernet, vpn, hotspot, and disconnecting from reality

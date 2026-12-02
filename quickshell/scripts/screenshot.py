@@ -681,69 +681,236 @@ def trigger_native_capture(mode: str = "region") -> None:
         pass
 
 
+def _notify_text(title: str, body: str) -> None:
+    try:
+        subprocess.run(["notify-send", "-a", "quickshell", title, body], check=False, timeout=3)
+    except Exception:
+        pass
+
+
+def run_ocr(file_path: str, lang: str = "eng", send_notify: bool = False, as_json: bool = False) -> bool:
+    if not file_path or not os.path.exists(file_path):
+        err = f"file not found: {file_path}"
+        if as_json:
+            print(json.dumps({"ok": False, "kind": "ocr", "error": err}))
+        else:
+            emit_kv({"ok": False, "kind": "ocr", "error": err})
+        return False
+
+    if not shutil.which("tesseract"):
+        err = "tesseract not installed (run sudo nixos-rebuild switch)"
+        if send_notify:
+            _notify_text("ocr unavailable", err)
+        if as_json:
+            print(json.dumps({"ok": False, "kind": "ocr", "error": err}))
+        else:
+            emit_kv({"ok": False, "kind": "ocr", "error": err})
+        return False
+
+    prep_path = file_path
+    with tempfile.TemporaryDirectory(prefix="qs_ocr_") as tmpdir:
+        if shutil.which("magick"):
+            scaled = os.path.join(tmpdir, "ocr_prep.png")
+            res_prep = subprocess.run(
+                ["magick", f"{file_path}[0]", "-colorspace", "Gray", "-resize", "200%", "-sharpen", "0x1.0", scaled],
+                capture_output=True,
+                check=False,
+                timeout=8,
+            )
+            if res_prep.returncode == 0 and os.path.exists(scaled):
+                prep_path = scaled
+
+        proc = subprocess.run(
+            ["tesseract", prep_path, "stdout", "-l", lang, "--psm", "6"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        text = (proc.stdout or "").strip()
+
+    if not text:
+        err = "no text recognized"
+        if send_notify:
+            _notify_text("ocr", err)
+        if as_json:
+            print(json.dumps({"ok": False, "kind": "ocr", "error": err}))
+        else:
+            emit_kv({"ok": False, "kind": "ocr", "error": err})
+        return False
+
+    copied = copy_text_to_clipboard(text)
+    one_line = " ".join(text.splitlines()).strip()
+    preview = (one_line[:137] + "...") if len(one_line) > 140 else one_line
+    lines = len(text.splitlines())
+    if send_notify:
+        _notify_text("ocr copied to clipboard", preview)
+    if as_json:
+        print(json.dumps({"ok": True, "kind": "ocr", "text": text, "preview": preview, "lines": lines, "chars": len(text), "copied": copied}, indent=2))
+    else:
+        emit_kv({"ok": True, "kind": "ocr", "text": text, "preview": preview, "lines": lines, "chars": len(text), "copied": copied})
+    return True
+
+
+def run_qr(file_path: str, send_notify: bool = False, as_json: bool = False) -> bool:
+    if not file_path or not os.path.exists(file_path):
+        err = f"file not found: {file_path}"
+        if as_json:
+            print(json.dumps({"ok": False, "kind": "qr", "error": err}))
+        else:
+            emit_kv({"ok": False, "kind": "qr", "error": err})
+        return False
+
+    if not shutil.which("zbarimg"):
+        err = "zbarimg not installed (run sudo nixos-rebuild switch)"
+        if send_notify:
+            _notify_text("qr scanner unavailable", err)
+        if as_json:
+            print(json.dumps({"ok": False, "kind": "qr", "error": err}))
+        else:
+            emit_kv({"ok": False, "kind": "qr", "error": err})
+        return False
+
+    proc = subprocess.run(
+        ["zbarimg", "--raw", "--quiet", file_path],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=8,
+    )
+    payload = (proc.stdout or "").strip()
+    if proc.returncode != 0 or not payload:
+        err = "no qr code or barcode found"
+        if send_notify:
+            _notify_text("qr scan", err)
+        if as_json:
+            print(json.dumps({"ok": False, "kind": "qr", "error": err}))
+        else:
+            emit_kv({"ok": False, "kind": "qr", "error": err})
+        return False
+
+    copied = copy_text_to_clipboard(payload)
+    first_line = payload.splitlines()[0].strip()
+    is_url = bool(re.match(r"^https?://\S+$", first_line, re.IGNORECASE))
+    url = first_line if is_url else ""
+    if send_notify:
+        _notify_text("qr decoded & copied", first_line[:120])
+    if as_json:
+        print(json.dumps({"ok": True, "kind": "qr", "text": payload, "is_url": is_url, "url": url, "copied": copied}, indent=2))
+    else:
+        emit_kv({"ok": True, "kind": "qr", "text": payload, "is_url": is_url, "url": url, "copied": copied})
+    return True
+
+
+def cli_scan_interactive(kind: str, target: str = "", send_notify: bool = True, as_json: bool = False) -> int:
+    if target and os.path.exists(target):
+        ok = run_ocr(target, send_notify=send_notify, as_json=as_json) if kind == "ocr" else run_qr(target, send_notify=send_notify, as_json=as_json)
+        return 0 if ok else 1
+
+    # Interactive fallback: overlay if full/none specified cleanly, or slurp + grim directly
+    mode = (target or "region").lower()
+    if not shutil.which("grim"):
+        print("grim not found on path", file=sys.stderr)
+        return 1
+
+    with tempfile.TemporaryDirectory(prefix="qs_scan_") as tmpdir:
+        cap_png = os.path.join(tmpdir, "scan.png")
+        if mode in ("full", "fullscreen"):
+            subprocess.run(["grim", cap_png], check=False, timeout=5)
+        else:
+            if not shutil.which("slurp"):
+                print("slurp required for region scan", file=sys.stderr)
+                return 1
+            sl = subprocess.run(["slurp"], capture_output=True, text=True, check=False)
+            geom = sl.stdout.strip()
+            if sl.returncode != 0 or not geom:
+                return 1
+            subprocess.run(["grim", "-g", geom, cap_png], check=False, timeout=5)
+
+        if not os.path.exists(cap_png):
+            return 1
+        ok = run_ocr(cap_png, send_notify=send_notify, as_json=as_json) if kind == "ocr" else run_qr(cap_png, send_notify=send_notify, as_json=as_json)
+        return 0 if ok else 1
+
+
 def _print_help() -> None:
     from _cli_ui import get_style
     st = get_style()
-    print(f"""{st.cyan}{st.bold}󰄀 shot{st.reset} {st.dim}· screenshot & annotation studio cli (hyprland + gnome){st.reset}
+    print(f"""{st.cyan}{st.bold}󰄀 shot{st.reset} {st.dim}· screenshot, ocr & qr studio cli (hyprland + gnome){st.reset}
 
 {st.bold}usage:{st.reset}
-  shot [region|window|full|annotate|eyedropper]
-  shot pick-color                 sample pixel hex and copy
-  shot export <file>              composite latest capture
-  shot edit <file>                open in image editor""")
+  shot [region|window|full|annotate|eyedropper|ocr|qr]
+  shot ocr [file|region|full] [--json|--kv]   extract text via tesseract -> clipboard
+  shot qr  [file|region|full] [--json|--kv]   decode qr / barcode via zbarimg
+  shot pick-color                              sample pixel hex and copy
+  shot export <file>                           composite latest capture
+  shot edit <file>                             open in image editor""")
 
 
 def main():
-    if any(a in ("-h", "--help", "help") for a in sys.argv[1:]):
+    args = sys.argv[1:]
+    if any(a in ("-h", "--help", "help") for a in args):
         _print_help()
         return
 
-    if len(sys.argv) < 2:
+    as_json = "--json" in args
+    as_kv = "--kv" in args
+    clean = [a for a in args if a not in ("--json", "--kv", "--pretty", "--no-color")]
+
+    if not clean:
         trigger_native_capture("region")
         return
 
-    cmd = sys.argv[1].lower()
+    cmd = clean[0].lower()
     if cmd in ("region", "window", "full", "fullscreen", "annotate", "eyedropper"):
         trigger_native_capture(cmd)
-    elif cmd == "export" and len(sys.argv) >= 3:
-        run_export(sys.argv[2])
+    elif cmd in ("ocr", "qr"):
+        target = clean[1] if len(clean) > 1 else ""
+        if target and os.path.exists(target):
+            rc = cli_scan_interactive(cmd, target, send_notify=(not as_kv and not as_json), as_json=as_json)
+            if rc != 0 and not as_kv and not as_json:
+                sys.exit(rc)
+        elif not as_kv and shutil.which("qs") and "hyprland" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower() and target in ("", "overlay"):
+            res = subprocess.run(["qs", "ipc", "call", "screenshot", cmd], capture_output=True, check=False)
+            if res.returncode != 0:
+                sys.exit(cli_scan_interactive(cmd, target, send_notify=True, as_json=as_json))
+        else:
+            rc = cli_scan_interactive(cmd, target or "region", send_notify=(not as_kv and not as_json), as_json=as_json)
+            if rc != 0 and not as_kv and not as_json:
+                sys.exit(rc)
+    elif cmd == "export" and len(clean) >= 2:
+        run_export(clean[1])
     elif cmd == "capture":
-        mode = sys.argv[2].lower() if len(sys.argv) > 2 else "region"
+        mode = clean[1].lower() if len(clean) > 1 else "region"
         trigger_native_capture(mode)
     elif cmd == "post":
-        action = sys.argv[2].lower() if len(sys.argv) > 2 else "both"
-        file_path = sys.argv[3] if len(sys.argv) > 3 else ""
-        send_note = sys.argv[4] == "1" if len(sys.argv) > 4 else True
+        action = clean[1].lower() if len(clean) > 1 else "both"
+        file_path = clean[2] if len(clean) > 2 else ""
+        send_note = clean[3] == "1" if len(clean) > 3 else True
         handle_post_legacy(action, file_path, send_note)
     elif cmd == "copy":
-        file_path = sys.argv[2] if len(sys.argv) > 2 else ""
+        file_path = clean[1] if len(clean) > 1 else ""
         ok = copy_image_to_clipboard(file_path)
         emit_kv({"ok": ok})
-    elif cmd == "copy-color" and len(sys.argv) >= 3:
-        hex_col = sys.argv[2]
+    elif cmd == "copy-color" and len(clean) >= 2:
+        hex_col = clean[1]
         ok = copy_text_to_clipboard(hex_col)
-        try:
-            subprocess.run(
-                ["notify-send", "-a", "quickshell", "color copied", f"{hex_col} copied to clipboard"],
-                check=False,
-                timeout=2,
-            )
-        except Exception:
-            pass
+        _notify_text("color copied", f"{hex_col} copied to clipboard")
         emit_kv({"ok": ok, "hex": hex_col})
     elif cmd == "clipboard-load":
         clipboard_load()
     elif cmd == "pick-color":
         pick_color_fallback()
     elif cmd == "edit":
-        file_path = sys.argv[2] if len(sys.argv) > 2 else ""
+        file_path = clean[1] if len(clean) > 1 else ""
         open_editor(file_path)
     elif cmd == "notify":
-        file_path = sys.argv[2] if len(sys.argv) > 2 else ""
-        action = sys.argv[3].lower() if len(sys.argv) > 3 else "save"
+        file_path = clean[1] if len(clean) > 1 else ""
+        action = clean[2].lower() if len(clean) > 2 else "save"
         notify_capture(file_path, file_path, action)
     else:
-        trigger_native_capture("region")
+        print(f"error: unknown shot command '{' '.join(clean)}'. run 'shot --help'", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

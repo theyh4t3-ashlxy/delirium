@@ -128,8 +128,8 @@ PanelWindow {
             osdRoot.source.audio.volume = clamped;
         } else if (osdRoot.isBrightness && typeof BrightnessService !== "undefined") {
             let pct = Math.max(1, Math.round(clamped * 100));
-            if (BrightnessService.setBrightness) {
-                BrightnessService.setBrightness(pct);
+            if (BrightnessService.setBrightnessPercent) {
+                BrightnessService.setBrightnessPercent(pct);
             }
         }
     }
@@ -144,8 +144,8 @@ PanelWindow {
         } else if (osdRoot.isBrightness && typeof BrightnessService !== "undefined") {
             let step = direction > 0 ? osdRoot.stepPct : -osdRoot.stepPct;
             let nextPct = Math.min(100, Math.max(1, osdRoot.osdValue + step));
-            if (BrightnessService.setBrightness) {
-                BrightnessService.setBrightness(nextPct);
+            if (BrightnessService.setBrightnessPercent) {
+                BrightnessService.setBrightnessPercent(nextPct);
             }
         }
     }

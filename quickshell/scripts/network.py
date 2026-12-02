@@ -671,7 +671,7 @@ def main() -> None:
         return
 
     as_json = "--json" in args
-    clean_args = [a for a in args if a not in ("--json", "--pretty", "--kv")]
+    clean_args = [a for a in args if a not in ("--json", "--pretty", "--kv", "--no-color")]
     pretty = is_pretty_cli(sys.argv, ("net", "netctl"), raw_cmds=("status", "qr", "hotspot", "vpn", "forget"))
 
     if not clean_args or clean_args[0].lower() == "status":
@@ -699,7 +699,8 @@ def main() -> None:
     elif cmd == "forget" and len(clean_args) >= 2:
         cmd_forget(clean_args[1])
     else:
-        _pretty_status(as_json=as_json) if pretty else cmd_status()
+        print(f"error: unknown net command '{' '.join(clean_args)}'. run 'net --help'", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

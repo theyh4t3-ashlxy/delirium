@@ -30,7 +30,21 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
-from _cli_ui import in_kitty as _ui_in_kitty, render_kitty_image as _ui_render_kitty_image
+from _cli_ui import (
+    ANSI_RE,
+    Style,
+    char_width,
+    clip_ansi as _ui_clip_ansi,
+    in_kitty as _ui_in_kitty,
+    pad_ansi as _ui_pad_ansi,
+    render_box as _ui_render_box,
+    render_kitty_image as _ui_render_kitty_image,
+    sanitize_host_dbus,
+    should_color as _ui_should_color,
+    strip_ansi,
+    term_size,
+    vis_len,
+)
 
 
 HOME = Path.home()
@@ -48,178 +62,19 @@ BRAIN_CANDIDATES = [
 
 SHELL_PROC_NAMES = ("quickshell", ".quickshell-wra", "qs")
 
-ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-
-
-class Style:
-    """Inherits active terminal ANSI 0..15 palette live unless disabled."""
-
-    def __init__(self, enabled: bool = True):
-        self.enabled = enabled
-
-    def _c(self, code: str) -> str:
-        return code if self.enabled else ""
-
-    @property
-    def reset(self) -> str:
-        return self._c("\033[0m")
-
-    @property
-    def bold(self) -> str:
-        return self._c("\033[1m")
-
-    @property
-    def dim(self) -> str:
-        return self._c("\033[2m")
-
-    @property
-    def italic(self) -> str:
-        return self._c("\033[3m")
-
-    @property
-    def reverse(self) -> str:
-        return self._c("\033[7m")
-
-    @property
-    def black(self) -> str:
-        return self._c("\033[30m")
-
-    @property
-    def red(self) -> str:
-        return self._c("\033[31m")
-
-    @property
-    def green(self) -> str:
-        return self._c("\033[32m")
-
-    @property
-    def yellow(self) -> str:
-        return self._c("\033[33m")
-
-    @property
-    def blue(self) -> str:
-        return self._c("\033[34m")
-
-    @property
-    def magenta(self) -> str:
-        return self._c("\033[35m")
-
-    @property
-    def cyan(self) -> str:
-        return self._c("\033[36m")
-
-    @property
-    def white(self) -> str:
-        return self._c("\033[37m")
-
-    @property
-    def bg_sel(self) -> str:
-        # reverse video stays legible across both dark and light matugen palettes
-        return self._c("\033[7m")
-
-    def fg_hex(self, hx: str) -> str:
-        if not self.enabled or len(hx) != 7 or not hx.startswith("#"):
-            return ""
-        try:
-            r, g, b = int(hx[1:3], 16), int(hx[3:5], 16), int(hx[5:7], 16)
-            return f"\033[38;2;{r};{g};{b}m"
-        except ValueError:
-            return ""
-
-    def bg_hex(self, hx: str) -> str:
-        if not self.enabled or len(hx) != 7 or not hx.startswith("#"):
-            return ""
-        try:
-            r, g, b = int(hx[1:3], 16), int(hx[3:5], 16), int(hx[5:7], 16)
-            return f"\033[48;2;{r};{g};{b}m"
-        except ValueError:
-            return ""
-
-    def bg_ansi(self, idx: int) -> str:
-        return self._c(f"\033[48;5;{idx}m")
-
-
 S = Style(enabled=True)
 
 
 def configure_color(force_color: Optional[bool] = None):
-    if force_color is not None:
-        S.enabled = force_color
-        return
-    if os.environ.get("NO_COLOR") is not None:
-        S.enabled = False
-        return
-    S.enabled = sys.stdout.isatty()
-
-
-# ansi-aware width & layout helpers so box borders never drift
-def strip_ansi(text: str) -> str:
-    return ANSI_RE.sub("", text)
-
-
-def char_width(ch: str) -> int:
-    if not ch:
-        return 0
-    o = ord(ch)
-    if o < 32 or (0x7F <= o < 0xA0):
-        return 0
-    cat = unicodedata.category(ch)
-    if cat in ("Mn", "Me", "Cf"):
-        return 0
-    eaw = unicodedata.east_asian_width(ch)
-    if eaw in ("W", "F"):
-        return 2
-    return 1
-
-
-def vis_len(text: str) -> int:
-    return sum(char_width(ch) for ch in strip_ansi(text))
+    S.enabled = _ui_should_color(force_color)
 
 
 def clip_ansi(text: str, max_width: int, ellipsis: str = "…") -> str:
-    if max_width <= 0:
-        return ""
-    if vis_len(text) <= max_width:
-        return text
-
-    ell_w = vis_len(ellipsis) if ellipsis else 0
-    target = max(0, max_width - ell_w)
-    out: List[str] = []
-    width = 0
-    has_ansi = False
-    i = 0
-    n = len(text)
-    while i < n:
-        m = ANSI_RE.match(text, i)
-        if m:
-            out.append(m.group(0))
-            has_ansi = True
-            i = m.end()
-            continue
-        ch = text[i]
-        cw = char_width(ch)
-        if width + cw > target:
-            break
-        out.append(ch)
-        width += cw
-        i += 1
-
-    if ellipsis and max_width >= ell_w:
-        out.append(ellipsis)
-    if has_ansi and S.enabled:
-        out.append(S.reset)
-    return "".join(out)
+    return _ui_clip_ansi(text, max_width, ellipsis=ellipsis, style=S)
 
 
 def pad_ansi(text: str, width: int, align: str = "left") -> str:
-    clipped = clip_ansi(text, width)
-    gap = max(0, width - vis_len(clipped))
-    if align == "right":
-        return (" " * gap) + clipped
-    if align == "center":
-        left = gap // 2
-        return (" " * left) + clipped + (" " * (gap - left))
-    return clipped + (" " * gap)
+    return _ui_pad_ansi(text, width, align=align, style=S)
 
 
 def render_box(
@@ -230,48 +85,15 @@ def render_box(
     border_color: Optional[str] = None,
     scroll_info: Optional[Tuple[int, int, int]] = None,
 ) -> List[str]:
-    width = max(12, width)
-    inner = width - 2
-    bc = border_color if border_color is not None else S.dim
-    rst = S.reset
-
-    if title:
-        t = clip_ansi(f" {title} ", max(1, inner - 2))
-        rem = max(0, inner - 1 - vis_len(t))
-        top = f"{bc}╭─{rst}{t}{bc}{'─' * rem}╮{rst}"
-    else:
-        top = f"{bc}╭{'─' * inner}╮{rst}"
-
-    if footer:
-        f = clip_ansi(f" {footer} ", max(1, inner - 2))
-        rem = max(0, inner - 1 - vis_len(f))
-        bot = f"{bc}╰{'─' * rem}{rst}{f}{bc}─╯{rst}"
-    else:
-        bot = f"{bc}╰{'─' * inner}╯{rst}"
-
-    thumb_start = thumb_end = -1
-    if scroll_info and len(lines) > 0:
-        offset, visible, total = scroll_info
-        if total > visible and visible > 0:
-            h = len(lines)
-            thumb_h = max(1, round((visible / total) * h))
-            max_off = max(1, total - visible)
-            thumb_start = round((offset / max_off) * (h - thumb_h))
-            thumb_end = thumb_start + thumb_h
-
-    body: List[str] = []
-    for idx, ln in enumerate(lines):
-        if thumb_start <= idx < thumb_end:
-            right_edge = f"{S.cyan}┃{rst}"
-        else:
-            right_edge = f"{bc}│{rst}"
-        body.append(f"{bc}│{rst}{pad_ansi(ln, inner)}{right_edge}")
-    return [top, *body, bot]
-
-
-def term_size() -> Tuple[int, int]:
-    sz = shutil.get_terminal_size((100, 30))
-    return max(40, sz.columns), max(14, sz.lines)
+    return _ui_render_box(
+        lines,
+        width=width,
+        title=title,
+        footer=footer,
+        style=S,
+        border_color=border_color if border_color is not None else S.dim,
+        scroll_info=scroll_info,
+    )
 
 
 # config, prefs, and runtime discovery
@@ -1456,8 +1278,12 @@ ACTIONS: List[ActionSpec] = [
 
     ActionSpec("capture", "capture", "󰹑", "screen capture studio", "open unified screenshot & recording panel",
                ("screencapture",), ("capture", "toggle"), ("capture", "toggle"), "cli capture"),
-    ActionSpec("screenshot", "capture", "󰄀", "screenshot studio", "open screenshot tool (region/window/full/annotate)",
-               ("ss",), ("screenshot-toggle", "toggle"), ("screenshot", "open"), "cli ss [region|window|full|delay|pin]"),
+    ActionSpec("screenshot", "capture", "󰄀", "screenshot studio", "open screenshot tool (region/window/full/annotate/ocr/qr)",
+               ("ss", "shot"), ("screenshot-toggle", "toggle"), ("screenshot", "open"), "cli ss [region|window|full|ocr|qr|delay|pin]"),
+    ActionSpec("ocr", "capture", "󰊄", "screen ocr", "extract text from region/file to clipboard via tesseract",
+               (), ("screenshot-ocr", "ocr"), ("screenshot", "ocr"), "cli ocr [file|region|full]"),
+    ActionSpec("qr", "capture", "󰐲", "screen qr scanner", "decode qr/barcodes from region/file to clipboard",
+               (), ("screenshot-qr", "qr"), ("screenshot", "qr"), "cli qr [file|region|full]"),
     ActionSpec("record", "capture", "󰻃", "screen recording", "toggle or control screen recorder",
                ("rec",), cli_hint="cli record [screen|region|window|stop]", kind="special"),
     ActionSpec("stats", "system", "󰄪", "system monitor (btop)", "open stats dashboard or btop",
@@ -1522,8 +1348,17 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
         )
         return ok2, f"gnome overview -> {'closed' if cur_open else 'open'}" if ok2 else (err or "failed to toggle overview")
 
+    if act in ("ocr", "qr"):
+        shot_script = _find_helper_script("screenshot.py")
+        if not shot_script:
+            return False, "screenshot.py not found"
+        r = subprocess.run([sys.executable, str(shot_script), act, *args])
+        return r.returncode == 0, f"{act} complete" if r.returncode == 0 else f"{act} exited {r.returncode}"
+
     if act in ("screenshot", "ss", "capture", "screencapture"):
         sub = args[0].lower() if args else "interactive"
+        if sub in ("-h", "--help", "help", "ocr", "qr", "pick-color", "export", "edit", "copy", "clipboard-load"):
+            return _run_helper_passthrough("screenshot.py", args)
         if sub == "full":
             shot_dir = HOME / "Pictures" / "Screenshots"
             shot_dir.mkdir(parents=True, exist_ok=True)
@@ -1600,6 +1435,25 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
     return None
 
 
+def _run_helper_passthrough(
+    script_name: str,
+    args: Sequence[str],
+    interactive_passthrough: bool = True,
+    terminal_when_no_args: bool = False,
+) -> Tuple[bool, str]:
+    script = _find_helper_script(script_name)
+    if not script:
+        return False, f"{script_name} not found"
+    if not args and terminal_when_no_args and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return launch_in_terminal([sys.executable, str(script)])
+    if interactive_passthrough:
+        r = subprocess.run([sys.executable, str(script), *args])
+        return r.returncode == 0, "" if r.returncode == 0 else f"{script_name} exited {r.returncode}"
+    r = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True)
+    msg = r.stdout.strip() or r.stderr.strip() or f"{script_name} {' '.join(args)}"
+    return r.returncode == 0, msg
+
+
 def dispatch_action(
     action_name: str,
     args: Optional[Sequence[str]] = None,
@@ -1650,6 +1504,28 @@ def dispatch_action(
             return launch_detached(["fan-control"])
         return False, "fan-control binary not found on path"
 
+    if act in ("shot",):
+        return _run_helper_passthrough("screenshot.py", args, interactive_passthrough=interactive_passthrough)
+
+    if act in ("pwr",):
+        return _run_helper_passthrough("battery.py", args or ["status"], interactive_passthrough=interactive_passthrough)
+
+    if act == "net":
+        if args or in_gnome_session() or is_bs or not shutil.which("qs"):
+            return _run_helper_passthrough("network.py", args or ["status"], interactive_passthrough=interactive_passthrough)
+
+    if act == "wx":
+        return _run_helper_passthrough("weather.py", args or ["status"], interactive_passthrough=interactive_passthrough)
+
+    if act == "session":
+        return _run_helper_passthrough("session.py", args or ["status"], interactive_passthrough=interactive_passthrough)
+
+    if act in ("clipboard", "clip", "v") and (args or not shutil.which("qs")):
+        return _run_helper_passthrough("clipboard.py", args, interactive_passthrough=interactive_passthrough, terminal_when_no_args=True)
+
+    if act in ("ocr", "qr") and (in_gnome_session() or args or not shutil.which("qs")):
+        return _run_helper_passthrough("screenshot.py", [act, *args], interactive_passthrough=interactive_passthrough)
+
     if in_gnome_session():
         gnome_res = _dispatch_gnome_action(act, args)
         if gnome_res is not None:
@@ -1661,12 +1537,30 @@ def dispatch_action(
     is_bs = current == "brain_shell" and brain_dir.is_dir()
     b_profile = str(brain_dir) if is_bs else None
 
+    if act == "battery":
+        if args or is_bs or not shutil.which("qs"):
+            return _run_helper_passthrough("battery.py", args or ["status"], interactive_passthrough=interactive_passthrough)
+        ok, _, err = send_ipc("battery", "toggle")
+        return ok, "battery -> toggle" if ok else (err or "ipc failed")
+
+    if act == "net":
+        ok, _, err = send_ipc("network", "toggle")
+        return ok, "network -> toggle" if ok else (err or "ipc failed")
+
+    if act in ("ocr", "qr"):
+        ok, _, err = send_ipc("screenshot", act)
+        if not ok:
+            return _run_helper_passthrough("screenshot.py", [act, *args], interactive_passthrough=interactive_passthrough)
+        return True, f"screenshot -> {act}"
+
     if act in ("record", "rec"):
         return handle_record(args)
 
-    if act in ("screenshot", "ss") and not is_bs:
+    if act in ("screenshot", "ss", "shot") and not is_bs:
         sub = args[0].lower() if args else "open"
-        if sub in ("open", "close", "toggle", "region", "window", "full", "annotate", "picker"):
+        if sub in ("ocr", "qr") and (len(args) > 1 or not shutil.which("qs")):
+            return _run_helper_passthrough("screenshot.py", args, interactive_passthrough=interactive_passthrough)
+        if sub in ("open", "close", "toggle", "region", "window", "full", "annotate", "picker", "ocr", "qr"):
             ok, _, err = send_ipc("screenshot", sub)
         elif sub in ("pin", "pinlast"):
             ok, _, err = send_ipc("screenshot", "pinLast")
@@ -2021,9 +1915,11 @@ def print_help():
         row("cli files | fm | e [dir]", "open preferred file manager (yazi / dolphin)"),
         row("cli wp [subcmd...] | wall", "roll wallpaper or forward args to wallpaper.py"),
         row("cli audio | mixer | mic | media", "volume, mixer, mic, or media popups"),
+        row("cli vol [status|up|down|mute|sink|source|app]", "pipewire volume, default devices & per-app routing"),
         row("cli wifi | bt | vpn | hotspot", "network, bluetooth, vpn, or hotspot toggles"),
         row("cli capture | record [sub]", "screen capture panel or recording controls"),
-        row("cli ss | cli pick", "screenshot studio or cross-desktop eyedropper"),
+        row("cli ss | cli pick | cli ocr | cli qr", "screenshot studio, eyedropper, ocr, or qr decode"),
+        row("cli clip [sub...] | pwr | net | wx", "forward args to clipboard/power/network/weather clis"),
         row("cli studio [tab] | motion", "bar studio tabs or motion sandbox"),
         row("cli lock | power | caffeine", "lock session, power menu, or idle inhibit"),
         row("cli keybinds | welcome | stats", "shortcuts overlay, welcome wizard, or btop"),
@@ -2718,6 +2614,467 @@ def launch_tui(force: bool = False):
     ControlHubTUI(force=force).run()
 
 
+def _read_max_volume_ratio() -> float:
+    for cfg in (STATE_DIR / "quickshell" / "settings.conf", CONFIG_DIR / "quickshell" / "settings.conf"):
+        if cfg.is_file():
+            try:
+                m = re.search(r"^\s*volumeMax\s*=\s*(\d+)", cfg.read_text(encoding="utf-8", errors="ignore"), re.MULTILINE)
+                if m:
+                    return max(1.0, min(2.0, int(m.group(1)) / 100.0))
+            except Exception:
+                pass
+    return 1.5
+
+
+def _wpctl_volume_info(target: str) -> Tuple[Optional[int], bool]:
+    if not shutil.which("wpctl"):
+        return None, False
+    try:
+        out = subprocess.check_output(["wpctl", "get-volume", str(target)], text=True, timeout=2).strip()
+        m = re.search(r"Volume:\s*([0-9]+(?:\.[0-9]+)?)", out)
+        pct = int(round(float(m.group(1)) * 100)) if m else None
+        muted = "[MUTED]" in out
+        return pct, muted
+    except Exception:
+        return None, False
+
+
+def _pw_audio_snapshot() -> Optional[dict]:
+    if not shutil.which("pw-dump"):
+        return None
+    try:
+        objs = json.loads(subprocess.check_output(["pw-dump"], text=True, timeout=3))
+    except Exception:
+        return None
+
+    default_sink_name = ""
+    default_source_name = ""
+    sinks: List[dict] = []
+    sources: List[dict] = []
+    streams: List[dict] = []
+    links: List[Tuple[int, int]] = []
+
+    for o in objs:
+        otype = o.get("type", "")
+        if otype == "PipeWire:Interface:Metadata":
+            props = o.get("props", {}) or {}
+            if props.get("metadata.name") == "default":
+                for ent in (o.get("metadata") or []):
+                    val = ent.get("value")
+                    if isinstance(val, dict):
+                        if ent.get("key") == "default.audio.sink":
+                            default_sink_name = str(val.get("name", ""))
+                        elif ent.get("key") == "default.audio.source":
+                            default_source_name = str(val.get("name", ""))
+        elif otype == "PipeWire:Interface:Link":
+            info = o.get("info", {}) or {}
+            if info.get("state") in ("active", "paused", "allocating", "negotiating", "init", None):
+                on = info.get("output-node-id")
+                inn = info.get("input-node-id")
+                if isinstance(on, int) and isinstance(inn, int):
+                    links.append((on, inn))
+
+    for o in objs:
+        if o.get("type") != "PipeWire:Interface:Node":
+            continue
+        info = o.get("info", {}) or {}
+        props = info.get("props", {}) or {}
+        mc = props.get("media.class", "")
+        nid = o.get("id")
+        if not isinstance(nid, int):
+            continue
+        serial = props.get("object.serial", nid)
+        name = str(props.get("node.name", ""))
+        desc = str(props.get("node.description") or props.get("node.nick") or name)
+        if mc == "Audio/Sink":
+            pct, muted = _wpctl_volume_info(str(nid))
+            sinks.append({
+                "id": nid,
+                "serial": serial,
+                "name": name,
+                "description": desc,
+                "volume": pct,
+                "muted": muted,
+                "default": name == default_sink_name,
+            })
+        elif mc == "Audio/Source":
+            pct, muted = _wpctl_volume_info(str(nid))
+            sources.append({
+                "id": nid,
+                "serial": serial,
+                "name": name,
+                "description": desc,
+                "volume": pct,
+                "muted": muted,
+                "default": name == default_source_name,
+            })
+        elif mc in ("Stream/Output/Audio", "Stream/Input/Audio"):
+            app_name = str(props.get("application.name") or props.get("media.name") or desc)
+            pct, muted = _wpctl_volume_info(str(nid))
+            routed_id = None
+            if mc == "Stream/Output/Audio":
+                for out_n, in_n in links:
+                    if out_n == nid:
+                        routed_id = in_n
+                        break
+            else:
+                for out_n, in_n in links:
+                    if in_n == nid:
+                        routed_id = out_n
+                        break
+            streams.append({
+                "id": nid,
+                "serial": serial,
+                "direction": "playback" if mc == "Stream/Output/Audio" else "capture",
+                "app": app_name,
+                "media": str(props.get("media.name", "")),
+                "volume": pct,
+                "muted": muted,
+                "routed_node_id": routed_id,
+            })
+
+    node_by_id = {d["id"]: d for d in sinks + sources}
+    for st in streams:
+        tgt = node_by_id.get(st["routed_node_id"]) if st["routed_node_id"] else None
+        st["routed_to"] = tgt["description"] if tgt else None
+
+    def_sink = next((s for s in sinks if s["default"]), sinks[0] if sinks else None)
+    def_src = next((s for s in sources if s["default"]), sources[0] if sources else None)
+    return {
+        "default_sink": def_sink,
+        "default_source": def_src,
+        "sinks": sinks,
+        "sources": sources,
+        "streams": streams,
+    }
+
+
+def _resolve_pw_node(nodes: List[dict], query: str, key: str = "description") -> Optional[dict]:
+    q = query.strip().lower()
+    if q.isdigit():
+        num = int(q)
+        for n in nodes:
+            if n.get("id") == num:
+                return n
+    for n in nodes:
+        if str(n.get(key, "")).lower() == q or str(n.get("name", "")).lower() == q:
+            return n
+    for n in nodes:
+        hay = " ".join(str(n.get(k, "") or "") for k in (key, "name", "description", "media")).lower()
+        if q in hay:
+            return n
+    return None
+
+
+def _run_wpctl(cmd_args: List[str]) -> Tuple[bool, str]:
+    if not shutil.which("wpctl"):
+        return False, "wpctl binary not found on path"
+    r = subprocess.run(["wpctl", *cmd_args], capture_output=True, text=True)
+    return r.returncode == 0, (r.stderr.strip() or r.stdout.strip())
+
+
+def _print_audio_status(snap: dict, as_json: bool = False) -> None:
+    if as_json:
+        print(json.dumps(snap, indent=2))
+        return
+    ds = snap.get("default_sink")
+    dm = snap.get("default_source")
+    w = min(max(64, shutil.get_terminal_size((88, 24)).columns - 4), 104)
+    lines: List[str] = []
+    if ds:
+        m = f" {S.red}[muted]{S.reset}" if ds.get("muted") else ""
+        lines.append(f" {S.bold}output:{S.reset} {S.cyan}{ds['volume']}%{S.reset}{m} · {ds['description']} {S.dim}(id={ds['id']}){S.reset}")
+    if dm:
+        m = f" {S.red}[muted]{S.reset}" if dm.get("muted") else ""
+        lines.append(f" {S.bold}input :{S.reset} {S.magenta}{dm['volume']}%{S.reset}{m} · {dm['description']} {S.dim}(id={dm['id']}){S.reset}")
+
+    lines.append("")
+    lines.append(f" {S.bold}outputs:{S.reset}")
+    for s in snap.get("sinks", []):
+        mark = f"{S.green}*{S.reset}" if s["default"] else " "
+        vol = f"{s['volume']}%" if s["volume"] is not None else "--"
+        mut = " [muted]" if s["muted"] else ""
+        lines.append(f"   {mark} [{s['id']:>3}] {vol:>4}{mut} · {s['description']}")
+
+    lines.append(f" {S.bold}inputs:{S.reset}")
+    for s in snap.get("sources", []):
+        mark = f"{S.green}*{S.reset}" if s["default"] else " "
+        vol = f"{s['volume']}%" if s["volume"] is not None else "--"
+        mut = " [muted]" if s["muted"] else ""
+        lines.append(f"   {mark} [{s['id']:>3}] {vol:>4}{mut} · {s['description']}")
+
+    streams = snap.get("streams", [])
+    lines.append(f" {S.bold}app streams ({len(streams)}):{S.reset}")
+    if not streams:
+        lines.append(f"   {S.dim}(no active audio streams){S.reset}")
+    else:
+        for st in streams:
+            vol = f"{st['volume']}%" if st["volume"] is not None else "--"
+            mut = f" {S.red}[muted]{S.reset}" if st["muted"] else ""
+            route = st.get("routed_to") or "default"
+            tag = "in " if st["direction"] == "capture" else "out"
+            lines.append(f"   • [{st['id']:>3}] {tag} {st['app']} {S.cyan}{vol}{S.reset}{mut} -> {S.dim}{route}{S.reset}")
+
+    print("\n".join(render_box(lines, width=w, title=f"{S.cyan}{S.bold}󰕾 pipewire audio router{S.reset}", border_color=S.cyan)))
+
+
+def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
+    snap = _pw_audio_snapshot()
+    if snap is None:
+        print(f"{S.red}󰅚 pw-dump failed or pipewire unavailable.{S.reset}", file=sys.stderr)
+        return False
+
+    sub = args[0].lower() if args else "status"
+    rest = args[1:] if len(args) > 1 else []
+    max_ratio = _read_max_volume_ratio()
+
+    if sub in ("status", "get", "list"):
+        _print_audio_status(snap, as_json=as_json)
+        return True
+
+    if sub in ("up", "+"):
+        step = re.sub(r"[^0-9]", "", rest[0]) if rest else "5"
+        step = step or "5"
+        ok, err = _run_wpctl(["set-volume", "-l", f"{max_ratio:.2f}", "@DEFAULT_AUDIO_SINK@", f"{step}%+"])
+        if ok:
+            _run_wpctl(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
+            pct, mut = _wpctl_volume_info("@DEFAULT_AUDIO_SINK@")
+            if as_json:
+                print(json.dumps({"ok": True, "volume": pct, "muted": mut}))
+            else:
+                print(f"{S.green}󰕾 output volume -> {pct}%{S.reset}")
+            return True
+        print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+        return False
+
+    if sub in ("down", "-"):
+        step = re.sub(r"[^0-9]", "", rest[0]) if rest else "5"
+        step = step or "5"
+        ok, err = _run_wpctl(["set-volume", "@DEFAULT_AUDIO_SINK@", f"{step}%-"])
+        if ok:
+            pct, mut = _wpctl_volume_info("@DEFAULT_AUDIO_SINK@")
+            if as_json:
+                print(json.dumps({"ok": True, "volume": pct, "muted": mut}))
+            else:
+                print(f"{S.green}󰕾 output volume -> {pct}%{S.reset}")
+            return True
+        print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+        return False
+
+    if sub in ("mute", "unmute"):
+        mode_arg = "toggle" if sub == "mute" and not rest else ("0" if sub == "unmute" else rest[0].lower())
+        wp_arg = {"on": "1", "1": "1", "true": "1", "off": "0", "0": "0", "false": "0"}.get(mode_arg, "toggle")
+        ok, err = _run_wpctl(["set-mute", "@DEFAULT_AUDIO_SINK@", wp_arg])
+        if ok:
+            pct, mut = _wpctl_volume_info("@DEFAULT_AUDIO_SINK@")
+            if as_json:
+                print(json.dumps({"ok": True, "volume": pct, "muted": mut}))
+            else:
+                print(f"{S.green}󰕾 output {'muted' if mut else f'unmuted ({pct}%)'}{S.reset}")
+            return True
+        print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+        return False
+
+    if sub == "set" and rest:
+        val_tok = rest[0]
+    elif re.fullmatch(r"\d+%?", sub):
+        val_tok = sub
+    else:
+        val_tok = ""
+
+    if val_tok:
+        pct_num = max(0, min(int(round(max_ratio * 100)), int(val_tok.rstrip("%"))))
+        ok, err = _run_wpctl(["set-volume", "-l", f"{max_ratio:.2f}", "@DEFAULT_AUDIO_SINK@", f"{pct_num}%"])
+        if ok:
+            if pct_num > 0:
+                _run_wpctl(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
+            if as_json:
+                print(json.dumps({"ok": True, "volume": pct_num}))
+            else:
+                print(f"{S.green}󰕾 output volume -> {pct_num}%{S.reset}")
+            return True
+        print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+        return False
+
+    if sub in ("mic", "input"):
+        m_sub = rest[0].lower() if rest else "status"
+        if m_sub == "status":
+            dm = snap.get("default_source")
+            if as_json:
+                print(json.dumps(dm, indent=2))
+            elif dm:
+                print(f"{S.magenta}󰍬 mic {dm['volume']}%{' [muted]' if dm['muted'] else ''}{S.reset} · {dm['description']} (id={dm['id']})")
+            return bool(dm)
+        if m_sub in ("mute", "unmute", "toggle"):
+            wp_arg = "0" if m_sub == "unmute" else ("toggle" if m_sub == "toggle" or len(rest) < 2 else ({"on": "1", "off": "0"}.get(rest[1].lower(), "toggle")))
+            if m_sub == "mute" and len(rest) >= 2 and rest[1].lower() in ("off", "0", "false"):
+                wp_arg = "0"
+            elif m_sub == "mute" and len(rest) >= 2 and rest[1].lower() in ("on", "1", "true"):
+                wp_arg = "1"
+            ok, err = _run_wpctl(["set-mute", "@DEFAULT_AUDIO_SOURCE@", wp_arg])
+            if ok:
+                pct, mut = _wpctl_volume_info("@DEFAULT_AUDIO_SOURCE@")
+                if as_json:
+                    print(json.dumps({"ok": True, "volume": pct, "muted": mut}))
+                else:
+                    print(f"{S.green}󰍬 mic {'muted' if mut else f'active ({pct}%)'}{S.reset}")
+                return True
+            print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+            return False
+        if m_sub in ("up", "down") or re.fullmatch(r"\d+%?", m_sub):
+            if m_sub in ("up", "down"):
+                step = (re.sub(r"[^0-9]", "", rest[1]) if len(rest) > 1 else "5") or "5"
+                arg = f"{step}%{'+' if m_sub == 'up' else '-'}"
+            else:
+                arg = f"{max(0, min(150, int(m_sub.rstrip('%'))))}%"
+            ok, err = _run_wpctl(["set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SOURCE@", arg])
+            if ok:
+                pct, mut = _wpctl_volume_info("@DEFAULT_AUDIO_SOURCE@")
+                if as_json:
+                    print(json.dumps({"ok": True, "volume": pct, "muted": mut}))
+                else:
+                    print(f"{S.green}󰍬 mic volume -> {pct}%{S.reset}")
+                return True
+            print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+            return False
+        src = _resolve_pw_node(snap["sources"], " ".join(rest))
+        if not src:
+            print(f"{S.red}󰅚 no input matching '{' '.join(rest)}'{S.reset}", file=sys.stderr)
+            return False
+        ok, err = _run_wpctl(["set-default", str(src["id"])])
+        if ok:
+            if as_json:
+                print(json.dumps({"ok": True, "default_source": src}))
+            else:
+                print(f"{S.green}󰍬 default mic -> {src['description']} (id={src['id']}){S.reset}")
+            return True
+        print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+        return False
+
+    if sub in ("sink", "sinks", "out", "output", "outputs"):
+        if not rest:
+            if as_json:
+                print(json.dumps(snap["sinks"], indent=2))
+            else:
+                for s in snap["sinks"]:
+                    mark = "*" if s["default"] else " "
+                    print(f" {mark} [{s['id']:>3}] {s['volume']}% · {s['description']}")
+            return True
+        sink = _resolve_pw_node(snap["sinks"], " ".join(rest))
+        if not sink:
+            print(f"{S.red}󰅚 no output sink matching '{' '.join(rest)}'{S.reset}", file=sys.stderr)
+            return False
+        ok, err = _run_wpctl(["set-default", str(sink["id"])])
+        if ok:
+            if as_json:
+                print(json.dumps({"ok": True, "default_sink": sink}))
+            else:
+                print(f"{S.green}󰕾 default output -> {sink['description']} (id={sink['id']}){S.reset}")
+            return True
+        print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+        return False
+
+    if sub in ("source", "sources", "inputs"):
+        if not rest:
+            if as_json:
+                print(json.dumps(snap["sources"], indent=2))
+            else:
+                for s in snap["sources"]:
+                    mark = "*" if s["default"] else " "
+                    print(f" {mark} [{s['id']:>3}] {s['volume']}% · {s['description']}")
+            return True
+        src = _resolve_pw_node(snap["sources"], " ".join(rest))
+        if not src:
+            print(f"{S.red}󰅚 no input source matching '{' '.join(rest)}'{S.reset}", file=sys.stderr)
+            return False
+        ok, err = _run_wpctl(["set-default", str(src["id"])])
+        if ok:
+            if as_json:
+                print(json.dumps({"ok": True, "default_source": src}))
+            else:
+                print(f"{S.green}󰍬 default input -> {src['description']} (id={src['id']}){S.reset}")
+            return True
+        print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+        return False
+
+    if sub in ("app", "apps", "stream", "streams"):
+        if not rest:
+            if as_json:
+                print(json.dumps(snap["streams"], indent=2))
+            elif not snap["streams"]:
+                print(f"{S.dim}no active audio streams.{S.reset}")
+            else:
+                for st in snap["streams"]:
+                    mut = " [muted]" if st["muted"] else ""
+                    print(f" [{st['id']:>3}] {st['direction']:<8} {st['app']} {st['volume']}%{mut} -> {st.get('routed_to') or 'default'}")
+            return True
+        st = _resolve_pw_node(snap["streams"], rest[0], key="app")
+        if not st:
+            print(f"{S.red}󰅚 no stream matching '{rest[0]}'{S.reset}", file=sys.stderr)
+            return False
+        if len(rest) == 1:
+            if as_json:
+                print(json.dumps(st, indent=2))
+            else:
+                print(f"[{st['id']}] {st['app']}: {st['volume']}%{' [muted]' if st['muted'] else ''} -> {st.get('routed_to') or 'default'}")
+            return True
+        action = rest[1].lower()
+        if action in ("mute", "unmute", "toggle"):
+            wp_arg = "1" if action == "mute" else ("0" if action == "unmute" else "toggle")
+            ok, err = _run_wpctl(["set-mute", str(st["id"]), wp_arg])
+            if ok:
+                pct, mut = _wpctl_volume_info(str(st["id"]))
+                if as_json:
+                    print(json.dumps({"ok": True, "id": st["id"], "muted": mut, "volume": pct}))
+                else:
+                    print(f"{S.green}󰕾 {st['app']} -> {'muted' if mut else f'{pct}%'}{S.reset}")
+                return True
+            print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+            return False
+        if action == "move":
+            if len(rest) < 3:
+                print(f"{S.red}error:{S.reset} usage: cli vol app <id|name> move <sink_or_source>", file=sys.stderr)
+                return False
+            pool = snap["sources"] if st["direction"] == "capture" else snap["sinks"]
+            target = _resolve_pw_node(pool, " ".join(rest[2:]))
+            if not target:
+                print(f"{S.red}󰅚 no device matching '{' '.join(rest[2:])}'{S.reset}", file=sys.stderr)
+                return False
+            if not shutil.which("pw-metadata"):
+                print(f"{S.red}󰅚 pw-metadata binary not found on path{S.reset}", file=sys.stderr)
+                return False
+            r = subprocess.run(
+                ["pw-metadata", "-n", "default", str(st["id"]), "target.object", str(target["serial"])],
+                capture_output=True, text=True,
+            )
+            if r.returncode == 0:
+                if as_json:
+                    print(json.dumps({"ok": True, "stream": st["id"], "target": target}))
+                else:
+                    print(f"{S.green}󰕾 routed {st['app']} -> {target['description']}{S.reset}")
+                return True
+            print(f"{S.red}󰅚 {r.stderr.strip() or 'pw-metadata failed'}{S.reset}", file=sys.stderr)
+            return False
+        if re.fullmatch(r"\d+%?", action):
+            pct_num = max(0, min(int(round(max_ratio * 100)), int(action.rstrip("%"))))
+            ok, err = _run_wpctl(["set-volume", "-l", f"{max_ratio:.2f}", str(st["id"]), f"{pct_num}%"])
+            if ok:
+                if pct_num > 0:
+                    _run_wpctl(["set-mute", str(st["id"]), "0"])
+                if as_json:
+                    print(json.dumps({"ok": True, "id": st["id"], "volume": pct_num}))
+                else:
+                    print(f"{S.green}󰕾 {st['app']} volume -> {pct_num}%{S.reset}")
+                return True
+            print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
+            return False
+        print(f"{S.red}error:{S.reset} unknown app action '{action}'. expected <vol%>|mute|unmute|toggle|move <sink>", file=sys.stderr)
+        return False
+
+    print(f"{S.red}error:{S.reset} unknown vol subcommand '{sub}'. expected status|up|down|mute|mic|sink|source|app", file=sys.stderr)
+    return False
+
+
 def _extract_global_flags(argv: List[str]) -> Tuple[List[str], dict]:
     flags = {
         "force": False,
@@ -2726,7 +3083,13 @@ def _extract_global_flags(argv: List[str]) -> Tuple[List[str], dict]:
         "fix": False,
         "img": True,
     }
-    passthrough_cmds = {"ipc", "wp", "wall", "wallpaper", "w"}
+    passthrough_cmds = {
+        "ipc", "wp", "wall", "wallpaper", "w",
+        "clip", "clipboard", "v",
+        "shot", "ss", "screenshot", "ocr", "qr",
+        "fan", "fanctl", "thermals",
+        "pwr", "battery", "net", "wx", "session",
+    }
     out: List[str] = []
     stop_parsing = False
     for tok in argv:
@@ -2753,6 +3116,7 @@ def _extract_global_flags(argv: List[str]) -> Tuple[List[str], dict]:
 
 
 def main():
+    sanitize_host_dbus()
     args, flags = _extract_global_flags(sys.argv[1:])
     configure_color(flags["color"])
 
@@ -2805,6 +3169,11 @@ def main():
 
     if cmd in ("status", "info", "current"):
         show_status(as_json=flags["json"])
+        return
+
+    if cmd == "vol" or (cmd in ("audio", "volume") and rest and rest[0].lower() not in ("toggle", "open", "close")):
+        if not _handle_audio_cli(rest, as_json=flags["json"]):
+            sys.exit(1)
         return
 
     if cmd in ("shell", "switch", "toggle", "t"):

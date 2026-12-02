@@ -53,6 +53,7 @@ PopupPanel {
     property string cpuLoad: "--"
     property bool hasDgpu: false
     property string dgpuState: ""
+    property string dgpuControl: ""
 
     // ThinkPad fanctl telemetry
     property bool fanAvailable: false
@@ -65,6 +66,8 @@ PopupPanel {
     property int cpuMhz: 0
     property bool isCpuLocked: false
     property bool isShocking: false
+    property bool autoPowerPolicy: true
+    property int acOnlineState: -1
 
     property bool showDiagnostics: false
     property bool actionBusy: false
@@ -126,6 +129,9 @@ PopupPanel {
                 case "load": if (v) root.cpuLoad = v; break;
                 case "gpus": { let g = parseInt(v, 10); if (!isNaN(g)) root.hasDgpu = g > 1; break; }
                 case "dgpu_state": root.dgpuState = v; break;
+                case "dgpu_control": root.dgpuControl = v; break;
+                case "ac_online": root.acOnlineState = (v === "1" ? 1 : 0); break;
+                case "auto_power_policy": root.autoPowerPolicy = (v === "1"); break;
                 case "backend": if (v) root.powerBackend = v; break;
                 case "profile": if (v) root.activeProfile = v; break;
                 case "choices": {
@@ -955,7 +961,10 @@ PopupPanel {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.showDiagnostics = !root.showDiagnostics
+                    onClicked: {
+                        if (root.isCpuLocked) root.runBatteryAction(["fan-unstick"]);
+                        else root.showDiagnostics = !root.showDiagnostics;
+                    }
                 }
             }
 
@@ -998,6 +1007,7 @@ PopupPanel {
                                     if (root.cpuTemp > 0) segs.push("cpu " + root.cpuTemp.toFixed(1) + "°c");
                                     if (root.nvmeTemp > 0) segs.push("nvme " + root.nvmeTemp.toFixed(0) + "°c");
                                     if (root.fanAvailable) segs.push("fan " + root.fanRpm + " rpm (" + root.fanMode + ")");
+                                    if (root.acOnlineState !== -1) segs.push(root.acOnlineState === 1 ? "ac" : "bat");
                                     return segs.join(" • ");
                                 }
                                 font.family: Theme.fontMono
@@ -1009,14 +1019,33 @@ PopupPanel {
                                 elide: Text.ElideRight
                             }
 
-                            Text {
+                            Rectangle {
                                 visible: root.dgpuState !== ""
-                                text: "dgpu: " + root.dgpuState
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
-                                font.weight: Theme.monoWeightBold
-                                color: root.dgpuState === "active" ? Theme.warn : Theme.primary
+                                implicitWidth: dgpuTxt.implicitWidth + 10
+                                implicitHeight: 18
+                                radius: Theme.radiusPill
+                                color: mouseDgpu.containsMouse ? Theme.widgetHover : "transparent"
+                                border.color: root.dgpuState === "active" ? Theme.warn : Theme.alpha(Theme.primary, 0.45)
+                                border.width: 1
+
+                                Text {
+                                    id: dgpuTxt
+                                    anchors.centerIn: parent
+                                    text: "dgpu: " + root.dgpuState + (root.dgpuControl !== "" ? (" (" + root.dgpuControl + ")") : "")
+                                    font.family: Theme.fontMono
+                                    font.variableAxes: Theme.monoAxes
+                                    font.pixelSize: 9
+                                    font.weight: Theme.monoWeightBold
+                                    color: root.dgpuState === "active" ? Theme.warn : Theme.primary
+                                }
+
+                                MouseArea {
+                                    id: mouseDgpu
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.runBatteryAction(["dgpu", root.dgpuControl === "on" ? "auto" : "on"])
+                                }
                             }
                         }
 
@@ -1060,6 +1089,12 @@ PopupPanel {
                                 danger: root.isCpuLocked
                                 selected: root.isCpuLocked || root.isShocking
                                 onClicked: root.runBatteryAction(["fan-unstick"])
+                            }
+
+                            MiniActionChip {
+                                label: root.autoPowerPolicy ? "ac/bat" : "manual"
+                                selected: root.autoPowerPolicy
+                                onClicked: root.runBatteryAction(["fan-policy", root.autoPowerPolicy ? "off" : "on"])
                             }
                         }
                     }

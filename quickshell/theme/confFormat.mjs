@@ -132,8 +132,18 @@ export function serializeKvMap(obj) {
     return parts.join(";");
 }
 
-/** Parse flat launcher categories: id|name|icon|app1;app2,id2|... */
-export function parseCategories(raw) {
+/** Normalize optional #hex custom tag/category color (empty string = auto/theme primary). */
+export function normalizeTagColor(raw) {
+    if (raw === null || raw === undefined) return "";
+    const s = String(raw).trim();
+    if (!s) return "";
+    if (/^#[0-9a-fA-F]{6}$/.test(s) || /^#[0-9a-fA-F]{3}$/.test(s)) {
+        return s.toLowerCase();
+    }
+    return "";
+}
+
+function _parseTaggedRecords(raw, arrayKey) {
     if (Array.isArray(raw)) return raw;
     const s = unquote(raw);
     if (!s || s === "[]") return [];
@@ -145,10 +155,19 @@ export function parseCategories(raw) {
             const idM = block.match(/"id"\s*:\s*"([^"]*)"/);
             const nameM = block.match(/"name"\s*:\s*"([^"]*)"/);
             const iconM = block.match(/"icon"\s*:\s*"([^"]*)"/);
-            const appsM = block.match(/"appIds"\s*:\s*\[([^\]]*)\]/);
+            const colorM = block.match(/"color"\s*:\s*"([^"]*)"/);
+            const arrRe = new RegExp('"' + arrayKey + '"\\s*:\\s*\\[([^\\]]*)\\]');
+            const appsM = block.match(arrRe);
             if (idM && nameM) {
-                const appIds = appsM ? splitLegacyBracketList("[" + appsM[1] + "]") : [];
-                out.push({ id: idM[1], name: nameM[1], icon: iconM ? iconM[1] : "folder", appIds });
+                const list = appsM ? splitLegacyBracketList("[" + appsM[1] + "]") : [];
+                const rec = {
+                    id: idM[1],
+                    name: nameM[1],
+                    icon: iconM ? iconM[1] : "folder",
+                    color: normalizeTagColor(colorM ? colorM[1] : "")
+                };
+                rec[arrayKey] = list;
+                out.push(rec);
             }
         }
         return out;
@@ -163,22 +182,47 @@ export function parseCategories(raw) {
         const name = unescapeField(cols[1]);
         const icon = cols.length > 2 ? unescapeField(cols[2]) : "folder";
         const appRaw = cols.length > 3 ? cols[3] : "";
-        const appIds = appRaw ? appRaw.split(";").map(a => unescapeField(a)).filter(Boolean) : [];
-        if (id && name) out.push({ id, name, icon: icon || "folder", appIds });
+        const list = appRaw ? appRaw.split(";").map(a => unescapeField(a)).filter(Boolean) : [];
+        const color = cols.length > 4 ? normalizeTagColor(unescapeField(cols[4])) : "";
+        if (id && name) {
+            const rec = { id, name, icon: icon || "folder", color };
+            rec[arrayKey] = list;
+            out.push(rec);
+        }
     }
     return out;
 }
 
-/** Serialize launcher categories into flat delimited .conf records. */
-export function serializeCategories(cats) {
-    if (!Array.isArray(cats) || cats.length === 0) return "";
-    return cats
+function _serializeTaggedRecords(records, arrayKey) {
+    if (!Array.isArray(records) || records.length === 0) return "";
+    return records
         .filter(c => c && c.id && c.name)
         .map(c => {
-            const apps = Array.isArray(c.appIds) ? c.appIds.map(a => escapeField(a)).join(";") : "";
-            return [escapeField(c.id), escapeField(c.name), escapeField(c.icon || "folder"), apps].join("|");
+            const items = Array.isArray(c[arrayKey]) ? c[arrayKey].map(a => escapeField(a)).join(";") : "";
+            const col = normalizeTagColor(c.color);
+            return [escapeField(c.id), escapeField(c.name), escapeField(c.icon || "folder"), items, escapeField(col)].join("|");
         })
         .join(",");
+}
+
+/** Parse flat launcher categories: id|name|icon|app1;app2|color,id2|... */
+export function parseCategories(raw) {
+    return _parseTaggedRecords(raw, "appIds");
+}
+
+/** Serialize launcher categories into flat delimited .conf records. */
+export function serializeCategories(cats) {
+    return _serializeTaggedRecords(cats, "appIds");
+}
+
+/** Parse flat custom wallpaper tags: id|name|icon|wp1;wp2|color,id2|... */
+export function parseWallpaperTags(raw) {
+    return _parseTaggedRecords(raw, "wallpapers");
+}
+
+/** Serialize custom wallpaper tags into flat delimited .conf records. */
+export function serializeWallpaperTags(tags) {
+    return _serializeTaggedRecords(tags, "wallpapers");
 }
 
 /** Parse flat key-value lines into a dictionary. */

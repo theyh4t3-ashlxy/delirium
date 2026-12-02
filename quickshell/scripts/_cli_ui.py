@@ -36,6 +36,18 @@ class Style:
         return self._c("\033[2m")
 
     @property
+    def italic(self) -> str:
+        return self._c("\033[3m")
+
+    @property
+    def reverse(self) -> str:
+        return self._c("\033[7m")
+
+    @property
+    def black(self) -> str:
+        return self._c("\033[30m")
+
+    @property
     def red(self) -> str:
         return self._c("\033[31m")
 
@@ -59,14 +71,28 @@ class Style:
     def cyan(self) -> str:
         return self._c("\033[36m")
 
+    @property
+    def white(self) -> str:
+        return self._c("\033[37m")
+
+    @property
+    def bg_sel(self) -> str:
+        return self._c("\033[7m")
+
+    def bg_ansi(self, idx: int) -> str:
+        return self._c(f"\033[48;5;{idx}m")
+
     def bg_hex(self, hex_str: str) -> str:
         if not self.enabled:
             return ""
         hx = hex_str.lstrip("#")
         if len(hx) != 6:
             return ""
-        r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
-        return f"\033[48;2;{r};{g};{b}m"
+        try:
+            r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+            return f"\033[48;2;{r};{g};{b}m"
+        except ValueError:
+            return ""
 
     def fg_hex(self, hex_str: str) -> str:
         if not self.enabled:
@@ -74,13 +100,20 @@ class Style:
         hx = hex_str.lstrip("#")
         if len(hx) != 6:
             return ""
-        r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
-        return f"\033[38;2;{r};{g};{b}m"
+        try:
+            r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+            return f"\033[38;2;{r};{g};{b}m"
+        except ValueError:
+            return ""
 
 
 def should_color(force: Optional[bool] = None) -> bool:
     if force is not None:
         return force
+    if "--no-color" in sys.argv:
+        return False
+    if "--color" in sys.argv:
+        return True
     if os.environ.get("NO_COLOR") is not None:
         return False
     if os.environ.get("TERM") == "dumb":
@@ -97,9 +130,14 @@ def strip_ansi(text: str) -> str:
 
 
 def char_width(ch: str) -> int:
-    if ord(ch) < 32 or unicodedata.combining(ch):
+    if not ch:
         return 0
-    if 0xE000 <= ord(ch) <= 0xF8FF or 0xF0000 <= ord(ch) <= 0x10FFFF:
+    o = ord(ch)
+    if o < 32 or (0x7F <= o < 0xA0) or unicodedata.combining(ch):
+        return 0
+    if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+        return 0
+    if 0xE000 <= o <= 0xF8FF or 0xF0000 <= o <= 0x10FFFF:
         return 1
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
 
@@ -108,16 +146,56 @@ def vis_len(text: str) -> int:
     return sum(char_width(ch) for ch in strip_ansi(text))
 
 
-def pad_ansi(text: str, width: int) -> str:
-    w = vis_len(text)
-    if w >= width:
+def clip_ansi(text: str, max_width: int, ellipsis: str = "…", style: Optional[Style] = None) -> str:
+    if max_width <= 0:
+        return ""
+    if vis_len(text) <= max_width:
         return text
-    return text + (" " * (width - w))
+
+    st = style or get_style()
+    ell_w = vis_len(ellipsis) if ellipsis else 0
+    target = max(0, max_width - ell_w)
+    out: List[str] = []
+    width = 0
+    has_ansi = False
+    i = 0
+    n = len(text)
+    while i < n:
+        m = ANSI_RE.match(text, i)
+        if m:
+            out.append(m.group(0))
+            has_ansi = True
+            i = m.end()
+            continue
+        ch = text[i]
+        cw = char_width(ch)
+        if width + cw > target:
+            break
+        out.append(ch)
+        width += cw
+        i += 1
+
+    if ellipsis and max_width >= ell_w:
+        out.append(ellipsis)
+    if has_ansi and st.enabled:
+        out.append(st.reset)
+    return "".join(out)
+
+
+def pad_ansi(text: str, width: int, align: str = "left", style: Optional[Style] = None) -> str:
+    clipped = clip_ansi(text, width, style=style)
+    gap = max(0, width - vis_len(clipped))
+    if align == "right":
+        return (" " * gap) + clipped
+    if align == "center":
+        left = gap // 2
+        return (" " * left) + clipped + (" " * (gap - left))
+    return clipped + (" " * gap)
 
 
 def term_size() -> Tuple[int, int]:
     sz = shutil.get_terminal_size((96, 28))
-    return max(44, sz.columns), max(16, sz.lines)
+    return max(40, sz.columns), max(14, sz.lines)
 
 
 def render_box(
@@ -127,6 +205,7 @@ def render_box(
     footer: str = "",
     style: Optional[Style] = None,
     border_color: Optional[str] = None,
+    scroll_info: Optional[Tuple[int, int, int]] = None,
 ) -> List[str]:
     st = style or get_style()
     bc = border_color if border_color is not None else st.cyan
@@ -134,27 +213,41 @@ def render_box(
     if width is None:
         max_line = max((vis_len(l) for l in lines), default=24)
         width = min(cols, max(44, max_line + 4, vis_len(title) + 6))
-    inner = max(20, width - 2)
+    width = max(12, width)
+    inner = width - 2
 
     if title:
-        t_txt = f" {title} "
+        t_txt = clip_ansi(f" {title} ", max(1, inner - 2), style=st)
         rem = max(0, inner - 1 - vis_len(t_txt))
         top = f"{bc}╭─{st.reset}{t_txt}{bc}{'─' * rem}╮{st.reset}"
     else:
         top = f"{bc}╭{'─' * inner}╮{st.reset}"
 
-    out = [top]
-    for ln in lines:
-        out.append(f"{bc}│{st.reset}{pad_ansi(ln, inner)}{bc}│{st.reset}")
-
     if footer:
-        f_txt = f" {footer} "
+        f_txt = clip_ansi(f" {footer} ", max(1, inner - 2), style=st)
         rem = max(0, inner - 1 - vis_len(f_txt))
         bot = f"{bc}╰{'─' * rem}{st.reset}{f_txt}{bc}─╯{st.reset}"
     else:
         bot = f"{bc}╰{'─' * inner}╯{st.reset}"
-    out.append(bot)
-    return out
+
+    thumb_start = thumb_end = -1
+    if scroll_info and len(lines) > 0:
+        offset, visible, total = scroll_info
+        if total > visible and visible > 0:
+            h = len(lines)
+            thumb_h = max(1, round((visible / total) * h))
+            max_off = max(1, total - visible)
+            thumb_start = round((offset / max_off) * (h - thumb_h))
+            thumb_end = thumb_start + thumb_h
+
+    body: List[str] = []
+    for idx, ln in enumerate(lines):
+        if thumb_start <= idx < thumb_end:
+            right_edge = f"{st.cyan}┃{st.reset}"
+        else:
+            right_edge = f"{bc}│{st.reset}"
+        body.append(f"{bc}│{st.reset}{pad_ansi(ln, inner, style=st)}{right_edge}")
+    return [top, *body, bot]
 
 
 def sanitize_host_dbus() -> None:

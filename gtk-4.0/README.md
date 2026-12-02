@@ -8,4 +8,4 @@ libadwaita exists because gnome maintainers openly resent users modifying softwa
 
 - `settings.ini`: forces dark mode and icon resolution at the toolkit border.
 - `gtk.css` & `gtk-dark.css`: surgical stylesheet overrides stripping libadwaita padding, flat margins, radii, and contrast values without consent.
-- `colors.css`: written by `matugen` on every palette cycle so gtk4 surfaces conform whether upstream approves or not.
+- `matugen.css`: written by `matugen` on every palette cycle (imported by `gtk.css` and `gtk-dark.css`) without letting kde breeze overwrite `colors.css`.

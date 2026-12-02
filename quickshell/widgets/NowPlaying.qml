@@ -162,7 +162,9 @@ BarPill {
     function runPlayer(appId) {
         let target = appId || root.preferredAppId;
         if (!target) return;
-        if (target.includes(".")) {
+        if (target.endsWith(".desktop")) {
+            Quickshell.execDetached(["gtk-launch", target]);
+        } else if (target.includes(".")) {
             Quickshell.execDetached(["flatpak", "run", target]);
         } else {
             Quickshell.execDetached([target]);
@@ -238,9 +240,12 @@ BarPill {
         try {
             root.player.rate = r;
         } catch (e) {}
-        let id = root.player.identity || "";
-        if (id) {
-            Quickshell.execDetached(["playerctl", "--player=" + id.toLowerCase(), "rate", String(r)]);
+        let dbus = String(root.player.dbusName || "");
+        let targetPlayer = dbus.startsWith("org.mpris.MediaPlayer2.")
+            ? dbus.slice("org.mpris.MediaPlayer2.".length)
+            : (root.player.identity || "").toLowerCase();
+        if (targetPlayer) {
+            Quickshell.execDetached(["playerctl", "--player=" + targetPlayer, "rate", String(r)]);
         }
     }
 

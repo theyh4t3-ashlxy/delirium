@@ -320,13 +320,15 @@ def cmd_status(as_json: bool = False):
     print("\n".join(render_box(lines, width=min(cols, 68), title=f"{st.cyan}{st.bold}󰐥 session status{st.reset}", style=st, border_color=st.cyan)))
 
 def main():
+    from _cli_ui import sanitize_host_dbus
+    sanitize_host_dbus()
     args = sys.argv[1:]
     if any(a in ("-h", "--help", "help") for a in args):
         print_usage()
         return
 
     as_json = "--json" in args
-    clean = [a for a in args if a != "--json"]
+    clean = [a for a in args if a not in ("--json", "--pretty", "--no-color")]
     action = clean[0].lower() if clean else "status"
 
     actions = {

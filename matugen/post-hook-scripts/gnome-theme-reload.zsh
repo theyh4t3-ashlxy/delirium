@@ -1,14 +1,28 @@
 #!/usr/bin/env zsh
 # gnome-theme-reload.zsh — sync GNOME wallpaper, Material accent, extension colors, and User Theme live
 
+zmodload -F zsh/stat b:zstat 2>/dev/null || true
+
 if [[ ! -f /.flatpak-info ]] && [[ "${DBUS_SESSION_BUS_ADDRESS:-}" == *"/run/flatpak/bus"* || -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     _host_bus="${XDG_RUNTIME_DIR:-/run/user/$UID}/bus"
     [[ -S "$_host_bus" ]] && export DBUS_SESSION_BUS_ADDRESS="unix:path=$_host_bus"
 fi
 
 PALETTE_CSS="$HOME/.config/quickshell/palette.css"
+SHELL_CSS="$HOME/.local/share/themes/Matugen/gnome-shell/gnome-shell.css"
 SAVED_WP="$HOME/.local/state/quickshell/saved_wp"
 CURR_STATIC="$HOME/.curr_wall_static.jpg"
+
+# Wait briefly if matugen compiled gnome-shell.css before concurrent palette.css finished
+if (( $+builtins[zstat] )) && [[ -f "$SHELL_CSS" && -f "$PALETTE_CSS" ]]; then
+    local -A _ss _sp
+    zstat -H _ss "$SHELL_CSS" 2>/dev/null || true
+    for _ in {1..30}; do
+        zstat -H _sp "$PALETTE_CSS" 2>/dev/null || true
+        (( ${_sp[mtime]:-0} + 2 >= ${_ss[mtime]:-0} )) && break
+        sleep 0.05
+    done
+fi
 
 # 1. Resolve current static wallpaper image for GNOME background & screensaver
 wp_path=""
@@ -70,13 +84,18 @@ def closest_accent(h_hex):
 
 primary = tokens.get("primary", "#d0bcfe")
 on_primary = tokens.get("on-primary", "#36265d")
+surface = tokens.get("surface", "#141218")
 surf_cont = tokens.get("surface-container", "#211f24")
 surf_high = tokens.get("surface-container-high", "#2b292f")
 on_surf = tokens.get("on-surface", "#e6e0e9")
 outline = tokens.get("outline", "#948f99")
 outline_var = tokens.get("outline-variant", "#49454e")
 
+sr, sg, sb = hex_to_rgb(surface)
+is_light = ((sr * 299 + sg * 587 + sb * 114) / 1000.0) > 128.0
+
 writes = {
+    "/org/gnome/desktop/interface/color-scheme": "'prefer-light'" if is_light else "'prefer-dark'",
     "/org/gnome/desktop/interface/accent-color": f"'{closest_accent(primary)}'",
     "/org/gnome/shell/extensions/space-bar/appearance/active-workspace-background-color": f"'{rgba_str(primary, 0.95)}'",
     "/org/gnome/shell/extensions/space-bar/appearance/active-workspace-text-color": f"'{rgba_str(on_primary, 1.0)}'",

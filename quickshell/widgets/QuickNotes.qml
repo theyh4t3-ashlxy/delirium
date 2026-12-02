@@ -313,28 +313,14 @@ BarPill {
         tasksModel.clear();
         tasksModel.append({
             id: 1,
-            text: "replace waybar slurp & wf-recorder with native quickshell magic",
-            done: true,
-            priority: "urgent",
-            createdAt: Date.now() - 60000
-        });
-        tasksModel.append({
-            id: 2,
-            text: "flex on brain_shell without spawning 500 bash subshells",
-            done: true,
-            priority: "urgent",
+            text: "review pinned notes & scratchpad tabs",
+            done: false,
+            priority: "normal",
             createdAt: Date.now() - 30000
         });
         tasksModel.append({
-            id: 3,
-            text: "pipewire peak audio visualizer with 0% idle cpu",
-            done: false,
-            priority: "normal",
-            createdAt: Date.now()
-        });
-        tasksModel.append({
-            id: 4,
-            text: "stare into the existential void and touch grass (optional)",
+            id: 2,
+            text: "check keybinds or shell settings (super + c)",
             done: false,
             priority: "low",
             createdAt: Date.now()
@@ -747,7 +733,7 @@ BarPill {
                             if (root.copiedFeedback) return "copied to clipboard ✓";
                             if (!popup.pinned) return "preview mode • click to edit";
                             if (root.activeTab === "tasks" && root.pendingTasksCount === 0 && Theme.getFlavor) {
-                                return Theme.getFlavor("notes_empty", "zero pending tasks · absolute zen");
+                                return Theme.getFlavor("notes_empty", "zero pending tasks · clean slate");
                             }
                             return notesModel.count + (notesModel.count === 1 ? " note" : " notes")
                                 + "  •  " + root.pendingTasksCount + " pending " + (root.pendingTasksCount === 1 ? "task" : "tasks");
@@ -1554,7 +1540,7 @@ BarPill {
 
                         Text {
                             text: root.pendingTasksCount === 0
-                                ? (Theme.getFlavor ? Theme.getFlavor("notes_empty", "zero pending tasks · absolute zen status") : "zero pending tasks · absolute zen status")
+                                ? (Theme.getFlavor ? Theme.getFlavor("notes_empty", "zero pending tasks · clean slate") : "zero pending tasks · clean slate")
                                 : "no tasks match this filter"
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes

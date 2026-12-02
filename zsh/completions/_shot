@@ -10,7 +10,10 @@ local -a commands=(
     'fullscreen:alias for full'
     'annotate:open capture in annotation studio'
     'eyedropper:open color eyedropper'
+    'ocr:extract text from region or file via tesseract'
+    'qr:decode qr / barcode from region or file via zbarimg'
     'pick-color:sample screen pixel hex & copy'
+    'clipboard-load:load clipboard image to temp file'
     'export:composite latest capture'
     'edit:open image in editor'
     'copy:copy image file to clipboard'
@@ -18,6 +21,8 @@ local -a commands=(
 )
 
 _arguments -C \
+    '--json[emit json output]' \
+    '--kv[emit raw k=v output]' \
     '(-h --help)'{-h,--help}'[show shot help]' \
     '1: :->command' \
     '*: :->args'
@@ -29,6 +34,11 @@ case $state in
     args)
         case $line[1] in
             edit|export|copy)
+                _files
+                ;;
+            ocr|qr)
+                local -a targets=(region full)
+                _describe -t targets 'scan target' targets
                 _files
                 ;;
             *)

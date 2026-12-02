@@ -28,6 +28,11 @@ PopupPanel {
     property string categoryAppFilter: ""
     property string newCategoryName: ""
     property string newCategoryIcon: "terminal"
+    property string newCategoryColor: ""
+    property string editingCatId: ""
+    property string editCatName: ""
+    property string editCatIcon: "folder"
+    property string editCatColor: ""
     property var categoryAssignApp: null
 
     // user-customizable launcher preferences (persisted in ~/.config/quickshell/launcher_state)
@@ -369,6 +374,7 @@ PopupPanel {
                         id: c.id,
                         label: fmtText(c.name),
                         icon: resolveCategoryIcon(c.icon),
+                        color: ConfFmt.normalizeTagColor(c.color),
                         appIds: c.appIds || []
                     });
                 }
@@ -405,7 +411,12 @@ PopupPanel {
             if (!c || !c.appIds) continue;
             let assigned = c.appIds.map(x => String(x).toLowerCase());
             if (assigned.includes(aid) || assigned.includes(aname)) {
-                res.push({ id: c.id, name: fmtText(c.name), icon: resolveCategoryIcon(c.icon) });
+                res.push({
+                    id: c.id,
+                    name: fmtText(c.name),
+                    icon: resolveCategoryIcon(c.icon),
+                    color: ConfFmt.normalizeTagColor(c.color)
+                });
             }
         }
         return res;
@@ -1335,16 +1346,18 @@ PopupPanel {
                             delegate: Rectangle {
                                 required property var modelData
                                 readonly property bool isSelected: root.activeCategory === modelData.id
+                                readonly property bool hasCustomColor: Boolean(modelData.color && modelData.color !== "")
+                                readonly property color chipAccent: hasCustomColor ? modelData.color : Theme.primary
                                 height: 28
                                 width: Math.max(44, chipLayout.implicitWidth + 20)
                                 radius: isSelected ? Theme.radiusMd : Theme.radiusPill
                                 color: isSelected
-                                    ? Theme.primary_overlay
+                                    ? Theme.alpha(chipAccent, hasCustomColor ? 0.22 : 0.16)
                                     : (catChipMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
                                 border.color: isSelected
-                                    ? Theme.alpha(Theme.primary, 0.65)
-                                    : (catChipMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.pillBorder)
-                                border.width: (isSelected || catChipMouse.containsMouse || Theme.pillBorder.a > 0) ? 1 : 0
+                                    ? Theme.alpha(chipAccent, 0.75)
+                                    : (catChipMouse.containsMouse ? Theme.alpha(chipAccent, 0.45) : (hasCustomColor ? Theme.alpha(chipAccent, 0.35) : Theme.pillBorder))
+                                border.width: (isSelected || catChipMouse.containsMouse || hasCustomColor || Theme.pillBorder.a > 0) ? 1 : 0
 
                                 Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
                                 Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
@@ -1354,12 +1367,19 @@ PopupPanel {
                                     id: chipLayout
                                     anchors.centerIn: parent
                                     spacing: 5
+                                    Rectangle {
+                                        visible: hasCustomColor
+                                        width: 7
+                                        height: 7
+                                        radius: 4
+                                        color: chipAccent
+                                    }
                                     Text {
                                         text: modelData.icon
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
                                         font.pixelSize: Theme.fontSizeXs
-                                        color: isSelected ? Theme.primary : Theme.textSecondary
+                                        color: isSelected ? chipAccent : (hasCustomColor ? chipAccent : Theme.textSecondary)
                                     }
                                     Text {
                                         text: modelData.label
@@ -1367,7 +1387,7 @@ PopupPanel {
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
                                         font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                        color: isSelected ? Theme.primary : Theme.textSecondary
+                                        color: isSelected ? chipAccent : Theme.textSecondary
                                     }
                                 }
 
@@ -2076,22 +2096,39 @@ PopupPanel {
                                             model: root.getAppCategories(modelData)
                                             delegate: Rectangle {
                                                 required property var modelData
+                                                readonly property bool hasColor: Boolean(modelData.color && modelData.color !== "")
+                                                readonly property color tagCol: hasColor ? modelData.color : Theme.textSecondary
                                                 height: 18
-                                                width: tagText.implicitWidth + 10
+                                                width: tagRowInner.implicitWidth + 10
                                                 radius: Theme.radiusPill
-                                                color: Theme.pillBg
-                                                border.color: Theme.pillBorder
+                                                color: hasColor ? Theme.alpha(tagCol, 0.16) : Theme.pillBg
+                                                border.color: hasColor ? Theme.alpha(tagCol, 0.55) : Theme.pillBorder
                                                 border.width: 1
 
-                                                Text {
-                                                    id: tagText
+                                                Row {
+                                                    id: tagRowInner
                                                     anchors.centerIn: parent
-                                                    text: modelData.name
-                                                    font.family: Theme.fontMono
-                                                    font.variableAxes: Theme.monoAxes
-                                                    font.weight: Theme.monoWeightRegular
-                                                    font.pixelSize: Theme.fontSizeXs
-                                                    color: Theme.textSecondary
+                                                    spacing: 4
+
+                                                    Rectangle {
+                                                        visible: hasColor
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: 6
+                                                        height: 6
+                                                        radius: 3
+                                                        color: tagCol
+                                                    }
+
+                                                    Text {
+                                                        id: tagText
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: modelData.name
+                                                        font.family: Theme.fontMono
+                                                        font.variableAxes: Theme.monoAxes
+                                                        font.weight: Theme.monoWeightRegular
+                                                        font.pixelSize: Theme.fontSizeXs
+                                                        color: hasColor ? tagCol : Theme.textSecondary
+                                                    }
                                                 }
                                             }
                                         }
@@ -2563,13 +2600,14 @@ PopupPanel {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 92
+                        implicitHeight: createCatCol.implicitHeight + 20
                         radius: Theme.radiusLg
                         color: Theme.cardBg
                         border.color: Theme.cardBorder
                         border.width: 1
 
                         ColumnLayout {
+                            id: createCatCol
                             anchors.fill: parent
                             anchors.margins: 10
                             spacing: 8
@@ -2612,7 +2650,7 @@ PopupPanel {
 
                                         onAccepted: {
                                             if (newCatInput.text.trim().length > 0 && Settings?.addLauncherCategory) {
-                                                Settings.addLauncherCategory(newCatInput.text.trim(), root.newCategoryIcon);
+                                                Settings.addLauncherCategory(newCatInput.text.trim(), root.newCategoryIcon, root.newCategoryColor);
                                                 newCatInput.text = "";
                                             }
                                         }
@@ -2643,7 +2681,7 @@ PopupPanel {
                                         cursorShape: parent.canAdd ? Qt.PointingHandCursor : Qt.ArrowCursor
                                         onClicked: {
                                             if (parent.canAdd && Settings?.addLauncherCategory) {
-                                                Settings.addLauncherCategory(newCatInput.text.trim(), root.newCategoryIcon);
+                                                Settings.addLauncherCategory(newCatInput.text.trim(), root.newCategoryIcon, root.newCategoryColor);
                                                 newCatInput.text = "";
                                             }
                                         }
@@ -2697,6 +2735,12 @@ PopupPanel {
                                     }
                                 }
                             }
+
+                            TagColorRow {
+                                Layout.fillWidth: true
+                                selectedColor: root.newCategoryColor
+                                onColorPicked: (c) => root.newCategoryColor = c
+                            }
                         }
                     }
 
@@ -2710,98 +2754,232 @@ PopupPanel {
                         model: Settings?.launcherCustomCategories ?? []
 
                         delegate: Rectangle {
+                            id: catRowCard
                             required property var modelData
+                            readonly property bool isEditing: root.editingCatId === modelData.id
+                            readonly property string normColor: ConfFmt.normalizeTagColor(modelData.color)
+                            readonly property color catAccent: normColor !== "" ? normColor : Theme.primary
                             width: catManageList.width
-                            implicitHeight: 48
+                            implicitHeight: isEditing ? (editCatCol.implicitHeight + 20) : 50
                             radius: Theme.radiusMd
                             color: Theme.cardBg
-                            border.color: Theme.cardBorder
+                            border.color: isEditing ? catAccent : (normColor !== "" ? Theme.alpha(catAccent, 0.4) : Theme.cardBorder)
                             border.width: 1
 
-                            RowLayout {
+                            ColumnLayout {
+                                id: editCatCol
                                 anchors.fill: parent
                                 anchors.leftMargin: 12
                                 anchors.rightMargin: 10
-                                spacing: 10
+                                anchors.topMargin: 8
+                                anchors.bottomMargin: 8
+                                spacing: 8
 
-                                Rectangle {
-                                    width: 30
-                                    height: 30
-                                    radius: Theme.radiusSm
-                                    color: Theme.primary_overlay
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: root.resolveCategoryIcon(modelData.icon)
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        color: Theme.primary
-                                    }
-                                }
-
-                                ColumnLayout {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 1
+                                    spacing: 10
 
-                                    Text {
-                                        text: root.fmtText(modelData.name || "")
-                                        font.family: Theme.fontDisplay
-                                        font.variableAxes: Theme.displayAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        font.weight: Theme.fontWeightBold
-                                        color: Theme.textPrimary
+                                    Rectangle {
+                                        width: 30
+                                        height: 30
+                                        radius: Theme.radiusSm
+                                        color: Theme.alpha(catRowCard.catAccent, 0.16)
+                                        border.color: Theme.alpha(catRowCard.catAccent, 0.45)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: root.resolveCategoryIcon(catRowCard.isEditing ? root.editCatIcon : modelData.icon)
+                                            font.family: Theme.fontIcon
+                                            font.variableAxes: Theme.iconAxes
+                                            font.pixelSize: Theme.fontSizeSm
+                                            color: catRowCard.catAccent
+                                        }
                                     }
 
-                                    Text {
-                                        text: root.fmtText((modelData.appIds ? modelData.appIds.length : 0) + " apps assigned")
-                                        font.family: Theme.fontMono
-                                        font.variableAxes: Theme.monoAxes
-                                        font.weight: Theme.monoWeightRegular
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: Theme.textSecondary
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+
+                                        Text {
+                                            visible: !catRowCard.isEditing
+                                            text: root.fmtText(modelData.name || "")
+                                            font.family: Theme.fontDisplay
+                                            font.variableAxes: Theme.displayAxes
+                                            font.pixelSize: Theme.fontSizeSm
+                                            font.weight: Theme.fontWeightBold
+                                            color: catRowCard.normColor !== "" ? catRowCard.catAccent : Theme.textPrimary
+                                        }
+
+                                        Rectangle {
+                                            visible: catRowCard.isEditing
+                                            Layout.fillWidth: true
+                                            height: 26
+                                            radius: Theme.radiusSm
+                                            color: Theme.widgetBg
+                                            border.color: Theme.primary
+                                            border.width: 1
+
+                                            TextInput {
+                                                id: editCatNameInput
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                font.family: Theme.fontDisplay
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: Theme.textPrimary
+                                                text: root.editCatName
+                                                onTextEdited: root.editCatName = text
+                                                onAccepted: {
+                                                    if (Settings?.updateLauncherCategory) {
+                                                        Settings.updateLauncherCategory(modelData.id, root.editCatName, root.editCatIcon, root.editCatColor);
+                                                    }
+                                                    root.editingCatId = "";
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            visible: !catRowCard.isEditing
+                                            text: root.fmtText((modelData.appIds ? modelData.appIds.length : 0) + " apps assigned" + (catRowCard.normColor ? (" • " + catRowCard.normColor) : ""))
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.weight: Theme.monoWeightRegular
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.textSecondary
+                                        }
                                     }
-                                }
 
-                                Rectangle {
-                                    Layout.preferredWidth: 88
-                                    Layout.preferredHeight: 28
-                                    radius: Theme.radiusPill
-                                    color: manageAppsHover.containsMouse ? Theme.primary_overlay : Theme.widgetBg
-                                    border.color: manageAppsHover.containsMouse ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+                                    Rectangle {
+                                        Layout.preferredWidth: 52
+                                        Layout.preferredHeight: 28
+                                        radius: Theme.radiusPill
+                                        color: catRowCard.isEditing ? Theme.primary : (editBtnHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
+                                        border.color: catRowCard.isEditing ? "transparent" : Theme.widgetBorder
+                                        border.width: 1
 
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: root.fmtText("assign apps")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightBold
-                                        color: manageAppsHover.containsMouse ? Theme.primary : Theme.textPrimary
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: root.fmtText(catRowCard.isEditing ? "save" : "edit")
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: Theme.fontWeightBold
+                                            color: catRowCard.isEditing ? Theme.on_primary : Theme.textPrimary
+                                        }
+
+                                        MouseArea {
+                                            id: editBtnHover
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (catRowCard.isEditing) {
+                                                    if (Settings?.updateLauncherCategory) {
+                                                        Settings.updateLauncherCategory(modelData.id, root.editCatName, root.editCatIcon, root.editCatColor);
+                                                    }
+                                                    root.editingCatId = "";
+                                                } else {
+                                                    root.editingCatId = modelData.id;
+                                                    root.editCatName = modelData.name || "";
+                                                    root.editCatIcon = modelData.icon || "folder";
+                                                    root.editCatColor = catRowCard.normColor;
+                                                }
+                                            }
+                                        }
                                     }
 
-                                    MouseArea {
-                                        id: manageAppsHover
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                    Rectangle {
+                                        Layout.preferredWidth: 82
+                                        Layout.preferredHeight: 28
+                                        radius: Theme.radiusPill
+                                        color: manageAppsHover.containsMouse ? Theme.primary_overlay : Theme.widgetBg
+                                        border.color: manageAppsHover.containsMouse ? Theme.primary : Theme.widgetBorder
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: root.fmtText("assign apps")
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: Theme.fontWeightBold
+                                            color: manageAppsHover.containsMouse ? Theme.primary : Theme.textPrimary
+                                        }
+
+                                        MouseArea {
+                                            id: manageAppsHover
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                root.editingCatId = "";
+                                                root.activeManagingCatId = modelData.id;
+                                                root.categoryAppFilter = "";
+                                            }
+                                        }
+                                    }
+
+                                    IconButton {
+                                        icon: Theme.iconTrash
+                                        iconSize: Theme.fontSizeXs
+                                        tooltip: "delete category"
                                         onClicked: {
-                                            root.activeManagingCatId = modelData.id;
-                                            root.categoryAppFilter = "";
+                                            if (root.editingCatId === modelData.id) root.editingCatId = "";
+                                            if (Settings?.removeLauncherCategory) {
+                                                Settings.removeLauncherCategory(modelData.id);
+                                            }
                                         }
                                     }
                                 }
 
-                                IconButton {
-                                    icon: Theme.iconTrash
-                                    iconSize: Theme.fontSizeXs
-                                    tooltip: "delete category"
-                                    onClicked: {
-                                        if (Settings?.removeLauncherCategory) {
-                                            Settings.removeLauncherCategory(modelData.id);
+                                Flickable {
+                                    visible: catRowCard.isEditing
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 26
+                                    contentWidth: editIconRow.implicitWidth
+                                    contentHeight: 26
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    Row {
+                                        id: editIconRow
+                                        spacing: 5
+                                        Repeater {
+                                            model: root.availableIcons
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                readonly property bool isCur: root.editCatIcon === modelData.key
+                                                width: 26
+                                                height: 24
+                                                radius: Theme.radiusPill
+                                                color: isCur ? Theme.primary_overlay : Theme.widgetBg
+                                                border.color: isCur ? Theme.primary : Theme.widgetBorder
+                                                border.width: 1
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: modelData.icon
+                                                    font.family: Theme.fontIcon
+                                                    font.variableAxes: Theme.iconAxes
+                                                    font.pixelSize: 11
+                                                    color: isCur ? Theme.primary : Theme.textSecondary
+                                                }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: root.editCatIcon = modelData.key
+                                                }
+                                            }
                                         }
                                     }
+                                }
+
+                                TagColorRow {
+                                    visible: catRowCard.isEditing
+                                    Layout.fillWidth: true
+                                    selectedColor: root.editCatColor
+                                    onColorPicked: (c) => root.editCatColor = c
                                 }
                             }
                         }
@@ -3238,10 +3416,12 @@ PopupPanel {
                             width: parent.width
                             height: 36
                             radius: Theme.radiusMd
+                            readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
+                            readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
                             color: isAssigned
-                                ? Theme.primary_overlay
+                                ? Theme.alpha(tagCol, 0.16)
                                 : (modalCatHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                            border.color: isAssigned ? Theme.alpha(Theme.primary, 0.5) : Theme.widgetBorder
+                            border.color: isAssigned ? Theme.alpha(tagCol, 0.55) : Theme.widgetBorder
                             border.width: 1
 
                             readonly property bool isAssigned: {
@@ -3257,12 +3437,20 @@ PopupPanel {
                                 anchors.margins: 8
                                 spacing: 8
 
+                                Rectangle {
+                                    visible: normCol !== ""
+                                    width: 8
+                                    height: 8
+                                    radius: 4
+                                    color: tagCol
+                                }
+
                                 Text {
                                     text: root.resolveCategoryIcon(modelData.icon)
                                     font.family: Theme.fontIcon
                                     font.variableAxes: Theme.iconAxes
                                     font.pixelSize: Theme.fontSizeSm
-                                    color: Theme.primary
+                                    color: tagCol
                                 }
 
                                 Text {
@@ -3271,7 +3459,7 @@ PopupPanel {
                                     font.variableAxes: Theme.sansAxes
                                     font.pixelSize: Theme.fontSizeXs
                                     font.weight: isAssigned ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: isAssigned ? Theme.primary : Theme.textPrimary
+                                    color: isAssigned ? tagCol : Theme.textPrimary
                                     Layout.fillWidth: true
                                 }
 
@@ -3279,8 +3467,8 @@ PopupPanel {
                                     Layout.preferredWidth: 18
                                     Layout.preferredHeight: 18
                                     radius: Theme.radiusSm
-                                    color: isAssigned ? Theme.primary : "transparent"
-                                    border.color: isAssigned ? Theme.primary : Theme.widgetBorder
+                                    color: isAssigned ? tagCol : "transparent"
+                                    border.color: isAssigned ? tagCol : Theme.widgetBorder
                                     border.width: 1
 
                                     Text {

@@ -12,6 +12,7 @@ local -a commands=(
     'dark:switch to dark mode'
     'light:switch to light mode'
     'random:roll random wallpaper from library'
+    'pick:open interactive fzf wallpaper picker'
     'roll:roll random wallpaper'
     'wh:roll random online wallpaper from wallhaven'
     'online:alias for wh'
@@ -24,16 +25,19 @@ local -a commands=(
     'scan:rescan library & rebuild saved_wp'
     'gnome-sync:refresh gnome background picker xml'
     'download:download image or video and apply'
+    'batch-download:batch download urls'
     'stop:stop live video wallpapers (mpvpaper)'
     'kill:alias for stop'
     'pause:pause animated gif in awww'
     'unpause:resume animated gif in awww'
-    'toggle-pause:toggle awww pause'
+    'awww-toggle:toggle animated gif pause in awww'
     'clear-cache:clear awww image cache'
     'get:print current wallpaper path'
 )
 
 _arguments -C \
+    '--no-img[skip kitty inline preview]' \
+    '(-h --help)'{-h,--help}'[show wp help]' \
     '1: :->command' \
     '*: :->args'
 

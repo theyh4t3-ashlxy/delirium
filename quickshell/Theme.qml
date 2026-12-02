@@ -188,7 +188,7 @@ Singleton {
 
     // automatic light mode detection via surface luminance or explicit Settings flag
     readonly property real surfaceLuminance: (0.2126 * surface.r) + (0.7152 * surface.g) + (0.0722 * surface.b)
-    readonly property bool isLightMode: Boolean(cfg?.lightMode || cfg?.isLight || cfg?.themeMode === "light" || surfaceLuminance > 0.5)
+    readonly property bool isLightMode: Boolean(cfg?.matugenMode === "light" || cfg?.lightMode || cfg?.isLight || cfg?.themeMode === "light" || surfaceLuminance > 0.5)
 
     // --- color & state helpers (delegated to theme/styleEngine.mjs) ---
     function alpha(c: color, a: real): color {
@@ -792,7 +792,7 @@ Singleton {
     readonly property string iconShield:            getIcon("\uE9E0", "\uEA18", "shield")
     readonly property string iconExpand:            getIcon("\uE5D0", "\uE740", "expand")
     readonly property string iconCollapse:          getIcon("\uE94D", "\uE73F", "collapse")
-    readonly property string iconKeyboard:          getIcon("\uE312", "\uEA08", "keyboard")
+    readonly property string iconKeyboard:          getIcon("\uE312", "\uE765", "keyboard")
     readonly property string iconUndo:              getIcon("\uE166", "\uE7A7", "undo")
     readonly property string iconRedo:              getIcon("\uE15A", "\uE7A6", "redo")
     readonly property string iconBrush:             getIcon("\uE746", "\uE70F", "brush")
@@ -806,6 +806,7 @@ Singleton {
     readonly property string iconZoom:              getIcon("\uE8FF", "\uE8A3", "zoom")
     readonly property string iconFrame:             getIcon("\uF77B", "\uE794", "frame")
     readonly property string iconText:              getIcon("\uE264", "\uE8D2", "text")
+    readonly property string iconQr:                getIcon("\uEF6B", "\uED14", "qr", "[qr]", "qr")
 
     readonly property string kaoHappy:              "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧"
     readonly property string kaoSad:                "( ╥ω╥ )"

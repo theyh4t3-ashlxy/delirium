@@ -59,10 +59,19 @@ if not dst.has_section("KDE"):
 dst.set("KDE", "widgetStyle", "Breeze")
 dst.set("KDE", "contrast", src.get("KDE", "contrast", fallback="4"))
 
+bg_raw = dst.get("Colors:Window", "BackgroundNormal", fallback="20,20,24")
+is_light = False
+try:
+    rgb = [int(x.strip()) for x in bg_raw.split(",")[:3]]
+    if len(rgb) == 3:
+        is_light = ((rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000.0) > 128.0
+except Exception:
+    pass
+
 icon_theme = "MoreWaita" if (
     pathlib.Path("/run/current-system/sw/share/icons/MoreWaita").exists()
     or (pathlib.Path.home() / ".local/share/icons/MoreWaita").exists()
-) else "breeze-dark"
+) else ("breeze" if is_light else "breeze-dark")
 
 if not dst.has_section("Icons"):
     dst.add_section("Icons")

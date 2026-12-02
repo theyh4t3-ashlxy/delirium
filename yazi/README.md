@@ -6,7 +6,8 @@ directory trees populate in the background without hitching keyboard navigation,
 
 ## structure
 
-- `theme.toml`: synced with `matugen` so file tags, selection bars, and preview borders track active wallpaper contrast.
-- `keymap.toml`: direct traversal bindings.
+- `yazi.toml`: `[mgr]`, `[preview]`, and opener defaults matching yazi 26+.
+- `theme.toml`: pure kitty ANSI color names (`[mgr]`, `[tabs]`, `[mode]`, `[icon]`) so open yazi sessions recolor live on wallpaper swaps without regeneration.
+- `keymap.toml`: `[[mgr.prepend_keymap]]` direct `ijkl` traversal bindings.
 - `package.toml`: plugin manifest.
 - `plugins/`: extensions including `smart-enter` to descend trees or spawn handlers in a single stroke.

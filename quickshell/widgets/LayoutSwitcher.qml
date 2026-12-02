@@ -406,7 +406,7 @@ BarPill {
                         font.family: Theme?.fontMono ?? "monospace"
                         font.variableAxes: Theme?.monoAxes ?? ({})
                         font.pixelSize: Theme?.fontSizeLg ?? 15
-                        font.weight: Theme?.monoWeightBold ?? Theme?.monoWeightBold ?? Font.Bold ?? Theme?.monoWeightBold ?? Font.Bold
+                        font.weight: Theme?.monoWeightBold ?? Font.Bold
                         color: Theme.primary
                     }
                 }
@@ -420,7 +420,7 @@ BarPill {
                         font.family: Theme?.fontFamily ?? "sans-serif"
                         font.variableAxes: Theme?.sansAxes ?? ({})
                         font.pixelSize: Theme?.fontSizeSm ?? 12
-                        font.weight: Theme?.fontWeightBold ?? Theme?.fontWeightBold ?? Font.Bold
+                        font.weight: Theme?.fontWeightBold ?? Font.Bold
                         color: Theme.on_surface
                     }
 
@@ -514,7 +514,7 @@ BarPill {
                                         font.family: Theme?.fontMono ?? "monospace"
                                         font.variableAxes: Theme?.monoAxes ?? ({})
                                         font.pixelSize: Theme?.fontSizeLg ?? 15
-                                        font.weight: Theme?.monoWeightBold ?? Theme?.monoWeightBold ?? Font.Bold ?? Theme?.monoWeightBold ?? Font.Bold
+                                        font.weight: Theme?.monoWeightBold ?? Font.Bold
                                         color: layoutCard.isCurrent ? Theme.primary : Theme.on_surface
                                     }
 
@@ -523,7 +523,7 @@ BarPill {
                                         font.family: Theme?.fontFamily ?? "sans-serif"
                                         font.variableAxes: Theme?.sansAxes ?? ({})
                                         font.pixelSize: Theme?.fontSizeSm ?? 12
-                                        font.weight: Theme?.fontWeightDemiBold ?? Theme?.fontWeightDemiBold ?? Font.DemiBold
+                                        font.weight: Theme?.fontWeightDemiBold ?? Font.DemiBold
                                         color: layoutCard.isCurrent ? Theme.primary : Theme.on_surface
                                     }
 
@@ -542,7 +542,7 @@ BarPill {
                                             font.family: Theme?.fontFamily ?? "sans-serif"
                                             font.variableAxes: Theme?.sansAxes ?? ({})
                                             font.pixelSize: Theme?.fontSizeXs ?? 9
-                                            font.weight: Theme?.fontWeightMedium ?? Theme?.fontWeightMedium ?? Font.Medium
+                                            font.weight: Theme?.fontWeightMedium ?? Font.Medium
                                             color: layoutCard.isCurrent ? Theme.primary : Theme.on_surface_variant
                                         }
                                     }
@@ -615,7 +615,7 @@ BarPill {
                                     font.family: Theme?.fontMono ?? "monospace"
                                     font.variableAxes: Theme?.monoAxes ?? ({})
                                     font.pixelSize: Theme?.fontSizeMd ?? 13
-                                    font.weight: Theme?.monoWeightBold ?? Theme?.monoWeightBold ?? Font.Bold ?? Theme?.monoWeightBold ?? Font.Bold
+                                    font.weight: Theme?.monoWeightBold ?? Font.Bold
                                     color: Theme.primary
                                 }
 
@@ -740,7 +740,7 @@ BarPill {
                                         font.family: Theme?.fontFamily ?? "sans-serif"
                                         font.variableAxes: Theme?.sansAxes ?? ({})
                                         font.pixelSize: Theme?.fontSizeXs ?? 10
-                                        font.weight: Theme?.fontWeightBold ?? Theme?.fontWeightBold ?? Font.Bold
+                                        font.weight: Theme?.fontWeightBold ?? Font.Bold
                                         color: Theme.primary
                                     }
 

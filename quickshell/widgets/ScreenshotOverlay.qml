@@ -483,6 +483,12 @@ PanelWindow {
                 return;
             }
 
+            if (act === "ocr" || act === "qr") {
+                ScreenshotService.submitScan(rawTmp, act, true);
+                ScreenshotService.close();
+                return;
+            }
+
             let rawDir = Settings?.screenshotDir || "~/Pictures/Screenshots";
             let dir = rawDir.replace(/^~/, Quickshell.env("HOME") || "");
             Quickshell.execDetached(["mkdir", "-p", dir]);
@@ -850,7 +856,8 @@ PanelWindow {
             }
 
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                let act = Settings?.screenshotDefaultAction || "both";
+                let m = ScreenshotService.activeMode;
+                let act = (m === "ocr" || m === "qr") ? m : (Settings?.screenshotDefaultAction || "both");
                 if (overlayRoot.hasActiveRegion) {
                     overlayRoot.executeNativeGrab(overlayRoot.activeX, overlayRoot.activeY, overlayRoot.activeW, overlayRoot.activeH, act);
                 } else {
@@ -1097,7 +1104,7 @@ PanelWindow {
                         y: mouse.y,
                         num: overlayRoot.stepCounter,
                         color: col,
-                        size: 12 + overlayRoot.strokeLevel * 3
+                        size: 12 + actionsBar.strokeLevel * 3
                     });
                     return;
                 }
@@ -1300,6 +1307,10 @@ PanelWindow {
                     overlayRoot.hasSelection = (overlayRoot.selW > 12 && overlayRoot.selH > 12);
                 }
                 overlayRoot.dragAction = "none";
+                let scanMode = ScreenshotService.activeMode;
+                if ((scanMode === "ocr" || scanMode === "qr") && overlayRoot.hasSelection && overlayRoot.selW > 12 && overlayRoot.selH > 12) {
+                    overlayRoot.executeNativeGrab(overlayRoot.selX, overlayRoot.selY, overlayRoot.selW, overlayRoot.selH, scanMode);
+                }
                 return;
             }
             overlayRoot.dragAction = "none";
@@ -1642,6 +1653,12 @@ PanelWindow {
         }
         onPinClicked: {
             overlayRoot.executeNativeGrab(overlayRoot.activeX, overlayRoot.activeY, overlayRoot.activeW, overlayRoot.activeH, "pin");
+        }
+        onOcrClicked: {
+            overlayRoot.executeNativeGrab(overlayRoot.activeX, overlayRoot.activeY, overlayRoot.activeW, overlayRoot.activeH, "ocr");
+        }
+        onQrClicked: {
+            overlayRoot.executeNativeGrab(overlayRoot.activeX, overlayRoot.activeY, overlayRoot.activeW, overlayRoot.activeH, "qr");
         }
         onRecordClicked: {
             overlayRoot.executeNativeGrab(overlayRoot.activeX, overlayRoot.activeY, overlayRoot.activeW, overlayRoot.activeH, "record");

@@ -133,13 +133,14 @@ PopupPanel {
         // Timer Presets Card
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 96
+            implicitHeight: presetsCol.implicitHeight + 20
             radius: Theme.radiusMd
             color: Theme.surface_container
             border.color: Theme.glassBorder
             border.width: 1
 
             ColumnLayout {
+                id: presetsCol
                 anchors.fill: parent
                 anchors.margins: 10
                 spacing: 8
@@ -368,11 +369,11 @@ PopupPanel {
                     visible: !root.showTimeouts
                     Layout.fillWidth: true
                     text: [
-                        "dim " + ((Settings?.idleDimEnabled ?? true) ? root.formatDurationShort(Settings?.idleDimSeconds ?? 150) : "off"),
-                        "lock " + ((Settings?.idleLockEnabled ?? true) ? root.formatDurationShort(Settings?.idleLockSeconds ?? 300) : "off"),
-                        "dpms " + ((Settings?.idleDpmsEnabled ?? true) ? root.formatDurationShort(Settings?.idleDpmsSeconds ?? 330) : "off"),
-                        "sleep " + ((Settings?.idleSuspendEnabled ?? true) ? root.formatDurationShort(Settings?.idleSuspendSeconds ?? 600) : "off")
-                    ].join(" • ")
+                        "dim " + ((Settings?.idleDimEnabled ?? true) ? root.formatDurationShort(IdleService.scaledTimeout(Settings?.idleDimSeconds ?? 150, 10)) : "off"),
+                        "lock " + ((Settings?.idleLockEnabled ?? true) ? root.formatDurationShort(IdleService.scaledTimeout(Settings?.idleLockSeconds ?? 300, 15)) : "off"),
+                        "dpms " + ((Settings?.idleDpmsEnabled ?? true) ? root.formatDurationShort(IdleService.scaledTimeout(Settings?.idleDpmsSeconds ?? 330, 20)) : "off"),
+                        "sleep " + ((Settings?.idleSuspendEnabled ?? true) ? root.formatDurationShort(IdleService.scaledTimeout(Settings?.idleSuspendSeconds ?? 600, 30)) : "off")
+                    ].join(" • ") + (IdleService.onBattery && (Settings?.idleBatteryAware ?? true) ? " (bat)" : "")
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
                     font.weight: Theme.monoWeightRegular
@@ -381,38 +382,96 @@ PopupPanel {
                     elide: Text.ElideRight
                 }
 
+                // battery auto-scaling pill (AC keeps full timers, BAT0 tightens by configured factor)
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 24
+                    radius: Theme.radiusPill
+                    readonly property bool batAware: Settings?.idleBatteryAware ?? true
+                    color: mouseBatAware.containsMouse
+                        ? (batAware ? Theme.alpha(Theme.primary, 0.22) : Theme.widgetHover)
+                        : (batAware ? Theme.primary_overlay : Theme.surface_container_high)
+                    border.color: batAware ? Theme.primary : Theme.widgetBorder
+                    border.width: 1
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 6
+
+                        Text {
+                            text: {
+                                let pct = Math.round((1.0 - (Settings?.idleBatteryScale ?? 0.5)) * 100);
+                                let state = (Settings?.idleBatteryAware ?? true) ? (pct + "% faster") : "off";
+                                return "on battery: " + state + (IdleService.onBattery && (Settings?.idleBatteryAware ?? true) ? " • active" : "");
+                            }
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: 9
+                            font.weight: Theme.monoWeightMedium
+                            color: (Settings?.idleBatteryAware ?? true) ? Theme.primary : Theme.on_surface_variant
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            text: (Settings?.idleBatteryAware ?? true) ? "on" : "off"
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: 9
+                            font.weight: Theme.monoWeightBold
+                            color: (Settings?.idleBatteryAware ?? true) ? Theme.primary : Theme.on_surface_variant
+                        }
+                    }
+
+                    MouseArea {
+                        id: mouseBatAware
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (!Settings) return;
+                            Settings.idleBatteryAware = !Settings.idleBatteryAware;
+                            if (Settings.save) Settings.save();
+                        }
+                    }
+                }
+
                 Repeater {
                     model: root.showTimeouts ? [
-                        { label: "dim screen",  enKey: "idleDimEnabled",     secKey: "idleDimSeconds",     step: 30, min: 30,  max: 900,  def: 150 },
-                        { label: "auto lock",   enKey: "idleLockEnabled",    secKey: "idleLockSeconds",    step: 60, min: 30,  max: 1800, def: 300 },
-                        { label: "screen off",  enKey: "idleDpmsEnabled",    secKey: "idleDpmsSeconds",    step: 60, min: 30,  max: 2400, def: 330 },
-                        { label: "auto sleep",  enKey: "idleSuspendEnabled", secKey: "idleSuspendSeconds", step: 60, min: 60,  max: 3600, def: 600 }
+                        { label: "dim screen",  enKey: "idleDimEnabled",     secKey: "idleDimSeconds",     step: 30, min: 30,  max: 900,  def: 150, effMin: 10 },
+                        { label: "auto lock",   enKey: "idleLockEnabled",    secKey: "idleLockSeconds",    step: 60, min: 30,  max: 1800, def: 300, effMin: 15 },
+                        { label: "screen off",  enKey: "idleDpmsEnabled",    secKey: "idleDpmsSeconds",    step: 60, min: 30,  max: 2400, def: 330, effMin: 20 },
+                        { label: "auto sleep",  enKey: "idleSuspendEnabled", secKey: "idleSuspendSeconds", step: 60, min: 60,  max: 3600, def: 600, effMin: 30 }
                     ] : []
 
                     delegate: RowLayout {
+                        id: idleRuleRow
                         required property var modelData
                         Layout.fillWidth: true
                         spacing: 6
 
                         readonly property bool isOn: Settings ? Boolean(Settings[modelData.enKey]) : true
                         readonly property int curSec: Settings ? (Settings[modelData.secKey] ?? modelData.def) : modelData.def
+                        readonly property int effSec: IdleService.scaledTimeout(curSec, modelData.effMin)
 
                         Rectangle {
                             height: 22
                             width: 38
                             radius: Theme.radiusPill
-                            color: parent.isOn ? Theme.primary_overlay : Theme.surface_container_high
-                            border.color: parent.isOn ? Theme.primary : Theme.widgetBorder
+                            color: idleRuleRow.isOn ? Theme.primary_overlay : Theme.surface_container_high
+                            border.color: idleRuleRow.isOn ? Theme.primary : Theme.widgetBorder
                             border.width: 1
 
                             Text {
                                 anchors.centerIn: parent
-                                text: parent.parent.isOn ? "on" : "off"
+                                text: idleRuleRow.isOn ? "on" : "off"
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: 9
                                 font.weight: Theme.monoWeightBold
-                                color: parent.parent.isOn ? Theme.primary : Theme.on_surface_variant
+                                color: idleRuleRow.isOn ? Theme.primary : Theme.on_surface_variant
                             }
 
                             MouseArea {
@@ -424,12 +483,13 @@ PopupPanel {
 
                         Text {
                             Layout.fillWidth: true
-                            text: modelData.label
+                            text: modelData.label + (idleRuleRow.isOn && idleRuleRow.effSec !== idleRuleRow.curSec ? (" (" + root.formatDurationShort(idleRuleRow.effSec) + " bat)") : "")
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular
                             font.pixelSize: Theme.fontSizeXs
-                            color: parent.isOn ? Theme.on_surface : Theme.on_surface_disabled
+                            color: idleRuleRow.isOn ? Theme.on_surface : Theme.on_surface_disabled
+                            elide: Text.ElideRight
                         }
 
                         IconButton {
@@ -444,12 +504,12 @@ PopupPanel {
                         Text {
                             Layout.preferredWidth: 44
                             horizontalAlignment: Text.AlignHCenter
-                            text: root.formatDurationShort(parent.curSec)
+                            text: root.formatDurationShort(idleRuleRow.curSec)
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: Theme.fontSizeXs
                             font.weight: Theme.monoWeightBold
-                            color: parent.isOn ? Theme.primary : Theme.on_surface_disabled
+                            color: idleRuleRow.isOn ? Theme.primary : Theme.on_surface_disabled
                         }
 
                         IconButton {

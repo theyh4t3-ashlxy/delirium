@@ -12,11 +12,13 @@ one `wp random` sweeps existing colors out of hyprland borders, kitty, quickshel
   - `fastfetch-colors.jsonc` -> `fastfetch/config.jsonc`: layout and ansi labels. the compiled file is gitignored because editing generated artifacts instead of templates wastes effort.
   - `zsh-colors.zsh` -> `zsh/matugen.zsh`: exports palette strings for `fzf`, `zsh-syntax-highlighting`, and `NEWT_COLORS`.
   - `palette.css` -> `quickshell/palette.css`: material 3 tokens watched live on disk by `Theme.qml`.
+  - `ptyxis-colors.palette` -> `~/.local/share/org.gnome.Ptyxis/palettes/matugen.palette`: emits both `[Dark]` (`.dark.hex`) and `[Light]` (`.light.hex`) sections natively so ptyxis tracks system dark/light toggles cleanly.
+  - `gnome-shell.css` -> `~/.local/share/themes/Matugen/gnome-shell/gnome-shell.css`: full gnome shell skin paired with `gnome-theme-reload.zsh`.
   - gtk3, gtk4, hyprland, nvim, and kde outputs follow identical rewrite rules.
-- `post-hook-scripts/`: synchronous hooks signaling kitty (`USR1`), notifying hyprctl, and toggling gsettings dark mode right after output emission.
+- `post-hook-scripts/`: hooks wait briefly on concurrent sibling outputs (`gtk-4.0/matugen.css`, `quickshell/palette.css`) before signaling kitty (`USR1`), updating hyprctl lua vm, refreshing ptyxis/dconf/gnome extensions, and pushing kde/qt globals.
 
 ## operational constraints
 
 - pass `--source-color-index 0` in automated scripts. omitting it leaves matugen blocking indefinitely on stdin for an interactive choice that will never arrive.
-- templates branch via `<* if {{is_dark_mode}} *>` / `<* else *>` inside a single file rather than maintaining duplicate light/dark skeletons.
+- `ptyxis-colors.palette` emits explicit `[Dark]` and `[Light]` blocks natively; other templates branch via `<* if {{is_dark_mode}} *>` / `<* else *>` where dark and light luminance calibration differ.
 - hexadecimal color literals are stripped out of application configs wherever possible so only `kitty/colors.conf` and `palette.css` hold concrete values.

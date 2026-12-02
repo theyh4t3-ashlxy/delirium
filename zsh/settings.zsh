@@ -442,7 +442,8 @@ settings() {
                 "options     (tabs, line numbers, smoothscroll, split settings)"
                 "roast       (neovim home-row critic)"
                 "cheatsheet  (interactive floating cheatsheet)"
-                "colors      (ANSI highlight overrides)"
+                "theme       (ANSI highlight overrides)"
+                "colors      (matugen generated truecolor palette)"
                 "lazy        (lazy.lua package manager bootstrap)"
                 "lsp         (language server configurations)"
                 "treesitter  (syntax treesitter parsers & indent)"
@@ -460,7 +461,9 @@ settings() {
                     opt|options|settings)       target_file="$nvim_dir/lua/config/options.lua" ;;
                     roast|roasts)               target_file="$nvim_dir/lua/config/roast.lua" ;;
                     cheat|cheatsheet|help)      target_file="$nvim_dir/lua/config/cheatsheet.lua" ;;
-                    color|colors|theme)         target_file="$nvim_dir/lua/config/colors.lua" ;;
+                    theme)                      target_file="$nvim_dir/lua/config/theme.lua" ;;
+                    color|colors)               target_file="$nvim_dir/lua/config/colors.lua" ;;
+                    color-plugin|lualine)       target_file="$nvim_dir/lua/plugins/color.lua" ;;
                     lazy|plugins|pkg)           target_file="$nvim_dir/lua/config/lazy.lua" ;;
                     lsp)                        target_file="$nvim_dir/lua/plugins/lsp/lsp.lua" ;;
                     treesitter|ts|tree)         target_file="$nvim_dir/lua/plugins/treesitter.lua" ;;

@@ -434,6 +434,9 @@ QtObject {
         function onBarModulesCenterChanged() { root.markCustomIfManual(); }
         function onBarModulesRightChanged() { root.markCustomIfManual(); }
         function onScoopRadiusChanged() { root.markCustomIfManual(); }
+        function onCornerStyleChanged() { root.markCustomIfManual(); }
+        function onScoopBorderEnabledChanged() { root.markCustomIfManual(); }
+        function onScoopBorderWidthChanged() { root.markCustomIfManual(); }
         function onWidgetRadiusChanged() { root.markCustomIfManual(); }
         function onWidgetSpacingChanged() { root.markCustomIfManual(); }
         function onWidgetPaddingHChanged() { root.markCustomIfManual(); }

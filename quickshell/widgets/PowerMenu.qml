@@ -128,7 +128,7 @@ BarPill {
 
         function executeSessionAction(actionKey: string) {
             if (actionKey === "logout" && (Hyprland?.usingLua ?? false)) {
-                Hyprland.dispatch("hl.dsp.exit()");
+                Hyprland?.dispatch?.("hl.dsp.exit()");
             }
             Quickshell.execDetached(["python3", sessionScriptPath, actionKey]);
         }

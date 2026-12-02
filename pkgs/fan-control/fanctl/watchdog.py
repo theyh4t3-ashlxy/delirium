@@ -33,21 +33,24 @@ class UnstickEngine:
         t.start()
         return True
 
-    def evaluate(self, cpu_stats: dict, restore_callback=None) -> bool:
+    def evaluate(self, cpu_stats: dict, restore_callback=None, on_battery: bool = False) -> bool:
         # waking up the cpu from its 400mhz coma only if genuinely stuck
         if self.is_shocking:
             return False
 
+        cooldown = 60.0 if on_battery else self.shock_cooldown
+        load_gate = 0.65 if on_battery else 0.35
+
         now = time.time()
-        if (now - self.last_shock_time) < self.shock_cooldown:
+        if (now - self.last_shock_time) < cooldown:
             return False
 
         is_locked = cpu_stats.get("is_locked", False)
         load_1m = cpu_stats.get("load_1m", 0.0)
 
         # idle alder lake cores sit at 400mhz when you aren't doing anything
-        # only count towards lock if there is actual work waiting or sustained lock
-        if is_locked and load_1m >= 0.35:
+        # raise load gate on battery so brief idle dips do not spin fans needlessly
+        if is_locked and load_1m >= load_gate:
             self.locked_streak += 1
         else:
             self.locked_streak = max(0, self.locked_streak - 1)

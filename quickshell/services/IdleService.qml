@@ -4,11 +4,20 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import Quickshell.Services.UPower
 
 QtObject {
     id: root
 
     property bool enabled: true
+    readonly property bool onBattery: Boolean(UPower.onBattery)
+    readonly property real activeScale: (onBattery && (Settings?.idleBatteryAware ?? true))
+        ? Math.max(0.25, Math.min(1.0, Settings?.idleBatteryScale ?? 0.5))
+        : 1.0
+
+    function scaledTimeout(rawSec, minSec) {
+        return Math.max(minSec, Math.round(rawSec * activeScale));
+    }
 
     onEnabledChanged: {
         if (!root.enabled) {
@@ -47,7 +56,7 @@ QtObject {
     // dim screen on idle
     property IdleMonitor dimMonitor: IdleMonitor {
         enabled: root.enabled && (Settings?.idleDimEnabled ?? true) && (Settings?.idleDimSeconds ?? 150) > 0
-        timeout: Math.max(10, Settings?.idleDimSeconds ?? 150)
+        timeout: root.scaledTimeout(Settings?.idleDimSeconds ?? 150, 10)
         respectInhibitors: true
         onIsIdleChanged: {
             if (!root.enabled || !(Settings?.idleDimEnabled ?? true)) return;
@@ -58,7 +67,7 @@ QtObject {
     // lock screen natively via Quickshell
     property IdleMonitor lockMonitor: IdleMonitor {
         enabled: root.enabled && (Settings?.idleLockEnabled ?? true) && (Settings?.idleLockSeconds ?? 300) > 0
-        timeout: Math.max(15, Settings?.idleLockSeconds ?? 300)
+        timeout: root.scaledTimeout(Settings?.idleLockSeconds ?? 300, 15)
         respectInhibitors: true
         onIsIdleChanged: {
             if (!root.enabled || !(Settings?.idleLockEnabled ?? true) || !isIdle) return;
@@ -69,7 +78,7 @@ QtObject {
     // turn off monitors via native Hyprland IPC
     property IdleMonitor dpmsMonitor: IdleMonitor {
         enabled: root.enabled && (Settings?.idleDpmsEnabled ?? true) && (Settings?.idleDpmsSeconds ?? 330) > 0
-        timeout: Math.max(20, Settings?.idleDpmsSeconds ?? 330)
+        timeout: root.scaledTimeout(Settings?.idleDpmsSeconds ?? 330, 20)
         respectInhibitors: true
         onIsIdleChanged: {
             if (!root.enabled || !(Settings?.idleDpmsEnabled ?? true)) return;
@@ -82,7 +91,7 @@ QtObject {
     // suspend system
     property IdleMonitor suspendMonitor: IdleMonitor {
         enabled: root.enabled && (Settings?.idleSuspendEnabled ?? true) && (Settings?.idleSuspendSeconds ?? 600) > 0
-        timeout: Math.max(30, Settings?.idleSuspendSeconds ?? 600)
+        timeout: root.scaledTimeout(Settings?.idleSuspendSeconds ?? 600, 30)
         respectInhibitors: true
         onIsIdleChanged: {
             if (!root.enabled || !(Settings?.idleSuspendEnabled ?? true) || !isIdle) return;

@@ -34,6 +34,7 @@ QtObject {
     property bool launcherCalcEnabled: true
     property bool launcherCommandEnabled: true
     property var launcherCustomCategories: []
+    property var wallpaperCustomTags: []
     property bool mediaWaveVisualizer: true
     property bool hoverToOpen: false
     property int hoverDelay: 220
@@ -49,6 +50,9 @@ QtObject {
     property int idleDpmsSeconds: 330
     property bool idleSuspendEnabled: true
     property int idleSuspendSeconds: 600
+    property bool idleBatteryAware: true
+    property real idleBatteryScale: 0.5
+    property int clipAutoExpireSeconds: 0
 
     property int bentoGap: 8
     property bool bentoHoverLift: true
@@ -168,6 +172,8 @@ QtObject {
     readonly property bool unhingedFlavor: flavorMode !== "off"
     property string vibeStyle: "icon"
     property bool dnd: false
+    property bool _suppressNextDndOsd: false
+    property bool _syncingClockMode: false
     property bool trayCollapsed: false
     property string weatherLocation: ""
     property string weatherUnit: "F"
@@ -450,7 +456,9 @@ QtObject {
     onMpvAudioChanged: queueSave()
     onDndChanged: {
         queueSave();
-        if (!root._loading && root._initialized) {
+        const suppress = root._suppressNextDndOsd;
+        root._suppressNextDndOsd = false;
+        if (!suppress && !root._loading && root._initialized) {
             requestOsdShow(
                 "dnd",
                 dnd ? Theme.iconBellOff : Theme.iconBell,
@@ -468,6 +476,7 @@ QtObject {
     onPomodoroBreakMinChanged: queueSave()
     onHotspotSsidChanged: queueSave()
     onHotspotPasswordChanged: queueSave()
+    onFlavorModeChanged: queueSave()
     onVibeStyleChanged: queueSave()
     onNetworkAliasesChanged: queueSave()
     onBarRadiusChanged: queueSave()
@@ -478,7 +487,16 @@ QtObject {
     onWidgetPaddingHChanged: queueSave()
     onPopupOpacityChanged: queueSave()
     onVolumeStepChanged: queueSave()
-    onVolumeMaxChanged: queueSave()
+    onVolumeMaxChanged: {
+        if (!root._loading) {
+            const clamped = Math.max(100, Math.min(200, Math.round(volumeMax)));
+            if (clamped !== volumeMax) {
+                volumeMax = clamped;
+                return;
+            }
+        }
+        queueSave();
+    }
     onClockShowSecondsChanged: {
         if (!root._loading) {
             let is12 = !clockMilitary || (clockFormat && /ap/i.test(clockFormat));
@@ -490,13 +508,30 @@ QtObject {
         queueSave();
     }
     onClockMilitaryChanged: {
-        if (!root._loading) {
+        if (!root._loading && !root._syncingClockMode) {
+            root._syncingClockMode = true;
+            if (clock24h !== clockMilitary) clock24h = clockMilitary;
             let is12 = !clockMilitary;
             let sec = clockShowSeconds || (clockFormat && /:ss/i.test(clockFormat));
             let desired = is12 ? (sec ? "h:mm:ss ap" : "h:mm ap") : (sec ? "HH:mm:ss" : "HH:mm");
             if (clockFormat !== desired) {
                 clockFormat = desired;
             }
+            root._syncingClockMode = false;
+        }
+        queueSave();
+    }
+    onClock24hChanged: {
+        if (!root._loading && !root._syncingClockMode) {
+            root._syncingClockMode = true;
+            if (clockMilitary !== clock24h) clockMilitary = clock24h;
+            let is12 = !clock24h;
+            let sec = clockShowSeconds || (clockFormat && /:ss/i.test(clockFormat));
+            let desired = is12 ? (sec ? "h:mm:ss ap" : "h:mm ap") : (sec ? "HH:mm:ss" : "HH:mm");
+            if (clockFormat !== desired) {
+                clockFormat = desired;
+            }
+            root._syncingClockMode = false;
         }
         queueSave();
     }
@@ -513,6 +548,7 @@ QtObject {
     onLauncherCalcEnabledChanged: queueSave()
     onLauncherCommandEnabledChanged: queueSave()
     onLauncherCustomCategoriesChanged: queueSave()
+    onWallpaperCustomTagsChanged: queueSave()
     onMediaWaveVisualizerChanged: queueSave()
     onHoverToOpenChanged: queueSave()
     onHoverDelayChanged: queueSave()
@@ -568,6 +604,9 @@ QtObject {
     onIdleDpmsSecondsChanged: queueSave()
     onIdleSuspendEnabledChanged: queueSave()
     onIdleSuspendSecondsChanged: queueSave()
+    onIdleBatteryAwareChanged: queueSave()
+    onIdleBatteryScaleChanged: queueSave()
+    onClipAutoExpireSecondsChanged: queueSave()
     onBentoGapChanged: queueSave()
     onBentoHoverLiftChanged: queueSave()
     onBarIslandModeChanged: queueSave()
@@ -760,6 +799,9 @@ QtObject {
         { key: "idleDpmsSeconds", type: "int", def: 330 },
         { key: "idleSuspendEnabled", type: "bool", def: true },
         { key: "idleSuspendSeconds", type: "int", def: 600 },
+        { key: "idleBatteryAware", type: "bool", def: true },
+        { key: "idleBatteryScale", type: "float", def: 0.5 },
+        { key: "clipAutoExpireSeconds", type: "int", def: 0 },
         { key: "bentoGap", type: "int", def: 8 },
         { key: "bentoHoverLift", type: "bool", def: true },
         { key: "barIslandMode", type: "bool", def: true },
@@ -767,6 +809,7 @@ QtObject {
         { key: "barGrouping", type: "string", def: "clusters" },
         { key: "barDividers", type: "string", def: "line" },
         { key: "launcherCustomCategories", type: "categories", def: [] },
+        { key: "wallpaperCustomTags", type: "wptags", def: [] },
         { key: "adaptiveTransparency", type: "bool", def: true }
     ]
 
@@ -836,6 +879,11 @@ QtObject {
                 if (ConfFmt.serializeCategories(root[item.key]) !== ConfFmt.serializeCategories(cats)) {
                     root[item.key] = cats;
                 }
+            } else if (item.type === "wptags") {
+                let tags = ConfFmt.parseWallpaperTags(v);
+                if (ConfFmt.serializeWallpaperTags(root[item.key]) !== ConfFmt.serializeWallpaperTags(tags)) {
+                    root[item.key] = tags;
+                }
             }
         }
     }
@@ -860,7 +908,7 @@ QtObject {
         root.networkAliases = next;
     }
 
-    function addLauncherCategory(name, icon) {
+    function addLauncherCategory(name, icon, color) {
         if (!name || name.trim() === "") return null;
         let trimmedName = name.trim();
         let catId = "cat_" + Date.now();
@@ -869,12 +917,28 @@ QtObject {
             id: catId,
             name: trimmedName,
             icon: icon || "folder",
+            color: ConfFmt.normalizeTagColor(color),
             appIds: []
         };
         list.push(newCat);
         root.launcherCustomCategories = list;
         queueSave();
         return newCat;
+    }
+
+    function updateLauncherCategory(id, name, icon, color) {
+        if (!id) return false;
+        let list = Array.isArray(root.launcherCustomCategories) ? root.launcherCustomCategories.slice() : [];
+        let idx = list.findIndex(c => c && c.id === id);
+        if (idx === -1) return false;
+        let cat = Object.assign({}, list[idx]);
+        if (name !== undefined && String(name).trim() !== "") cat.name = String(name).trim();
+        if (icon !== undefined && String(icon).trim() !== "") cat.icon = String(icon).trim();
+        if (color !== undefined) cat.color = ConfFmt.normalizeTagColor(color);
+        list[idx] = cat;
+        root.launcherCustomCategories = list;
+        queueSave();
+        return true;
     }
 
     function removeLauncherCategory(id) {
@@ -901,6 +965,64 @@ QtObject {
         cat.appIds = appIds;
         list[idx] = cat;
         root.launcherCustomCategories = list;
+        queueSave();
+    }
+
+    function addWallpaperTag(name, color, icon) {
+        if (!name || String(name).trim() === "") return null;
+        let trimmed = String(name).trim();
+        let list = Array.isArray(root.wallpaperCustomTags) ? root.wallpaperCustomTags.slice() : [];
+        let newTag = {
+            id: "wtag_" + Date.now(),
+            name: trimmed,
+            icon: icon || "tag",
+            color: ConfFmt.normalizeTagColor(color),
+            wallpapers: []
+        };
+        list.push(newTag);
+        root.wallpaperCustomTags = list;
+        queueSave();
+        return newTag;
+    }
+
+    function updateWallpaperTag(id, name, color) {
+        if (!id) return false;
+        let list = Array.isArray(root.wallpaperCustomTags) ? root.wallpaperCustomTags.slice() : [];
+        let idx = list.findIndex(t => t && t.id === id);
+        if (idx === -1) return false;
+        let tag = Object.assign({}, list[idx]);
+        if (name !== undefined && String(name).trim() !== "") tag.name = String(name).trim();
+        if (color !== undefined) tag.color = ConfFmt.normalizeTagColor(color);
+        list[idx] = tag;
+        root.wallpaperCustomTags = list;
+        queueSave();
+        return true;
+    }
+
+    function removeWallpaperTag(id) {
+        if (!id) return;
+        let list = Array.isArray(root.wallpaperCustomTags) ? root.wallpaperCustomTags.slice() : [];
+        root.wallpaperCustomTags = list.filter(t => t && t.id !== id);
+        queueSave();
+    }
+
+    function toggleWallpaperInTag(tagId, wpKey) {
+        if (!tagId || !wpKey) return;
+        let list = Array.isArray(root.wallpaperCustomTags) ? root.wallpaperCustomTags.slice() : [];
+        let idx = list.findIndex(t => t && t.id === tagId);
+        if (idx === -1) return;
+        let tag = Object.assign({}, list[idx]);
+        let wps = Array.isArray(tag.wallpapers) ? tag.wallpapers.slice() : [];
+        let keyStr = String(wpKey);
+        let foundIdx = wps.findIndex(x => String(x) === keyStr);
+        if (foundIdx !== -1) {
+            wps.splice(foundIdx, 1);
+        } else {
+            wps.push(keyStr);
+        }
+        tag.wallpapers = wps;
+        list[idx] = tag;
+        root.wallpaperCustomTags = list;
         queueSave();
     }
 
@@ -1065,6 +1187,8 @@ QtObject {
                 lines.push(item.key + "=" + ConfFmt.serializeKvMap(val ?? item.def));
             } else if (item.type === "categories") {
                 lines.push(item.key + "=" + ConfFmt.serializeCategories(val ?? item.def));
+            } else if (item.type === "wptags") {
+                lines.push(item.key + "=" + ConfFmt.serializeWallpaperTags(val ?? item.def));
             } else {
                 lines.push(item.key + "=" + val);
             }
@@ -1084,7 +1208,7 @@ QtObject {
         root._loading = true;
         for (let i = 0; i < _schema.length; i++) {
             let item = _schema[i];
-            root[item.key] = (item.type === "list" || item.type === "categories")
+            root[item.key] = (item.type === "list" || item.type === "categories" || item.type === "wptags")
                 ? item.def.slice()
                 : (item.type === "map" ? Object.assign({}, item.def) : item.def);
         }
@@ -1168,44 +1292,44 @@ QtObject {
     }
 
     function dispatchCloseWindow() {
-        Hyprland.dispatch(hyprlandLua ? "hl.dsp.window.close()" : "closewindow");
+        Hyprland?.dispatch?.(hyprlandLua ? "hl.dsp.window.close()" : "closewindow");
     }
 
     function dispatchToggleFloat() {
-        Hyprland.dispatch(hyprlandLua ? "hl.dsp.window.float({ action = 'toggle' })" : "togglefloating");
+        Hyprland?.dispatch?.(hyprlandLua ? "hl.dsp.window.float({ action = 'toggle' })" : "togglefloating");
     }
 
     function dispatchToggleFullscreen() {
-        Hyprland.dispatch(hyprlandLua ? "hl.dsp.window.fullscreen({ action = 'toggle' })" : "fullscreen 0");
+        Hyprland?.dispatch?.(hyprlandLua ? "hl.dsp.window.fullscreen({ action = 'toggle' })" : "fullscreen 0");
     }
 
     function dispatchPinWindow() {
-        Hyprland.dispatch(hyprlandLua ? "hl.dsp.window.pin()" : "pin");
+        Hyprland?.dispatch?.(hyprlandLua ? "hl.dsp.window.pin()" : "pin");
     }
 
     function dispatchWorkspace(target) {
         if (hyprlandLua) {
             let arg = typeof target === "number" ? target : `"${target}"`;
-            Hyprland.dispatch(`hl.dsp.focus({ workspace = ${arg} })`);
+            Hyprland?.dispatch?.(`hl.dsp.focus({ workspace = ${arg} })`);
         } else {
-            Hyprland.dispatch(`workspace ${target}`);
+            Hyprland?.dispatch?.(`workspace ${target}`);
         }
     }
 
     function dispatchToggleSpecial(name) {
         if (hyprlandLua) {
-            Hyprland.dispatch(`hl.dsp.workspace.toggle_special("${name}")`);
+            Hyprland?.dispatch?.(`hl.dsp.workspace.toggle_special("${name}")`);
         } else {
-            Hyprland.dispatch(`togglespecialworkspace ${name}`);
+            Hyprland?.dispatch?.(`togglespecialworkspace ${name}`);
         }
     }
 
     function dispatchDpms(action) {
         if (hyprlandLua) {
-            Hyprland.dispatch(`hl.dsp.dpms({ action = '${action}' })`);
+            Hyprland?.dispatch?.(`hl.dsp.dpms({ action = '${action}' })`);
         } else {
             let cmd = action === "disable" ? "dpms off" : (action === "enable" ? "dpms on" : "dpms toggle");
-            Hyprland.dispatch(cmd);
+            Hyprland?.dispatch?.(cmd);
         }
     }
 

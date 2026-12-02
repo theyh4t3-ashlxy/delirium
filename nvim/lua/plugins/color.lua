@@ -154,15 +154,77 @@ local function get_lualine_theme()
     }
 end
 
+local function get_ansi_lualine_theme()
+    return {
+        normal = {
+            a = { fg = 0, bg = 4, gui = "bold" },
+            b = { fg = 7, bg = "NONE" },
+            c = { fg = 8, bg = "NONE" },
+        },
+        insert = {
+            a = { fg = 0, bg = 2, gui = "bold" },
+            b = { fg = 7, bg = "NONE" },
+            c = { fg = 8, bg = "NONE" },
+        },
+        visual = {
+            a = { fg = 0, bg = 5, gui = "bold" },
+            b = { fg = 7, bg = "NONE" },
+            c = { fg = 8, bg = "NONE" },
+        },
+        replace = {
+            a = { fg = 0, bg = 1, gui = "bold" },
+            b = { fg = 7, bg = "NONE" },
+            c = { fg = 8, bg = "NONE" },
+        },
+        command = {
+            a = { fg = 0, bg = 6, gui = "bold" },
+            b = { fg = 7, bg = "NONE" },
+            c = { fg = 8, bg = "NONE" },
+        },
+        inactive = {
+            a = { fg = 8, bg = "NONE" },
+            b = { fg = 8, bg = "NONE" },
+            c = { fg = 8, bg = "NONE" },
+        },
+    }
+end
+
 return {
     {
         "nvim-lualine/lualine.nvim",
         dependencies = { "nvim-tree/nvim-web-devicons" },
         opts = function()
-            apply_matugen_theme()
+            local grp = vim.api.nvim_create_augroup("AshleyColorMode", { clear = true })
+            vim.api.nvim_create_autocmd("OptionSet", {
+                group = grp,
+                pattern = "termguicolors",
+                callback = function()
+                    if vim.o.termguicolors then
+                        apply_matugen_theme()
+                    else
+                        pcall(vim.cmd, "ThemeReload")
+                    end
+                    local ok_ll, ll = pcall(require, "lualine")
+                    if ok_ll then
+                        ll.setup({
+                            options = {
+                                theme = vim.o.termguicolors and get_lualine_theme() or get_ansi_lualine_theme(),
+                                component_separators = { left = "", right = "" },
+                                section_separators = { left = "", right = "" },
+                                globalstatus = true,
+                            },
+                        })
+                    end
+                end,
+            })
+
+            if vim.o.termguicolors then
+                apply_matugen_theme()
+            end
+
             return {
                 options = {
-                    theme = get_lualine_theme(),
+                    theme = vim.o.termguicolors and get_lualine_theme() or get_ansi_lualine_theme(),
                     component_separators = { left = "", right = "" },
                     section_separators = { left = "", right = "" },
                     globalstatus = true,

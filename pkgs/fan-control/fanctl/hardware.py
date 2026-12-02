@@ -95,6 +95,9 @@ class HardwareController:
                     elif name == "nvme":
                         nvme_label = label if label else "NVMe"
                         nvme_temps.append({"label": nvme_label, "temp": round(t, 1)})
+                    elif name == "nouveau":
+                        if gpu_temp is None:
+                            gpu_temp = round(t, 1)
                     elif "acpitz" in name or "k10temp" in name:
                         cpu_temps.append(t)
                 except Exception:
@@ -147,3 +150,70 @@ class HardwareController:
             "load_1m": load_1m,
             "is_locked": is_locked,
         }
+
+    def read_ac_online(self) -> bool | None:
+        mains = []
+        for ps_dir in sorted(glob.glob("/sys/class/power_supply/*")):
+            try:
+                with open(os.path.join(ps_dir, "type"), "r") as f:
+                    ptype = f.read().strip()
+                if ptype != "Mains":
+                    continue
+                name = os.path.basename(ps_dir)
+                with open(os.path.join(ps_dir, "online"), "r") as f:
+                    on = f.read().strip() == "1"
+                if name.startswith(("AC", "ADP")):
+                    return on
+                mains.append(on)
+            except OSError:
+                continue
+        return any(mains) if mains else None
+
+    def _find_dgpu_device(self) -> str | None:
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]/device")):
+            try:
+                with open(os.path.join(card, "vendor"), "r") as f:
+                    vendor = f.read().strip().lower()
+                if vendor and vendor != "0x8086":
+                    return os.path.realpath(card)
+            except OSError:
+                continue
+        return None
+
+    def read_dgpu_status(self) -> dict:
+        dev = self._find_dgpu_device()
+        if not dev:
+            return {"pci": "", "driver": "", "runtime_status": "", "control": "", "autosuspend_ms": None}
+        info = {
+            "pci": os.path.basename(dev),
+            "driver": os.path.basename(os.path.realpath(os.path.join(dev, "driver"))) if os.path.islink(os.path.join(dev, "driver")) else "",
+            "runtime_status": "",
+            "control": "",
+            "autosuspend_ms": None,
+        }
+        for key, rel in (("runtime_status", "power/runtime_status"), ("control", "power/control"), ("autosuspend_ms", "power/autosuspend_delay_ms")):
+            try:
+                with open(os.path.join(dev, rel), "r") as f:
+                    raw = f.read().strip()
+                info[key] = int(raw) if key == "autosuspend_ms" else raw
+            except (OSError, ValueError):
+                pass
+        return info
+
+    def tune_dgpu_runtime_pm(self, autosuspend_ms: int, control: str = "auto") -> bool:
+        dev = self._find_dgpu_device()
+        if not dev:
+            return False
+        wrote = False
+        with self.lock:
+            for rel, val in (("power/control", control), ("power/autosuspend_delay_ms", str(autosuspend_ms))):
+                p = os.path.join(dev, rel)
+                if not os.path.exists(p):
+                    continue
+                try:
+                    with open(p, "w") as f:
+                        f.write(f"{val}\n")
+                    wrote = True
+                except OSError:
+                    pass
+        return wrote
