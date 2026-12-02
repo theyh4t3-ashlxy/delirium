@@ -52,7 +52,7 @@ this repository exists as an offsite backup for when i wipe my drive at 4 am. if
 
 ## step 1: nixos base packages
 
-add these to `/etc/nixos/configuration.nix` (or your flake module) before touching `./install.zsh`. skipping them makes `./install.zsh --doctor` fail in red, stops `quickshell` from starting when `qs` is absent, turns ui icons into empty boxes (`[]`), and breaks widgets wired to `wl-copy`, `hyprpicker`, or `playerctl`:
+add these to `/etc/nixos/configuration.nix` (or your flake module) before touching `./install.zsh`. skipping them makes `./install.zsh --doctor` fail in red, stops `quickshell` from starting when `qs` is absent, turns ui icons into empty boxes (`[]`), and breaks widgets wired to `wl-copy`, `cliphist`, `hyprpicker`, or `playerctl`:
 
 ```nix
   # 1. wayland session: uwsm stops systemd and hyprland from leaving dead daemons behind
@@ -67,12 +67,14 @@ add these to `/etc/nixos/configuration.nix` (or your flake module) before touchi
   environment.systemPackages = with pkgs; [
     # wayland & shell runtime
     kitty                # opengl terminal
+    ptyxis               # gnome terminal checked by --doctor
     quickshell           # qml/c++ layer-shell host ('qs')
     matugen              # wallpaper color generator
     awww                 # wallpaper daemon
     mpvpaper             # video wallpaper host
     hyprpicker           # screen color picker
     wl-clipboard         # wl-copy / wl-paste
+    cliphist             # clipboard history daemon
     brightnessctl        # backlight control
     playerctl            # mpris media controls
     adw-gtk3             # gtk3 dark theme support
@@ -115,15 +117,17 @@ add these to `/etc/nixos/configuration.nix` (or your flake module) before touchi
   ];
 ```
 
-apply the generation before running the installer (or pass `--rebuild` later):
+`--doctor` also checks for `fanctl` (built from `pkgs/fan-control`) and active desktop binaries (`Hyprland`/`uwsm` or `gnome-shell`/`gnome-control-center`).
+
+apply the generation before running the installer (or pass `--rebuild` to run `nixos-rebuild switch`):
 
 ```zsh
 sudo nixos-rebuild switch
 ```
 
 > [!NOTE]
-> **icon fonts:**
-> `install.zsh` downloads google material symbols, font awesome 6 free, and `SegoeIcons.ttf` into `~/.local/share/fonts`, then runs `fc-cache -f`. packaging proprietary icon fonts in nix derivations adds extra work when `fontconfig` already checks `~/.local/share/fonts` on its own. running `--doctor` ahead of your first `./install.zsh` pass will flag them as absent.
+> **fonts:**
+> `install.zsh` downloads google material symbols, font awesome 6 free, and `SegoeIcons.ttf` into `~/.local/share/fonts`, then runs `fc-cache -f`. running `--doctor` ahead of your first `./install.zsh` pass will flag them as missing. `--doctor` also checks for `Google Sans Flex`, which has no standalone `nixpkgs` package and must be installed into `~/.local/share/fonts` or fetched separately.
 
 ---
 
@@ -143,11 +147,13 @@ chmod +x install.zsh
 ./install.zsh
 ```
 
-run `./install.zsh --help` for `--doctor`, `--dry-run`, `--fetch-wp`, `--update`, and `--rebuild`. if `fzf` is on `$PATH`, you get a multi-select menu. otherwise it drops to comma-separated numbers.
+make sure `~/.local/bin` is on `$PATH`. `install.zsh` links ten helper commands (`cli`, `wp`, `shot`, `pick`, `net`, `pwr`, `session`, `wx`, `clip`, `sync-gnome-wallpapers`) and a `qs` logging wrapper there.
 
-### one-liner bootstrap
+run `./install.zsh --help` for all flags (`--all`, `--links`, `--gnome`, `--rebuild`, `--update`, `--doctor`, `--reload`, `--fetch-wp`, `--dry-run`, `--dots=...`). if `fzf` is on `$PATH`, you get a multi-select menu. otherwise it drops to comma-separated numbers.
 
-do not pipe `curl .../install.zsh | zsh` from `$HOME`. the installer resolves `DOTS_DIR="${0:A:h}"` from its own path and skips `git clone`. piping it inside `~` will attempt to symlink `Downloads` and `Documents` straight into `~/.config`:
+### single-command bootstrap
+
+do not download `install.zsh` straight into `$HOME` and run it there, or pipe `curl .../install.zsh | zsh`. `install.zsh` resolves `DOTS_DIR="${0:A:h}"` from `$0` and performs no `git clone`, so running it out of `$HOME` or over stdin breaks path lookup or treats directories next to the script as dotfiles to symlink:
 
 ```zsh
 git clone https://github.com/theyh4t3-ashlxy/delirium.git ~/.local/share/dotfiles && ~/.local/share/dotfiles/install.zsh
