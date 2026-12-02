@@ -1,27 +1,25 @@
 # pkgs/fan-control
 
-active thermal curve daemon, gtk4/libadwaita gui (`fan-control`), and cli (`fanctl`) for the `thinkpad t16 gen 1` (`21BWS23200`).
+fan curve daemon, gtk4/libadwaita gui (`fan-control`), and cli (`fanctl`) for thinkpads exposing `/proc/acpi/ibm/fan`.
 
-lenovo calibrates stock embedded controller tables for quiet corporate offices where audible airflow might hurt conference-call feelings. firmware prefers soaking chassis plastic until `BAT0` degrades to `83.1%` health (`43.6 / 52.5 Wh` sitting at `14.14 V` below nominal minimum) and tripping false-positive `BD PROCHOT` latches—clamping all `i7-1260P` cores into a `400 mhz` coma—over spinning up the cooler.
+lenovo tunes stock embedded controller fan tables for quiet offices, which keeps the fan too quiet to hear and lets the chassis run hot. this package overrides the ec directly to run steeper curves or hold maximum fan speed.
 
-this package strips the ec of discretion without asking `powerprofilesctl` for permission. it drives `/proc/acpi/ibm/fan` directly over d-bus (`org.thinkpad.FanControl`), feeds both `pwr` (`quickshell/scripts/battery.py`) and the gnome/hyprland `fan-control` window, and runs permanently under `systemd.services.fan-control` in [configuration.nix](../../nixos/configuration.nix).
+it talks to `/proc/acpi/ibm/fan` over d-bus (`org.thinkpad.FanControl`), bypassing `powerprofilesctl`. it serves `quickshell/scripts/battery.py` and the `fan-control` window under `systemd.services.fan-control` in [configuration.nix](../../nixos/configuration.nix).
 
 ## modules
 
-- `app.py` (`fan-control`): matugen-synced gtk4/libadwaita cockpit with async d-bus polling, aligned thermal bars, clickable mode grid (`auto`, `curve`, `full-speed`, `manual 0-7`), editable curve steps, debounced ec slider, and watchdog controls for when the cpu pretends to be a calculator.
-- `cli.py` (`fanctl`): terminal escape hatch inspecting hwmon temps, reading tachometer rpm, forcing ec states (`0-7`, `auto`, `full-speed`, `curve`), watching live telemetry, spitting out `--json`, or opening the gui (`fanctl ui`).
-- `fanctl/daemon.py` (`fan-control-daemon`): privileged root babysitter reading hwmon/cpufreq sysfs nodes and bossing `/proc/acpi/ibm/fan` around.
-- `fanctl/watchdog.py`: frequency panic switch pulsing `full-speed` -> level `7` whenever active cores stall near `400 mhz`.
-- `default.nix`: nix derivation gluing python3, pygobject3, gtk4, and libadwaita together via `wrapGAppsHook4`.
+- `app.py` (`fan-control`): gtk4/libadwaita gui styled via `matugen` with async d-bus polling, temperature meters, mode buttons (`auto`, `curve`, `full-speed`, `manual 0-7`), editable curve steps, debounced slider control, and watchdog toggles.
+- `cli.py` (`fanctl`): terminal client for reading hwmon temperatures and fan rpm, setting ec levels (`0-7`, `auto`, `full-speed`, `curve`), watching live values, printing `--json`, or opening the gui (`fanctl ui`).
+- `fanctl/daemon.py` (`fan-control-daemon`): root daemon polling hwmon and cpufreq sysfs nodes and writing ec states to `/proc/acpi/ibm/fan`.
+- `fanctl/watchdog.py`: watchdog that forces `full-speed` and level `7` when active cores stall under thermal load.
+- `default.nix`: nix package definition bundling python3, pygobject3, gtk4, and libadwaita with `wrapGAppsHook4`.
 
 ## usage
 
 ```zsh
-fan-control             # open the gtk4 / libadwaita gui (or `cli fan`)
+fan-control             # open the gtk4/libadwaita gui (or cli fan)
 fanctl status           # print temp, fan rpm, and active curve
-fanctl curve quiet      # swap thermal curve (`quiet`, `balanced`, `aggressive`)
-fanctl full             # disengage limiter and run maximum exhaust
-fanctl auto             # surrender fan register back to lenovo ec
+fanctl curve quiet      # switch curve (quiet, balanced, aggressive)
+fanctl full             # run fan at maximum speed
+fanctl auto             # return fan control to the ec
 ```
-
-if the bearing starts clicking from long sessions at max rpm, leave it.

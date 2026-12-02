@@ -1,0 +1,109 @@
+# yazi theme driven entirely by kitty ansi colors
+
+[app]
+overall = {}
+
+[mgr]
+cwd = { fg = "cyan", bold = true }
+
+find_keyword  = { fg = "yellow", bold = true, italic = true, underline = true }
+find_position = { fg = "magenta", bg = "reset", bold = true, italic = true }
+
+symlink_target = { fg = "magenta", italic = true }
+
+marker_copied   = { fg = "black", bg = "green" }
+marker_cut      = { fg = "black", bg = "red" }
+marker_marked   = { fg = "black", bg = "yellow" }
+marker_selected = { fg = "black", bg = "blue" }
+marker_symbol   = "│"
+
+border_symbol = "│"
+border_style  = { fg = "dark_gray" }
+
+hovered        = { fg = "black", bg = "blue", bold = true }
+preview_border = { fg = "dark_gray" }
+
+[tabs]
+active   = { fg = "black", bg = "blue", bold = true }
+inactive = { fg = "dark_gray", bg = "reset" }
+
+[mode]
+normal_main = { fg = "black", bg = "blue", bold = true }
+normal_alt  = { fg = "blue", bg = "reset" }
+
+select_main = { fg = "black", bg = "magenta", bold = true }
+select_alt  = { fg = "magenta", bg = "reset" }
+
+unset_main  = { fg = "black", bg = "red", bold = true }
+unset_alt   = { fg = "red", bg = "reset" }
+
+[status]
+separator_open  = ""
+separator_close = ""
+overall = { fg = "white" }
+
+progress_label  = { fg = "white", bold = true }
+progress_normal = { fg = "blue" }
+progress_error  = { fg = "red" }
+
+perm_sep   = { fg = "dark_gray" }
+perm_type  = { fg = "blue" }
+perm_read  = { fg = "yellow" }
+perm_write = { fg = "red" }
+perm_exec  = { fg = "green" }
+
+[input]
+border   = { fg = "blue" }
+title    = { fg = "blue" }
+value    = { fg = "white" }
+selected = { fg = "black", bg = "blue" }
+
+[select]
+border   = { fg = "blue" }
+active   = { fg = "black", bg = "blue" }
+inactive = { fg = "white" }
+
+[completion]
+border   = { fg = "blue" }
+active   = { fg = "black", bg = "blue" }
+inactive = { fg = "white" }
+
+[tasks]
+border  = { fg = "blue" }
+title   = { fg = "blue" }
+hovered = { fg = "black", bg = "blue", bold = true }
+
+[which]
+mask = { bg = "reset" }
+cand = { fg = "cyan" }
+rest = { fg = "dark_gray" }
+
+[notify]
+title_info  = { fg = "blue" }
+title_warn  = { fg = "yellow" }
+title_error = { fg = "red" }
+
+[filetype]
+rules = [
+    { url = "*/", fg = "blue", bold = true },
+    { mime = "image/*", fg = "magenta" },
+    { mime = "video/*", fg = "magenta" },
+    { mime = "audio/*", fg = "yellow" },
+    { mime = "application/{tar,g-tar,bzip*,gzip,zip,compress*,7z*,rar}", fg = "red" },
+    { mime = "application/pdf", fg = "yellow" },
+    { url = "*", fg = "white" }
+]
+
+[icon]
+prepend_dirs = [
+    { name = "Desktop",   text = "", fg = "blue" },
+    { name = "Documents", text = "", fg = "blue" },
+    { name = "Downloads", text = "", fg = "blue" },
+    { name = "Music",     text = "", fg = "blue" },
+    { name = "Pictures",  text = "", fg = "blue" },
+    { name = "Videos",    text = "", fg = "blue" },
+    { name = "Projects",  text = "", fg = "blue" },
+    { name = "Public",    text = "", fg = "blue" },
+    { name = "Templates", text = "", fg = "blue" },
+    { name = "*",         text = "", fg = "blue" }
+]

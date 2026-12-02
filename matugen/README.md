@@ -1,24 +1,24 @@
 # matugen
 
-material palette extraction rewriting every surface on the system from a single wallpaper seed.
+material 3 color generator that updates hyprland, kitty, quickshell, fastfetch, zsh, nvim, yazi, and gtk from a single wallpaper.
 
-one `wp random` sweeps existing colors out of hyprland borders, kitty, quickshell, fastfetch, zsh, nvim, yazi, and gtk simultaneously, forcing an instant monochrome or tonal sterilization without tearing down running applications. `pkill -USR1 kitty` updates active terminal buffers mid-command so even scrollback from thirty minutes ago wakes up inside the new palette.
+running `wp random` rewrites theme files across the desktop while open windows stay running. `pkill -USR1 kitty` reloads active terminal colors live, including existing scrollback.
 
-## pipeline structure
+## layout
 
-- `config.toml`: registry mapping every input template to its compilation output path and post-write hook.
-- `templates/`: source skeletons containing `{{ variable }}` tokens expanded during palette synthesis.
-  - `kitty-colors.conf` -> `kitty/colors.conf`: owns ansi slots `color0`–`color15`, cursor, selection, and background. terminal apps inherit nothing outside these 16 registers.
-  - `fastfetch-colors.jsonc` -> `fastfetch/config.jsonc`: layout and ansi labels. the compiled file is gitignored because editing generated artifacts instead of templates wastes effort.
-  - `zsh-colors.zsh` -> `zsh/matugen.zsh`: exports palette strings for `fzf`, `zsh-syntax-highlighting`, and `NEWT_COLORS`.
-  - `palette.css` -> `quickshell/palette.css`: material 3 tokens watched live on disk by `Theme.qml`.
-  - `ptyxis-colors.palette` -> `~/.local/share/org.gnome.Ptyxis/palettes/matugen.palette`: emits both `[Dark]` (`.dark.hex`) and `[Light]` (`.light.hex`) sections natively so ptyxis tracks system dark/light toggles cleanly.
-  - `gnome-shell.css` -> `~/.local/share/themes/Matugen/gnome-shell/gnome-shell.css`: full gnome shell skin paired with `gnome-theme-reload.zsh`.
-  - gtk3, gtk4, hyprland, nvim, and kde outputs follow identical rewrite rules.
-- `post-hook-scripts/`: hooks wait briefly on concurrent sibling outputs (`gtk-4.0/matugen.css`, `quickshell/palette.css`) before signaling kitty (`USR1`), updating hyprctl lua vm, refreshing ptyxis/dconf/gnome extensions, and pushing kde/qt globals.
+- `config.toml`: maps each template to its output path and post-hook command.
+- `templates/`: source templates with `{{ variable }}` placeholders.
+  - `kitty-colors.conf` -> `kitty/colors.conf`: defines ansi slots `color0` to `color15`, cursor, selection, and background.
+  - `fastfetch-colors.jsonc` -> `fastfetch/config.jsonc`: layout and ansi slots. `config.jsonc` is gitignored because matugen overwrites it on every run.
+  - `zsh-colors.zsh` -> `zsh/matugen.zsh`: sets palette variables for `fzf`, `zsh-syntax-highlighting`, and `NEWT_COLORS`.
+  - `palette.css` -> `quickshell/palette.css`: material 3 colors watched on disk by `Theme.qml`.
+  - `ptyxis-colors.palette` -> `~/.local/share/org.gnome.Ptyxis/palettes/matugen.palette`: writes both `[Dark]` (`.dark.hex`) and `[Light]` (`.light.hex`) blocks so ptyxis follows system theme switches.
+  - `gnome-shell.css` -> `~/.local/share/themes/Matugen/gnome-shell/gnome-shell.css`: gnome shell stylesheet paired with `gnome-theme-reload.zsh`.
+  - gtk3, gtk4, hyprland, nvim, and kde use the same template setup.
+- `post-hook-scripts/`: scripts that wait briefly for sibling outputs (`gtk-4.0/matugen.css`, `quickshell/palette.css`), then signal kitty (`USR1`), reload hyprland lua, update ptyxis/dconf/gnome extensions, and apply kde/qt colors.
 
-## operational constraints
+## notes
 
-- pass `--source-color-index 0` in automated scripts. omitting it leaves matugen blocking indefinitely on stdin for an interactive choice that will never arrive.
-- `ptyxis-colors.palette` emits explicit `[Dark]` and `[Light]` blocks natively; other templates branch via `<* if {{is_dark_mode}} *>` / `<* else *>` where dark and light luminance calibration differ.
-- hexadecimal color literals are stripped out of application configs wherever possible so only `kitty/colors.conf` and `palette.css` hold concrete values.
+- pass `--source-color-index 0` in scripts. without it, matugen blocks on stdin waiting for manual input.
+- `ptyxis-colors.palette` writes separate `[Dark]` and `[Light]` sections. other templates branch with `<* if {{is_dark_mode}} *>` and `<* else *>`.
+- hardcoded hex colors are kept out of app configs so `kitty/colors.conf` and `palette.css` hold the only color definitions.

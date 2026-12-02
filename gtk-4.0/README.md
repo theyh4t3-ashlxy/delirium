@@ -1,11 +1,11 @@
 # gtk-4.0
 
-runtime overrides targeting libadwaita's institutional hostility toward configuration.
+css and settings overrides for `libadwaita` apps.
 
-libadwaita exists because gnome maintainers openly resent users modifying software running on hardware they paid for. every default surface arrives molded in the exact sterile beige-grey of clinic drywall and modular waiting-room trays, enforcing compliance by stripping away standard theming apis. since upstream left no sanctioned channel, this directory injects stylesheet overrides directly into runtime paths.
+libadwaita ships with no official theming api because gnome maintainers want every app to look identical. since upstream provides no clean toggle for custom colors or spacing, this directory applies user stylesheets directly at runtime.
 
-## overrides
+## files
 
-- `settings.ini`: forces dark mode and icon resolution at the toolkit border.
-- `gtk.css` & `gtk-dark.css`: surgical stylesheet overrides stripping libadwaita padding, flat margins, radii, and contrast values without consent.
-- `matugen.css`: written by `matugen` on every palette cycle (imported by `gtk.css` and `gtk-dark.css`) without letting kde breeze overwrite `colors.css`.
+- `settings.ini`: enables dark mode and sets the gtk4 icon theme.
+- `gtk.css` and `gtk-dark.css`: stylesheet overrides adjusting libadwaita padding, margins, corner radii, and contrast.
+- `matugen.css`: written by `matugen` on every palette change and imported by `gtk.css` and `gtk-dark.css` so kde breeze does not overwrite `colors.css`.
