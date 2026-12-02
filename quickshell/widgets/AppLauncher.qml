@@ -516,14 +516,17 @@ PopupPanel {
     }
 
     function resolveIconSource(app) {
-        let ic = app?.icon || "";
-        if (ic.startsWith("/")) return "file://" + ic;
-        if (Quickshell?.hasThemeIcon && Quickshell.hasThemeIcon(ic)) {
-            return Quickshell.iconPath(ic);
-        }
-        if (Quickshell?. iconPath) {
-            let p = Quickshell.iconPath(ic, true);
-            if (p) return p;
+        if (!app) return "";
+        let ic = String(app.icon || "").trim();
+        if (ic !== "") {
+            if (ic.startsWith("/")) return "file://" + ic;
+            if (Quickshell?.hasThemeIcon && Quickshell.hasThemeIcon(ic)) {
+                return Quickshell.iconPath(ic);
+            }
+            if (Quickshell?.iconPath) {
+                let p = Quickshell.iconPath(ic, true);
+                if (p) return p;
+            }
         }
         if (Quickshell?.hasThemeIcon && Quickshell.hasThemeIcon("application-x-executable")) {
             return Quickshell.iconPath("application-x-executable");
@@ -1880,6 +1883,7 @@ PopupPanel {
                     model: root.filteredWindows
 
                     delegate: Rectangle {
+                        id: winDel
                         required property var modelData
                         required property int index
                         readonly property bool isSelected: winList.currentIndex === index
@@ -1899,14 +1903,19 @@ PopupPanel {
                             spacing: 12
 
                             Rectangle {
+                                id: winIconBox
                                 width: 34; height: 34
                                 radius: Theme.radiusMd
                                 color: Theme.widgetBg
+                                readonly property string iconSrc: Theme.resolveAppIcon(winDel.winClass)
 
-                                IconImage {
+                                Loader {
                                     anchors.centerIn: parent
-                                    width: 22; height: 22
-                                    source: Theme.resolveAppIcon(parent.parent.parent.winClass)
+                                    active: winIconBox.iconSrc !== ""
+                                    sourceComponent: IconImage {
+                                        width: 22; height: 22
+                                        source: winIconBox.iconSrc
+                                    }
                                 }
                             }
 
@@ -3193,14 +3202,19 @@ PopupPanel {
                         spacing: 10
 
                         Rectangle {
+                            id: assignIconBox
                             width: 34; height: 34
                             radius: Theme.radiusMd
                             color: Theme.widgetBg
+                            readonly property string iconSrc: root.categoryAssignApp ? root.resolveIconSource(root.categoryAssignApp) : ""
 
-                            IconImage {
+                            Loader {
                                 anchors.centerIn: parent
-                                width: 22; height: 22
-                                source: root.resolveIconSource(root.categoryAssignApp)
+                                active: assignIconBox.iconSrc !== ""
+                                sourceComponent: IconImage {
+                                    width: 22; height: 22
+                                    source: assignIconBox.iconSrc
+                                }
                             }
                         }
 

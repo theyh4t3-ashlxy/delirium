@@ -384,8 +384,8 @@ install_cli_bins() {
         fi
     done
 
-    # ensure quickshell wrapper exists if nixpkgs qs is on the system
-    if [[ -x /run/current-system/sw/bin/qs && ! -e "$bin_dir/qs" ]]; then
+    # keep quickshell env wrapper synced if nixpkgs qs is on the system
+    if [[ -x /run/current-system/sw/bin/qs ]]; then
         if [[ "$DRY_RUN" == "true" ]]; then
             log_dry "write quickshell env wrapper -> $bin_dir/qs"
         else
@@ -393,10 +393,11 @@ install_cli_bins() {
 #!/usr/bin/env bash
 export TZDIR="${TZDIR:-/etc/zoneinfo}"
 export TZ="${TZ:-America/Chicago}"
+_qs_rules="quickshell.dbus.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false"
 if [ -z "${QT_LOGGING_RULES:-}" ]; then
-    export QT_LOGGING_RULES="quickshell.dbus.warning=false;quickshell.service.powerprofiles.warning=false"
-elif [[ "$QT_LOGGING_RULES" != *"quickshell.service.powerprofiles.warning=false"* ]]; then
-    export QT_LOGGING_RULES="$QT_LOGGING_RULES;quickshell.dbus.warning=false;quickshell.service.powerprofiles.warning=false"
+    export QT_LOGGING_RULES="$_qs_rules"
+elif [[ "$QT_LOGGING_RULES" != *"qt.qpa.wayland.textinput.warning=false"* ]]; then
+    export QT_LOGGING_RULES="$QT_LOGGING_RULES;$_qs_rules"
 fi
 exec /run/current-system/sw/bin/qs "$@"
 EOF
