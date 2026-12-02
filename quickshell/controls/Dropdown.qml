@@ -66,7 +66,14 @@ Item {
 
     onExpandedChanged: {
         _syncHostOverlay(root.expanded);
-        if (!root.expanded) _syncHostHover(false);
+        if (root.expanded) {
+            updateMenuAnchor();
+            Qt.callLater(() => {
+                if (menuCard) menuCard.forceActiveFocus();
+            });
+        } else {
+            _syncHostHover(false);
+        }
     }
 
     Component.onDestruction: {
@@ -166,15 +173,6 @@ Item {
         if (root.model && root.currentIndex >= 0 && root.currentIndex < root.model.length) {
             const v = root.getItemValue(root.model[root.currentIndex], root.currentIndex);
             if (root.currentValue !== v) root.currentValue = v;
-        }
-    }
-
-    onExpandedChanged: {
-        if (expanded) {
-            updateMenuAnchor();
-            Qt.callLater(() => {
-                if (menuCard) menuCard.forceActiveFocus();
-            });
         }
     }
 

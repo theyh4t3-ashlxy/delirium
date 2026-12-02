@@ -807,6 +807,7 @@ Singleton {
     readonly property string iconFrame:             getIcon("\uF77B", "\uE794", "frame")
     readonly property string iconText:              getIcon("\uE264", "\uE8D2", "text")
     readonly property string iconQr:                getIcon("\uEF6B", "\uED14", "qr", "[qr]", "qr")
+    readonly property string iconTag:               getIcon("\uE892", "\uE8EC", "tag", "[tag]", "tag")
 
     readonly property string kaoHappy:              "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧"
     readonly property string kaoSad:                "( ╥ω╥ )"
