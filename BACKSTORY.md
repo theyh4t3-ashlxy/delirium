@@ -2,7 +2,7 @@
 
 ## the hardware
 
-this runs on an older intel/nvidia thinkpad. the discrete gpu sits idle on `nouveau`, drawing power and rendering nothing.
+this runs on a newer intel/nvidia thinkpad. the discrete gpu sits idle on `nouveau`, drawing power and rendering nothing.
 
 boot required separate fixes. `lanzaboote` handles secure boot with `plymouth`, and `i915` early kms (`fastboot=1`) stays in initrd to stop the vendor splash from flickering for twelve seconds before display handoff.
 
