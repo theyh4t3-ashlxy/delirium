@@ -12,7 +12,7 @@ boot required separate fixes. `lanzaboote` handles secure boot with `plymouth`, 
 
 ## the tooling
 
-most of this tree was written by automated tools that do not verify their own output. after google switched **jules** to read-only on november 11, 2026 ahead of its december 31 shutdown and folded that work into **antigravity**, two paths remained:
+most of this tree was written by automated tools that do not verify their own output. after google froze **jules** and rolled it into **antigravity**, two paths remained:
 
 - **`ai studio`**: raw wayland protocol headers and broken qml bindings get pasted in until the model invents nonexistent c++ methods and tries to compile them.
 - **`antigravity`**: parallel local sub-agents editing separate branches while the cpu sits near 98°c. one removes array bounds, another writes state files nothing reads, and two rewrite the same border radius back and forth for an hour.
@@ -31,7 +31,7 @@ left windows because the `Administrator` account does not own the filesystem. `S
 
 ### arch and `atomic-lockfile`
 
-most claims that arch breaks itself on `pacman -Syu` are user error. my install ran fine until i executed `npm install atomic-lockfile` from the june 2026 atomic arch campaign on bare metal with no vm or sandbox just to observe the payload. there were no ssh keys on disk, so its `preinstall` hook ran the bundled binary, scraped discord tokens, uploaded them to `temp.sh` with tor c2, and attempted systemd persistence. watching live credentials leave ram settled whether i should keep a stateful root partition. i booted a live iso, ran `blkdiscard` across the drive, and moved on.
+most claims that arch breaks itself on `pacman -Syu` are user error. my install ran fine until i ran `npm install atomic-lockfile` on bare metal with no vm or sandbox just to watch what it did. there were no ssh keys on disk, so its `preinstall` hook ran the bundled binary, scraped discord tokens, uploaded them to `temp.sh` with tor c2, and attempted systemd persistence. watching live credentials leave ram settled whether i should keep a stateful root partition. i booted a live iso, ran `blkdiscard` across the drive, and moved on.
 
 ### five hours of gentoo
 
@@ -39,7 +39,7 @@ tried gentoo for five hours. the fan ran at max speed compiling `glibc`, gnome p
 
 ### nixos and a `tmpfs` root
 
-nixos stayed because a broken rebuild rolls back at boot and never burns three hours on manual repairs. after reading another shell repo (`brain_shell`) that nested subshells via `(setsid bash -c 'systemctl poweroff' &)` just to power off a laptop and spawned `xargs -P 4` to resize jpegs, maintaining mutable state on `/` stopped making sense.
+nixos stayed because a broken rebuild rolls back at boot and never burns three hours on manual repairs. reading another quickshell repo (`brain_shell` `v0.2.x`) settled whether mutable state belongs on `/`. it wraps 54 runtime dependencies onto `$PATH` for a status bar, polls disk usage every 5 seconds, and embeds a kanban board with a date picker while calling an imperative `~/.config` seeder (`init_user_dir.sh`) hermetic.
 
 `/` mounts inside a `tmpfs` ramdisk alongside `zram` and swap, booting through `lanzaboote`. powering off erases everything not bound to a btrfs `@persist` subvolume (`/home`, `/persist`, `/var/log`). every cold boot starts from an empty root filesystem.
 

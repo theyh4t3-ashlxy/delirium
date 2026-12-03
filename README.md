@@ -32,11 +32,11 @@ recorded right before hyprland dropped a dead layer-shell surface and exited to 
 
 there is no reason to clone this. half the crowd searching for hyprland dotfiles are 12 years old, finished season one of mr. robot last night, and think a transparent terminal running `cmatrix` makes them an exploit developer. the other half want a panel that still displays the clock after a package update. both groups are looking at the wrong repository.
 
-sorted by stability, highest to lowest (late 2026 numbers):
+sorted by stability, highest to lowest:
 
 | setup | stack | stars | typical user | reason to pick it | stability |
 |---|---|---|---|---|---|
-| **[ml4w](https://github.com/mylinuxforwork/dotfiles)** | quickshell, optional waybar, shell, css, live iso | ~5.1k | former windows users who still double-click shell scripts | scripted installer, live iso, tested releases (v2.17+) | very high |
+| **[ml4w](https://github.com/mylinuxforwork/dotfiles)** | quickshell, optional waybar, shell, css, live iso | ~5.1k | former windows users who still double-click shell scripts | scripted installer, live iso, tested releases | very high |
 | **[HyDE](https://github.com/HyDE-Project/HyDE)** | waybar, rofi, `wallbash`, shell, lua, python | ~9.8k | 14-year-olds installing 70 themes on day one of arch before learning what a compositor does | regular releases, separate nixos port (`hydenix`) | high |
 | **[caelestia](https://github.com/caelestia-dots/caelestia)** | quickshell, typescript, python (`caelestia-cli`), lua | ~4.8k (~13.5k shell) | r/unixporn users who post a `fastfetch` screenshot and then actually open a browser | active maintainers, official nix flake | high |
 | **[end4-pC](https://github.com/pctrade/end4-pC)** | qml fork on `illogical-impulse`, quickshell | ~3.9k | anyone who needs six cpu graphs and a lyrics box open to watch youtube | active fork, lyrics, community preset gallery | moderate |
