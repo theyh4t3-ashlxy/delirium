@@ -1,8 +1,7 @@
 #!/usr/bin/env zsh
 # Bootstrap and manage Quickshell dotfiles on NixOS without lighting anything on fire.
 
-# Set this to your actual repo URL so the curl-pipe roast prints a copy-pasteable command.
-REPO_URL="https://github.com/theyh4t3-ashlxy/delirium.git"
+REPO_URL="https://github.com/theyh4t3-ashlxy/delirium"
 
 # Nuke user aliases first so someone's clever ~/.zshenv doesn't hijack basic commands.
 unalias -m '*' 2>/dev/null || true
@@ -12,15 +11,21 @@ show_clone_hint() {
     builtin print -u2 -r -- "hold up, mr. robot — $reason"
     builtin print -u2 -r -- "this script symlinks live folders from disk; streaming it out of thin air leaves nothing to link to."
     builtin print -u2 -r -- ""
-    builtin print -u2 -r -- "clone it properly and run it like a normal person:"
-    builtin print -u2 -r -- "  git clone $REPO_URL ~/.dotfiles && ~/.dotfiles/install.zsh"
+    builtin print -u2 -r -- "clone it into ~/.local/share/dotfiles and run it like a normal person:"
+    builtin print -u2 -r -- "  mkdir -p ~/.local/share && git clone $REPO_URL ~/.local/share/dotfiles && ~/.local/share/dotfiles/install.zsh"
     builtin print -u2 -r -- ""
     builtin print -u2 -r -- "fresh nixos box without git yet? nix has your back:"
-    builtin print -u2 -r -- "  nix-shell -p git --run 'git clone $REPO_URL ~/.dotfiles && ~/.dotfiles/install.zsh'"
+    builtin print -u2 -r -- "  nix-shell -p git --run 'mkdir -p ~/.local/share && git clone $REPO_URL ~/.local/share/dotfiles && ~/.local/share/dotfiles/install.zsh'"
 }
 
 # Check shinstdin before emulate resets the world; catches `curl | zsh` and `curl | /path/to/zsh`.
 if [[ -o shinstdin ]]; then
+    # Drain the rest of the piped script (capped so nobody trolls us with `yes | zsh`)
+    # so curl finishes cleanly instead of vomiting "(23) Failure writing output".
+    if (( $+commands[head] )); then
+        command head -c 262144 >/dev/null 2>&1 || true
+    fi
+    builtin print -u2 -r -- ""
     show_clone_hint "you can't curl-pipe this into zsh!"
     exit 1
 fi
@@ -48,12 +53,13 @@ if [[ ! -f "${0:A}" || "${DOTS_DIR:A}" == "${CONFIG_DIR:A}" ]] \
     exit 1
 fi
 
-# Keep ~/.local/bin usable during this run while remembering ORIG_PATH for doctor_check.
+# Keep ~/.local/bin usable during this run while preserving ORIG_PATH for doctor_check.
 export PATH="$HOME/.local/bin:$ORIG_PATH"
 
 DRY_RUN=false
 FETCH_WP=false
 APPLY_GNOME=false
+OPT_HOST=""
 
 # Track temp files so failed downloads don't linger like ghosts.
 typeset -ga _TMP_PATHS=()
@@ -105,9 +111,17 @@ execute_bg() {
     "$@" >/dev/null 2>&1 &!
 }
 
+# Verify the Hyprland socket is actually alive so stale tmux/zellij env vars don't fool us.
+hypr_socket_alive() {
+    [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || return 1
+    local rdir="${XDG_RUNTIME_DIR:-/run/user/$EUID}"
+    [[ -S "$rdir/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ]] \
+        || [[ -S "/tmp/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ]]
+}
+
 detect_desktop() {
     local desk="${(L)XDG_CURRENT_DESKTOP:-}"
-    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || [[ "$desk" == *hyprland* ]]; then
+    if hypr_socket_alive || [[ "$desk" == *hyprland* ]]; then
         print -r -- "hyprland"
     elif [[ "$desk" == *gnome* ]]; then
         print -r -- "gnome"
@@ -325,12 +339,14 @@ select_multi() {
     (( ${#items} == 0 )) && return 0
 
     if (( $+commands[fzf] )) && has_tty; then
-        local raw=""
+        local raw="" rc=0
         if [[ -t 0 ]]; then
-            raw=$(printf '%s\n' "${items[@]}" | fzf -m --header="[${header} | tab to toggle, enter to confirm]" --reverse --height=40% || true)
+            raw=$(printf '%s\n' "${items[@]}" | fzf -m --header="[${header} | tab to toggle, enter to confirm]" --reverse --height=40%) || rc=$?
         else
-            raw=$(printf '%s\n' "${items[@]}" | fzf -m --header="[${header} | tab to toggle, enter to confirm]" --reverse --height=40% </dev/tty || true)
+            raw=$(printf '%s\n' "${items[@]}" | fzf -m --header="[${header} | tab to toggle, enter to confirm]" --reverse --height=40% </dev/tty) || rc=$?
         fi
+        # Esc or Ctrl+C in fzf means cancel, not "proceed with nothing".
+        (( rc == 130 )) && return 130
         [[ -n "$raw" ]] && chosen=( ${(f)raw} )
     elif has_tty; then
         print -rP -- "%F{141}󰄛%f %B${header//\%/%%}%b:" >&2
@@ -342,13 +358,13 @@ select_multi() {
         print -rnP -- "%F{244}enter comma-separated numbers, 'all', or 'none' [default: all]:%f " >&2
         local inp=""
         if [[ -t 0 ]]; then
-            read -r inp || { print "" >&2; return 0; }
+            read -r inp || { print "" >&2; return 130; }
         else
-            read -r inp </dev/tty || { print "" >&2; return 0; }
+            read -r inp </dev/tty || { print "" >&2; return 130; }
         fi
         inp="${inp:-all}"
         case "${(L)inp}" in
-            none|n|q) return 0 ;;
+            none|n|q) return 130 ;;
             all)      chosen=( "${items[@]}" ) ;;
             *)
                 local -a indices=( ${(s:,:)inp} )
@@ -543,38 +559,47 @@ link_selected_configurations() {
         log_ok "linked $folder -> $target"
     done
 
-    # Hook zsh config if the zsh module was linked (respecting ZDOTDIR without dirtying the repo).
-    if (( ${targets[(Ie)zsh]} )) && [[ -f "$DOTS_DIR/zsh/sources.zsh" ]]; then
-        local zdot="${ZDOTDIR:-$HOME}"
-        local zshrc="$zdot/.zshrc"
-        local source_line='[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/sources.zsh" ]] && source "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/sources.zsh"'
-        local can_hook=true
-
-        if [[ "${zshrc:A}" == "${DOTS_DIR:A}/"* ]]; then
-            log_info "$zshrc already lives inside the dotfiles repo; skipping auto-append."
-            can_hook=false
-        elif [[ -L "$zshrc" ]]; then
-            local raw_z resolved_z
-            raw_z=$(readlink "$zshrc" 2>/dev/null || true)
-            resolved_z=$(readlink -f "$zshrc" 2>/dev/null || true)
-            if [[ "$raw_z" == /nix/store/* || "$resolved_z" == /nix/store/* ]]; then
-                log_warn "$zshrc is a read-only nix store symlink. can't append safely."
-                log_info "drop this line into your nixos or home-manager zsh config instead:"
-                print -rP -- "      %F{117}${source_line//\%/%%}%f"
-                can_hook=false
-            fi
+    # Hook zsh config if the zsh module was linked (respecting ZDOTDIR + compaudit permissions).
+    if (( ${targets[(Ie)zsh]} )); then
+        local z_real="${${:-$CONFIG_DIR/zsh}:A}"
+        if [[ -d "$z_real" && "$z_real" != /nix/store/* && -w "$z_real" ]]; then
+            # Prevent the classic "zsh compinit: insecure directories" gripe.
+            execute chmod go-w -- "$z_real" 2>/dev/null || true
+            [[ -d "$z_real/completions" ]] && execute chmod -R go-w -- "$z_real/completions" 2>/dev/null || true
         fi
 
-        if [[ "$can_hook" == "true" ]]; then
-            if [[ "$DRY_RUN" == "true" ]]; then
-                log_dry "append source hook to $zshrc"
-            else
-                mkdir -p "$zdot"
-                touch "$zshrc"
-                if ! grep -qsE '^[[:space:]]*[^#].*sources\.zsh' "$zshrc" 2>/dev/null; then
-                    # Using printf here because `print -r "\n"` writes literal '\n' and breaks ~/.zshrc.
-                    printf '\n# dotfiles hook\n%s\n' "$source_line" >> "$zshrc"
-                    log_ok "hooked $zshrc into sources.zsh"
+        if [[ -f "$DOTS_DIR/zsh/sources.zsh" ]]; then
+            local zdot="${ZDOTDIR:-$HOME}"
+            local zshrc="$zdot/.zshrc"
+            local source_line='[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/sources.zsh" ]] && source "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/sources.zsh"'
+            local can_hook=true
+
+            if [[ "${zshrc:A}" == "${DOTS_DIR:A}/"* ]]; then
+                log_info "$zshrc already lives inside the dotfiles repo; skipping auto-append."
+                can_hook=false
+            elif [[ -L "$zshrc" ]]; then
+                local raw_z resolved_z
+                raw_z=$(readlink "$zshrc" 2>/dev/null || true)
+                resolved_z=$(readlink -f "$zshrc" 2>/dev/null || true)
+                if [[ "$raw_z" == /nix/store/* || "$resolved_z" == /nix/store/* ]]; then
+                    log_warn "$zshrc is a read-only nix store symlink. can't append safely."
+                    log_info "drop this line into your nixos or home-manager zsh config instead:"
+                    print -rP -- "      %F{117}${source_line//\%/%%}%f"
+                    can_hook=false
+                fi
+            fi
+
+            if [[ "$can_hook" == "true" ]]; then
+                if [[ "$DRY_RUN" == "true" ]]; then
+                    log_dry "append source hook to $zshrc"
+                else
+                    mkdir -p "$zdot"
+                    touch "$zshrc"
+                    if ! grep -qsE '^[[:space:]]*[^#].*sources\.zsh' "$zshrc" 2>/dev/null; then
+                        # Using printf because `print -r "\n"` writes literal '\n' and breaks ~/.zshrc.
+                        printf '\n# dotfiles hook\n%s\n' "$source_line" >> "$zshrc"
+                        log_ok "hooked $zshrc into sources.zsh"
+                    fi
                 fi
             fi
         fi
@@ -590,6 +615,13 @@ compile_zsh_configs() {
         log_warn "$zdir is read-only; skipping .zwc bytecode."
         return 0
     fi
+
+    if [[ -d "$DOTS_DIR/.git" ]] && (( $+commands[git] )); then
+        if ! git -C "$DOTS_DIR" check-ignore -q "$zdir/_probe.zwc" 2>/dev/null; then
+            log_warn "*.zwc isn't in .gitignore — nix flakes might complain that your git tree is dirty."
+        fi
+    fi
+
     if [[ "$DRY_RUN" == "true" ]]; then
         log_dry "zcompile -R $zdir/*.zsh"
         return 0
@@ -609,13 +641,13 @@ compile_zsh_configs() {
 }
 
 find_real_qs() {
-    local bin_dir="$1"
+    local bin_dir_real="${1:A}"
     local candidate
     for candidate in \
         /run/current-system/sw/bin/qs \
         "/etc/profiles/per-user/${USER:-}/bin/qs" \
         "$HOME/.nix-profile/bin/qs"; do
-        if [[ -x "$candidate" && "$candidate" != "$bin_dir/qs" ]]; then
+        if [[ -x "$candidate" && "${candidate:A}" != "$bin_dir_real/qs" ]]; then
             print -r -- "$candidate"
             return 0
         fi
@@ -623,8 +655,8 @@ find_real_qs() {
 
     local p
     for p in ${(s.:.)ORIG_PATH}; do
-        [[ -z "$p" || "$p" == "$bin_dir" ]] && continue
-        if [[ -x "$p/qs" ]]; then
+        [[ -z "$p" || "${p:A}" == "$bin_dir_real" ]] && continue
+        if [[ -x "$p/qs" && "${${:-$p/qs}:A}" != "$bin_dir_real/qs" ]]; then
             print -r -- "$p/qs"
             return 0
         fi
@@ -671,7 +703,7 @@ install_cli_bins() {
             local tmp_qs
             tmp_qs=$(mktemp "$bin_dir/.qs.XXXXXX")
             _TMP_PATHS+=( "$tmp_qs" )
-            # Skip hardcoding TZ here; let NixOS's /etc/localtime do its job without leaking a timezone.
+            # Let NixOS's /etc/localtime handle TZ without hardcoding anyone's timezone here.
             cat > "$tmp_qs" <<EOF
 #!/usr/bin/env bash
 export TZDIR="\${TZDIR:-/etc/zoneinfo}"
@@ -831,6 +863,24 @@ update_settings_wallpaper() {
     mv -f -- "$tmp_cf" "$cf"
 }
 
+run_gnome_apply() {
+    local apply_script="$DOTS_DIR/gnome/apply.zsh"
+    [[ -x "$apply_script" ]] && (( $+commands[dconf] )) || return 0
+
+    log_info "applying gnome dconf profile & shell theme..."
+    if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+        if (( $+commands[dbus-run-session] )); then
+            execute dbus-run-session -- "$apply_script" >/dev/null 2>&1 || log_warn "gnome dconf apply skipped or partial."
+        else
+            log_warn "no dbus session active (running from tty/ssh?) and dbus-run-session missing; skipping gnome dconf."
+            return 0
+        fi
+    else
+        execute "$apply_script" >/dev/null 2>&1 || log_warn "gnome dconf apply skipped or partial."
+    fi
+    log_ok "gnome dconf profile applied."
+}
+
 initial_theming() {
     log_step "initializing wallpaper and color scheme..."
 
@@ -903,7 +953,7 @@ initial_theming() {
             log_warn "matugen missing. skipping palette generation."
         fi
 
-        if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && (( $+commands[awww] )); then
+        if hypr_socket_alive && (( $+commands[awww] )); then
             log_info "painting wallpaper via awww..."
             if ! awww query >/dev/null 2>&1; then
                 if (( $+commands[awww-daemon] )); then
@@ -923,10 +973,8 @@ initial_theming() {
         log_ok "synced gnome background picker xml."
     fi
 
-    if [[ "$APPLY_GNOME" == "true" ]] && [[ -x "$DOTS_DIR/gnome/apply.zsh" ]] && (( $+commands[dconf] )); then
-        log_info "applying gnome dconf profile & shell theme..."
-        execute "$DOTS_DIR/gnome/apply.zsh" >/dev/null 2>&1 || log_warn "gnome dconf apply skipped or partial."
-        log_ok "gnome dconf profile applied."
+    if [[ "$APPLY_GNOME" == "true" ]]; then
+        run_gnome_apply
     fi
 }
 
@@ -935,7 +983,7 @@ reload_shell() {
 
     local desk
     desk="$(detect_desktop)"
-    if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" && "$desk" == "unknown" ]]; then
+    if [[ -z "${WAYLAND_DISPLAY:-}" ]] && ! hypr_socket_alive && [[ "$desk" == "unknown" ]]; then
         log_info "no active wayland session detected. nothing to poke."
         return 0
     fi
@@ -944,9 +992,16 @@ reload_shell() {
         execute "$DOTS_DIR/matugen/post-hook-scripts/ptyxis-theme-reload.zsh" >/dev/null 2>&1 || true
     fi
 
-    if (( $+commands[hyprctl] )) && [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    if (( $+commands[hyprctl] )) && hypr_socket_alive; then
         execute hyprctl reload >/dev/null 2>&1 || true
         log_ok "hyprland config reloaded."
+
+        # If systemd manages quickshell.service, restart it cleanly instead of racing `qs kill`.
+        if (( $+commands[systemctl] )) && systemctl --user is-active --quiet quickshell.service 2>/dev/null; then
+            execute systemctl --user restart quickshell.service
+            log_ok "quickshell.service restarted via systemd."
+            return 0
+        fi
 
         local qs_bin=""
         if [[ -x "$HOME/.local/bin/qs" ]]; then
@@ -994,6 +1049,65 @@ reload_shell() {
     fi
 }
 
+pick_flake_host() {
+    local guess="${OPT_HOST:-${HOST:-$(uname -n 2>/dev/null || true)}}"
+    guess="${guess%%.*}"
+
+    if [[ -n "$OPT_HOST" ]]; then
+        print -r -- "$guess"
+        return 0
+    fi
+
+    local -a flake_hosts=()
+    if (( $+commands[nix] )) && (( $+commands[jq] || $+commands[python3] )); then
+        local hosts_json=""
+        hosts_json=$(nix eval --json "$DOTS_DIR#nixosConfigurations" --apply builtins.attrNames 2>/dev/null || true)
+        if [[ -n "$hosts_json" ]]; then
+            if (( $+commands[jq] )); then
+                flake_hosts=( ${(f)"$(print -r -- "$hosts_json" | jq -r '.[]' 2>/dev/null || true)"} )
+            else
+                flake_hosts=( ${(f)"$(print -r -- "$hosts_json" | python3 -c '
+import sys, json
+try:
+    for h in json.load(sys.stdin):
+        print(h)
+except Exception:
+    pass
+' 2>/dev/null || true)"} )
+            fi
+        fi
+    fi
+
+    if (( ${#flake_hosts} > 0 )); then
+        if (( ${flake_hosts[(Ie)$guess]} )); then
+            print -r -- "$guess"
+            return 0
+        elif (( ${#flake_hosts} == 1 )); then
+            log_warn "hostname '$guess' isn't in flake.nix; using the only defined host '${flake_hosts[1]}'." >&2
+            print -r -- "${flake_hosts[1]}"
+            return 0
+        elif (( ${flake_hosts[(Ie)default]} )); then
+            log_warn "hostname '$guess' isn't in flake.nix; falling back to 'default'." >&2
+            print -r -- "default"
+            return 0
+        elif has_tty; then
+            log_warn "hostname '$guess' didn't match any flake output (${flake_hosts[*]})." >&2
+            local picked=""
+            picked=$(select_multi "pick flake host" "${flake_hosts[@]}" || true)
+            if [[ -n "$picked" ]]; then
+                print -r -- "${${(f)picked}[1]}"
+                return 0
+            fi
+        fi
+    fi
+
+    if [[ -z "$guess" || "$guess" == "localhost" ]]; then
+        print -r -- "default"
+    else
+        print -r -- "$guess"
+    fi
+}
+
 rebuild_nixos() {
     log_step "triggering nixos rebuild..."
     if ! (( $+commands[nixos-rebuild] )); then
@@ -1001,28 +1115,47 @@ rebuild_nixos() {
         return 1
     fi
 
-    # Newer nixos-rebuild-ng uses --sudo; older nixos uses --use-remote-sudo.
-    # Either beats running `sudo nixos-rebuild` directly and triggering git dubious-ownership errors.
-    local sudo_flag="--sudo"
-    local nr_help
-    nr_help=$(nixos-rebuild --help 2>&1 || true)
-    if [[ "$nr_help" != *"--sudo"* ]] && [[ "$nr_help" == *"--use-remote-sudo"* ]]; then
-        sudo_flag="--use-remote-sudo"
+    # Catch the classic git-flake footgun where newly added .nix files silently don't exist to nix.
+    if [[ -f "$DOTS_DIR/flake.nix" && -d "$DOTS_DIR/.git" ]] && (( $+commands[git] )); then
+        local -a untracked_nix=()
+        untracked_nix=( ${(f)"$(git -C "$DOTS_DIR" ls-files --others --exclude-standard -- '*.nix' 2>/dev/null || true)"} )
+        if (( ${#untracked_nix} > 0 )); then
+            log_warn "untracked .nix files detected (git flakes completely ignore untracked files!):"
+            local nf
+            for nf in "${untracked_nix[@]}"; do
+                print -rP -- "  %F{221}󰀦%f ${nf//\%/%%}"
+            done
+            if has_tty && ! ask_yn "continue rebuild anyway without staging them first?" "N"; then
+                log_info "run 'git add -N ...' on those files and try again."
+                return 1
+            fi
+        fi
     fi
 
-    local -a rebuild_cmd=( nixos-rebuild switch "$sudo_flag" )
+    # Newer nixos-rebuild-ng uses --sudo; older nixos uses --use-remote-sudo.
+    # Either beats running `sudo nixos-rebuild` directly and triggering git dubious-ownership errors.
+    local -a rebuild_prefix=( nixos-rebuild switch )
+    if (( $+commands[sudo] )); then
+        local nr_help sudo_flag="--sudo"
+        nr_help=$(nixos-rebuild --help 2>&1 || true)
+        if [[ "$nr_help" != *"--sudo"* ]] && [[ "$nr_help" == *"--use-remote-sudo"* ]]; then
+            sudo_flag="--use-remote-sudo"
+        fi
+        rebuild_prefix=( nixos-rebuild switch "$sudo_flag" )
+    elif (( $+commands[doas] )); then
+        rebuild_prefix=( doas nixos-rebuild switch )
+    fi
+
+    local -a rebuild_cmd=( "${rebuild_prefix[@]}" )
 
     if [[ -f "$DOTS_DIR/flake.nix" ]]; then
-        local host="${HOST:-$(uname -n 2>/dev/null || true)}"
-        if [[ -z "$host" || "$host" == "localhost" ]]; then
-            log_warn "generic localhost hostname; aiming at flake 'default' output."
-            host="default"
-        fi
+        local host
+        host="$(pick_flake_host)"
         log_info "detected flake in $DOTS_DIR (target: ${host})"
-        rebuild_cmd=( nixos-rebuild switch "$sudo_flag" --flake "$DOTS_DIR#${host}" )
+        rebuild_cmd=( "${rebuild_prefix[@]}" --flake "$DOTS_DIR#${host}" )
     elif [[ -f /etc/nixos/flake.nix ]]; then
         log_info "detected flake in /etc/nixos"
-        rebuild_cmd=( nixos-rebuild switch "$sudo_flag" --flake /etc/nixos )
+        rebuild_cmd=( "${rebuild_prefix[@]}" --flake /etc/nixos )
     elif [[ -f /etc/nixos/configuration.nix ]]; then
         log_info "detected /etc/nixos/configuration.nix"
     else
@@ -1118,7 +1251,10 @@ doctor_check() {
 
     local -a user_clis=(cli wp shot pick net pwr session wx clip sync-gnome-wallpapers)
     for b in "${user_clis[@]}"; do
-        if [[ -x "$bin_dir/$b" ]]; then
+        if [[ -L "$bin_dir/$b" && ! -e "$bin_dir/$b" ]]; then
+            print -rP -- "  %F{203}󰅚%f ${b}: %BBROKEN SYMLINK%b (repo moved?)"
+            missing_cli+=( "$b" )
+        elif [[ -x "$bin_dir/$b" ]]; then
             print -rP -- "  %F{120}󰄲%f ${b}: %F{244}${bin_dir//\%/%%}/${b}%f"
         else
             print -rP -- "  %F{221}󰀦%f ${b}: %BNOT LINKED%b"
@@ -1128,38 +1264,38 @@ doctor_check() {
 
     print ""
     log_info "checking fonts..."
-    local -a font_lines=()
-    if (( $+commands[fc-list] )); then
-        font_lines=( ${(f)"$(fc-list : family 2>/dev/null || true)"} )
-    fi
+    if ! (( $+commands[fc-list] )); then
+        log_warn "fc-list missing (fontconfig not installed yet); skipping font scan."
+    else
+        local -a font_lines=( ${(f)"$(fc-list : family 2>/dev/null || true)"} )
+        local -A required_fonts=(
+            "Google Sans Flex"          "Google Sans Flex"
+            "JetBrainsMono Nerd Font"   "JetBrainsMono Nerd Font"
+            "Noto Sans"                 "Noto Sans"
+            "Material Symbols Rounded"  "Material Symbols Rounded"
+            "Material Symbols Outlined" "Material Symbols Outlined"
+            "Material Symbols Sharp"    "Material Symbols Sharp"
+            "Font Awesome 6 Free"       "Font Awesome 6 Free"
+            "Segoe Fluent Icons"        "Segoe Fluent Icons"
+        )
 
-    local -A required_fonts=(
-        "Google Sans Flex"          "Google Sans Flex"
-        "JetBrainsMono Nerd Font"   "JetBrainsMono Nerd Font"
-        "Noto Sans"                 "Noto Sans"
-        "Material Symbols Rounded"  "Material Symbols Rounded"
-        "Material Symbols Outlined" "Material Symbols Outlined"
-        "Material Symbols Sharp"    "Material Symbols Sharp"
-        "Font Awesome 6 Free"       "Font Awesome 6 Free"
-        "Segoe Fluent Icons"        "Segoe Fluent Icons"
-    )
-
-    local label pattern fline matched
-    for label pattern in "${(@kv)required_fonts}"; do
-        matched=false
-        for fline in "${font_lines[@]}"; do
-            if [[ "$fline" == "$pattern" || "$fline" == *",$pattern"* || "$fline" == *"$pattern,"* ]]; then
-                matched=true
-                break
+        local label pattern fline matched
+        for label pattern in "${(@kv)required_fonts}"; do
+            matched=false
+            for fline in "${font_lines[@]}"; do
+                if [[ "$fline" == "$pattern" || "$fline" == *",$pattern"* || "$fline" == *"$pattern,"* ]]; then
+                    matched=true
+                    break
+                fi
+            done
+            if [[ "$matched" == "true" ]]; then
+                print -rP -- "  %F{120}󰄲%f ${label} detected"
+            else
+                print -rP -- "  %F{203}󰅚%f ${label} missing"
+                missing_fonts+=( "$label" )
             fi
         done
-        if [[ "$matched" == "true" ]]; then
-            print -rP -- "  %F{120}󰄲%f ${label} detected"
-        else
-            print -rP -- "  %F{203}󰅚%f ${label} missing"
-            missing_fonts+=( "$label" )
-        fi
-    done
+    fi
 
     print ""
     log_info "checking config links..."
@@ -1204,7 +1340,7 @@ doctor_check() {
         has_errors=true
     fi
     if (( ${#missing_cli} > 0 )); then
-        log_warn "unlinked ${#missing_cli} cli tools (run ./install.zsh --links): ${missing_cli[*]}"
+        log_warn "broken/unlinked ${#missing_cli} cli tools (run ./install.zsh --links): ${missing_cli[*]}"
         has_errors=true
     fi
     if (( ${#missing_fonts} > 0 )); then
@@ -1245,6 +1381,7 @@ flags:
   --backup                         force backup of unlinked directories
   --no-backup                      skip backup
   --dots=<d1,d2,...>               link specific dotfiles (also accepts: --dots d1,d2)
+  --host=<name>                    override flake host target for nixos-rebuild
   --no-theme                       skip wallpaper and matugen step
   --no-reload                      skip compositor and shell reload
 EOF
@@ -1279,6 +1416,11 @@ main() {
             --no-backup)                  opt_backup=false; shift ;;
             --no-theme)                   opt_theme=false; shift ;;
             --no-reload)                  opt_reload=false; shift ;;
+            --host=*)                     OPT_HOST="${1#*=}"; shift ;;
+            --host)
+                if (( $# < 2 )); then log_err "--host needs a hostname."; exit 1; fi
+                OPT_HOST="$2"; shift 2
+                ;;
             --dots=*)
                 local val="${1#*=}"
                 opt_dots_set=true
@@ -1286,10 +1428,7 @@ main() {
                 shift
                 ;;
             --dots)
-                if (( $# < 2 )); then
-                    log_err "--dots needs an argument."
-                    exit 1
-                fi
+                if (( $# < 2 )); then log_err "--dots needs an argument."; exit 1; fi
                 opt_dots_set=true
                 opt_dots=( ${(s:,:)2} )
                 shift 2
@@ -1380,16 +1519,15 @@ main() {
             if [[ -x "$HOME/.local/bin/sync-gnome-wallpapers" ]]; then
                 execute "$HOME/.local/bin/sync-gnome-wallpapers" >/dev/null 2>&1 || true
             fi
-            if [[ -x "$DOTS_DIR/gnome/apply.zsh" ]] && (( $+commands[dconf] )); then
-                execute "$DOTS_DIR/gnome/apply.zsh" || log_warn "gnome dconf apply skipped or partial."
-            fi
+            run_gnome_apply
             [[ "$opt_reload" == "true" ]] && reload_shell
             ;;
         update)
             log_step "updating repository..."
             if [[ -d "$DOTS_DIR/.git" ]] && (( $+commands[git] )); then
-                if [[ -n "$(git -C "$DOTS_DIR" status --porcelain 2>/dev/null)" ]]; then
-                    log_err "dirty git tree in $DOTS_DIR. commit or stash your edits before running --update."
+                # Check tracked files only so generated *.zwc bytecode doesn't lock us out.
+                if [[ -n "$(git -C "$DOTS_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+                    log_err "dirty tracked files in $DOTS_DIR. commit or stash your edits before running --update."
                     exit 1
                 fi
                 if ! execute git -C "$DOTS_DIR" pull --ff-only; then
@@ -1432,9 +1570,14 @@ main() {
             elif ask_yn "symlink dotfiles into ~/.config?" "Y"; then
                 do_links=true
                 print ""
-                local chosen_raw
-                chosen_raw=$(select_multi "select config targets" "${ALL_DOTFILES[@]}" || true)
-                [[ -n "$chosen_raw" ]] && opt_dots=( ${(f)chosen_raw} )
+                local chosen_raw="" pick_rc=0
+                chosen_raw=$(select_multi "select config targets" "${ALL_DOTFILES[@]}") || pick_rc=$?
+                if (( pick_rc == 130 )); then
+                    log_warn "selection cancelled. skipping symlinks."
+                    do_links=false
+                elif [[ -n "$chosen_raw" ]]; then
+                    opt_dots=( ${(f)chosen_raw} )
+                fi
             fi
 
             if [[ "$(detect_desktop)" == "gnome" ]]; then
@@ -1488,9 +1631,11 @@ main() {
         links)
             setup_directories_and_permissions
             if (( ${#opt_dots} == 0 )); then
-                local chosen_raw
-                chosen_raw=$(select_multi "select config targets" "${ALL_DOTFILES[@]}" || true)
-                if [[ -n "$chosen_raw" ]]; then
+                local chosen_raw="" pick_rc=0
+                chosen_raw=$(select_multi "select config targets" "${ALL_DOTFILES[@]}") || pick_rc=$?
+                if (( pick_rc == 130 )); then
+                    log_warn "selection cancelled. skipping symlinks."
+                elif [[ -n "$chosen_raw" ]]; then
                     opt_dots=( ${(f)chosen_raw} )
                 else
                     log_info "nothing picked; skipping symlinks."
