@@ -1,13 +1,35 @@
 #!/usr/bin/env zsh
 # Bootstrap and manage Quickshell dotfiles on NixOS without lighting anything on fire.
 
-# Sanitize environment before parsing functions so ~/.zshenv can't prank us
+# Set this to your actual repo URL so the curl-pipe roast prints a copy-pasteable command.
+REPO_URL="https://github.com/theyh4t3-ashlxy/delirium.git"
+
+# Nuke user aliases first so someone's clever ~/.zshenv doesn't hijack basic commands.
 unalias -m '*' 2>/dev/null || true
+
+show_clone_hint() {
+    local reason="$1"
+    builtin print -u2 -r -- "hold up, mr. robot — $reason"
+    builtin print -u2 -r -- "this script symlinks live folders from disk; streaming it out of thin air leaves nothing to link to."
+    builtin print -u2 -r -- ""
+    builtin print -u2 -r -- "clone it properly and run it like a normal person:"
+    builtin print -u2 -r -- "  git clone $REPO_URL ~/.dotfiles && ~/.dotfiles/install.zsh"
+    builtin print -u2 -r -- ""
+    builtin print -u2 -r -- "fresh nixos box without git yet? nix has your back:"
+    builtin print -u2 -r -- "  nix-shell -p git --run 'git clone $REPO_URL ~/.dotfiles && ~/.dotfiles/install.zsh'"
+}
+
+# Check shinstdin before emulate resets the world; catches `curl | zsh` and `curl | /path/to/zsh`.
+if [[ -o shinstdin ]]; then
+    show_clone_hint "you can't curl-pipe this into zsh!"
+    exit 1
+fi
+
 emulate -R zsh
 setopt ERR_EXIT NO_UNSET PIPE_FAIL EXTENDED_GLOB
 
 if [[ -z "${HOME:-}" || ! -d "$HOME" ]]; then
-    print -u2 "HOME is missing or invalid. Refusing to improvise."
+    print -u2 -r -- "HOME is missing or not a directory. refusing to improvise."
     exit 1
 fi
 
@@ -19,14 +41,21 @@ DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 WALLPAPER_DIR="$HOME/.wallpapers"
 BACKUP_DIR="$CACHE_DIR/dotfiles-backups"
 
-# Make sure ~/.local/bin takes precedence inside this run
+# Catches `zsh -c "$(curl ...)"` or someone yeeting install.zsh straight into ~/.config.
+if [[ ! -f "${0:A}" || "${DOTS_DIR:A}" == "${CONFIG_DIR:A}" ]] \
+   || [[ ! -d "$DOTS_DIR/quickshell" && ! -d "$DOTS_DIR/gnome" && ! -d "$DOTS_DIR/zsh" && ! -f "$DOTS_DIR/flake.nix" ]]; then
+    show_clone_hint "you have to run this directly from inside the cloned repo (not zsh -c or ~/.config)."
+    exit 1
+fi
+
+# Keep ~/.local/bin usable during this run while remembering ORIG_PATH for doctor_check.
 export PATH="$HOME/.local/bin:$ORIG_PATH"
 
 DRY_RUN=false
 FETCH_WP=false
 APPLY_GNOME=false
 
-# Clean up temporary downloads on exit or interruption
+# Track temp files so failed downloads don't linger like ghosts.
 typeset -ga _TMP_PATHS=()
 cleanup_tmp() {
     local p
@@ -34,19 +63,21 @@ cleanup_tmp() {
         [[ -e "$p" || -L "$p" ]] && rm -rf -- "$p" 2>/dev/null || true
     done
 }
+
+on_interrupt() {
+    cleanup_tmp
+    print -rP -- $'\n'"%F{203}󰅚 aborted by user. nothing caught fire (probably).%f" >&2
+    exit 130
+}
+
 trap 'cleanup_tmp' EXIT
-trap 'cleanup_tmp; print -rP -- $'\''\n'\''"%F{203}󰅚 Aborted by user. Nothing caught fire.%f" >&2; exit 130' INT TERM
+trap 'on_interrupt' INT TERM
 
-if [[ ! -f "${0:A}" || "${DOTS_DIR:A}" == "${CONFIG_DIR:A}" ]]; then
-    print -u2 "Run this script directly from the dotfiles repo (not piped, and not inside ~/.config itself)."
-    exit 1
-fi
-
-# Discover repo config folders, skipping non-~/.config directories
+# Grab repo folders, ignoring everything that doesn't belong in ~/.config.
 ALL_DOTFILES=( "$DOTS_DIR"/*(/N:t) )
 ALL_DOTFILES=( ${ALL_DOTFILES:#(wallpapers|gnome|nixos|pkgs|scripts|docs|modules|hosts|assets|nix)} )
 
-# Logging helpers escape '%' so URLs or weird filenames can't inject prompt escapes
+# Escape '%' because Material Symbols URLs have %5B/%2C and zsh prompt expansion loves leaking $PWD.
 log_info() { print -rP -- "%F{141}󰄛%f ${1//\%/%%}" }
 log_ok()   { print -rP -- "%F{120}󰄲%f ${1//\%/%%}" }
 log_warn() { print -rP -- "%F{221}󰀦%f ${1//\%/%%}" }
@@ -56,19 +87,6 @@ log_dry()  { print -rP -- "%F{244}[dry-run]%f %F{141}${1//\%/%%}%f" }
 
 has_tty() {
     [[ -t 0 ]] || { : </dev/tty } 2>/dev/null
-}
-
-read_line_tty() {
-    local var_name="$1"
-    local val=""
-    if [[ -t 0 ]]; then
-        read -r val || return 1
-    elif { : </dev/tty } 2>/dev/null; then
-        read -r val </dev/tty || return 1
-    else
-        return 2
-    fi
-    typeset -g "$var_name=$val"
 }
 
 execute() {
@@ -93,6 +111,8 @@ detect_desktop() {
         print -r -- "hyprland"
     elif [[ "$desk" == *gnome* ]]; then
         print -r -- "gnome"
+    # Nix wraps binaries so /proc/<pid>/comm gets truncated to 15 chars like .Hyprland-wrapp.
+    # Also scope to $EUID so another user's session doesn't gaslight us.
     elif pgrep -u "$EUID" -x 'Hyprland|\.Hyprland-wrapp' >/dev/null 2>&1; then
         print -r -- "hyprland"
     elif pgrep -u "$EUID" -x 'gnome-shell|\.gnome-shell-wr' >/dev/null 2>&1; then
@@ -115,9 +135,9 @@ ask_yn() {
     fi
 
     if [[ -t 0 ]]; then
-        read -r ans || { print ""; return 1; }
+        read -r ans || { print ""; log_warn "got eof. bailing out before we guess wrong."; exit 130; }
     elif { : </dev/tty } 2>/dev/null; then
-        read -r ans </dev/tty || { print ""; return 1; }
+        read -r ans </dev/tty || { print ""; log_warn "got eof on tty. bailing out cleanly."; exit 130; }
     else
         ans="$default_ans"
         print -r -- "$ans"
@@ -129,13 +149,13 @@ ask_yn() {
 
 verify_nixos() {
     if [[ -f /etc/NIXOS ]] || grep -qsE '^ID=["'\'']?nixos["'\'']?$' /etc/os-release 2>/dev/null; then
-        log_ok "NixOS environment verified."
+        log_ok "nixos verified. we're in the right universe."
     else
-        log_warn "This system is not NixOS. Proceed at your own risk."
+        log_warn "this doesn't look like nixos. bold move, proceed at your own risk."
     fi
 }
 
-# Fetch via HTTPS only, writing to a temp file we can validate before moving
+# Lock downloads to HTTPS + cap total time/size so a slow mirror can't hang forever.
 https_fetch_to() {
     local url="$1"
     local dest_tmp="$2"
@@ -161,6 +181,7 @@ is_valid_image() {
     local f="$1"
     [[ -s "$f" ]] || return 1
 
+    # Make sure Cloudflare didn't serve us an HTML captcha disguised as a png.
     if (( $+commands[python3] )); then
         python3 - "$f" <<'PY' 2>/dev/null
 import sys
@@ -196,25 +217,25 @@ PY
     fi
 }
 
-# Fetch a random SFW wallpaper from Wallhaven and return its path in $REPLY
+# Fetch a random SFW wallpaper from Wallhaven (only when explicitly requested) and return path in $REPLY.
 fetch_wallhaven_wallpaper() {
     REPLY=""
-    log_step "Fetching wallpaper from Wallhaven..."
+    log_step "asking wallhaven for a fresh wallpaper..."
     execute mkdir -p "$WALLPAPER_DIR"/{live,wallhaven}
 
     local wh_dir="$WALLPAPER_DIR/wallhaven"
     if [[ "$DRY_RUN" == "true" ]]; then
-        log_dry "Query Wallhaven API (HTTPS) -> download random wallpaper to $wh_dir"
+        log_dry "query wallhaven api (https) -> download random wallpaper into $wh_dir"
         REPLY="$wh_dir/dry_run_wallpaper.png"
         return 0
     fi
 
     if ! (( $+commands[curl] || $+commands[wget] )); then
-        log_warn "Neither curl nor wget found; checking local cache..."
+        log_warn "neither curl nor wget installed; falling back to local cache."
     elif ! (( $+commands[jq] || $+commands[python3] )); then
-        log_warn "Neither jq nor python3 found to parse API JSON; checking local cache..."
+        log_warn "neither jq nor python3 installed to parse json; falling back to local cache."
     else
-        log_info "Querying Wallhaven API (categories=100, purity=100)..."
+        log_info "pinging wallhaven api (categories=100, purity=100)..."
         local seed="${RANDOM}${RANDOM}"
         local api_url="https://wallhaven.cc/api/v1/search?sorting=random&seed=${seed}&categories=100&purity=100"
         local json_payload=""
@@ -250,48 +271,48 @@ except Exception:
             local clean_url="${${img_url%%\?*}%%#*}"
             local img_name="${clean_url:t}"
 
-            # Only trust Wallhaven HTTPS URLs and clean image filenames
+            # Refuse weird hostnames or path-traversal filenames from API responses.
             if [[ "$img_url" == https://([A-Za-z0-9-]##.)#wallhaven.cc/* ]] \
                && [[ "$img_name" == [A-Za-z0-9._-]##.(#i)(png|jpg|jpeg|webp) ]] \
                && [[ "$img_name" != .* ]]; then
                 local target_file="$wh_dir/$img_name"
 
                 if [[ -f "$target_file" ]] && is_valid_image "$target_file"; then
-                    log_ok "Wallhaven wallpaper already cached -> $target_file"
+                    log_ok "already had that one cached -> $target_file"
                     REPLY="$target_file"
                     return 0
                 fi
 
-                log_info "Downloading Wallhaven wallpaper ($img_name)..."
+                log_info "grabbing $img_name..."
                 local tmp_img
                 tmp_img=$(mktemp "$wh_dir/.dl.XXXXXX")
                 _TMP_PATHS+=( "$tmp_img" )
 
                 if https_fetch_to "$img_url" "$tmp_img" 30 && is_valid_image "$tmp_img"; then
                     mv -f -- "$tmp_img" "$target_file"
-                    log_ok "Saved Wallhaven wallpaper -> $target_file"
+                    log_ok "saved wallpaper -> $target_file"
                     REPLY="$target_file"
                     return 0
                 else
                     rm -f -- "$tmp_img" 2>/dev/null || true
-                    log_warn "Downloaded file failed image validation."
+                    log_warn "downloaded file wasn't actually a valid image. nice try, internet."
                 fi
             else
-                log_warn "Rejected unexpected Wallhaven image URL."
+                log_warn "api returned a sketchy image url; ignoring it."
             fi
         fi
     fi
 
-    log_warn "Wallhaven unreachable, rate-limited, or rejected. Checking local cache..."
+    log_warn "wallhaven ghosted us (or rate-limited). digging through local cache..."
     local -a cached=( "$WALLPAPER_DIR"/**/*.(#i)(png|jpg|jpeg|webp)(N.) )
     if (( ${#cached} > 0 )); then
         local chosen_wp="${cached[$(( RANDOM % ${#cached} + 1 ))]}"
-        log_info "Using cached wallpaper -> $chosen_wp"
+        log_info "using cached wallpaper -> $chosen_wp"
         REPLY="$chosen_wp"
         return 0
     fi
 
-    log_err "Failed to acquire any wallpaper from Wallhaven or local cache."
+    log_err "no wallpapers from wallhaven or local cache. living in the void today."
     return 1
 }
 
@@ -318,7 +339,7 @@ select_multi() {
             print -r -- "  $i) $it" >&2
             (( ++i ))
         done
-        print -rnP -- "%F{244}Enter comma-separated indices, 'all', or 'none' [default: all]:%f " >&2
+        print -rnP -- "%F{244}enter comma-separated numbers, 'all', or 'none' [default: all]:%f " >&2
         local inp=""
         if [[ -t 0 ]]; then
             read -r inp || { print "" >&2; return 0; }
@@ -341,7 +362,7 @@ select_multi() {
                 ;;
         esac
     else
-        log_warn "No interactive TTY available for selection."
+        log_warn "no interactive tty found; can't show picker."
         return 1
     fi
 
@@ -350,6 +371,7 @@ select_multi() {
     fi
 }
 
+# Stop `--dots=..` from backing up and relocating someone's entire $HOME.
 validate_dot_targets() {
     local d known found
     for d in "$@"; do
@@ -361,7 +383,7 @@ validate_dot_targets() {
             fi
         done
         if [[ "$found" != "true" ]]; then
-            log_err "Unknown or disallowed dotfile target: $d"
+            log_err "unknown or disallowed dotfile target: '$d' (not letting you link random paths)."
             return 1
         fi
     done
@@ -373,7 +395,7 @@ backup_selected() {
         targets=( "${ALL_DOTFILES[@]}" )
     fi
 
-    log_info "Inspecting $CONFIG_DIR for unmanaged files to backup..."
+    log_info "checking $CONFIG_DIR for unmanaged configs before we bulldoze anything..."
     execute mkdir -p "$BACKUP_DIR"
     [[ "$DRY_RUN" == "true" ]] || chmod 700 "$BACKUP_DIR"
 
@@ -391,28 +413,29 @@ backup_selected() {
 
     if (( ${#existing_targets} > 0 )); then
         if [[ "$DRY_RUN" == "true" ]]; then
-            log_dry "tar -czf $target_archive -C $CONFIG_DIR ${existing_targets[*]}"
+            log_dry "tar -czf $target_archive -C $CONFIG_DIR -- ${existing_targets[*]}"
         else
-            # Keep config backups private since tools sometimes leave tokens/URLs in ~/.config
+            # Keep backups private; ~/.config has a habit of storing random app tokens.
             if ! ( umask 077 && tar -czf "$target_archive" -C "$CONFIG_DIR" -- "${existing_targets[@]}" ); then
                 rm -f -- "$target_archive" 2>/dev/null || true
-                log_err "Backup archive failed; aborting before modifying $CONFIG_DIR."
+                log_err "backup tar failed! bailing before touching $CONFIG_DIR."
                 return 1
             fi
             chmod 600 "$target_archive"
-            log_ok "Archived ${#existing_targets} folder(s) -> $target_archive"
+            log_ok "stashed ${#existing_targets} folder(s) safely -> $target_archive"
         fi
     else
-        log_info "No unlinked physical configs found. Skipping backup."
+        log_info "no unlinked physical configs found. nothing to stash."
     fi
 }
 
+# Pure zsh rewrite instead of sed so paths with '&' or '|' don't silently wreck bookmarks.
 rewrite_gtk_bookmarks() {
     local bm="$1"
     [[ -f "$bm" ]] || return 0
 
     if [[ "$DRY_RUN" == "true" ]]; then
-        log_dry "rewrite file:///home/<user> entries -> file://$HOME in $bm"
+        log_dry "rewrite file:///home/<user> bookmarks -> file://$HOME in $bm"
         return 0
     fi
 
@@ -430,19 +453,19 @@ rewrite_gtk_bookmarks() {
         fi
     done < "$bm" > "$tmp_bm"
 
-    chmod u+w "$bm" 2>/dev/null || true
+    chmod u+w -- "$bm" 2>/dev/null || true
     mv -f -- "$tmp_bm" "$bm"
 }
 
 link_selected_configurations() {
     local -a targets=( "$@" )
     if (( ${#targets} == 0 )); then
-        log_info "No configs selected for symlinking."
+        log_info "no configs selected; nothing to link."
         return 0
     fi
 
     validate_dot_targets "${targets[@]}"
-    log_step "Symlinking configurations (${#targets} modules)..."
+    log_step "linking configurations (${#targets} modules)..."
     execute mkdir -p "$CONFIG_DIR"
 
     local folder src target raw_dest resolved_dest item backup
@@ -451,7 +474,7 @@ link_selected_configurations() {
         target="$CONFIG_DIR/$folder"
 
         if [[ ! -d "$src" ]]; then
-            log_warn "Source missing for $folder in $DOTS_DIR. Skipping."
+            log_warn "source missing for $folder in $DOTS_DIR. skipping."
             continue
         fi
 
@@ -459,22 +482,22 @@ link_selected_configurations() {
             raw_dest=$(readlink "$target" 2>/dev/null || true)
             resolved_dest=$(readlink -f "$target" 2>/dev/null || true)
             if [[ "$raw_dest" == /nix/store/* || "$resolved_dest" == /nix/store/* ]]; then
-                log_warn "$target is managed by Nix (/nix/store)."
-                if ! ask_yn "Force replace Nix-managed symlink for $folder?" "N"; then
-                    log_info "Skipping $folder."
+                log_warn "$target is owned by nix (/nix/store)."
+                if ! ask_yn "evict nix-managed symlink for $folder?" "N"; then
+                    log_info "leaving $folder alone."
                     continue
                 fi
             fi
         fi
 
-        # Sync GTK directories as real folders for Flatpak compatibility
+        # Flatpak throws a fit over symlinks in gtk-3.0/gtk-4.0, so sync them as real folders.
         if [[ "$folder" == "gtk-3.0" || "$folder" == "gtk-4.0" ]]; then
             if [[ -L "$target" ]]; then
-                log_warn "Removing existing symlink at $target before creating real directory."
+                log_warn "removing old symlink at $target before turning it into a real folder."
                 execute rm -f -- "$target"
             elif [[ -e "$target" && ! -d "$target" ]]; then
                 backup="${target}.stale.$(date +%s)"
-                log_warn "Moving existing non-directory $target -> $backup"
+                log_warn "moving non-directory $target -> $backup"
                 execute mv -- "$target" "$backup"
             fi
 
@@ -485,7 +508,7 @@ link_selected_configurations() {
                     --exclude='servers' --exclude='gtk.css' --exclude='README.md' \
                     "$src/" "$target/"
             else
-                for item in "$src"/*(N); do
+                for item in "$src"/*(ND); do
                     [[ "${item:t}" == (matugen.css|colors.css|servers|gtk.css|README.md) ]] && continue
                     execute cp -r -- "$item" "$target/"
                     [[ "$DRY_RUN" == "true" ]] || chmod -R u+w -- "$target/${item:t}" 2>/dev/null || true
@@ -499,7 +522,7 @@ link_selected_configurations() {
             fi
 
             rewrite_gtk_bookmarks "$target/bookmarks"
-            log_ok "Synced $folder as real directory (Flatpak compatibility)."
+            log_ok "synced $folder as real folder (flatpak happy)."
             continue
         fi
 
@@ -512,28 +535,31 @@ link_selected_configurations() {
             execute rm -f -- "$target"
         elif [[ -e "$target" ]]; then
             backup="${target}.stale.$(date +%s)"
-            log_warn "Moving existing entry $target -> $backup"
+            log_warn "moving existing entry $target -> $backup"
             execute mv -- "$target" "$backup"
         fi
 
         execute ln -sfn -- "$src" "$target"
-        log_ok "Linked $folder -> $target"
+        log_ok "linked $folder -> $target"
     done
 
-    # Hook zsh config if the zsh module was linked
+    # Hook zsh config if the zsh module was linked (respecting ZDOTDIR without dirtying the repo).
     if (( ${targets[(Ie)zsh]} )) && [[ -f "$DOTS_DIR/zsh/sources.zsh" ]]; then
         local zdot="${ZDOTDIR:-$HOME}"
         local zshrc="$zdot/.zshrc"
         local source_line='[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/sources.zsh" ]] && source "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/sources.zsh"'
         local can_hook=true
 
-        if [[ -L "$zshrc" ]]; then
+        if [[ "${zshrc:A}" == "${DOTS_DIR:A}/"* ]]; then
+            log_info "$zshrc already lives inside the dotfiles repo; skipping auto-append."
+            can_hook=false
+        elif [[ -L "$zshrc" ]]; then
             local raw_z resolved_z
             raw_z=$(readlink "$zshrc" 2>/dev/null || true)
             resolved_z=$(readlink -f "$zshrc" 2>/dev/null || true)
             if [[ "$raw_z" == /nix/store/* || "$resolved_z" == /nix/store/* ]]; then
-                log_warn "$zshrc is a read-only Nix store symlink. Cannot append safely."
-                log_info "Add this manually to your NixOS or Home Manager zsh config:"
+                log_warn "$zshrc is a read-only nix store symlink. can't append safely."
+                log_info "drop this line into your nixos or home-manager zsh config instead:"
                 print -rP -- "      %F{117}${source_line//\%/%%}%f"
                 can_hook=false
             fi
@@ -546,8 +572,9 @@ link_selected_configurations() {
                 mkdir -p "$zdot"
                 touch "$zshrc"
                 if ! grep -qsE '^[[:space:]]*[^#].*sources\.zsh' "$zshrc" 2>/dev/null; then
+                    # Using printf here because `print -r "\n"` writes literal '\n' and breaks ~/.zshrc.
                     printf '\n# dotfiles hook\n%s\n' "$source_line" >> "$zshrc"
-                    log_ok "Hooked $zshrc into sources.zsh"
+                    log_ok "hooked $zshrc into sources.zsh"
                 fi
             fi
         fi
@@ -560,7 +587,7 @@ compile_zsh_configs() {
     local zdir="$DOTS_DIR/zsh"
     [[ -d "$zdir" ]] || return 0
     if [[ ! -w "$zdir" ]]; then
-        log_warn "$zdir is read-only; skipping .zwc compilation."
+        log_warn "$zdir is read-only; skipping .zwc bytecode."
         return 0
     fi
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -568,7 +595,7 @@ compile_zsh_configs() {
         return 0
     fi
 
-    # Prune orphaned .zwc files so deleted configs don't ghost-load
+    # Prune orphaned .zwc files so deleted modules don't resurrect as ghost bytecode.
     local zwc
     for zwc in "$zdir"/*.zwc(N.); do
         [[ -f "${zwc%.zwc}" ]] || rm -f -- "$zwc"
@@ -578,7 +605,7 @@ compile_zsh_configs() {
     for f in "$zdir"/*.zsh(N.); do
         zcompile -R -- "$f" 2>/dev/null && (( ++count )) || true
     done
-    log_ok "Compiled $count zsh modules into .zwc bytecode."
+    log_ok "compiled $count zsh modules into .zwc bytecode."
 }
 
 find_real_qs() {
@@ -631,7 +658,7 @@ install_cli_bins() {
             execute ln -sfn -- "$src" "$bin_dir/$cmd"
             [[ "$DRY_RUN" == "true" ]] || (( ++linked )) || true
         else
-            log_warn "Missing CLI target for $cmd ($src)"
+            log_warn "missing cli target for $cmd ($src)"
         fi
     done
 
@@ -644,6 +671,7 @@ install_cli_bins() {
             local tmp_qs
             tmp_qs=$(mktemp "$bin_dir/.qs.XXXXXX")
             _TMP_PATHS+=( "$tmp_qs" )
+            # Skip hardcoding TZ here; let NixOS's /etc/localtime do its job without leaking a timezone.
             cat > "$tmp_qs" <<EOF
 #!/usr/bin/env bash
 export TZDIR="\${TZDIR:-/etc/zoneinfo}"
@@ -653,7 +681,7 @@ if [ -z "\${QT_LOGGING_RULES:-}" ]; then
 elif [[ "\$QT_LOGGING_RULES" != *"qt.qpa.wayland.textinput.warning=false"* ]]; then
     export QT_LOGGING_RULES="\$QT_LOGGING_RULES;\$_qs_rules"
 fi
-exec ${(q)real_qs} "\$@"
+exec ${(qq)real_qs} "\$@"
 EOF
             chmod 755 -- "$tmp_qs"
             mv -f -- "$tmp_qs" "$bin_dir/qs"
@@ -661,14 +689,14 @@ EOF
     fi
 
     if [[ "$DRY_RUN" == "true" ]]; then
-        log_dry "CLI symlinks previewed -> $bin_dir"
+        log_dry "cli symlinks previewed -> $bin_dir"
     else
-        log_ok "Installed $linked user CLI commands -> $bin_dir"
+        log_ok "installed $linked user cli commands -> $bin_dir"
     fi
 }
 
 setup_directories_and_permissions() {
-    log_info "Setting up runtime and cache directories..."
+    log_info "setting up runtime and cache directories..."
     execute mkdir -p "$WALLPAPER_DIR"/{live,wallhaven}
     execute mkdir -p "$CACHE_DIR"/quickshell/{thumbnails,wallpapers,clip_thumbs}
     execute mkdir -p "$CACHE_DIR/zsh"
@@ -679,8 +707,7 @@ setup_directories_and_permissions() {
 
     install_cli_bins
 
-    # Prefer NixOS fonts.packages (material-symbols, font-awesome, etc.).
-    # If falling back to curl, consider pinning commit SHAs + verifying SHA-256s.
+    # Nixpkgs already ships material-symbols & font-awesome declaratively; this is just a fallback.
     local font_dir="$DATA_DIR/fonts"
     local -A font_urls=(
         "MaterialSymbolsRounded.ttf"   "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
@@ -725,7 +752,7 @@ setup_directories_and_permissions() {
         [[ "$already_installed" == "true" ]] && continue
         [[ -s "$font_dir/$font_file" ]] && continue
 
-        log_info "Fetching $font_file..."
+        log_info "fetching missing icon font $font_file..."
         if [[ "$DRY_RUN" == "true" ]]; then
             log_dry "https_fetch_to $url $font_dir/$font_file"
         elif (( $+commands[curl] || $+commands[wget] )); then
@@ -737,10 +764,10 @@ setup_directories_and_permissions() {
                 fonts_updated=true
             else
                 rm -f -- "$tmp_font" 2>/dev/null || true
-                log_warn "Failed to download or validate $font_file"
+                log_warn "failed to download or validate $font_file"
             fi
         else
-            log_warn "No curl/wget available to fetch $font_file"
+            log_warn "no curl/wget around to grab $font_file"
         fi
     done
 
@@ -763,7 +790,7 @@ setup_directories_and_permissions() {
         done
         if (( ${#need_chmod} > 0 )); then
             execute chmod +x -- "${need_chmod[@]}"
-            log_ok "Marked ${#need_chmod} helper scripts executable."
+            log_ok "marked ${#need_chmod} helper scripts executable."
         fi
     fi
 }
@@ -772,7 +799,7 @@ update_settings_wallpaper() {
     local cf="$1"
     local target_wp="$2"
 
-    # Never mutate tracked files inside the git repo with local machine paths
+    # Never scribble local /home/<user> paths back into the symlinked git repo.
     if [[ "${cf:A}" == "${DOTS_DIR:A}/"* ]]; then
         return 0
     fi
@@ -805,14 +832,15 @@ update_settings_wallpaper() {
 }
 
 initial_theming() {
-    log_step "Initializing wallpaper and color scheme..."
+    log_step "initializing wallpaper and color scheme..."
 
     if [[ -d "$DOTS_DIR/wallpapers" ]]; then
         local -a repo_wps=( "$DOTS_DIR"/wallpapers/*.(#i)(png|jpg|jpeg|webp)(N.) )
         local wp
         for wp in "${repo_wps[@]}"; do
             if [[ ! -e "$WALLPAPER_DIR/${wp:t}" ]]; then
-                execute cp -- "$wp" "$WALLPAPER_DIR/${wp:t}"
+                # Strip read-only bits in case the source came from a Nix store copy.
+                execute cp --no-preserve=mode -- "$wp" "$WALLPAPER_DIR/${wp:t}"
             fi
         done
     fi
@@ -834,19 +862,19 @@ initial_theming() {
     fi
 
     if [[ -z "$target_wp" ]] || [[ "$DRY_RUN" != "true" && ! -f "$target_wp" ]]; then
-        log_warn "No local wallpaper found in $WALLPAPER_DIR (pass --fetch-wp to pull one online). Skipping theme generation."
+        log_warn "no local wallpaper found in $WALLPAPER_DIR (pass --fetch-wp if you want one from wallhaven). skipping theme."
         return 0
     fi
 
-    log_info "Active wallpaper -> $target_wp"
+    log_info "active wallpaper -> $target_wp"
 
     local applied_via_wp=false
     if [[ -f "$DOTS_DIR/quickshell/scripts/wallpaper.py" ]] && (( $+commands[python3] && $+commands[matugen] )); then
-        log_info "Scanning wallpapers & applying unified matugen theme..."
+        log_info "scanning wallpapers & generating unified matugen palette..."
         execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" scan >/dev/null 2>&1 || true
         if execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" set "$target_wp" --mode dark --scheme scheme-smart >/dev/null 2>&1; then
             applied_via_wp=true
-            log_ok "Unified wallpaper & matugen palette applied."
+            log_ok "unified wallpaper & matugen palette applied."
         fi
     fi
 
@@ -868,47 +896,47 @@ initial_theming() {
         fi
 
         if (( $+commands[matugen] )); then
-            log_info "Generating Material palette via matugen..."
-            execute matugen image "$target_wp" -m "dark" -t "scheme-smart" --source-color-index 0 || log_warn "matugen exited with non-zero status."
-            log_ok "Matugen dynamic scheme applied."
+            log_info "cooking material palette via matugen..."
+            execute matugen image "$target_wp" -m "dark" -t "scheme-smart" --source-color-index 0 || log_warn "matugen grumbled with a non-zero exit."
+            log_ok "matugen dynamic scheme applied."
         else
-            log_warn "matugen not found. Skipping palette generation."
+            log_warn "matugen missing. skipping palette generation."
         fi
 
         if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && (( $+commands[awww] )); then
-            log_info "Applying wallpaper via awww..."
+            log_info "painting wallpaper via awww..."
             if ! awww query >/dev/null 2>&1; then
                 if (( $+commands[awww-daemon] )); then
                     execute_bg awww-daemon --format argb
                     [[ "$DRY_RUN" == "true" ]] || sleep 0.5
                 else
-                    log_warn "awww-daemon not found; skipping wallpaper output."
+                    log_warn "awww-daemon missing; skipping wallpaper output."
                 fi
             fi
             execute awww img "$target_wp" --transition-type wipe --transition-step 90 --transition-duration 2 >/dev/null 2>&1 || true
-            log_ok "Wallpaper applied to display outputs."
+            log_ok "wallpaper slapped onto display outputs."
         fi
     fi
 
     if [[ -x "$HOME/.local/bin/sync-gnome-wallpapers" ]]; then
         execute "$HOME/.local/bin/sync-gnome-wallpapers" >/dev/null 2>&1 || true
-        log_ok "Synced GNOME background picker XML."
+        log_ok "synced gnome background picker xml."
     fi
 
     if [[ "$APPLY_GNOME" == "true" ]] && [[ -x "$DOTS_DIR/gnome/apply.zsh" ]] && (( $+commands[dconf] )); then
-        log_info "Applying GNOME dconf profile & shell theme..."
-        execute "$DOTS_DIR/gnome/apply.zsh" >/dev/null 2>&1 || log_warn "GNOME dconf apply skipped or partial."
-        log_ok "GNOME dconf profile applied."
+        log_info "applying gnome dconf profile & shell theme..."
+        execute "$DOTS_DIR/gnome/apply.zsh" >/dev/null 2>&1 || log_warn "gnome dconf apply skipped or partial."
+        log_ok "gnome dconf profile applied."
     fi
 }
 
 reload_shell() {
-    log_step "Reloading active desktop shell & themes..."
+    log_step "reloading active desktop shell & themes..."
 
     local desk
     desk="$(detect_desktop)"
     if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" && "$desk" == "unknown" ]]; then
-        log_info "No active Wayland session detected. Skipping reload."
+        log_info "no active wayland session detected. nothing to poke."
         return 0
     fi
 
@@ -918,7 +946,7 @@ reload_shell() {
 
     if (( $+commands[hyprctl] )) && [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
         execute hyprctl reload >/dev/null 2>&1 || true
-        log_ok "Hyprland config reloaded."
+        log_ok "hyprland config reloaded."
 
         local qs_bin=""
         if [[ -x "$HOME/.local/bin/qs" ]]; then
@@ -929,13 +957,14 @@ reload_shell() {
 
         if [[ -n "$qs_bin" ]]; then
             if [[ "$DRY_RUN" == "true" ]]; then
-                log_dry "$qs_bin kill && wait for exit"
+                log_dry "$qs_bin kill && wait for old instance to exit"
                 if (( $+commands[uwsm] )); then
                     log_dry "uwsm app -- $qs_bin -d --no-duplicate"
                 else
                     log_dry "$qs_bin -d --no-duplicate"
                 fi
             else
+                # Wait for old qs to actually die; git pull breaks QML file watches across inodes.
                 "$qs_bin" kill >/dev/null 2>&1 || true
                 local wait_i=0
                 while (( wait_i < 20 )) && pgrep -u "$EUID" -x 'qs|\.qs-wrapped|\.quickshell-wra|quickshell' >/dev/null 2>&1; do
@@ -947,10 +976,10 @@ reload_shell() {
 
                 if (( $+commands[uwsm] )); then
                     execute_bg uwsm app -- "$qs_bin" -d --no-duplicate
-                    log_ok "Quickshell reloaded (uwsm app -- qs -d)."
+                    log_ok "quickshell reloaded (uwsm app -- qs -d)."
                 else
                     execute_bg "$qs_bin" -d --no-duplicate
-                    log_ok "Quickshell reloaded."
+                    log_ok "quickshell reloaded."
                 fi
             fi
         fi
@@ -961,17 +990,19 @@ reload_shell() {
                 execute "$DOTS_DIR/matugen/post-hook-scripts/$hook" >/dev/null 2>&1 || true
             fi
         done
-        log_ok "GNOME Shell, GTK, Qt, and Ptyxis themes reloaded."
+        log_ok "gnome shell, gtk, qt, and ptyxis themes reloaded."
     fi
 }
 
 rebuild_nixos() {
-    log_step "Triggering NixOS rebuild..."
+    log_step "triggering nixos rebuild..."
     if ! (( $+commands[nixos-rebuild] )); then
-        log_err "nixos-rebuild not found."
+        log_err "nixos-rebuild not found. did we wander onto arch by mistake?"
         return 1
     fi
 
+    # Newer nixos-rebuild-ng uses --sudo; older nixos uses --use-remote-sudo.
+    # Either beats running `sudo nixos-rebuild` directly and triggering git dubious-ownership errors.
     local sudo_flag="--sudo"
     local nr_help
     nr_help=$(nixos-rebuild --help 2>&1 || true)
@@ -984,39 +1015,39 @@ rebuild_nixos() {
     if [[ -f "$DOTS_DIR/flake.nix" ]]; then
         local host="${HOST:-$(uname -n 2>/dev/null || true)}"
         if [[ -z "$host" || "$host" == "localhost" ]]; then
-            log_warn "Generic localhost detected; using flake 'default' output."
+            log_warn "generic localhost hostname; aiming at flake 'default' output."
             host="default"
         fi
-        log_info "Detected flake in $DOTS_DIR (target: ${host})"
+        log_info "detected flake in $DOTS_DIR (target: ${host})"
         rebuild_cmd=( nixos-rebuild switch "$sudo_flag" --flake "$DOTS_DIR#${host}" )
     elif [[ -f /etc/nixos/flake.nix ]]; then
-        log_info "Detected flake in /etc/nixos"
+        log_info "detected flake in /etc/nixos"
         rebuild_cmd=( nixos-rebuild switch "$sudo_flag" --flake /etc/nixos )
     elif [[ -f /etc/nixos/configuration.nix ]]; then
-        log_info "Detected /etc/nixos/configuration.nix"
+        log_info "detected /etc/nixos/configuration.nix"
     else
-        log_warn "No flake.nix or /etc/nixos/configuration.nix found."
+        log_warn "no flake.nix or /etc/nixos/configuration.nix found. winging it."
     fi
 
-    log_info "Executing: ${rebuild_cmd[*]}"
+    log_info "running: ${rebuild_cmd[*]}"
     if [[ "$DRY_RUN" == "true" ]]; then
         log_dry "${rebuild_cmd[*]}"
         return 0
     fi
 
     if "${rebuild_cmd[@]}"; then
-        log_ok "NixOS rebuild completed."
+        log_ok "nixos rebuild landed cleanly."
     else
-        log_err "nixos-rebuild failed."
+        log_err "nixos-rebuild blew up."
         return 1
     fi
 }
 
 doctor_check() {
-    log_step "Running system diagnostics..."
+    log_step "running system diagnostics..."
     local desk
     desk="$(detect_desktop)"
-    log_info "Active desktop: $desk"
+    log_info "active desktop: $desk"
 
     local -a missing_bins=()
     local -a missing_cli=()
@@ -1039,12 +1070,12 @@ doctor_check() {
     done
 
     print ""
-    log_info "Checking Hyprland / Quickshell stack..."
+    log_info "checking hyprland / quickshell stack..."
     for b in "${hypr_bins[@]}"; do
         if (( $+commands[$b] )); then
             print -rP -- "  %F{120}󰄲%f ${b}: %F{244}${commands[$b]//\%/%%}%f"
         elif [[ "$desk" == "gnome" ]]; then
-            print -rP -- "  %F{244}󰄲 ${b}: absent (inactive on GNOME)%f"
+            print -rP -- "  %F{244}󰄲 ${b}: absent (nap time on gnome)%f"
         else
             print -rP -- "  %F{203}󰅚%f ${b}: %BMISSING%b"
             missing_bins+=( "$b" )
@@ -1055,19 +1086,19 @@ doctor_check() {
         local qs_bin="${commands[qs]:-$commands[quickshell]}"
         print -rP -- "  %F{120}󰄲%f quickshell: %F{244}${qs_bin//\%/%%}%f"
     elif [[ "$desk" == "gnome" ]]; then
-        print -rP -- "  %F{244}󰄲 quickshell: absent (inactive on GNOME)%f"
+        print -rP -- "  %F{244}󰄲 quickshell: absent (nap time on gnome)%f"
     else
         print -rP -- "  %F{203}󰅚%f quickshell: %BMISSING%b"
         missing_bins+=( "quickshell" )
     fi
 
     print ""
-    log_info "Checking GNOME stack..."
+    log_info "checking gnome stack..."
     for b in "${gnome_bins[@]}"; do
         if (( $+commands[$b] )); then
             print -rP -- "  %F{120}󰄲%f ${b}: %F{244}${commands[$b]//\%/%%}%f"
         elif [[ "$desk" == "hyprland" ]]; then
-            print -rP -- "  %F{244}󰄲 ${b}: absent (inactive on Hyprland)%f"
+            print -rP -- "  %F{244}󰄲 ${b}: absent (nap time on hyprland)%f"
         else
             print -rP -- "  %F{203}󰅚%f ${b}: %BMISSING%b"
             missing_bins+=( "$b" )
@@ -1075,14 +1106,14 @@ doctor_check() {
     done
 
     print ""
-    log_info "Checking ~/.local/bin user CLIs & PATH..."
+    log_info "checking ~/.local/bin user clis & path..."
     local bin_dir="$HOME/.local/bin"
     local path_has_local=false
     if [[ ":$ORIG_PATH:" == *":$bin_dir:"* ]]; then
         path_has_local=true
         print -rP -- "  %F{120}󰄲%f PATH includes ${bin_dir//\%/%%}"
     else
-        print -rP -- "  %F{221}󰀦%f ${bin_dir//\%/%%} is NOT in your shell PATH (set environment.localBinInPath = true on NixOS)"
+        print -rP -- "  %F{221}󰀦%f ${bin_dir//\%/%%} is missing from your shell PATH (enable environment.localBinInPath = true on nixos)"
     fi
 
     local -a user_clis=(cli wp shot pick net pwr session wx clip sync-gnome-wallpapers)
@@ -1096,7 +1127,7 @@ doctor_check() {
     done
 
     print ""
-    log_info "Checking fonts..."
+    log_info "checking fonts..."
     local -a font_lines=()
     if (( $+commands[fc-list] )); then
         font_lines=( ${(f)"$(fc-list : family 2>/dev/null || true)"} )
@@ -1131,7 +1162,7 @@ doctor_check() {
     done
 
     print ""
-    log_info "Checking config links..."
+    log_info "checking config links..."
     local l target dest broken_links=0
     for l in "${ALL_DOTFILES[@]}"; do
         target="$CONFIG_DIR/$l"
@@ -1141,15 +1172,15 @@ doctor_check() {
                 print -rP -- "  %F{203}󰅚%f ${target//\%/%%} -> %F{203}BROKEN (${dest//\%/%%})%f"
                 (( ++broken_links ))
             elif [[ "$dest" == /nix/store/* ]]; then
-                print -rP -- "  %F{221}󰄲%f ${target//\%/%%} -> %F{244}(Nix store: ${dest//\%/%%})%f"
+                print -rP -- "  %F{221}󰄲%f ${target//\%/%%} -> %F{244}(nix store: ${dest//\%/%%})%f"
             else
                 print -rP -- "  %F{120}󰄲%f ${target//\%/%%} -> %F{244}${dest//\%/%%}%f"
             fi
         elif [[ -d "$target" ]]; then
             if [[ "$l" == "gtk-3.0" || "$l" == "gtk-4.0" ]]; then
-                print -rP -- "  %F{120}󰄲%f ${target//\%/%%} (synced directory)"
+                print -rP -- "  %F{120}󰄲%f ${target//\%/%%} (synced folder)"
             else
-                print -rP -- "  %F{221}󰀦%f ${target//\%/%%} (unlinked physical directory)"
+                print -rP -- "  %F{221}󰀦%f ${target//\%/%%} (unlinked physical folder)"
             fi
         else
             print -rP -- "  %F{244}󰅚%f ${target//\%/%%} absent"
@@ -1165,23 +1196,23 @@ doctor_check() {
     print ""
     local has_errors=false
     if (( ${#missing_bins} > 0 )); then
-        log_warn "Missing ${#missing_bins} packages: ${missing_bins[*]}"
+        log_warn "missing ${#missing_bins} packages: ${missing_bins[*]}"
         has_errors=true
     fi
     if [[ "$path_has_local" != "true" ]]; then
-        log_warn "$bin_dir is missing from PATH; CLI tools won't resolve by name."
+        log_warn "$bin_dir is missing from PATH; your cli shortcuts won't resolve by name."
         has_errors=true
     fi
     if (( ${#missing_cli} > 0 )); then
-        log_warn "Unlinked ${#missing_cli} CLI tools (run ./install.zsh --links): ${missing_cli[*]}"
+        log_warn "unlinked ${#missing_cli} cli tools (run ./install.zsh --links): ${missing_cli[*]}"
         has_errors=true
     fi
     if (( ${#missing_fonts} > 0 )); then
-        log_warn "Missing ${#missing_fonts} fonts: ${missing_fonts[*]}"
+        log_warn "missing ${#missing_fonts} fonts: ${missing_fonts[*]}"
         has_errors=true
     fi
     if (( broken_links > 0 )); then
-        log_warn "Found $broken_links broken config symlink(s)."
+        log_warn "spotted $broken_links broken config symlink(s)."
         has_errors=true
     fi
 
@@ -1189,7 +1220,7 @@ doctor_check() {
         return 1
     fi
 
-    log_ok "All core packages, CLI links, PATH, fonts, and configs verified."
+    log_ok "clean bill of health! packages, path, clis, fonts, and links all check out."
     return 0
 }
 
@@ -1210,7 +1241,7 @@ modes:
   -h, --help                       show this message
 
 flags:
-  -n, --dry-run                    simulate actions without modifying files
+  -n, --dry-run                    simulate actions without touching disk
   --backup                         force backup of unlinked directories
   --no-backup                      skip backup
   --dots=<d1,d2,...>               link specific dotfiles (also accepts: --dots d1,d2)
@@ -1221,7 +1252,7 @@ EOF
 
 main() {
     if (( EUID == 0 )); then
-        log_err "Do not run this script as root. Run it as your regular user."
+        log_err "put the root badge away — run this as your normal user (we'll ask for sudo only when nixos needs it)."
         exit 1
     fi
 
@@ -1256,7 +1287,7 @@ main() {
                 ;;
             --dots)
                 if (( $# < 2 )); then
-                    log_err "--dots requires an argument."
+                    log_err "--dots needs an argument."
                     exit 1
                 fi
                 opt_dots_set=true
@@ -1265,7 +1296,7 @@ main() {
                 ;;
             -h|--help) show_help; exit 0 ;;
             *)
-                log_err "Unrecognized option: $1"
+                log_err "never heard of '$1'."
                 show_help
                 exit 1
                 ;;
@@ -1274,21 +1305,21 @@ main() {
 
     if [[ "$opt_dots_set" == "true" ]]; then
         if (( ${#opt_dots} == 0 )); then
-            log_err "--dots cannot be empty."
+            log_err "--dots can't be empty."
             exit 1
         fi
         validate_dot_targets "${opt_dots[@]}"
     fi
 
-    print -rP -- "%F{141}󰄛 Dotfiles Installer (Hyprland + GNOME)%f"
+    print -rP -- "%F{141}󰄛 dotfiles installer (hyprland + gnome)%f"
     if [[ "$DRY_RUN" == "true" ]]; then
-        log_warn "Dry-run mode enabled. Filesystem will not be modified."
+        log_warn "dry-run mode enabled. strictly window shopping — nothing gets modified."
     fi
     verify_nixos
 
     if [[ "$opt_mode" == "menu" ]]; then
         print ""
-        print "Select an action:"
+        print "pick your poison:"
         print "  1) 󰚰 custom wizard (pick dotfiles, backups, symlinks)"
         print "  2) 󰏤 full sync (nixos-rebuild + backup + symlinks + theme)"
         print "  3) 󰌢 symlink dotfiles & ~/.local/bin clis only"
@@ -1298,8 +1329,8 @@ main() {
         print "  7) 󰄲 doctor diagnostic check"
         print "  8) 󰁕 reload active shell (hyprland/quickshell or gnome)"
         print "  9) 󰋩 fetch wallhaven wallpaper & apply theme"
-        print " 10) 󰅚 quit"
-        print -rn "Choice [1-10, default 1]: "
+        print " 10) 󰅚 bail"
+        print -rn "choice [1-10, default 1]: "
 
         local choice=""
         if [[ -t 0 ]]; then
@@ -1321,12 +1352,11 @@ main() {
             7) opt_mode="doctor" ;;
             8) opt_mode="reload" ;;
             9) opt_mode="fetch_wp"; FETCH_WP=true ;;
-            10|q|Q) print "Aborting."; exit 0 ;;
-            *) log_warn "Invalid input. Defaulting to custom wizard."; opt_mode="custom" ;;
+            10|q|Q) print "peace out."; exit 0 ;;
+            *) log_warn "not on the menu; sending you to the custom wizard."; opt_mode="custom" ;;
         esac
     fi
 
-    # Set per-mode defaults only if user didn't pass --no-theme / --no-reload
     if [[ "$opt_mode" == "links" ]]; then
         opt_theme="${opt_theme:-false}"
         opt_reload="${opt_reload:-false}"
@@ -1351,19 +1381,19 @@ main() {
                 execute "$HOME/.local/bin/sync-gnome-wallpapers" >/dev/null 2>&1 || true
             fi
             if [[ -x "$DOTS_DIR/gnome/apply.zsh" ]] && (( $+commands[dconf] )); then
-                execute "$DOTS_DIR/gnome/apply.zsh" || log_warn "GNOME dconf apply skipped or partial."
+                execute "$DOTS_DIR/gnome/apply.zsh" || log_warn "gnome dconf apply skipped or partial."
             fi
             [[ "$opt_reload" == "true" ]] && reload_shell
             ;;
         update)
-            log_step "Updating repository..."
+            log_step "updating repository..."
             if [[ -d "$DOTS_DIR/.git" ]] && (( $+commands[git] )); then
                 if [[ -n "$(git -C "$DOTS_DIR" status --porcelain 2>/dev/null)" ]]; then
-                    log_err "Working tree in $DOTS_DIR has uncommitted changes. Commit/stash before --update."
+                    log_err "dirty git tree in $DOTS_DIR. commit or stash your edits before running --update."
                     exit 1
                 fi
                 if ! execute git -C "$DOTS_DIR" pull --ff-only; then
-                    log_err "Fast-forward git pull failed. Resolve manually before syncing."
+                    log_err "fast-forward pull hit a wall. sort out git manually before syncing."
                     exit 1
                 fi
             fi
@@ -1373,7 +1403,7 @@ main() {
             link_selected_configurations "${update_targets[@]}"
             [[ "$opt_theme" == "true" ]] && initial_theming
             [[ "$opt_reload" == "true" ]] && reload_shell
-            log_ok "Update finished."
+            log_ok "update finished."
             ;;
         fetch_wp)
             setup_directories_and_permissions
@@ -1382,15 +1412,15 @@ main() {
             [[ "$opt_reload" == "true" ]] && reload_shell
             ;;
         custom)
-            log_step "Interactive configuration wizard"
+            log_step "interactive configuration wizard"
 
             local do_rebuild=false do_links=false
-            if ask_yn "Run NixOS rebuild first?" "N"; then
+            if ask_yn "run nixos rebuild first?" "N"; then
                 do_rebuild=true
             fi
 
             if [[ -z "$opt_backup" ]]; then
-                if ask_yn "Backup unlinked folders in ~/.config?" "Y"; then
+                if ask_yn "backup unlinked folders in ~/.config first?" "Y"; then
                     opt_backup=true
                 else
                     opt_backup=false
@@ -1399,7 +1429,7 @@ main() {
 
             if (( ${#opt_dots} > 0 )); then
                 do_links=true
-            elif ask_yn "Symlink dotfiles into ~/.config?" "Y"; then
+            elif ask_yn "symlink dotfiles into ~/.config?" "Y"; then
                 do_links=true
                 print ""
                 local chosen_raw
@@ -1408,15 +1438,15 @@ main() {
             fi
 
             if [[ "$(detect_desktop)" == "gnome" ]]; then
-                ask_yn "Apply GNOME dconf layout (backs up current dconf first)?" "Y" && APPLY_GNOME=true
-            elif ask_yn "Apply GNOME dconf layout (gnome/apply.zsh)?" "N"; then
+                ask_yn "apply gnome dconf layout (backs up current dconf first)?" "Y" && APPLY_GNOME=true
+            elif ask_yn "apply gnome dconf layout (gnome/apply.zsh)?" "N"; then
                 APPLY_GNOME=true
             fi
 
             if [[ "$opt_theme" != "false" ]]; then
-                if ask_yn "Generate matugen palette from wallpaper?" "Y"; then
+                if ask_yn "generate matugen palette from wallpaper?" "Y"; then
                     opt_theme=true
-                    if [[ "$FETCH_WP" != "true" ]] && ask_yn "Fetch a new random wallpaper from Wallhaven?" "N"; then
+                    if [[ "$FETCH_WP" != "true" ]] && ask_yn "phone wallhaven for a random new wallpaper?" "N"; then
                         FETCH_WP=true
                     fi
                 else
@@ -1425,7 +1455,7 @@ main() {
             fi
 
             if [[ "$opt_reload" != "false" ]]; then
-                if ask_yn "Reload active desktop shell when done?" "Y"; then
+                if ask_yn "reload active desktop shell when done?" "Y"; then
                     opt_reload=true
                 else
                     opt_reload=false
@@ -1434,7 +1464,7 @@ main() {
 
             setup_directories_and_permissions
             if [[ "$do_rebuild" == "true" ]]; then
-                rebuild_nixos || log_warn "Rebuild failed. Continuing setup."
+                rebuild_nixos || log_warn "rebuild stumbled, pushing forward anyway."
             fi
             if [[ "$opt_backup" == "true" ]]; then
                 backup_selected "${opt_dots[@]}"
@@ -1449,7 +1479,7 @@ main() {
             local -a all_targets=( "${ALL_DOTFILES[@]}" )
             (( ${#opt_dots} > 0 )) && all_targets=( "${opt_dots[@]}" )
             setup_directories_and_permissions
-            rebuild_nixos || log_warn "Rebuild failed. Continuing setup."
+            rebuild_nixos || log_warn "rebuild stumbled, pushing forward anyway."
             [[ "$opt_backup" != "false" ]] && backup_selected "${all_targets[@]}"
             link_selected_configurations "${all_targets[@]}"
             [[ "$opt_theme" == "true" ]] && initial_theming
@@ -1463,7 +1493,7 @@ main() {
                 if [[ -n "$chosen_raw" ]]; then
                     opt_dots=( ${(f)chosen_raw} )
                 else
-                    log_info "No configs selected. Skipping symlink step."
+                    log_info "nothing picked; skipping symlinks."
                 fi
             fi
             if (( ${#opt_dots} > 0 )); then
@@ -1476,7 +1506,7 @@ main() {
     esac
 
     print ""
-    log_ok "All tasks complete."
+    log_ok "all done. nothing exploded."
 }
 
 main "$@"
