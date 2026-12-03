@@ -64,7 +64,7 @@ _critic_suggest_cmd() {
         ${(k)commands} ${(k)aliases} ${(k)functions} ${(k)builtins}
         git nix rebuild sysup gens try in nshell nrun nixs zoxide bat eza rg fd fzf btop yazi nvim micro kitty ptyxis nautilus cli wp qs fanctl
         settings dnd nuke glog gbr gdiff ports extract calc clear exit ls cd cat grep bak copyfile copydir prompt-edit prompt-save prompt-load
-        confirm safe-rm safe-push mark unmark marks jump scratch topcpu topmem undo session weather wx pwr net shot clip pick color
+        confirm safe-rm safe-push mark unmark marks jump scratch topcpu topmem undo wip diffcopy nix-diff recent banter session weather wx pwr net shot clip pick color
     )
     typeset -U pool
 
@@ -148,6 +148,12 @@ command_not_found_handler() {
         "zsh found air instead of '${safe_cmd}'."
         "error 127: '${safe_cmd}'. this is why interactive comments exist—should've prefixed '#'."
         "cannot execute '${safe_cmd}'. syntax denial isn't a valid PATH directory."
+        "'${safe_cmd}' returned pure silence from nixpkgs and PATH alike."
+        "command '${safe_cmd}' wasn't found. did your fingers shift one column right on the home row?"
+        "zsh tried every binary dir and still came up empty on '${safe_cmd}'."
+        "'${safe_cmd}' looks like a valid subcommand you forgot to put after 'git' or 'cli'."
+        "nothing matches '${safe_cmd}'. maybe check 'dots_help' before inventing another alias."
+        "exit 127 on '${safe_cmd}'. ephemeral 'nshell' can rescue you if it's an actual package."
     )
 
     if (( hour >= 0 && hour < 5 )); then
@@ -276,6 +282,12 @@ session_checkin() {
         "fresh shell. don't run 'clear' five times in a row while thinking—just run something."
         "ready. remember 'nuke' exists instead of grepping ps for rogue PIDs."
         "check-in: check battery percentage before untethering from the desk."
+        "session live. remember 'wip' + 'undo' make half-baked refactors completely painless."
+        "fresh prompt ready. check 'nix-diff' if you forgot what shifted in the last rebuild."
+        "new tty spun up. don't edit generated state files when the real preset conf lives in dotfiles."
+        "terminal open. if quickshell reloaded mid-edit, check 'cli logs 40' before guessing."
+        "ready for work. try 'recent' instead of hunting through five subdirs for what just changed."
+        "buffer allocated. one focused branch beats three dirty stashes from last week."
     )
 
     if (( hour >= 0 && hour < 5 )); then
@@ -333,6 +345,13 @@ critic() {
         "if 'cli doctor' comes back green, maybe go write actual software next."
         "your posture just lost another two inches toward the keyboard."
         "remember ctrl+x ctrl+e drops long cursed one-liners straight into your editor."
+        "half your debugging starts with 'let me tweak one animation curve real quick'."
+        "saved five custom presets, still sitting on the first one with twelve manual overrides."
+        "calling 'rebuild' while two unrelated experiments sit unstaged is pure extreme sports."
+        "you already wrote 'glog' and 'diffcopy', yet still squint at raw terminal patches."
+        "five terminals open in the exact same directory just with different prompt states."
+        "your lockscreen looks better than half the apps you actually open all day."
+        "running 'why' on exit 1 hoping the error message secretly apologizes this time."
     )
     _critic_pick ${#pool[@]} _CRITIC_RECENT 8
     print -P "%F{4}󰅚%f %F{8}${pool[$REPLY]}%f"

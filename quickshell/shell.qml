@@ -169,7 +169,7 @@ ShellRoot {
         function discard(): void { ScreenRecService.discardRecording(); }
     }
 
-    // quick settings IPC: control center, sliders, and unhinged vibe toggles
+    // quick settings IPC: control center, sliders, and vibe toggles
     IpcHandler {
         target: "quicksettings"
         function toggle(): void { Settings.requestQuickSettingsToggle(); }
@@ -378,7 +378,7 @@ ShellRoot {
         function close(): void { Settings.requestWallpaperClose(); }
     }
 
-    // quick notes IPC: unhinged midnight thoughts storage
+    // quick notes IPC: late-night thoughts storage
     IpcHandler {
         target: "notes"
         function toggle(): void { Settings.requestQuickNotesToggle(); }
@@ -472,6 +472,17 @@ ShellRoot {
         function toggle(): void { Settings.requestWelcomeToggle(); }
         function open(): void { Settings.requestWelcomeOpen(); }
         function close(): void { Settings.requestWelcomeClose(); }
+    }
+
+    // whole-shell, bar, and lockscreen presets IPC
+    IpcHandler {
+        target: "presets"
+        function saveShell(name: string): bool { return PresetService.saveShellPreset(name, ""); }
+        function applyShell(id: string): bool { return PresetService.applyShellPresetById(id); }
+        function saveLock(name: string): bool { return PresetService.saveLockPreset(name, ""); }
+        function applyLock(id: string): bool { return PresetService.applyLockPresetById(id); }
+        function saveBar(name: string): bool { return PresetService.exportCurrentAsPreset(name, ""); }
+        function applyBar(id: string): bool { return PresetService.applyPresetById(id); }
     }
 }
 

@@ -1,4 +1,4 @@
-// theme/quotes.mjs — separated quote & unhinged action pools, dynamic splash pools, time/byte formatters, cover URL helper & font weights
+// theme/quotes.mjs — separated quote & status action pools, dynamic splash pools, formatters & cover URL helper
 
 // actual attributed quotes by real people, authors, shows, and pioneers.
 export const QUOTES = Object.freeze({
@@ -249,7 +249,7 @@ export const QUOTES = Object.freeze({
     ]
 });
 
-// unhinged status actions & hostile terminal commentary.
+// blunt status actions & terminal commentary.
 export const ACTIONS = Object.freeze({
     "network_on": [
         "rawdogging public wifi with firewalld uninstalled and zero shame",
@@ -396,7 +396,7 @@ export const ACTIONS = Object.freeze({
         "dnd locked: even urgent alerts can rot in the queue"
     ],
     "volume_muted": [
-        "muted so an unhinged autoplay video doesn't blast moaning at full volume",
+        "muted so a stray autoplay video doesn't blast moaning at full volume",
         "choking wireplumber out so not a single pcm sample escapes",
         "holding wireplumber at gunpoint for total silence",
         "muted on call and still staring at the mic led like the feds are in the drywall",
@@ -445,7 +445,7 @@ export const ACTIONS = Object.freeze({
         "squinting at dark-mode config files in pitch darkness like a victorian orphan",
         "dark enough that screen glare shows nothing but eye bags and regret",
         "1% backlight and still somehow stinging my fried eyeballs at 3am",
-        "running stealth lighting like an unhinged basement raccoon",
+        "running stealth lighting like a feral basement raccoon",
         "panel dimmed to necrotic candlelight so the room stays pitch black",
         "zero nits, maximum neck pain"
     ],
@@ -800,7 +800,7 @@ function getDeliriumSeasonPool(now = new Date()) {
 
 export function normalizeFlavorMode(mode) {
     if (mode === "hyprland" || mode === "delirium" || mode === "quotes" || mode === "actions" || mode === "off") return mode;
-    if (mode === "unhinged" || mode === "smart") return "actions";
+    if (mode === "smart") return "actions";
     return "actions";
 }
 
@@ -886,25 +886,4 @@ export function fixCoverUrl(url) {
     if (!url) return "";
     const cleaned = String(url).trim();
     return cleaned.startsWith("/") ? "file://" + cleaned : cleaned;
-}
-
-export function getFontWeight(weight, FontObj) {
-    if (!weight || typeof weight !== "string") return FontObj.Normal;
-    const map = {
-        thin:       FontObj.Thin,
-        extralight: FontObj.ExtraLight,
-        ultralight: FontObj.ExtraLight,
-        light:      FontObj.Light,
-        normal:     FontObj.Normal,
-        regular:    FontObj.Normal,
-        medium:     FontObj.Medium,
-        demibold:   FontObj.DemiBold,
-        semibold:   FontObj.DemiBold,
-        bold:       FontObj.Bold,
-        extrabold:  FontObj.ExtraBold,
-        ultrabold:  FontObj.ExtraBold,
-        black:      FontObj.Black,
-        heavy:      FontObj.Black
-    };
-    return map[weight.toLowerCase().trim()] ?? FontObj.Normal;
 }

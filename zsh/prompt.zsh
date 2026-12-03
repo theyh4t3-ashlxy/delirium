@@ -10,6 +10,7 @@
 # PROMPT_BLANK_LINE / SHOW_PWD_ONLY / SHOW_SHLVL: true | false | CMD_TIMER_MIN: int
 
 autoload -Uz add-zsh-hook
+zmodload -i zsh/datetime 2>/dev/null
 
 setopt PROMPT_SUBST PROMPT_PERCENT
 unsetopt PROMPT_BANG
@@ -24,6 +25,7 @@ typeset -gi _GP_DIRTY=0 _GP_CONFLICT=0
 typeset -g  _GP_START="" _GP_MOOD_KEY=""
 typeset -g  _GP_FACE="" _GP_BANTER=""
 typeset -g  _GP_LAST_FACE="" _GP_LAST_BANTER=""
+typeset -ga _GP_BANTER_RECENT=()
 typeset -g  _GP_LEFT="" _GP_RIGHT="" _GP_GIT="" _GP_BRANCH=""
 typeset -g  _GP_TRANSIENT_LEFT=""
 
@@ -164,13 +166,20 @@ _gp_mood() {
 
     case "$state" in
         root)
-            faces=('(ಠ_ಠ)' '(눈_눈)' '(¬_¬ )')
+            faces=('(ಠ_ಠ)' '(눈_눈)' '(¬_¬ )' '(⚆_⚆)')
             words=(
                 'files do not have plot armor'
                 'god mode. mortal judgment.'
                 'one typo away from a fresh install'
                 'no guardrails, just vibes'
                 'the kernel is sweating'
+                'uid 0: even rm -I is squinting'
+                'everything works cleanly until /etc catches fire'
+                'sudo failed? no, you just went straight root'
+                'handle with oven mitts'
+                'zero permission prompts, maximum regret potential'
+                'chroot energy'
+                'one stray space away from reinstalling on tmpfs'
             )
             ;;
         cancelled)
@@ -181,6 +190,12 @@ _gp_mood() {
                 'actually never mind'
                 'changed my mind, valid'
                 'pretend that never happened'
+                'sigint saved the day'
+                'bailed cleanly before it ran'
+                'aborted mission at the last millisecond'
+                'ctrl+c reflexes still undefeated'
+                'rethinking my life choices mid-prompt'
+                'canceled cleanly, zero casualties'
             )
             ;;
         notfound)
@@ -191,6 +206,12 @@ _gp_mood() {
                 'bestie that is not a command'
                 'you just made that up'
                 'keyboard smash detected'
+                'nixpkgs probably does not have that either'
+                '127: pure wishful thinking'
+                'fast fingers, wrong keys'
+                'is that an alias you forgot to write?'
+                'phantom binary strikes again'
+                'zsh checked $PATH twice and shrugged'
             )
             ;;
         error)
@@ -204,6 +225,12 @@ _gp_mood() {
                 'certified oopsie'
                 'bold move. did not pay off.'
                 'the audacity of this exit code'
+                'run it again with the exact same args, surely it changes'
+                'non-zero exit, zero accountability'
+                'something somewhere dropped a trace'
+                'broken cleanly enough to look intentional'
+                'it compiled in my head'
+                'time to run why and pretend this was planned'
             )
             ;;
         conflict)
@@ -215,6 +242,10 @@ _gp_mood() {
                 'merge drama'
                 'reality has forked'
                 'two branches enter, one survives'
+                '<<<<<<< HEAD is starring back'
+                'rebase looked friendly until five seconds ago'
+                'nobody leaves until every marker is resolved'
+                'three-way merge, zero winners'
             )
             ;;
         slow)
@@ -226,6 +257,11 @@ _gp_mood() {
                 'did it walk there?'
                 'thought we froze ngl'
                 'welcome back from the void'
+                'half of nix eval time right there'
+                'watched paint dry waiting on stdout'
+                'longest command since the last rebuild'
+                'glad you survived the loading screen'
+                'my grandchildren asked when it would exit'
             )
             ;;
         dirty)
@@ -237,6 +273,12 @@ _gp_mood() {
                 'commit issues, literally'
                 'chaos in the working tree'
                 'future you will hate this diff'
+                'git status is quietly judging'
+                'just one quick tweak turns into twelve files'
+                'floating cleanly on staged vibes'
+                'wip and pray still counts as version control'
+                'all modified, none pushed'
+                'saving diff for later (forgets until tomorrow)'
             )
             ;;
         *)
@@ -251,7 +293,26 @@ _gp_mood() {
                 'suspiciously competent today'
                 'running on vibes and caffeine'
                 'clean slate, go break something'
+                'exit 0 feels weirdly fake'
+                'prompt green, impulse control optional'
+                'nothing caught fire on that command'
+                'still running inside tmpfs cleanly'
+                'declared clean, chaos pending'
+                'minimal latency, maximum side quests'
+                'typing fast fixes half of nothing'
             )
+            if (( $+EPOCHSECONDS )); then
+                local _hr=""
+                strftime -s _hr "%-H" "$EPOCHSECONDS" 2>/dev/null || _hr=""
+                if [[ -n "$_hr" ]] && (( _hr >= 0 && _hr < 5 )); then
+                    words+=(
+                        '2am refactoring energy detected'
+                        'this edit can definitely wait until morning'
+                        "clean exit code at ${_hr}am? go sleep"
+                        'night-owl mode unlocked, judgment halved'
+                    )
+                fi
+            fi
             ;;
     esac
 
@@ -329,12 +390,24 @@ _gp_mood() {
     fi
 
     if (( ${#words} )); then
-        local -i widx=$(( RANDOM % ${#words} + 1 ))
-        if (( ${#words} > 1 )) && [[ "${words[$widx]}" == "$_GP_LAST_BANTER" ]]; then
-            widx=$(( (widx % ${#words}) + 1 ))
+        local -a candidates=()
+        local w
+        for w in "${words[@]}"; do
+            (( ${_GP_BANTER_RECENT[(Ie)$w]} == 0 )) && candidates+=("$w")
+        done
+        if (( ${#candidates} == 0 )); then
+            _GP_BANTER_RECENT=( "${_GP_LAST_BANTER}" )
+            for w in "${words[@]}"; do
+                [[ "$w" != "$_GP_LAST_BANTER" ]] && candidates+=("$w")
+            done
         fi
-        _GP_BANTER="${words[$widx]}"
+        (( ${#candidates} == 0 )) && candidates=("${words[@]}")
+        _GP_BANTER="${candidates[$(( RANDOM % ${#candidates} + 1 ))]}"
         _GP_LAST_BANTER="$_GP_BANTER"
+        _GP_BANTER_RECENT+=("$_GP_BANTER")
+        if (( ${#_GP_BANTER_RECENT} > 6 )); then
+            _GP_BANTER_RECENT=( "${_GP_BANTER_RECENT[@]: -6}" )
+        fi
     else
         _GP_BANTER=""
     fi

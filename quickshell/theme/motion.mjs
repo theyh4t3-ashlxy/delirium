@@ -1,4 +1,32 @@
-// theme/motion.mjs — bezier curve tokens & Qt Easing resolver
+// theme/motion.mjs — speed multipliers, bezier curve tokens & Qt Easing resolver
+
+const SPEED_MULTS = Object.freeze({
+    instant: 0.01,
+    snappy: 0.7,
+    superSnappy: 0.7,
+    hyper: 0.4,
+    chill: 1.6,
+    hyprland: 0.85,
+    normal: 1.0
+});
+
+/** Map named animation speed preset (`instant`/`snappy`/`hyper`/`chill`/`hyprland`) to factor. */
+export function getSpeedMult(speed) {
+    return SPEED_MULTS[speed ?? "normal"] ?? 1.0;
+}
+
+/** Resolve entrance Qt Easing enum constant from curve & speed preset. */
+export function getEntranceEasing(animCurve, animSpeed, EasingEnum) {
+    if (animCurve === "expressive" || animCurve === "hyprland" || animCurve === "back" || animSpeed === "hyprland") {
+        return EasingEnum.OutBack;
+    }
+    return animCurve === "snappy" ? EasingEnum.OutQuad : EasingEnum.OutCubic;
+}
+
+/** Resolve exit Qt Easing enum constant from active curve preset. */
+export function getExitEasing(animCurve, EasingEnum) {
+    return animCurve === "snappy" ? EasingEnum.InQuad : EasingEnum.InCubic;
+}
 
 export const BEZIERS = Object.freeze({
     hyprland:          [0.05, 0.9, 0.1, 1.05, 1.0, 1.0],

@@ -169,7 +169,6 @@ QtObject {
 
     property string animSpeed: "snappy"
     property string flavorMode: "actions"   // "actions" | "quotes" | "hyprland" | "delirium" | "off"
-    readonly property bool unhingedFlavor: flavorMode !== "off"
     property string vibeStyle: "icon"
     property bool dnd: false
     property bool _suppressNextDndOsd: false
@@ -322,6 +321,9 @@ QtObject {
 
     function queueSave() {
         if (root._initialized && !root._loading) {
+            if (typeof PresetService !== "undefined" && PresetService?.markShellCustom) {
+                PresetService.markShellCustom();
+            }
             autoSaveTimer.restart();
         }
     }
@@ -355,7 +357,6 @@ QtObject {
     onAwwwTransitionWaveChanged: queueSave()
     onAwwwInvertYChanged: queueSave()
     onAnimSpeedChanged: queueSave()
-    onUnhingedFlavorChanged: queueSave()
     onCurrentWallpaperChanged: queueSave()
     onShowWorkspacesChanged: queueSave()
     onShowLayoutSwitcherChanged: queueSave()
@@ -1026,8 +1027,23 @@ QtObject {
         queueSave();
     }
 
-    function loadConf(str) {
-        let lines = str.split("\n");
+    readonly property var _presetSkipKeys: ({
+        currentWallpaper: true,
+        lockscreenWallpaper: true,
+        launcherCustomCategories: true,
+        wallpaperCustomTags: true,
+        networkAliases: true,
+        hotspotSsid: true,
+        hotspotPassword: true,
+        weatherLocation: true,
+        dnd: true,
+        trayCollapsed: true,
+        hyprlandLua: true,
+        showBarStudio: true
+    })
+
+    function parseConfText(str) {
+        let lines = String(str || "").split("\n");
         let data = {};
         for (let i = 0; i < lines.length; i++) {
             let line = lines[i].trim();
@@ -1042,13 +1058,11 @@ QtObject {
                 data[key] = val;
             }
         }
-        root._loading = true;
-        loadObject(data);
-        if (data.flavorMode === undefined && data.unhingedFlavor !== undefined) {
-            root.flavorMode = (data.unhingedFlavor === true || data.unhingedFlavor === "true") ? "actions" : "off";
-        } else if (root.flavorMode === "unhinged") {
-            root.flavorMode = "actions";
-        } else if (!["actions", "quotes", "hyprland", "delirium", "off"].includes(root.flavorMode)) {
+        return data;
+    }
+
+    function _postLoadNormalize(data) {
+        if (!["actions", "quotes", "hyprland", "delirium", "off"].includes(root.flavorMode)) {
             root.flavorMode = "actions";
         }
         if (root.iconSet === "nerd" || root.iconSet === "awesome") {
@@ -1071,11 +1085,29 @@ QtObject {
         } else if (data.fontWeightValue !== undefined && data.fontWeight === undefined) {
             root.fontWeight = weightValueToName(root.fontWeightValue);
         }
+    }
+
+    function loadConf(str) {
+        let data = parseConfText(str);
+        root._loading = true;
+        loadObject(data);
+        _postLoadNormalize(data);
         if (data.hasCompletedWelcome !== undefined) {
             root.hasCompletedWelcome = (data.hasCompletedWelcome === true || data.hasCompletedWelcome === "true");
         }
         root._loading = false;
         root._initialized = true;
+    }
+
+    function applyPresetConf(rawStr) {
+        let data = typeof rawStr === "string" ? parseConfText(rawStr) : rawStr;
+        if (!data) return false;
+        root._loading = true;
+        loadObject(data);
+        _postLoadNormalize(data);
+        root._loading = false;
+        root.save();
+        return true;
     }
 
     readonly property string stateDir: {
@@ -1174,10 +1206,11 @@ QtObject {
         }
     }
 
-    function toConf() {
+    function _serializeSchemaLines(skipKeys) {
         let lines = [];
         for (let i = 0; i < _schema.length; i++) {
             let item = _schema[i];
+            if (skipKeys && skipKeys[item.key]) continue;
             let val = root[item.key] !== undefined ? root[item.key] : item.def;
             if (item.type === "string") {
                 lines.push(item.key + '="' + val + '"');
@@ -1193,6 +1226,15 @@ QtObject {
                 lines.push(item.key + "=" + val);
             }
         }
+        return lines;
+    }
+
+    function exportPresetLines() {
+        return _serializeSchemaLines(root._presetSkipKeys);
+    }
+
+    function toConf() {
+        let lines = _serializeSchemaLines(null);
         lines.push("hasCompletedWelcome=" + (root.hasCompletedWelcome ? "true" : "false"));
         return lines.join("\n");
     }

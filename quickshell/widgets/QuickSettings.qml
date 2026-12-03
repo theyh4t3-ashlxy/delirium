@@ -572,6 +572,40 @@ BarPill {
                         spacing: Theme.popupSpacing
 
                         CategoryHeader {
+                            title: "shell & lockscreen presets"
+                            subtitle: "save and apply bar, theme, fonts, motion & lockscreen snapshots"
+                            icon: Theme.iconPalette
+                        }
+
+                        SettingCard {
+                            PresetStrip {
+                                Layout.fillWidth: true
+                                title: "full shell presets"
+                                placeholder: "shell preset name..."
+                                saveLabel: "save shell"
+                                presets: (typeof PresetService !== "undefined" ? PresetService?.shellPresets : null) ?? []
+                                activeId: (typeof PresetService !== "undefined" ? PresetService?.activeShellPresetName : "custom") ?? "custom"
+                                onApplyRequested: (pid) => PresetService?.applyShellPresetById(pid)
+                                onSaveRequested: (name) => PresetService?.saveShellPreset(name, "")
+                                onDeleteRequested: (pid) => PresetService?.deleteShellPreset(pid)
+                            }
+
+                            RowDivider {}
+
+                            PresetStrip {
+                                Layout.fillWidth: true
+                                title: "lockscreen presets"
+                                placeholder: "lock preset name..."
+                                saveLabel: "save lock"
+                                presets: (typeof PresetService !== "undefined" ? PresetService?.lockPresets : null) ?? []
+                                activeId: (typeof PresetService !== "undefined" ? PresetService?.activeLockPresetName : "custom") ?? "custom"
+                                onApplyRequested: (pid) => PresetService?.applyLockPresetById(pid)
+                                onSaveRequested: (name) => PresetService?.saveLockPreset(name, "")
+                                onDeleteRequested: (pid) => PresetService?.deleteLockPreset(pid)
+                            }
+                        }
+
+                        CategoryHeader {
                             title: "popups & surfaces"
                             subtitle: "global popup geometry, opacity, borders, and adaptive alpha"
                             icon: Theme.iconSparkles

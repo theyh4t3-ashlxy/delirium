@@ -14,13 +14,52 @@ QtObject {
     readonly property string presetsDir: decodeURIComponent(Qt.resolvedUrl("../presets").toString().replace(/^file:\/\//, ""))
     readonly property string writeScript: decodeURIComponent(Qt.resolvedUrl("../scripts/write-file.zsh").toString().replace(/^file:\/\//, ""))
     readonly property string presetsScript: decodeURIComponent(Qt.resolvedUrl("../scripts/presets.py").toString().replace(/^file:\/\//, ""))
-    readonly property string userPresetsDir: {
+    readonly property string stateQuickshellDir: {
         let xdgState = Quickshell.env("XDG_STATE_HOME");
         let base = (xdgState && xdgState.trim() !== "") ? xdgState.trim() : (Quickshell.env("HOME") + "/.local/state");
-        return base + "/quickshell/presets";
+        return base + "/quickshell";
     }
+    readonly property string userPresetsDir: stateQuickshellDir + "/presets"
+    readonly property string shellPresetsDir: stateQuickshellDir + "/shell_presets"
+    readonly property string lockPresetsDir: stateQuickshellDir + "/lock_presets"
 
     readonly property var _builtinIds: ["solid", "glass", "frosted", "translucent", "tinted", "outlined", "oled", "monochrome", "islands"]
+    readonly property var _builtinLockPresets: [
+        { id: "expressive", name: "expressive", desc: "stacked display clock, squircle cards, ambient orbs", isBuiltin: true },
+        { id: "cards",      name: "cards",      desc: "split clock card, dot backdrop, zoom-snap transition", isBuiltin: true },
+        { id: "editorial",  name: "editorial",  desc: "serif left-aligned editorial stack with pill shapes", isBuiltin: true },
+        { id: "cyber",      name: "cyber",      desc: "digital mono grid backdrop with sharp brutalist cuts", isBuiltin: true },
+        { id: "minimal",    name: "minimal",    desc: "clean sans top dock without orbs or visual noise", isBuiltin: true }
+    ]
+    readonly property var _builtinShellPresets: [
+        {
+            id: "delirium_glass",
+            name: "delirium glass",
+            desc: "floating glass clusters, snappy animations, expressive lockscreen",
+            summary: "glass · snappy · expressive",
+            isBuiltin: true,
+            lockPreset: "expressive",
+            raw: 'barPosition="top"\nbarFloating=true\nbarMargin=8\nbarHeight=34\nbarStyle="glass"\nbarGrouping="clusters"\nbarWidgetChrome="grouped"\nbarDividers="dot"\ncornerStyle="cubic"\nscoopRadius=16\nwidgetRadius=10\npopupRadius=18\npopupOpacity=0.95\nadaptiveTransparency=true\nanimSpeed="snappy"\nanimCurve="cubic"\nflavorMode="delirium"\nvibeStyle="icon"\n'
+        },
+        {
+            id: "terminal_sharp",
+            name: "terminal sharp",
+            desc: "outlined high-contrast dock, crisp mono edges, cyber lockscreen",
+            summary: "outlined · hyper · cyber",
+            isBuiltin: true,
+            lockPreset: "cyber",
+            raw: 'barPosition="top"\nbarFloating=false\nbarMargin=0\nbarHeight=32\nbarStyle="outlined"\nbarGrouping="clusters"\nbarWidgetChrome="underline"\nbarDividers="line"\ncornerStyle="sharp"\nscoopRadius=10\nwidgetRadius=4\npopupRadius=8\npopupOpacity=0.98\nadaptiveTransparency=false\nanimSpeed="hyper"\nanimCurve="snappy"\nflavorMode="actions"\nvibeStyle="kaomoji"\n'
+        },
+        {
+            id: "daylight_editorial",
+            name: "daylight editorial",
+            desc: "frosted chill surfaces, light mode, serif editorial lockscreen",
+            summary: "frosted · chill · editorial",
+            isBuiltin: true,
+            lockPreset: "editorial",
+            raw: 'barPosition="top"\nbarFloating=false\nbarMargin=0\nbarHeight=36\nbarStyle="frosted"\nbarGrouping="zones"\nbarWidgetChrome="pills"\nbarDividers="none"\ncornerStyle="continuous-bezier"\nscoopRadius=18\nwidgetRadius=12\npopupRadius=20\npopupOpacity=0.96\nadaptiveTransparency=true\nmatugenMode="light"\nanimSpeed="chill"\nanimCurve="smooth"\nflavorMode="quotes"\n'
+        }
+    ]
     readonly property var _legacyPresetAliases: ({
         "default": "solid",
         "island": "islands",
@@ -45,6 +84,49 @@ QtObject {
     property var presetDataMap: ({})
     property string activePresetName: "custom"
     property bool _applyingPreset: false
+
+    property var shellPresets: _builtinShellPresets.map(p => ({ id: p.id, name: p.name, desc: p.desc, summary: p.summary, isBuiltin: true }))
+    property var shellPresetDataMap: ({})
+    property string activeShellPresetName: "custom"
+    property bool _applyingShellPreset: false
+
+    property var lockPresets: _builtinLockPresets.slice()
+    property var lockPresetDataMap: ({})
+    property string activeLockPresetName: "custom"
+    property bool _applyingLockPreset: false
+    property var _lockCaptureFn: null
+    property var _lockApplyFn: null
+
+    function registerLockHandlers(captureFn, applyFn) {
+        root._lockCaptureFn = captureFn;
+        root._lockApplyFn = applyFn;
+    }
+
+    function markLockCustom() {
+        if (!root._applyingLockPreset && root.activeLockPresetName !== "custom") {
+            root.activeLockPresetName = "custom";
+        }
+    }
+
+    function markShellCustom() {
+        if (!root._applyingShellPreset && !root._applyingPreset && root.activeShellPresetName !== "custom") {
+            root.activeShellPresetName = "custom";
+        }
+    }
+
+    function _slugifyName(rawName, builtinIds) {
+        let display = String(rawName || "").trim();
+        if (!display) return null;
+        let slug = display.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+        if (!slug) slug = "preset_" + Math.floor(Date.now() / 1000);
+        if (builtinIds && builtinIds.indexOf(slug) !== -1) {
+            slug = slug + "_custom";
+        }
+        return {
+            slug: slug,
+            safeName: display.replace(/["\n\r]/g, "")
+        };
+    }
 
     function markCustomIfManual() {
         if (!root._applyingPreset && root.activePresetName !== "custom") {
@@ -246,6 +328,60 @@ QtObject {
         onExited: root.refreshPresets()
     }
 
+    property Process shellListProc: Process {
+        command: ["python3", root.presetsScript, "list-dir", root.shellPresetsDir, "shellpreset", "saved shell preset"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const recs = ConfFmt.parseRecords(text || "", "shellpreset");
+                let list = root._builtinShellPresets.map(p => ({ id: p.id, name: p.name, desc: p.desc, summary: p.summary, isBuiltin: true }));
+                let dataMap = {};
+                for (let i = 0; i < root._builtinShellPresets.length; i++) {
+                    const b = root._builtinShellPresets[i];
+                    dataMap[b.id] = b;
+                }
+                if (recs && recs.length > 0) {
+                    for (let i = 0; i < recs.length; i++) {
+                        const r = recs[i];
+                        if (!r || !r.id) continue;
+                        dataMap[r.id] = { id: r.id, name: r.name || r.id, desc: r.desc || "saved shell preset", summary: r.summary || "", raw: r.raw || "", isBuiltin: false };
+                        list.push({ id: r.id, name: r.name || r.id, desc: r.desc || "saved shell preset", summary: r.summary || "", isBuiltin: false });
+                    }
+                }
+                root.shellPresetDataMap = dataMap;
+                root.shellPresets = list;
+            }
+        }
+    }
+
+    property Process lockListProc: Process {
+        command: ["python3", root.presetsScript, "list-dir", root.lockPresetsDir, "lockpreset", "saved lockscreen preset"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const recs = ConfFmt.parseRecords(text || "", "lockpreset");
+                let list = root._builtinLockPresets.slice();
+                let dataMap = {};
+                if (recs && recs.length > 0) {
+                    for (let i = 0; i < recs.length; i++) {
+                        const r = recs[i];
+                        if (!r || !r.id) continue;
+                        dataMap[r.id] = r.raw || "";
+                        list.push({ id: r.id, name: r.name || r.id, desc: r.desc || "saved lockscreen preset", isBuiltin: false });
+                    }
+                }
+                root.lockPresetDataMap = dataMap;
+                root.lockPresets = list;
+            }
+        }
+    }
+
+    property Process lockDeleteProc: Process {
+        onExited: root.refreshLockPresets()
+    }
+
+    property Process shellDeleteProc: Process {
+        onExited: root.refreshShellPresets()
+    }
+
     function resolvePresetId(presetId) {
         let id = String(presetId || "").trim().toLowerCase();
         return root._legacyPresetAliases[id] ?? id;
@@ -262,6 +398,16 @@ QtObject {
     function refreshPresets() {
         if (listProc.running) listProc.running = false;
         listProc.running = true;
+    }
+
+    function refreshShellPresets() {
+        if (shellListProc.running) shellListProc.running = false;
+        shellListProc.running = true;
+    }
+
+    function refreshLockPresets() {
+        if (lockListProc.running) lockListProc.running = false;
+        lockListProc.running = true;
     }
 
     function applyPresetById(presetId) {
@@ -391,6 +537,174 @@ QtObject {
         return true;
     }
 
+    function saveLockPreset(rawName, customDesc) {
+        if (typeof root._lockCaptureFn !== "function") return false;
+        let meta = _slugifyName(rawName, ["expressive", "cards", "editorial", "cyber", "minimal"]);
+        if (!meta) return false;
+
+        let captured = root._lockCaptureFn() || [];
+        let lockMap = ConfFmt.parseFlatConf(captured.join("\n"));
+        let styleTxt = ConfFmt.unescapeField(lockMap.clockStyle || "inline");
+        let posTxt = ConfFmt.unescapeField(lockMap.layoutPosition || "center");
+        let desc = (customDesc && String(customDesc).trim() !== "")
+            ? String(customDesc).trim().replace(/["\n\r]/g, "")
+            : (styleTxt + " · " + posTxt);
+
+        let lines = [
+            'name="' + meta.safeName + '"',
+            'desc="' + desc + '"'
+        ].concat(captured.filter(l => l && !l.startsWith("#")));
+        let confStr = lines.join("\n") + "\n";
+
+        let nextMap = Object.assign({}, root.lockPresetDataMap);
+        nextMap[meta.slug] = confStr;
+        root.lockPresetDataMap = nextMap;
+
+        let nextList = (root.lockPresets || []).filter(p => p.id !== meta.slug);
+        nextList.push({ id: meta.slug, name: meta.safeName, desc: desc, isBuiltin: false });
+        root.lockPresets = nextList;
+        root.activeLockPresetName = meta.slug;
+
+        Quickshell.execDetached([root.writeScript, root.lockPresetsDir + "/" + meta.slug + ".conf", confStr]);
+        refreshLockDelayTimer.restart();
+        return true;
+    }
+
+    function applyLockPresetById(presetId) {
+        let id = String(presetId || "").trim().toLowerCase();
+        if (!id || typeof root._lockApplyFn !== "function") return false;
+        root._applyingLockPreset = true;
+        try {
+            let builtin = root._builtinLockPresets.find(p => p.id === id);
+            if (builtin) {
+                root._lockApplyFn({ builtin: id }, id);
+                root.activeLockPresetName = id;
+                return true;
+            }
+            let raw = root.lockPresetDataMap ? root.lockPresetDataMap[id] : "";
+            if (!raw) return false;
+            let parsed = ConfFmt.parseFlatConf(raw);
+            delete parsed.name;
+            delete parsed.desc;
+            root._lockApplyFn(parsed, id);
+            root.activeLockPresetName = id;
+            return true;
+        } finally {
+            root._applyingLockPreset = false;
+        }
+    }
+
+    function deleteLockPreset(presetId) {
+        let id = String(presetId || "").trim();
+        if (!id || root._builtinLockPresets.some(p => p.id === id)) return false;
+        let nextMap = Object.assign({}, root.lockPresetDataMap);
+        delete nextMap[id];
+        root.lockPresetDataMap = nextMap;
+        root.lockPresets = (root.lockPresets || []).filter(p => p.id !== id);
+        if (root.activeLockPresetName === id) root.activeLockPresetName = "custom";
+        if (lockDeleteProc.running) lockDeleteProc.running = false;
+        lockDeleteProc.command = ["python3", root.presetsScript, "delete", root.lockPresetsDir, id];
+        lockDeleteProc.running = true;
+        return true;
+    }
+
+    function saveShellPreset(rawName, customDesc) {
+        if (typeof Settings === "undefined" || !Settings || !Settings.exportPresetLines) return false;
+        let meta = _slugifyName(rawName, root._builtinShellPresets.map(p => p.id));
+        if (!meta) return false;
+
+        let barMat = StyleEngine.normalizeBarStyle(Settings.barStyle ?? "solid");
+        let fontTxt = (Settings.fontFamily || "noto sans").toLowerCase();
+        let summary = barMat + " · " + fontTxt + " · " + (Settings.flavorMode || "actions");
+        let desc = (customDesc && String(customDesc).trim() !== "")
+            ? String(customDesc).trim().replace(/["\n\r]/g, "")
+            : summary;
+
+        let lines = [
+            'name="' + meta.safeName + '"',
+            'desc="' + desc + '"',
+            'summary="' + summary + '"'
+        ].concat(Settings.exportPresetLines());
+
+        if (typeof root._lockCaptureFn === "function") {
+            let lockLines = root._lockCaptureFn() || [];
+            for (let i = 0; i < lockLines.length; i++) {
+                let l = lockLines[i];
+                if (l && !l.startsWith("#")) lines.push("lock." + l);
+            }
+        }
+
+        let confStr = lines.join("\n") + "\n";
+        let nextMap = Object.assign({}, root.shellPresetDataMap);
+        nextMap[meta.slug] = { id: meta.slug, name: meta.safeName, desc: desc, summary: summary, raw: confStr, isBuiltin: false };
+        root.shellPresetDataMap = nextMap;
+
+        let nextList = (root.shellPresets || []).filter(p => p.id !== meta.slug);
+        nextList.push({ id: meta.slug, name: meta.safeName, desc: desc, summary: summary, isBuiltin: false });
+        root.shellPresets = nextList;
+        root.activeShellPresetName = meta.slug;
+
+        Quickshell.execDetached([root.writeScript, root.shellPresetsDir + "/" + meta.slug + ".conf", confStr]);
+        refreshShellDelayTimer.restart();
+        return true;
+    }
+
+    function applyShellPresetById(presetId) {
+        let id = String(presetId || "").trim().toLowerCase();
+        let rec = (root.shellPresetDataMap && root.shellPresetDataMap[id])
+            ? root.shellPresetDataMap[id]
+            : root._builtinShellPresets.find(p => p.id === id);
+        if (!rec || typeof Settings === "undefined" || !Settings) return false;
+
+        root._applyingShellPreset = true;
+        try {
+            let lines = String(rec.raw || "").split("\n");
+            let settingsLines = [];
+            let lockLines = [];
+            for (let i = 0; i < lines.length; i++) {
+                let line = lines[i].trim();
+                if (!line || line.startsWith("#")) continue;
+                if (line.startsWith("lock.")) {
+                    lockLines.push(line.slice(5));
+                } else if (!line.startsWith("name=") && !line.startsWith("desc=") && !line.startsWith("summary=")) {
+                    settingsLines.push(line);
+                }
+            }
+            Settings.applyPresetConf(settingsLines.join("\n"));
+
+            if (rec.lockPreset) {
+                applyLockPresetById(rec.lockPreset);
+            } else if (lockLines.length > 0 && typeof root._lockApplyFn === "function") {
+                root._applyingLockPreset = true;
+                try {
+                    let parsedLock = ConfFmt.parseFlatConf(lockLines.join("\n"));
+                    root._lockApplyFn(parsedLock, id);
+                    root.activeLockPresetName = id;
+                } finally {
+                    root._applyingLockPreset = false;
+                }
+            }
+            root.activeShellPresetName = id;
+            return true;
+        } finally {
+            root._applyingShellPreset = false;
+        }
+    }
+
+    function deleteShellPreset(presetId) {
+        let id = String(presetId || "").trim();
+        if (!id || root._builtinShellPresets.some(p => p.id === id)) return false;
+        let nextMap = Object.assign({}, root.shellPresetDataMap);
+        delete nextMap[id];
+        root.shellPresetDataMap = nextMap;
+        root.shellPresets = (root.shellPresets || []).filter(p => p.id !== id);
+        if (root.activeShellPresetName === id) root.activeShellPresetName = "custom";
+        if (shellDeleteProc.running) shellDeleteProc.running = false;
+        shellDeleteProc.command = ["python3", root.presetsScript, "delete", root.shellPresetsDir, id];
+        shellDeleteProc.running = true;
+        return true;
+    }
+
     function deleteUserPreset(presetId) {
         let id = String(presetId || "").trim();
         if (!id || root._builtinIds.indexOf(id) !== -1) return false;
@@ -413,6 +727,18 @@ QtObject {
         interval: 250
         repeat: false
         onTriggered: root.refreshPresets()
+    }
+
+    property Timer refreshShellDelayTimer: Timer {
+        interval: 250
+        repeat: false
+        onTriggered: root.refreshShellPresets()
+    }
+
+    property Timer refreshLockDelayTimer: Timer {
+        interval: 250
+        repeat: false
+        onTriggered: root.refreshLockPresets()
     }
 
     property Connections settingsTracker: Connections {
@@ -447,5 +773,7 @@ QtObject {
     Component.onCompleted: {
         loadCatalog();
         refreshPresets();
+        refreshShellPresets();
+        refreshLockPresets();
     }
 }

@@ -59,6 +59,14 @@ sysup() {
         "rolling the unstable dice"
         "lockfile roulette"
         "sudo make me a generation"
+        "fresh inputs, same questionable habits"
+        "blessing the store with a new closure"
+        "please don't break wayland today"
+        "another week of unstable surprises"
+        "flake.lock moved, fingers crossed"
+        "one generation closer to perfection (or rollback)"
+        "feeding nixpkgs into the void"
+        "certified nixos Tuesday behavior"
     )
     local msg="${custom_msg:-${quotes[$(( RANDOM % ${#quotes[@]} + 1 ))]}}"
 

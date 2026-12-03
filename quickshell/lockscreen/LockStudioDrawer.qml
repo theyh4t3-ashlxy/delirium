@@ -22,7 +22,7 @@ Rectangle {
         return rem === 0 ? (m + "m") : (m + "m " + rem + "s");
     }
 
-    readonly property bool hasInputFocus: customQuoteInput.activeFocus
+    readonly property bool hasInputFocus: customQuoteInput.activeFocus || lockPresetStrip.inputFocused
 
                 component OptChip: Rectangle {
                     id: cRoot
@@ -479,30 +479,38 @@ Rectangle {
                                     Layout.fillWidth: true
                                     spacing: 8
 
-                                    Text {
-                                        text: root.fmtText("quick presets")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: root.uiTextSecondary
-                                    }
-
-                                    RowLayout {
+                                    PresetStrip {
+                                        id: lockPresetStrip
                                         Layout.fillWidth: true
-                                        spacing: 4
-
-                                        Repeater {
-                                            model: ["expressive", "cards", "editorial", "cyber", "minimal"]
-                                            delegate: OptChip {
-                                                required property string modelData
-                                                label: modelData
-                                                selected: false
-                                                onClicked: {
-                                                    if (burstAnim) burstAnim.restart();
-                                                    root.applyPreset(modelData);
-                                                }
-                                            }
+                                        compact: true
+                                        title: "lockscreen presets"
+                                        placeholder: "preset name..."
+                                        saveLabel: "save look"
+                                        disabled: root.studioLocked
+                                        presets: (typeof PresetService !== "undefined" ? PresetService?.lockPresets : null) ?? []
+                                        activeId: (typeof PresetService !== "undefined" ? PresetService?.activeLockPresetName : "custom") ?? "custom"
+                                        formatFn: (t) => root.fmtText(t)
+                                        accentColor: root.uiAccent
+                                        onAccentColor: root.uiOnAccent
+                                        accentOverlay: root.uiAccentOverlay
+                                        chipBg: root.uiWidgetBg
+                                        chipHover: root.uiWidgetHover
+                                        chipBorder: root.uiWidgetBorder
+                                        textPrimary: root.uiTextPrimary
+                                        textSecondary: root.uiTextSecondary
+                                        pillRadius: root.uiRadiusPill
+                                        inputRadius: root.uiRadiusMd
+                                        onApplyRequested: (pid) => {
+                                            if (burstAnim) burstAnim.restart();
+                                            PresetService?.applyLockPresetById(pid);
+                                        }
+                                        onSaveRequested: (name) => {
+                                            if (burstAnim) burstAnim.restart();
+                                            PresetService?.saveLockPreset(name, "");
+                                        }
+                                        onDeleteRequested: (pid) => PresetService?.deleteLockPreset(pid)
+                                        onInteractionDone: {
+                                            if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
                                         }
                                     }
 

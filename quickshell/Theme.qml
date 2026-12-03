@@ -9,6 +9,7 @@ import "theme/motion.mjs" as Motion
 import "theme/icons.mjs" as Icons
 import "theme/quotes.mjs" as Quotes
 import "theme/confFormat.mjs" as ConfFmt
+import "theme/fonts.mjs" as Fonts
 
 Singleton {
     id: root
@@ -17,16 +18,8 @@ Singleton {
     property var paletteColors: ({})
 
     function parsePaletteCss(raw: string) {
-        if (!raw || raw.trim() === "") return;
-        let next = {};
-        const re = /--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\b/g;
-        let m;
-        while ((m = re.exec(raw)) !== null) {
-            next[m[1]] = m[2];
-        }
-        if (Object.keys(next).length > 0) {
-            root.paletteColors = next;
-        }
+        const next = StyleEngine.parsePaletteCss(raw);
+        if (next) root.paletteColors = next;
     }
 
     function palColor(cssName: string, fallback: string): color {
@@ -87,16 +80,7 @@ Singleton {
         precision: SystemClock.Minutes
     }
 
-    readonly property string resolvedWpFileUrl: {
-        let wp = (cfg?.currentWallpaper ?? "").trim();
-        if (!wp || wp.startsWith("http://") || wp.startsWith("https://")) return "";
-        if (wp.startsWith("file://")) return wp;
-        if (wp.startsWith("/") || wp.startsWith("~")) {
-            let p = wp.startsWith("~") ? ((Quickshell.env("HOME") || "") + wp.slice(1)) : wp;
-            return "file://" + p;
-        }
-        return "";
-    }
+    readonly property string resolvedWpFileUrl: StyleEngine.resolveLocalFileUrl(cfg?.currentWallpaper, Quickshell.env("HOME"))
 
     // guarded inside a Loader so empty paths don't spam QFSFileEngine warnings
     Loader {
@@ -109,28 +93,11 @@ Singleton {
         }
     }
 
-    readonly property real wallpaperVibrancy: {
-        let qColors = wpQuantizerLoader.item?.colors;
-        if (!qColors || qColors.length === 0) return 0.5;
-        let maxSat = 0.0;
-        for (let i = 0; i < qColors.length; i++) {
-            let c = qColors[i];
-            if (!c) continue;
-            let r = c.r, g = c.g, b = c.b;
-            let mx = Math.max(r, g, b);
-            let mn = Math.min(r, g, b);
-            let sat = mx === 0 ? 0 : (mx - mn) / mx;
-            if (sat > maxSat) maxSat = sat;
-        }
-        return Math.max(0.1, Math.min(1.0, maxSat));
-    }
-
-    readonly property real adaptiveAlphaBoost:   (cfg?.adaptiveTransparency ?? true) ? (wallpaperVibrancy * 0.08) : 0.0
-    readonly property real adaptiveSurfaceAlpha: Math.min(1.0, surfaceOpacity + adaptiveAlphaBoost)
+    readonly property real wallpaperVibrancy:  StyleEngine.computeVibrancy(wpQuantizerLoader.item?.colors)
+    readonly property real adaptiveAlphaBoost: (cfg?.adaptiveTransparency ?? true) ? (wallpaperVibrancy * 0.08) : 0.0
 
     // matugen hex tokens
-    readonly property color matugenPrimary:            palColor("primary", "#0062a1")
-    readonly property color primary:                   matugenPrimary
+    readonly property color primary:                   palColor("primary", "#0062a1")
     readonly property color accent:                    primary
     readonly property color on_primary:                palColor("on-primary", "#ffffff")
     readonly property color primary_container:         palColor("primary-container", "#d0e4ff")
@@ -151,17 +118,13 @@ Singleton {
     readonly property color error_container:           palColor("error-container", "#ffdad6")
     readonly property color on_error_container:        palColor("on-error-container", "#410002")
 
-    readonly property color matugenBg:                 palColor("background", "#f8f9ff")
-    readonly property color background:                matugenBg
+    readonly property color background:                palColor("background", "#f8f9ff")
     readonly property color on_background:             palColor("on-background", "#161c24")
 
-    readonly property color matugenSurface:            palColor("surface", "#f8f9ff")
-    readonly property color surface:                   matugenSurface
-    readonly property color matugenOnSurface:          palColor("on-surface", "#161c24")
-    readonly property color on_surface:                matugenOnSurface
+    readonly property color surface:                   palColor("surface", "#f8f9ff")
+    readonly property color on_surface:                palColor("on-surface", "#161c24")
     readonly property color surface_variant:           palColor("surface-variant", "#dde3ee")
-    readonly property color matugenOnSurfaceVariant:   palColor("on-surface-variant", "#414750")
-    readonly property color on_surface_variant:        matugenOnSurfaceVariant
+    readonly property color on_surface_variant:        palColor("on-surface-variant", "#414750")
     readonly property color textPrimary:               on_surface
     readonly property color textSecondary:             on_surface_variant
 
@@ -174,8 +137,7 @@ Singleton {
     readonly property color surface_dim:               palColor("surface-dim", "#d4dae5")
     readonly property color surface_bright:            palColor("surface-bright", "#f8f9ff")
 
-    readonly property color matugenOutline:            palColor("outline", "#717881")
-    readonly property color outline:                   matugenOutline
+    readonly property color outline:                   palColor("outline", "#717881")
     readonly property color outline_variant:           palColor("outline-variant", "#c1c7d2")
 
     readonly property color shadow:                    palColor("shadow", "#000000")
@@ -222,7 +184,6 @@ Singleton {
     }
 
     readonly property color primary_overlay:        alpha(primary, 0.18)
-    readonly property color secondary_overlay:      alpha(secondary, 0.18)
     readonly property color tertiary_overlay:       alpha(tertiary, 0.18)
     readonly property color error_overlay:          alpha(error, 0.22)
     readonly property color warn:                   tertiary
@@ -231,10 +192,6 @@ Singleton {
     readonly property color warn_overlay:           tertiary_overlay
 
     readonly property color on_surface_disabled:    alpha(on_surface, 0.38)
-    readonly property color outline_disabled:       alpha(outline, 0.12)
-    readonly property color fontStrokeColor:        isLightMode ? "#ffffff" : "#000000"
-    readonly property color textStroke:             isLightMode ? "#ffffff" : "#000000"
-    readonly property color textShadow:             isLightMode ? alpha(shadow, 0.25) : "#000000"
 
     // --- formatters & shared utilities (delegated to theme/quotes.mjs & theme/icons.mjs) ---
     function formatBytes(bytes: real): string {
@@ -264,52 +221,15 @@ Singleton {
         );
     }
 
-    // --- typography & variable font axes ---
+    // --- typography & variable font axes (delegated to theme/fonts.mjs) ---
     readonly property string fontSans:              cfg?.fontSans ?? cfg?.fontFamily ?? "Noto Sans"
     readonly property string fontMono:              cfg?.fontMono ?? "JetBrainsMono Nerd Font"
     readonly property string fontDisplay:           (cfg?.fontDisplay && cfg.fontDisplay.trim() !== "") ? cfg.fontDisplay.trim() : fontSans
-
-    readonly property var    fontFamiliesVibe:      [fontSans, "Noto Sans", "Noto Sans CJK JP"]
     readonly property string fontVibe:              fontSans
     readonly property string fontFamily:            fontSans
-
-    readonly property string fontsScriptPath: decodeURIComponent(Qt.resolvedUrl("scripts/fonts.py").toString().replace(/^file:\/\//, ""))
-
-    readonly property var _fallbackFontAxes: ({
-        "google sans flex":  { opsz: { min: 1, def: 18, max: 144 }, wdth: { min: 25, def: 100, max: 151 }, wght: { min: 1, def: 400, max: 1000 }, ROND: { min: 0, def: 0, max: 100 }, slnt: { min: -10, def: 0, max: 0 } },
-        "segoe ui variable": { wght: { min: 300, def: 400, max: 700 }, opsz: { min: 5, def: 10.5, max: 36 } },
-        "cascadia mono":     { wght: { min: 200, def: 400, max: 700 } },
-        "noto sans":         { wght: { min: 100, def: 400, max: 900 }, wdth: { min: 62.5, def: 100, max: 100 } },
-        "noto sans mono":    { wght: { min: 100, def: 400, max: 900 }, wdth: { min: 62.5, def: 100, max: 100 } },
-        "bahnschrift":       { wght: { min: 300, def: 400, max: 700 }, wdth: { min: 75, def: 100, max: 100 } },
-        "adwaita sans":      { opsz: { min: 14, def: 14, max: 32 }, wght: { min: 100, def: 400, max: 900 } }
-    })
+    readonly property string fontsScriptPath:       decodeURIComponent(Qt.resolvedUrl("scripts/fonts.py").toString().replace(/^file:\/\//, ""))
 
     property var _inspectedAxesByFamily: ({})
-
-    function parseAxesSpec(specStr) {
-        let out = {};
-        if (!specStr || String(specStr).trim() === "") return out;
-        let parts = String(specStr).split(";");
-        for (let i = 0; i < parts.length; i++) {
-            let p = parts[i].trim().split(":");
-            if (p.length >= 4) {
-                let tag = p[0];
-                let mn = parseFloat(p[1]), df = parseFloat(p[2]), mx = parseFloat(p[3]);
-                if (tag && !isNaN(mn) && !isNaN(df) && !isNaN(mx)) {
-                    out[tag] = { min: mn, def: df, max: mx };
-                }
-            }
-        }
-        return out;
-    }
-
-    function axesSpecForFamily(familyName) {
-        let key = String(familyName || "").trim().toLowerCase();
-        if (!key) return ({});
-        if (_inspectedAxesByFamily[key] !== undefined) return _inspectedAxesByFamily[key];
-        return _fallbackFontAxes[key] ?? ({});
-    }
 
     property Timer fontInspectTimer: Timer {
         interval: 40
@@ -324,16 +244,8 @@ Singleton {
     property Process fontInspectProc: Process {
         stdout: StdioCollector {
             onStreamFinished: {
-                let recs = ConfFmt.parseRecords(text || "", "inspect");
-                if (!recs || recs.length === 0) return;
-                let next = Object.assign({}, root._inspectedAxesByFamily);
-                for (let i = 0; i < recs.length; i++) {
-                    let r = recs[i];
-                    if (r && r.family) {
-                        next[String(r.family).trim().toLowerCase()] = root.parseAxesSpec(r.axes || "");
-                    }
-                }
-                root._inspectedAxesByFamily = next;
+                const recs = ConfFmt.parseRecords(text || "", "inspect");
+                root._inspectedAxesByFamily = Fonts.mergeInspectedAxes(root._inspectedAxesByFamily, recs);
             }
         }
     }
@@ -342,67 +254,41 @@ Singleton {
     onFontDisplayChanged: fontInspectTimer.restart()
     onFontMonoChanged: fontInspectTimer.restart()
 
-    readonly property var    sansVarAxes:           axesSpecForFamily(fontSans)
-    readonly property var    displayVarAxes:        axesSpecForFamily(fontDisplay)
-    readonly property var    monoVarAxes:           axesSpecForFamily(fontMono)
+    readonly property var    sansVarAxes:           Fonts.axesSpecForFamily(fontSans, _inspectedAxesByFamily)
+    readonly property var    displayVarAxes:        Fonts.axesSpecForFamily(fontDisplay, _inspectedAxesByFamily)
+    readonly property var    monoVarAxes:           Fonts.axesSpecForFamily(fontMono, _inspectedAxesByFamily)
+    readonly property var    _sansBounds:           Fonts.weightBounds(sansVarAxes)
+    readonly property var    _monoBounds:           Fonts.weightBounds(monoVarAxes)
+    readonly property int    _sansWghtMin:          _sansBounds.min
+    readonly property int    _sansWghtMax:          _sansBounds.max
+    readonly property int    _monoWghtMin:          _monoBounds.min
+    readonly property int    _monoWghtMax:          _monoBounds.max
+    readonly property int    _sansWeightDelta:      (cfg?.fontWeightValue ?? 400) - 400
+    readonly property int    fontWeightLight:       Fonts.clampWeight(300 + _sansWeightDelta, _sansBounds)
+    readonly property int    fontWeightRegular:     Fonts.clampWeight(400 + _sansWeightDelta, _sansBounds)
+    readonly property int    fontWeightMedium:      Fonts.clampWeight(500 + _sansWeightDelta, _sansBounds)
+    readonly property int    fontWeightDemiBold:    Fonts.clampWeight(600 + _sansWeightDelta, _sansBounds)
+    readonly property int    fontWeightBold:        Fonts.clampWeight(700 + _sansWeightDelta, _sansBounds)
+    readonly property int    _monoWeightDelta:      (cfg?.fontMonoWeight ?? 400) - 400
+    readonly property int    monoWeightRegular:     Fonts.clampWeight(400 + _monoWeightDelta, _monoBounds)
+    readonly property int    monoWeightMedium:      Fonts.clampWeight(500 + _monoWeightDelta, _monoBounds)
+    readonly property int    monoWeightBold:        Fonts.clampWeight(700 + _monoWeightDelta, _monoBounds)
 
-    readonly property int    _sansWghtMin:          sansVarAxes.wght ? Math.max(100, Math.round(sansVarAxes.wght.min)) : 100
-    readonly property int    _sansWghtMax:          sansVarAxes.wght ? Math.min(950, Math.round(sansVarAxes.wght.max)) : 900
-    readonly property int    _monoWghtMin:          monoVarAxes.wght ? Math.max(100, Math.round(monoVarAxes.wght.min)) : 100
-    readonly property int    _monoWghtMax:          monoVarAxes.wght ? Math.min(950, Math.round(monoVarAxes.wght.max)) : 900
-
-    function _clampSansWeight(w) {
-        return Math.max(_sansWghtMin, Math.min(_sansWghtMax, Math.round(w)));
-    }
-    function _clampMonoWeight(w) {
-        return Math.max(_monoWghtMin, Math.min(_monoWghtMax, Math.round(w)));
-    }
-
-    readonly property int    fontWeightBase:        cfg?.fontWeightValue ?? 400
-    readonly property int    _sansWeightDelta:      fontWeightBase - 400
-    readonly property int    fontWeightLight:       _clampSansWeight(300 + _sansWeightDelta)
-    readonly property int    fontWeightRegular:     _clampSansWeight(400 + _sansWeightDelta)
-    readonly property int    fontWeightMedium:      _clampSansWeight(500 + _sansWeightDelta)
-    readonly property int    fontWeightDemiBold:    _clampSansWeight(600 + _sansWeightDelta)
-    readonly property int    fontWeightBold:        _clampSansWeight(700 + _sansWeightDelta)
-
-    readonly property int    fontMonoWeightBase:    cfg?.fontMonoWeight ?? 400
-    readonly property int    _monoWeightDelta:      fontMonoWeightBase - 400
-    readonly property int    monoWeightRegular:     _clampMonoWeight(400 + _monoWeightDelta)
-    readonly property int    monoWeightMedium:      _clampMonoWeight(500 + _monoWeightDelta)
-    readonly property int    monoWeightBold:        _clampMonoWeight(700 + _monoWeightDelta)
-
-    function _buildAxes(spec, pxSize, isDisplay, isMono) {
-        if (!spec || Object.keys(spec).length === 0) return ({});
-        let axes = {};
-        if (spec.opsz !== undefined) {
-            let rawOpsz = (cfg?.fontOpticalAuto ?? true)
-                ? (Math.max(5, Number(pxSize) || 11) * (isDisplay ? 1.25 : 1.0))
-                : (cfg?.fontOpticalSize ?? spec.opsz.def);
-            axes.opsz = Math.max(spec.opsz.min, Math.min(spec.opsz.max, Math.round(rawOpsz * 10) / 10));
-        }
-        if (spec.wdth !== undefined) {
-            let rawW = isMono ? (cfg?.fontMonoWidth ?? 100.0) : (cfg?.fontWidth ?? 100.0);
-            axes.wdth = Math.max(spec.wdth.min, Math.min(spec.wdth.max, Math.round(rawW * 10) / 10));
-        }
-        if (!isMono && spec.ROND !== undefined) {
-            let rawR = cfg?.fontRoundness ?? 0.0;
-            axes.ROND = Math.max(spec.ROND.min, Math.min(spec.ROND.max, Math.round(rawR)));
-        }
-        if (!isMono && spec.slnt !== undefined) {
-            let rawS = cfg?.fontSlant ?? 0.0;
-            axes.slnt = Math.max(spec.slnt.min, Math.min(spec.slnt.max, Math.round(rawS * 10) / 10));
-        }
-        return axes;
-    }
+    readonly property var    _axisOpts: ({
+        opticalAuto: cfg?.fontOpticalAuto ?? true,
+        opticalSize: cfg?.fontOpticalSize,
+        width:       cfg?.fontWidth ?? 100.0,
+        monoWidth:   cfg?.fontMonoWidth ?? 100.0,
+        roundness:   cfg?.fontRoundness ?? 0.0,
+        slant:       cfg?.fontSlant ?? 0.0
+    })
 
     function textAxesFor(pxSize, isDisplay): var {
-        let spec = isDisplay ? displayVarAxes : sansVarAxes;
-        return _buildAxes(spec, pxSize, Boolean(isDisplay), false);
+        return Fonts.buildAxes(isDisplay ? displayVarAxes : sansVarAxes, pxSize, Boolean(isDisplay), false, _axisOpts);
     }
 
     function monoAxesFor(pxSize): var {
-        return _buildAxes(monoVarAxes, pxSize, false, true);
+        return Fonts.buildAxes(monoVarAxes, pxSize, false, true, _axisOpts);
     }
 
     readonly property var    sansAxes:              textAxesFor(fontSizeSm, false)
@@ -419,7 +305,7 @@ Singleton {
     readonly property int    fontSizeTitle:         Math.round(22 * fontScale)
 
     function getFontWeight(weight: string): int {
-        return Quotes.getFontWeight(weight, Font);
+        return Fonts.getFontWeight(weight, Font);
     }
 
     readonly property int    widgetRadius:          cfg?.widgetRadius ?? 6
@@ -430,9 +316,7 @@ Singleton {
     readonly property int    radiusMd:              Math.max(4, widgetRadius)
     readonly property int    radiusLg:              Math.max(8, popupRadius)
     readonly property int    radiusXl:              Math.max(14, Math.round(popupRadius * 1.75))
-    readonly property int    radiusXxl:             Math.max(18, Math.round(popupRadius * 2.0))
     readonly property int    radiusPill:            9999
-    readonly property int    radiusFull:            9999
 
     readonly property int    barHeight:             cfg?.barHeight ?? 32
     readonly property int    barRadius:             cfg?.barRadius ?? 0
@@ -440,12 +324,7 @@ Singleton {
     readonly property int    widgetPaddingH:        cfg?.widgetPaddingH ?? 8
     readonly property int    widgetPaddingV:        cfg?.widgetPaddingV ?? 4
     readonly property string paddingScale:          cfg?.paddingScale ?? "cozy"
-    readonly property real   paddingScaleMult: {
-        let ps = paddingScale;
-        if (ps === "compact") return 0.8;
-        if (ps === "comfortable") return 1.25;
-        return 1.0;
-    }
+    readonly property real   paddingScaleMult:      StyleEngine.getPaddingScaleMult(paddingScale)
     readonly property real   barOpacity:            cfg?.barOpacity ?? 1.0
     readonly property real   popupOpacity:          cfg?.popupOpacity ?? 1.0
     readonly property real   glassmorphismLevel:    cfg?.glassmorphismLevel ?? 0.85
@@ -465,14 +344,11 @@ Singleton {
     readonly property string cornerColorMode:       cfg?.cornerColorMode ?? "bar"
     readonly property string barStyle:              StyleEngine.normalizeBarStyle(cfg?.barStyle ?? "glass")
     readonly property int    scoopRadius:           cfg?.scoopRadius ?? 16
-    readonly property bool   isSolid:               barStyle === "solid"
     readonly property bool   isGlass:               barStyle === "glass" || barStyle === "frosted"
-    readonly property bool   isFrosted:             barStyle === "frosted"
     readonly property bool   isOutlined:            barStyle === "outlined"
     readonly property bool   isTinted:              barStyle === "tinted"
     readonly property bool   isOled:                barStyle === "oled"
     readonly property bool   isIslands:             barStyle === "islands"
-    readonly property bool   isTranslucent:         barStyle === "translucent"
     readonly property bool   isMonochrome:          barStyle === "monochrome"
     readonly property bool   isTextIconSet:         iconSet === "kaomoji" || iconSet === "text"
 
@@ -486,7 +362,6 @@ Singleton {
     readonly property color  barPillBg:             isBarPills ? pillBg : "transparent"
     readonly property color  barPillHover:          (barWidgetChrome === "ghost" || isBarUnderline) ? alpha(on_surface, isLightMode ? 0.08 : 0.10) : pillHover
     readonly property color  barPillBorder:         isBarPills ? pillBorder : "transparent"
-    readonly property int    barPillBorderWidth:    (barPillBorder === "transparent" || barPillBorder.a === 0) ? 0 : 1
     readonly property color  barDividerColor:       alpha(outline_variant, isLightMode ? 0.48 : 0.34)
     readonly property color  barClusterBg:          isFloatingOrIsland ? cardBg : alpha(widgetBg, isLightMode ? 0.72 : 0.62)
     readonly property color  barClusterBorder:      isOutlined ? primary : (isGlass ? glassHighlight : cardBorder)
@@ -514,13 +389,7 @@ Singleton {
 
     readonly property color barBg:            alpha(getStyleColor("barBg", barStyle), barOpacity)
     readonly property color barBorderColor:   getStyleColor("barBorderColor", barStyle)
-    readonly property color cornerFill: {
-        let cm = StyleEngine.normalizeCornerColorMode(cfg?.cornerColorMode ?? "bar");
-        if (cm === "accent") return primary;
-        if (cm === "oled") return isLightMode ? "#ffffff" : "#000000";
-        if (cm === "theme") return surface_container_high;
-        return barBg;
-    }
+    readonly property color cornerFill:       StyleEngine.getCornerFill(cfg?.cornerColorMode ?? "bar", primary, isLightMode, surface_container_high, barBg)
     readonly property color widgetBg:         getStyleColor("widgetBg", barStyle)
     readonly property color widgetHover:      getStyleColor("widgetHover", barStyle)
     readonly property color widgetActive:     getStyleColor("widgetActive", barStyle)
@@ -536,7 +405,6 @@ Singleton {
     readonly property color  glassHighlight:        isLightMode ? alpha(outline_variant, 0.45) : Qt.rgba(1, 1, 1, 0.16)
     readonly property color  glassBorder:           isLightMode ? alpha(outline_variant, 0.40) : Qt.rgba(1, 1, 1, 0.12)
     readonly property color  glassGlow:             alpha(primary, 0.25)
-    readonly property color  cardGlow:              alpha(primary, 0.15)
     readonly property int    popupBorderWidth:      cfg?.popupBorderWidth ?? 1
     readonly property bool   scoopBorderEnabled:    cfg?.scoopBorderEnabled ?? true
     readonly property int    scoopBorderWidth:      cfg?.scoopBorderWidth ?? (screenBorderWidth > 0 ? screenBorderWidth : 2)
@@ -568,23 +436,12 @@ Singleton {
 
     readonly property int    workspaceDotSize:       8
     readonly property int    workspaceIndicatorSize: 8
-    readonly property int    workspaceIndicatorMin:  8
     readonly property int    workspaceSpacing:       widgetSpacing
     readonly property int    workspaceActiveSize:    20
     readonly property int    workspaceWidgetPadding: Math.max(widgetPaddingH, widgetPaddingV)
 
-    readonly property int    thumbSize:              180
-
     // --- motion & easing (delegated to theme/motion.mjs) ---
-    readonly property real   animSpeedMult: {
-        let sp = cfg?.animSpeed ?? "normal";
-        if (sp === "instant") return 0.01;
-        if (sp === "snappy" || sp === "superSnappy") return 0.7;
-        if (sp === "hyper") return 0.4;
-        if (sp === "chill") return 1.6;
-        if (sp === "hyprland") return 0.85;
-        return 1.0;
-    }
+    readonly property real   animSpeedMult:         Motion.getSpeedMult(cfg?.animSpeed)
     readonly property bool   isVertical:            cfg?.barPosition === "left" || cfg?.barPosition === "right"
     readonly property string animCurve:             cfg?.animCurve ?? "cubic"
     readonly property string animEasingType:        cfg?.animEasingType ?? "out"
@@ -593,33 +450,19 @@ Singleton {
     readonly property int    animDurationSlow:      cfg?.animDurationSlow ?? 350
     readonly property int    animFast:              Math.round(animDurationFast * animSpeedMult)
     readonly property int    animNormal:            Math.round(animDurationNormal * animSpeedMult)
-    readonly property int    animDefault:           animNormal
     readonly property int    animSlow:              Math.round(animDurationSlow * animSpeedMult)
     readonly property int    expressiveFast:        Math.round(180 * animSpeedMult)
     readonly property int    expressiveDefault:     Math.round(320 * animSpeedMult)
     readonly property int    expressiveSlow:        Math.round(480 * animSpeedMult)
     readonly property int    workspaceTrailDuration:Math.round(260 * animSpeedMult)
     readonly property bool   workspaceActiveTrail:  cfg?.workspaceActiveTrail ?? true
-
-    readonly property var    hyprlandBezier:            Motion.BEZIERS.hyprland
-    readonly property var    hyprlandExitBezier:        Motion.BEZIERS.hyprlandExit
-    readonly property var    smoothBezier:              Motion.BEZIERS.smooth
-    readonly property var    snappyBezier:              Motion.BEZIERS.snappy
-    readonly property var    expressiveBezier:          Motion.BEZIERS.expressive
-    readonly property var    standardBezier:            Motion.BEZIERS.standard
-    readonly property var    motionExpressiveFast:      Motion.BEZIERS.expressiveFast
-    readonly property var    motionExpressiveDefault:   Motion.BEZIERS.expressiveDefault
-    readonly property var    motionExpressiveSlow:      Motion.BEZIERS.expressiveSlow
-    readonly property var    motionEmphasized:          Motion.BEZIERS.emphasized
-    readonly property var    motionEmphasizedDecel:     Motion.BEZIERS.emphasizedDecel
-    readonly property var    motionEmphasizedAccel:     Motion.BEZIERS.emphasizedAccel
+    readonly property var    motionExpressiveDefault: Motion.BEZIERS.expressiveDefault
 
     function getBezierPoints(curve: var): var {
         return Motion.getBezierPoints(curve);
     }
 
     readonly property var    animBezierPoints:      getBezierPoints(animCurve)
-    readonly property real   animOvershoot:         (animCurve === "hyprland" || cfg?.animSpeed === "hyprland") ? 1.05 : ((animCurve === "expressive") ? 1.15 : 1.70158)
 
     function getEasing(curve: string, type: string): int {
         return Motion.getEasing(curve, type, Easing);
@@ -627,8 +470,8 @@ Singleton {
 
     readonly property int    animEasing:            getEasing(animCurve, animEasingType)
     readonly property int    animExpressiveEasing:  animCurve === "back" ? getEasing("back", animEasingType) : Easing.OutBack
-    readonly property int    animEasingEntrance:    (animCurve === "expressive" || animCurve === "hyprland" || animCurve === "back" || cfg?.animSpeed === "hyprland") ? Easing.OutBack : (animCurve === "snappy" ? Easing.OutQuad : Easing.OutCubic)
-    readonly property int    animEasingExit:        (animCurve === "snappy") ? Easing.InQuad : Easing.InCubic
+    readonly property int    animEasingEntrance:    Motion.getEntranceEasing(animCurve, cfg?.animSpeed, Easing)
+    readonly property int    animEasingExit:        Motion.getExitEasing(animCurve, Easing)
     readonly property int    animColorEasing:       Easing.OutQuad
 
     // --- icon fonts & glyph lookups (delegated to theme/icons.mjs) ---
@@ -661,9 +504,6 @@ Singleton {
         return fontMaterialRounded;
     }
 
-    readonly property var kaomojiMap:     Icons.KAOMOJI_MAP
-    readonly property var textMap:        Icons.TEXT_MAP
-
     function getIcon(mat: string, win: string, key: var, kao: var, txt: var): string {
         return Icons.getIcon(iconSet, mat, win, key, kao, txt);
     }
@@ -685,16 +525,12 @@ Singleton {
     }
 
     readonly property string iconDistro:            getIcon("\uEB3B", "\uE71D", "nixos")
-    readonly property string iconNix:               getIcon("\uEB3B", "\uE71D", "nix")
     readonly property string iconArch:              getIcon("\uF720", "\uE71D", "arch")
-    readonly property string iconAppLauncher:       getIcon("\uE5C3", "\uE71D", "appLauncher")
     readonly property string iconWorkspaces:        getIcon("\uE1A0", "\uE7C4", "workspaces")
     readonly property string iconSearch:            getIcon("\uE8B6", "\uE721", "search")
     readonly property string iconClose:             getIcon("\uE5CD", "\uE711", "close")
     readonly property string iconCheck:             getIcon("\uE668", "\uE73E", "check")
-    readonly property string iconCheckCircle:       getIcon("\uF0BE", "\uF13E", "checkCircle")
     readonly property string iconSettings:          getIcon("\uE8B8", "\uE713", "settings")
-    readonly property string iconGear:              iconSettings
     readonly property string iconSave:              getIcon("\uE161", "\uE74E", "save")
     readonly property string iconRefresh:           getIcon("\uE5D5", "\uE72C", "refresh")
     readonly property string iconTrash:             getIcon("\uE92E", "\uE74D", "trash")
@@ -706,7 +542,6 @@ Singleton {
     readonly property string iconCoffee:            getIcon("\uEFEF", "\uEC32", "coffee")
     readonly property string iconClock:             getIcon("\uEFD6", "\uE823", "clock")
     readonly property string iconCpu:               getIcon("\uE322", "\uEEA1", "cpu")
-    readonly property string iconMem:               getIcon("\uF7A3", "\uEEA0", "mem")
     readonly property string iconThermo:            getIcon("\uE846", "\uE9CA", "thermo")
     readonly property string iconEye:               getIcon("\uE8F4", "\uE7B3", "eye")
     readonly property string iconEyeOff:            getIcon("\uE8F5", "\uED1A", "eyeOff")
@@ -720,8 +555,6 @@ Singleton {
     readonly property string iconScreenshot:        getIcon("\uF7D2", "\uE722", "screenshot")
 
     readonly property string iconVolMute:           getIcon("\uE04F", "\uE74F", "volMute")
-    readonly property string iconVolLow:            getIcon("\uE04E", "\uE993", "volLow")
-    readonly property string iconVolMid:            getIcon("\uE04D", "\uE994", "volMid")
     readonly property string iconVolHigh:           getIcon("\uE050", "\uE995", "volHigh")
     readonly property string iconMic:               getIcon("\uE31D", "\uE720", "mic")
     readonly property string iconMicMute:           getIcon("\uE02B", "\uF781", "micMute")
@@ -730,11 +563,7 @@ Singleton {
     readonly property string iconEqualizer:         getIcon("\uE01D", "\uE9E9", "equalizer")
 
     readonly property string iconBatFull:           getIcon("\uE1A5", "\uE83F", "batFull")
-    readonly property string iconBatHalf:           getIcon("\uF09E", "\uE855", "batHalf")
-    readonly property string iconBatQuarter:        getIcon("\uF09D", "\uE852", "batQuarter")
-    readonly property string iconBatEmpty:          getIcon("\uEBDC", "\uE850", "batEmpty")
     readonly property string iconBatCharge:         getIcon("\uE1A3", "\uE83E", "batCharge")
-    readonly property string iconBatCharging:       iconBatCharge
 
     readonly property string iconSun:               getIcon("\uE518", "\uE706", "sun")
     readonly property string iconMoon:              getIcon("\uE51C", "\uE708", "moon")
@@ -749,7 +578,6 @@ Singleton {
     readonly property string iconRepeat:            getIcon("\uE040", "\uE8EE", "repeat")
     readonly property string iconRepeatOne:         getIcon("\uE041", "\uE8ED", "repeatOne")
 
-    readonly property string iconWallhaven:         getIcon("\uE1BC", "\uE91B", "wallhaven")
     readonly property string iconWallpaper:         getIcon("\uE1BC", "\uE91B", "wallpaper")
     readonly property string iconBell:              getIcon("\uE7F5", "\uEA8F", "bell")
     readonly property string iconBellOutline:       getIcon("\uE7F5", "\uEA8F", "bellOutline")
@@ -758,15 +586,12 @@ Singleton {
     readonly property string iconEthernet:          getIcon("\uEB2F", "\uE839", "ethernet")
     readonly property string iconWifi:              getIcon("\uE63E", "\uE701", "wifi")
     readonly property string iconWifiHigh:          getIcon("\uE63E", "\uE874", "wifiHigh")
-    readonly property string iconWifiMed:           getIcon("\uE4D9", "\uE873", "wifiMed")
-    readonly property string iconWifiLow:           getIcon("\uE4CA", "\uE872", "wifiLow")
     readonly property string iconWifiOff:           getIcon("\uE648", "\uE998", "wifiOff")
     readonly property string iconBluetooth:         getIcon("\uE1A7", "\uE702", "bluetooth")
     readonly property string iconBluetoothConnected:getIcon("\uE1A8", "\uE702", "bluetoothConnected")
     readonly property string iconBluetoothOff:      getIcon("\uE1A9", "\uE702", "bluetoothOff")
 
     readonly property string iconPower:             getIcon("\uF8C7", "\uE7E8", "power")
-    readonly property string iconShutdown:          iconPower
     readonly property string iconLock:              getIcon("\uE899", "\uE72E", "lock")
     readonly property string iconLogout:            getIcon("\uE9BA", "\uF3B1", "logout")
     readonly property string iconReboot:            getIcon("\uF053", "\uE777", "reboot")
@@ -786,12 +611,10 @@ Singleton {
     readonly property string iconHistory:           getIcon("\uE8B3", "\uE81C", "history")
     readonly property string iconCopy:              getIcon("\uE14D", "\uE8C8", "copy")
     readonly property string iconExternalLink:      getIcon("\uE89E", "\uE8A7", "externalLink")
-    readonly property string iconSignal:            getIcon("\uE202", "\uEC3A", "signal")
     readonly property string iconFilter:            getIcon("\uE152", "\uE71C", "filter")
     readonly property string iconUser:              getIcon("\uF0D3", "\uE77B", "user")
     readonly property string iconShield:            getIcon("\uE9E0", "\uEA18", "shield")
     readonly property string iconExpand:            getIcon("\uE5D0", "\uE740", "expand")
-    readonly property string iconCollapse:          getIcon("\uE94D", "\uE73F", "collapse")
     readonly property string iconKeyboard:          getIcon("\uE312", "\uE765", "keyboard")
     readonly property string iconUndo:              getIcon("\uE166", "\uE7A7", "undo")
     readonly property string iconRedo:              getIcon("\uE15A", "\uE7A6", "redo")
@@ -815,32 +638,18 @@ Singleton {
     readonly property string kaoShrug:              "¯\\_(ツ)_/¯"
     readonly property string kaoEmpty:              "( ´・ω・` )"
     readonly property string kaoMusic:              "ヽ(•‿•)ノ♪"
-    readonly property string kaoSearch:             "( ⚆_⚆)"
-    readonly property string kaoError:              "( ;´Д` )"
-    readonly property string kaoLoading:            "( ⊙_⊙;)"
-    readonly property string kaoPeace:              "ヽ(・∀・)ノ"
     readonly property string kaoSleepy:             "( -.- )zzZ"
-    readonly property string kaoCool:               "( ⌐■_■ )"
-    readonly property string kaoLove:               "( ´▽`ʃ♡ƪ)"
     readonly property string kaoAnger:              "( ╬ Ò﹏Ó)"
-    readonly property string kaoAngry:              "(╯°□°)╯︵ ┻━┻"
     readonly property string kaoWink:               "( ¬‿¬ )"
-    readonly property string kaoFlex:               "ᕦ(ò_óˇ)ᕤ"
     readonly property string kaoBolt:               "( ✧∇✧ )و"
-    readonly property string kaoDead:               "( ×_× )"
-    readonly property string kaoCat:                "(=^･ω･^=)"
     readonly property string kaoPanic:              "( °Д°；)"
     readonly property string kaoVibe:               "( ˘ ³˘)♥"
     readonly property string kaoJam:                "( ~‾▿‾)~"
     readonly property string kaoDJ:                 "d( -_- )b"
     readonly property string kaoSilent:             "( ˙×˙ )"
     readonly property string kaoCozy:               "(っ˘ω˘ς)"
-    readonly property string kaoCheer:              "(ﾉ>ω<)ﾉ :｡･:*:･ﾟ"
-    readonly property string kaoSmug:               "( ˘⌣˘ )"
-    readonly property string kaoFire:               Icons.KAO_FIRE
     readonly property string kaoSparkle:            Icons.KAO_SPARKLE
     readonly property string kaoTableFlip:          "(╯°□°)╯︵ ┻━┻"
-    readonly property string kaoPutBack:            "┬─┬ノ( º _ ºノ)"
 
     function getVibe(kao: string, iconText: string, text: string): string {
         let style = cfg?.vibeStyle ?? "text";
@@ -849,9 +658,7 @@ Singleton {
         return (text ?? "").toLowerCase();
     }
 
-    // --- flavor quotes & chaotic actions (delegated to theme/quotes.mjs) ---
-    readonly property var quotePool:    Quotes.QUOTES
-    readonly property var actionPool:   Quotes.ACTIONS
+    // --- flavor quotes & status actions (delegated to theme/quotes.mjs) ---
     readonly property var flavorQuotes: Quotes.ACTIONS
 
     function getFlavorPool(mode: string, category: string): var {
@@ -859,14 +666,14 @@ Singleton {
     }
 
     function rollFlavor(category: string, mode: var, currentText: var, fallback: var): string {
-        let m = (typeof mode === "string" && mode !== "") ? mode : (cfg?.flavorMode ?? (cfg?.unhingedFlavor === false ? "off" : "actions"));
+        let m = (typeof mode === "string" && mode !== "") ? mode : (cfg?.flavorMode ?? "actions");
         return Quotes.rollFlavor(m, category, currentText ?? "", fallback ?? "");
     }
 
     function getFlavor(category: string, fallback: string, modeOverride: var): string {
         let m = (typeof modeOverride === "string" && modeOverride !== "")
             ? modeOverride
-            : (cfg?.flavorMode ?? (cfg?.unhingedFlavor === false ? "off" : "actions"));
+            : (cfg?.flavorMode ?? "actions");
         return Quotes.getFlavor(m, clock.hours, clock.minutes, category, fallback, hyprSplash);
     }
 }

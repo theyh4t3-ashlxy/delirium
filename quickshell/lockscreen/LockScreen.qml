@@ -543,14 +543,8 @@ Scope {
         }
     }
 
-    function loadState() {
-        let raw = lockStateFile.text();
-        if (!raw || raw.trim() === "") {
-            lockRoot.stateLoaded = true;
-            return;
-        }
-
-        const parsed = ConfFmt.parseFlatConf(raw);
+    function applyStateMap(parsed) {
+        if (!parsed) return;
         for (const k in parsed) {
             let v = ConfFmt.unescapeField(parsed[k]);
             switch (k) {
@@ -593,8 +587,7 @@ Scope {
                 case "customNormY": lockRoot.customNormY = parseClamped(v, 0.0, 1.0, 0.5); break;
                 case "clockScale": lockRoot.clockScale = parseClamped(v, 0.65, 1.65, 1.0); break;
                 case "quoteMode":
-                    if (v === "unhinged") lockRoot.quoteMode = "actions";
-                    else if (["smart", "hyprland", "delirium", "quotes", "actions", "custom", "off"].includes(v)) lockRoot.quoteMode = v;
+                    if (["smart", "hyprland", "delirium", "quotes", "actions", "custom", "off"].includes(v)) lockRoot.quoteMode = v;
                     break;
                 case "customQuoteText": lockRoot.customQuoteText = v; break;
                 case "backdropMode":
@@ -640,6 +633,16 @@ Scope {
                 case "lockPalSource": lockRoot.lockPalSource = v; break;
             }
         }
+    }
+
+    function loadState() {
+        let raw = lockStateFile.text();
+        if (!raw || raw.trim() === "") {
+            lockRoot.stateLoaded = true;
+            return;
+        }
+
+        lockRoot.applyStateMap(ConfFmt.parseFlatConf(raw));
 
         if (lockRoot.syncClockGlobal && typeof Settings !== "undefined" && Settings) {
             if (Settings.clock24h !== undefined) lockRoot.sandboxClock24h = Boolean(Settings.clock24h);
@@ -647,6 +650,18 @@ Scope {
         }
 
         lockRoot.stateLoaded = true;
+    }
+
+    function applyCustomLockMap(parsed, presetName) {
+        if (!parsed) return;
+        if (parsed.builtin) {
+            lockRoot.applyPreset(String(parsed.builtin));
+            return;
+        }
+        if (lockRoot.studioLocked) return;
+        lockRoot.applyStateMap(parsed);
+        lockRoot.refreshQuotes();
+        lockRoot._internalSaveSandbox(false);
     }
 
     function applyPreset(presetName: string) {
@@ -729,7 +744,12 @@ Scope {
             lockRoot.ambientOrbs = false;
             lockRoot.dateAboveClock = false;
         }
-        lockRoot.saveSandbox();
+        lockRoot._internalSaveSandbox(false);
+        if (typeof PresetService !== "undefined" && PresetService) {
+            PresetService._applyingLockPreset = true;
+            PresetService.activeLockPresetName = presetName;
+            PresetService._applyingLockPreset = false;
+        }
     }
 
     function resetDefaults() {
@@ -832,13 +852,20 @@ Scope {
         }
     }
 
-    function saveSandbox() {
+    function _internalSaveSandbox(markCustom: bool) {
+        if (markCustom && typeof PresetService !== "undefined" && PresetService?.markLockCustom) {
+            PresetService.markLockCustom();
+        }
         syncToGlobalSettings();
         saveDebounceTimer.restart();
     }
 
-    function flushStateToDisk() {
-        let lines = [
+    function saveSandbox() {
+        _internalSaveSandbox(true);
+    }
+
+    function serializeStateLines() {
+        return [
             "# Quickshell native lockscreen studio configuration",
             "studioLocked=" + (lockRoot.studioLocked ? "1" : "0"),
             "syncClockGlobal=" + (lockRoot.syncClockGlobal ? "1" : "0"),
@@ -898,7 +925,10 @@ Scope {
             "lockPalSubtext=" + ConfFmt.escapeField(lockRoot.lockPalSubtext),
             "lockPalSource=" + ConfFmt.escapeField(lockRoot.lockPalSource)
         ];
-        lockStateFile.setText(lines.join("\n") + "\n");
+    }
+
+    function flushStateToDisk() {
+        lockStateFile.setText(serializeStateLines().join("\n") + "\n");
     }
 
     property FileView lockTokenFile: FileView {
@@ -1057,6 +1087,12 @@ Scope {
     Component.onCompleted: {
         mkdirProc.running = true;
         refreshQuotes();
+        if (typeof PresetService !== "undefined" && PresetService?.registerLockHandlers) {
+            PresetService.registerLockHandlers(
+                () => lockRoot.serializeStateLines(),
+                (parsed, presetName) => lockRoot.applyCustomLockMap(parsed, presetName)
+            );
+        }
         let t = (lockTokenFile.text() || "").trim();
         if (sessionPersist.wasLocked || t === "locked") {
             if (sessionPersist.lockedAtEpochMs > 0) {

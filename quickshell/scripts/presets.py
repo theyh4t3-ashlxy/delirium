@@ -50,6 +50,14 @@ def parse_conf(path: Path) -> dict[str, str]:
     return data
 
 
+def _emit_records(records: list[dict[str, str]], fields: list[str], prefix: str) -> None:
+    lines = ["# Quickshell native preset store", f"count={len(records)}"]
+    for idx, rec in enumerate(records):
+        for field in fields:
+            lines.append(f"{prefix}.{idx}.{field}={escape_field(rec.get(field, ''))}")
+    sys.stdout.write("\n".join(lines) + "\n")
+
+
 def cmd_list(builtin_dir: Path, user_dir: Path) -> int:
     records: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -105,7 +113,6 @@ def cmd_list(builtin_dir: Path, user_dir: Path) -> int:
                 }
             )
 
-    lines = ["# Quickshell native preset store", f"count={len(records)}"]
     fields = [
         "id",
         "name",
@@ -118,10 +125,31 @@ def cmd_list(builtin_dir: Path, user_dir: Path) -> int:
         "isBuiltin",
         "raw",
     ]
-    for idx, rec in enumerate(records):
-        for field in fields:
-            lines.append(f"preset.{idx}.{field}={escape_field(rec.get(field, ''))}")
-    sys.stdout.write("\n".join(lines) + "\n")
+    _emit_records(records, fields, "preset")
+    return 0
+
+
+def cmd_list_dir(user_dir: Path, prefix: str, default_desc: str) -> int:
+    records: list[dict[str, str]] = []
+    if user_dir.is_dir():
+        for path in sorted(user_dir.glob("*.conf"), key=lambda p: p.name.lower()):
+            pid = path.stem
+            data = parse_conf(path)
+            try:
+                raw_text = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            records.append(
+                {
+                    "id": pid,
+                    "name": data.get("name", pid),
+                    "desc": data.get("desc", default_desc),
+                    "summary": data.get("summary", ""),
+                    "isBuiltin": "false",
+                    "raw": raw_text,
+                }
+            )
+    _emit_records(records, ["id", "name", "desc", "summary", "isBuiltin", "raw"], prefix)
     return 0
 
 
@@ -143,6 +171,9 @@ def main() -> int:
     action = sys.argv[1]
     if action == "list" and len(sys.argv) >= 4:
         return cmd_list(Path(sys.argv[2]), Path(sys.argv[3]))
+    if action == "list-dir" and len(sys.argv) >= 4:
+        desc = sys.argv[4] if len(sys.argv) >= 5 else "saved custom preset"
+        return cmd_list_dir(Path(sys.argv[2]), sys.argv[3], desc)
     if action == "delete" and len(sys.argv) >= 4:
         return cmd_delete(Path(sys.argv[2]), sys.argv[3])
     return 1

@@ -429,3 +429,83 @@ undo() {
     print -P "%F{3}󰀦 soft-undoing commit:%f ${msg}"
     git reset --soft HEAD~1
 }
+
+# stage all working-tree changes into a quick timestamped wip commit (pair with 'undo')
+wip() {
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        print -P "%F{5}󰅚 not inside a git repository%f"
+        return 1
+    fi
+    if git diff --quiet && git diff --cached --quiet && [[ -z "$(git ls-files --others --exclude-standard)" ]]; then
+        print -P "%F{3}󰀦 working tree already clean%f"
+        return 0
+    fi
+    local msg="${*:-wip snapshot $(date +%Y-%m-%d_%H:%M)}"
+    git add -A && git commit -m "wip: ${msg}"
+}
+
+# copy git diff directly to wayland clipboard with compact line count
+diffcopy() {
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        print -P "%F{5}󰅚 not inside a git repository%f"
+        return 1
+    fi
+    (( $+commands[wl-copy] )) || { print -P "%F{5}󰅚 wl-copy not found%f"; return 1; }
+    local diff_out
+    diff_out=$(git diff "$@")
+    if [[ -z "$diff_out" && $# -eq 0 ]]; then
+        diff_out=$(git diff --staged)
+    fi
+    if [[ -z "$diff_out" ]]; then
+        print -P "%F{3}󰀦 empty diff, nothing copied%f"
+        return 0
+    fi
+    print -rn -- "$diff_out" | wl-copy
+    local -i lines=${#${(f)diff_out}}
+    print -P "%F{2}󰄲 copied diff (${lines} lines) -> clipboard%f"
+}
+
+# list most recently modified files under current or target dir
+recent() {
+    local count=15 target="."
+    if [[ "${1:-}" == <-> ]]; then
+        count="$1"
+        target="${2:-.}"
+    elif [[ -n "${1:-}" ]]; then
+        target="$1"
+        [[ "${2:-}" == <-> ]] && count="$2"
+    fi
+    if (( $+commands[eza] )); then
+        eza -al --sort=modified --reverse --color=always --icons=auto "$target" 2>/dev/null | head -n "$(( count + 1 ))"
+    else
+        ls -lht --color=auto "$target" | head -n "$(( count + 1 ))"
+    fi
+}
+
+# diff closures between previous and current nixos system generation (or two custom refs/paths)
+nix-diff() {
+    (( $+commands[nix] )) || { print -P "%F{5}󰅚 nix binary not found%f"; return 1; }
+    local old_ref="${1:-}" new_ref="${2:-/run/current-system}"
+    if [[ -z "$old_ref" ]]; then
+        local -a profs=(/nix/var/nix/profiles/system-*-link(Nn))
+        if (( ${#profs} < 2 )); then
+            print -P "%F{3}󰀦 fewer than two system generations found to diff%f"
+            return 1
+        fi
+        old_ref="${profs[-2]:A}"
+    elif [[ "$old_ref" == <-> ]]; then
+        old_ref="/nix/var/nix/profiles/system-${old_ref}-link"
+    fi
+    [[ "$new_ref" == <-> ]] && new_ref="/nix/var/nix/profiles/system-${new_ref}-link"
+    nix store diff-closures "$old_ref" "$new_ref"
+}
+
+# roll a fresh prompt banter line on demand and print a quip
+banter() {
+    if (( $+functions[_gp_reload] )); then
+        _gp_reload
+        [[ -n "${_GP_BANTER:-}" ]] && print -P "%F{5}${_GP_FACE:-ᓚᘏᗢ}%f %F{8}${_GP_BANTER}%f"
+    elif (( $+functions[critic] )); then
+        critic
+    fi
+}

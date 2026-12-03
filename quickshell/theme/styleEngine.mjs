@@ -1,4 +1,59 @@
-// theme/styleEngine.mjs — color math & barStyle token resolver for Theme.qml
+// theme/styleEngine.mjs — palette parsing, wallpaper vibrancy, color math & barStyle token resolver
+
+/** Parse matugen `palette.css` `--name: #hex` declarations into a token dictionary. */
+export function parsePaletteCss(raw) {
+    if (!raw || raw.trim() === "") return null;
+    const next = {};
+    const re = /--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\b/g;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+        next[m[1]] = m[2];
+    }
+    return Object.keys(next).length > 0 ? next : null;
+}
+
+/** Resolve a local filesystem path or `~/...` path to a `file://` URL (empty for HTTP/invalid). */
+export function resolveLocalFileUrl(wp, homeDir) {
+    const raw = (wp ?? "").trim();
+    if (!raw || raw.startsWith("http://") || raw.startsWith("https://")) return "";
+    if (raw.startsWith("file://")) return raw;
+    if (raw.startsWith("/") || raw.startsWith("~")) {
+        const p = raw.startsWith("~") ? ((homeDir || "") + raw.slice(1)) : raw;
+        return "file://" + p;
+    }
+    return "";
+}
+
+/** Compute clamped peak saturation `[0.1..1.0]` across quantized wallpaper colors. */
+export function computeVibrancy(qColors) {
+    if (!qColors || qColors.length === 0) return 0.5;
+    let maxSat = 0.0;
+    for (let i = 0; i < qColors.length; i++) {
+        const c = qColors[i];
+        if (!c) continue;
+        const mx = Math.max(c.r, c.g, c.b);
+        const mn = Math.min(c.r, c.g, c.b);
+        const sat = mx === 0 ? 0 : (mx - mn) / mx;
+        if (sat > maxSat) maxSat = sat;
+    }
+    return Math.max(0.1, Math.min(1.0, maxSat));
+}
+
+/** Map density preset name (`compact`/`cozy`/`comfortable`) to spacing multiplier. */
+export function getPaddingScaleMult(ps) {
+    if (ps === "compact") return 0.8;
+    if (ps === "comfortable") return 1.25;
+    return 1.0;
+}
+
+/** Resolve screen-corner fillet fill color for active cornerColorMode. */
+export function getCornerFill(mode, primary, isLightMode, surfaceContainerHigh, barBg) {
+    const cm = normalizeCornerColorMode(mode);
+    if (cm === "accent") return primary;
+    if (cm === "oled") return isLightMode ? "#ffffff" : "#000000";
+    if (cm === "theme") return surfaceContainerHigh;
+    return barBg;
+}
 
 function parseHexColor(str, rgbaFn) {
     if (typeof str !== "string") return null;

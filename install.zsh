@@ -143,18 +143,18 @@ ask_yn() {
     local msg="${prompt//\%/%%}"
 
     if [[ "$default_ans" == "Y" ]]; then
-        print -rnP -- "%F{141}󰄛%f ${msg} %F{244}[Y/n]:%f "
+        print -rnP -- "%F{141}󰄛%f ${msg} %F{244}[Y/n]:%f " >&2
     else
-        print -rnP -- "%F{141}󰄛%f ${msg} %F{244}[y/N]:%f "
+        print -rnP -- "%F{141}󰄛%f ${msg} %F{244}[y/N]:%f " >&2
     fi
 
     if [[ -t 0 ]]; then
-        read -r ans || { print ""; log_warn "got eof. bailing out before we guess wrong."; exit 130; }
+        read -r ans || { print "" >&2; log_warn "got eof. bailing out before we guess wrong."; exit 130; }
     elif { : </dev/tty } 2>/dev/null; then
-        read -r ans </dev/tty || { print ""; log_warn "got eof on tty. bailing out cleanly."; exit 130; }
+        read -r ans </dev/tty || { print "" >&2; log_warn "got eof on tty. bailing out cleanly."; exit 130; }
     else
         ans="$default_ans"
-        print -r -- "$ans"
+        print -r -- "$ans" >&2
     fi
 
     ans="${ans:-$default_ans}"
@@ -1049,19 +1049,22 @@ reload_shell() {
     fi
 }
 
+# Sets $REPLY to the chosen flake target, or returns 1 if the user declines a mismatched host.
 pick_flake_host() {
+    REPLY=""
     local guess="${OPT_HOST:-${HOST:-$(uname -n 2>/dev/null || true)}}"
     guess="${guess%%.*}"
 
     if [[ -n "$OPT_HOST" ]]; then
-        print -r -- "$guess"
+        REPLY="$guess"
         return 0
     fi
 
     local -a flake_hosts=()
     if (( $+commands[nix] )) && (( $+commands[jq] || $+commands[python3] )); then
         local hosts_json=""
-        hosts_json=$(nix eval --json "$DOTS_DIR#nixosConfigurations" --apply builtins.attrNames 2>/dev/null || true)
+        # Pass --extra-experimental-features so this still works on a fresh NixOS box without flakes enabled yet.
+        hosts_json=$(nix --extra-experimental-features 'nix-command flakes' eval --json "$DOTS_DIR#nixosConfigurations" --apply builtins.attrNames 2>/dev/null || true)
         if [[ -n "$hosts_json" ]]; then
             if (( $+commands[jq] )); then
                 flake_hosts=( ${(f)"$(print -r -- "$hosts_json" | jq -r '.[]' 2>/dev/null || true)"} )
@@ -1080,32 +1083,37 @@ except Exception:
 
     if (( ${#flake_hosts} > 0 )); then
         if (( ${flake_hosts[(Ie)$guess]} )); then
-            print -r -- "$guess"
+            REPLY="$guess"
             return 0
-        elif (( ${#flake_hosts} == 1 )); then
-            log_warn "hostname '$guess' isn't in flake.nix; using the only defined host '${flake_hosts[1]}'." >&2
-            print -r -- "${flake_hosts[1]}"
-            return 0
-        elif (( ${flake_hosts[(Ie)default]} )); then
-            log_warn "hostname '$guess' isn't in flake.nix; falling back to 'default'." >&2
-            print -r -- "default"
-            return 0
-        elif has_tty; then
-            log_warn "hostname '$guess' didn't match any flake output (${flake_hosts[*]})." >&2
+        fi
+
+        log_warn "this machine ('$guess') isn't defined in $DOTS_DIR/flake.nix (${flake_hosts[*]})."
+        log_warn "blindly applying someone else's hardware/user config can bork nixos."
+
+        if has_tty && ask_yn "pick a host from $DOTS_DIR/flake.nix anyway?" "N"; then
             local picked=""
             picked=$(select_multi "pick flake host" "${flake_hosts[@]}" || true)
             if [[ -n "$picked" ]]; then
-                print -r -- "${${(f)picked}[1]}"
+                REPLY="${${(f)picked}[1]}"
                 return 0
             fi
         fi
+
+        return 1
     fi
 
+    # Couldn't inspect flake.nix (e.g. nix/jq absent); only guess if hostname isn't generic.
     if [[ -z "$guess" || "$guess" == "localhost" ]]; then
-        print -r -- "default"
-    else
-        print -r -- "$guess"
+        log_warn "hostname is generic ('$guess') and couldn't inspect flake.nix outputs."
+        if has_tty && ask_yn "target flake output 'default' anyway?" "N"; then
+            REPLY="default"
+            return 0
+        fi
+        return 1
     fi
+
+    REPLY="$guess"
+    return 0
 }
 
 rebuild_nixos() {
@@ -1113,23 +1121,6 @@ rebuild_nixos() {
     if ! (( $+commands[nixos-rebuild] )); then
         log_err "nixos-rebuild not found. did we wander onto arch by mistake?"
         return 1
-    fi
-
-    # Catch the classic git-flake footgun where newly added .nix files silently don't exist to nix.
-    if [[ -f "$DOTS_DIR/flake.nix" && -d "$DOTS_DIR/.git" ]] && (( $+commands[git] )); then
-        local -a untracked_nix=()
-        untracked_nix=( ${(f)"$(git -C "$DOTS_DIR" ls-files --others --exclude-standard -- '*.nix' 2>/dev/null || true)"} )
-        if (( ${#untracked_nix} > 0 )); then
-            log_warn "untracked .nix files detected (git flakes completely ignore untracked files!):"
-            local nf
-            for nf in "${untracked_nix[@]}"; do
-                print -rP -- "  %F{221}󰀦%f ${nf//\%/%%}"
-            done
-            if has_tty && ! ask_yn "continue rebuild anyway without staging them first?" "N"; then
-                log_info "run 'git add -N ...' on those files and try again."
-                return 1
-            fi
-        fi
     fi
 
     # Newer nixos-rebuild-ng uses --sudo; older nixos uses --use-remote-sudo.
@@ -1149,10 +1140,36 @@ rebuild_nixos() {
     local -a rebuild_cmd=( "${rebuild_prefix[@]}" )
 
     if [[ -f "$DOTS_DIR/flake.nix" ]]; then
-        local host
-        host="$(pick_flake_host)"
-        log_info "detected flake in $DOTS_DIR (target: ${host})"
-        rebuild_cmd=( "${rebuild_prefix[@]}" --flake "$DOTS_DIR#${host}" )
+        if pick_flake_host; then
+            local host="$REPLY"
+            # Catch the classic git-flake footgun where newly added .nix files silently don't exist to nix.
+            if [[ -d "$DOTS_DIR/.git" ]] && (( $+commands[git] )); then
+                local -a untracked_nix=()
+                untracked_nix=( ${(f)"$(git -C "$DOTS_DIR" ls-files --others --exclude-standard -- '*.nix' 2>/dev/null || true)"} )
+                if (( ${#untracked_nix} > 0 )); then
+                    log_warn "untracked .nix files detected (git flakes completely ignore untracked files!):"
+                    local nf
+                    for nf in "${untracked_nix[@]}"; do
+                        print -rP -- "  %F{221}󰀦%f ${nf//\%/%%}"
+                    done
+                    if has_tty && ! ask_yn "continue rebuild anyway without staging them first?" "N"; then
+                        log_info "run 'git add -N ...' on those files and try again."
+                        return 1
+                    fi
+                fi
+            fi
+
+            log_info "detected flake in $DOTS_DIR (target: ${host})"
+            rebuild_cmd=( "${rebuild_prefix[@]}" --flake "$DOTS_DIR#${host}" )
+        elif [[ -f /etc/nixos/flake.nix ]] && { ! has_tty || ask_yn "fall back to /etc/nixos/flake.nix instead?" "Y"; }; then
+            log_info "using /etc/nixos/flake.nix instead"
+            rebuild_cmd=( "${rebuild_prefix[@]}" --flake /etc/nixos )
+        elif [[ -f /etc/nixos/configuration.nix ]] && { ! has_tty || ask_yn "fall back to /etc/nixos/configuration.nix instead?" "Y"; }; then
+            log_info "using /etc/nixos/configuration.nix instead"
+        else
+            log_warn "skipping nixos-rebuild (no matching flake host chosen; pass --host=<name> to force one)."
+            return 1
+        fi
     elif [[ -f /etc/nixos/flake.nix ]]; then
         log_info "detected flake in /etc/nixos"
         rebuild_cmd=( "${rebuild_prefix[@]}" --flake /etc/nixos )
@@ -1290,6 +1307,9 @@ doctor_check() {
             done
             if [[ "$matched" == "true" ]]; then
                 print -rP -- "  %F{120}󰄲%f ${label} detected"
+            elif [[ "$label" == "Google Sans Flex" ]]; then
+                print -rP -- "  %F{221}󰀦%f ${label} missing %F{244}(manual font install — not in nixpkgs)%f"
+                missing_fonts+=( "$label" )
             else
                 print -rP -- "  %F{203}󰅚%f ${label} missing"
                 missing_fonts+=( "$label" )
@@ -1370,7 +1390,7 @@ modes:
   -l, --links                      symlink dotfiles, gtk dirs, and ~/.local/bin clis only
   -g, --gnome                      apply gnome dconf layout & reload shell theme
   -r, --rebuild                    run nixos-rebuild switch
-  -u, --update                     git pull (--ff-only), relink configs, reload shell
+  -u, --update                     git pull, relink configs, reload shell
       --doctor                     check packages, PATH, clis, fonts, and config links
       --reload                     reload active desktop shell (hyprland/qs or gnome)
       --fetch-wp                   fetch a random wallpaper from wallhaven & theme
@@ -1525,13 +1545,19 @@ main() {
         update)
             log_step "updating repository..."
             if [[ -d "$DOTS_DIR/.git" ]] && (( $+commands[git] )); then
+                local -a pull_cmd=( git -C "$DOTS_DIR" pull --ff-only )
                 # Check tracked files only so generated *.zwc bytecode doesn't lock us out.
                 if [[ -n "$(git -C "$DOTS_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
-                    log_err "dirty tracked files in $DOTS_DIR. commit or stash your edits before running --update."
-                    exit 1
+                    log_warn "tracked files in $DOTS_DIR have uncommitted edits."
+                    if has_tty && ask_yn "run git pull --rebase --autostash anyway?" "N"; then
+                        pull_cmd=( git -C "$DOTS_DIR" pull --rebase --autostash )
+                    else
+                        log_err "commit or stash your edits before running --update."
+                        exit 1
+                    fi
                 fi
-                if ! execute git -C "$DOTS_DIR" pull --ff-only; then
-                    log_err "fast-forward pull hit a wall. sort out git manually before syncing."
+                if ! execute "${pull_cmd[@]}"; then
+                    log_err "git pull hit a wall. sort out git manually before syncing."
                     exit 1
                 fi
             fi
@@ -1607,7 +1633,7 @@ main() {
 
             setup_directories_and_permissions
             if [[ "$do_rebuild" == "true" ]]; then
-                rebuild_nixos || log_warn "rebuild stumbled, pushing forward anyway."
+                rebuild_nixos || log_warn "rebuild skipped or stumbled, pushing forward anyway."
             fi
             if [[ "$opt_backup" == "true" ]]; then
                 backup_selected "${opt_dots[@]}"
@@ -1622,7 +1648,7 @@ main() {
             local -a all_targets=( "${ALL_DOTFILES[@]}" )
             (( ${#opt_dots} > 0 )) && all_targets=( "${opt_dots[@]}" )
             setup_directories_and_permissions
-            rebuild_nixos || log_warn "rebuild stumbled, pushing forward anyway."
+            rebuild_nixos || log_warn "rebuild skipped or stumbled, pushing forward anyway."
             [[ "$opt_backup" != "false" ]] && backup_selected "${all_targets[@]}"
             link_selected_configurations "${all_targets[@]}"
             [[ "$opt_theme" == "true" ]] && initial_theming

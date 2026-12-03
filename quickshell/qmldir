@@ -28,7 +28,6 @@ IconButton               controls/IconButton.qml
 ToggleSwitch             controls/ToggleSwitch.qml
 PopupPanel               controls/PopupPanel.qml
 FlickList                controls/FlickList.qml
-BarPreview               controls/BarPreview.qml
 ScreenshotActions        controls/ScreenshotActions.qml
 Dropdown                 controls/Dropdown.qml
 Slider                   controls/Slider.qml
@@ -43,6 +42,7 @@ ToggleRow                controls/ToggleRow.qml
 ChoiceRow                controls/ChoiceRow.qml
 ChoiceGrid               controls/ChoiceGrid.qml
 SliderRow                controls/SliderRow.qml
+PresetStrip              controls/PresetStrip.qml
 TabScrollTrack           controls/TabScrollTrack.qml
 
 # widgets
