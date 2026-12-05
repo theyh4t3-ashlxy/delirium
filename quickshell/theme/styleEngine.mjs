@@ -55,6 +55,22 @@ export function getCornerFill(mode, primary, isLightMode, surfaceContainerHigh, 
     return barBg;
 }
 
+/** Resolve docked bar/scoop outline color from scoopBorderColor setting ("auto"|"accent"|"surface"|"highlight"|"oled"|#hex). */
+export function getScoopBorderColor(modeStr, cornerColorMode, barBorderColor, primary, outline, glassHighlight, isLightMode, rgbaFn) {
+    const raw = String(modeStr ?? "auto").trim();
+    const m = raw.toLowerCase();
+    if (!m || m === "auto") {
+        if (normalizeCornerColorMode(cornerColorMode) === "accent") return primary;
+        return barBorderColor;
+    }
+    if (m === "accent" || m === "primary") return primary;
+    if (m === "surface" || m === "outline") return alpha(outline, 0.68, rgbaFn);
+    if (m === "highlight") return glassHighlight;
+    if (m === "oled" || m === "contrast") return parseHexColor(isLightMode ? "#000000" : "#ffffff", rgbaFn);
+    const parsed = parseHexColor(raw, rgbaFn);
+    return parsed ?? barBorderColor;
+}
+
 function parseHexColor(str, rgbaFn) {
     if (typeof str !== "string") return null;
     const m = str.trim().match(/^#([0-9a-fA-F]+)$/);
@@ -186,19 +202,19 @@ const OLED_PALETTE = {
 const ROLE_RULES = {
     barBg: {
         solid:       (t, a) => a(t.surface_container_low, 0.95),
-        glass:       (t, a) => a(t.surface_container_lowest, Math.min(1.0, (t.isLightMode ? 0.68 : 0.40) + t.adaptiveAlphaBoost)),
-        frosted:     (t, a) => a(t.surface_container_lowest, Math.min(1.0, (t.isLightMode ? 0.78 : 0.55) + t.adaptiveAlphaBoost)),
+        glass:       (t, a) => a(t.surface_container_lowest, Math.min(1.0, (t.isLightMode ? 0.68 : 0.40) * t.glassAlphaScale + t.adaptiveAlphaBoost)),
+        frosted:     (t, a) => a(t.surface_container_lowest, Math.min(1.0, (t.isLightMode ? 0.78 : 0.55) * t.glassAlphaScale + t.adaptiveAlphaBoost)),
         outlined:    (t, a) => t.isLightMode ? a(t.surface_container_lowest, 0.94) : a("#050508", 0.94),
         islands:     (t, a) => a(t.surface_container_low, Math.min(1.0, 0.88 + t.adaptiveAlphaBoost)),
-        translucent: (t, a) => a(t.surface_container_low, Math.min(1.0, (t.isLightMode ? 0.80 : 0.70) + t.adaptiveAlphaBoost)),
+        translucent: (t, a) => a(t.surface_container_low, Math.min(1.0, (t.isLightMode ? 0.80 : 0.70) * t.surfaceScale + t.adaptiveAlphaBoost)),
         tinted:      (t, a) => a(t.surface_container_lowest, 0.90),
         monochrome:  (t)    => t.surface_container_highest,
         fallback:    (t)    => t.surface_container_low
     },
     barBorderColor: {
         solid:       (t, a) => a(t.outline_variant, 0.40),
-        glass:       (t, a) => t.isLightMode ? a(t.outline_variant, 0.52) : t.rgba(1, 1, 1, 0.16),
-        frosted:     (t, a) => t.isLightMode ? a(t.outline_variant, 0.65) : t.rgba(1, 1, 1, 0.24),
+        glass:       (t, a) => t.isLightMode ? a(t.outline_variant, 0.52) : t.rgba(1, 1, 1, Math.min(0.45, 0.16 * t.glassBorderBoost)),
+        frosted:     (t, a) => t.isLightMode ? a(t.outline_variant, 0.65) : t.rgba(1, 1, 1, Math.min(0.55, 0.24 * t.glassBorderBoost)),
         outlined:    (t)    => t.primary,
         islands:     (t, a) => a(t.outline_variant, 0.45),
         tinted:      (t)    => t.primary,
@@ -206,13 +222,13 @@ const ROLE_RULES = {
         fallback:    (t, a) => a(t.outline_variant, 0.50)
     },
     widgetBg: {
-        solid:       (t, a) => a(t.surface_container_high, t.isLightMode ? 0.75 : 0.60),
-        glass:       (t, a) => a(t.surface_container_high, t.isLightMode ? 0.55 : 0.28),
-        frosted:     (t, a) => a(t.surface_container_high, t.isLightMode ? 0.68 : 0.38),
-        outlined:    (t, a) => a(t.surface_container_lowest, 0.85),
-        islands:     (t, a) => a(t.surface_container_high, t.isLightMode ? 0.65 : 0.50),
-        translucent: (t, a) => a(t.surface_container_high, t.isLightMode ? 0.58 : 0.40),
-        tinted:      (t, a) => a(t.primary_container, 0.65),
+        solid:       (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.75 : 0.60) * t.surfaceScale)),
+        glass:       (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.55 : 0.28) * t.glassAlphaScale * t.surfaceScale)),
+        frosted:     (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.68 : 0.38) * t.glassAlphaScale * t.surfaceScale)),
+        outlined:    (t, a) => a(t.surface_container_lowest, Math.min(1.0, 0.85 * t.surfaceScale)),
+        islands:     (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.65 : 0.50) * t.surfaceScale)),
+        translucent: (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.58 : 0.40) * t.surfaceScale)),
+        tinted:      (t, a) => a(t.primary_container, Math.min(1.0, 0.65 * t.surfaceScale)),
         monochrome:  (t)    => t.surface_container_high,
         fallback:    (t)    => t.surface_container_low
     },
@@ -251,19 +267,19 @@ const ROLE_RULES = {
     },
     popupBg: {
         solid:       (t, a) => a(t.surface_container_low, 0.96),
-        glass:       (t, a) => a(t.surface_container_lowest, Math.min(1.0, (t.isLightMode ? 0.86 : 0.60) + t.adaptiveAlphaBoost)),
-        frosted:     (t, a) => a(t.surface_container_lowest, Math.min(1.0, (t.isLightMode ? 0.92 : 0.75) + t.adaptiveAlphaBoost)),
+        glass:       (t, a) => a(t.surface_container_lowest, Math.min(1.0, (t.isLightMode ? 0.86 : 0.60) * t.glassAlphaScale + t.adaptiveAlphaBoost)),
+        frosted:     (t, a) => a(t.surface_container_lowest, Math.min(1.0, (t.isLightMode ? 0.92 : 0.75) * t.glassAlphaScale + t.adaptiveAlphaBoost)),
         outlined:    (t, a) => t.isLightMode ? a(t.surface_container_lowest, 0.96) : a("#07070b", 0.96),
         islands:     (t, a) => a(t.surface_container_low, Math.min(1.0, 0.92 + t.adaptiveAlphaBoost)),
-        translucent: (t, a) => a(t.surface_container_low, Math.min(1.0, (t.isLightMode ? 0.88 : 0.80) + t.adaptiveAlphaBoost)),
+        translucent: (t, a) => a(t.surface_container_low, Math.min(1.0, (t.isLightMode ? 0.88 : 0.80) * t.surfaceScale + t.adaptiveAlphaBoost)),
         tinted:      (t, a) => a(t.surface_container_lowest, 0.95),
         monochrome:  (t)    => t.surface_container_low,
         fallback:    (t)    => t.surface_container_low
     },
     popupBorderColor: {
         solid:       (t, a) => a(t.outline_variant, 0.45),
-        glass:       (t, a) => t.isLightMode ? a(t.outline_variant, 0.65) : t.rgba(1, 1, 1, 0.18),
-        frosted:     (t, a) => t.isLightMode ? a(t.outline_variant, 0.65) : t.rgba(1, 1, 1, 0.26),
+        glass:       (t, a) => t.isLightMode ? a(t.outline_variant, 0.65) : t.rgba(1, 1, 1, Math.min(0.45, 0.18 * t.glassBorderBoost)),
+        frosted:     (t, a) => t.isLightMode ? a(t.outline_variant, 0.65) : t.rgba(1, 1, 1, Math.min(0.55, 0.26 * t.glassBorderBoost)),
         outlined:    (t)    => t.primary,
         islands:     (t, a) => a(t.outline_variant, 0.50),
         tinted:      (t, a) => a(t.primary, 0.85),
@@ -272,13 +288,13 @@ const ROLE_RULES = {
         fallback:    (t, a) => a(t.outline_variant, 0.50)
     },
     cardBg: {
-        solid:       (t, a) => a(t.surface_container_high, t.isLightMode ? 0.85 : 0.75),
-        glass:       (t, a) => a(t.surface_container_high, t.isLightMode ? 0.65 : 0.30),
-        frosted:     (t, a) => a(t.surface_container_high, t.isLightMode ? 0.76 : 0.45),
-        outlined:    (t, a) => a(t.surface_container_low, 0.75),
-        islands:     (t, a) => a(t.surface_container_high, t.isLightMode ? 0.75 : 0.60),
-        translucent: (t, a) => a(t.surface_container_high, t.isLightMode ? 0.68 : 0.50),
-        tinted:      (t, a) => a(t.primary_container, 0.45),
+        solid:       (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.85 : 0.75) * t.surfaceScale)),
+        glass:       (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.65 : 0.30) * t.glassAlphaScale * t.surfaceScale)),
+        frosted:     (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.76 : 0.45) * t.glassAlphaScale * t.surfaceScale)),
+        outlined:    (t, a) => a(t.surface_container_low, Math.min(1.0, 0.75 * t.surfaceScale)),
+        islands:     (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.75 : 0.60) * t.surfaceScale)),
+        translucent: (t, a) => a(t.surface_container_high, Math.min(1.0, (t.isLightMode ? 0.68 : 0.50) * t.surfaceScale)),
+        tinted:      (t, a) => a(t.primary_container, Math.min(1.0, 0.45 * t.surfaceScale)),
         monochrome:  (t)    => t.surface_container_high,
         fallback:    (t)    => t.surface_container_high
     },
@@ -340,7 +356,15 @@ export function getStyleColor(role, bs, t) {
         return parseHexColor(hex, t.rgba);
     }
 
+    const gl = Number.isFinite(Number(t.glassmorphismLevel)) ? Math.max(0.1, Math.min(1.0, Number(t.glassmorphismLevel))) : 0.85;
+    const so = Number.isFinite(Number(t.surfaceOpacity)) ? Math.max(0.2, Math.min(1.0, Number(t.surfaceOpacity))) : 0.90;
+    const normT = Object.assign({}, t, {
+        glassAlphaScale: Math.max(0.45, 1.35 - 0.42 * gl),
+        glassBorderBoost: Math.max(0.50, gl / 0.85),
+        surfaceScale: so / 0.90
+    });
+
     const alphaFn = (c, op) => alpha(c, op, t.rgba);
     const fn = rules[style] ?? rules.fallback;
-    return fn(t, alphaFn);
+    return fn(normT, alphaFn);
 }

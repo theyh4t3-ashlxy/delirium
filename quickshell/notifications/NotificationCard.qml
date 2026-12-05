@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Shapes
 import ".."
 import "../controls"
+import "../theme/concaveCurves.mjs" as Curves
 import Quickshell
 import Quickshell.Widgets
 
@@ -37,31 +38,35 @@ Rectangle {
     readonly property bool isEdgeTop: notifEdge === "top"
     readonly property bool isEdgeBottom: notifEdge === "bottom"
 
-    readonly property bool isConcave: (Settings?.notificationCornerStyle ?? "concave") === "concave"
-    readonly property real scoopR: Math.min(18, Math.max(8, Theme?.scoopRadiusX ?? 14))
+    readonly property string cornerStyle: Theme?.effectiveCornerStyle ?? Curves.normalizeCornerStyle(Settings?.cornerStyle ?? "cubic")
+    readonly property real cornerSmoothing: Theme?.cornerSmoothing ?? (Settings?.cornerSmoothing ?? 0.7)
+    readonly property bool isSharpCorner: cornerStyle === "sharp"
+    readonly property bool filletsActive: (Theme?.cornerFillets ?? true) && !isSharpCorner
+
+    readonly property bool isConcave: (Settings?.notificationCornerStyle ?? "concave") === "concave" && filletsActive
+    readonly property real scoopR: filletsActive ? Math.min(18, Math.max(8, Theme?.scoopRadiusX ?? 14)) : 0
     readonly property color cardBg: isCritical
         ? Theme.blend(Theme.popupBg, Theme.error, 0.12)
         : (Theme?.popupBg ?? Theme?.surface ?? "#1e1e2e")
+    readonly property bool _useScoopStroke: isConcave && (Theme?.scoopBorderEnabled ?? false) && (Theme?.popupBorderWidth ?? 1) === 0
     readonly property color cardBorderColor: isCritical
         ? Theme.error
-        : (Theme?.popupBorderColor ?? Theme?.widgetBorder ?? "#33ffffff")
-    readonly property real cardBorderWidth: Theme?.popupBorderWidth ?? 1
+        : ((Theme?.popupBorderWidth ?? 1) > 0
+            ? (Theme?.popupBorderColor ?? Theme?.widgetBorder ?? "#33ffffff")
+            : (_useScoopStroke ? (Theme?.scoopBorderColor ?? Theme?.barBorderColor ?? "#33ffffff") : "transparent"))
+    readonly property real cardBorderWidth: (Theme?.popupBorderWidth ?? 1) > 0
+        ? (Theme?.popupBorderWidth ?? 1)
+        : (_useScoopStroke ? Math.max(1, Theme?.scoopBorderWidth ?? 1) : 0)
 
     width: 360
     implicitHeight: col.implicitHeight + col.anchors.topMargin + (root.timeoutMs > 0 ? 18 : 14)
     height: implicitHeight
     Layout.preferredHeight: implicitHeight
 
-    readonly property real defaultRadius: Theme?.popupRadius ?? Theme?.radiusMd ?? 14
-    readonly property string cornerStyle: Settings?.cornerStyle ?? "cubic"
-    readonly property real tension: {
-        if (cornerStyle === "squircle") return 0.72;
-        if (cornerStyle === "continuous-bezier" || cornerStyle === "g2") return 0.58;
-        if (cornerStyle === "flared") return 0.38;
-        return Settings?.scoopTension ?? 0.55228475;
-    }
+    readonly property real defaultRadius: isSharpCorner ? 0 : (Theme?.popupRadius ?? Theme?.radiusMd ?? 14)
+    readonly property real tension: Curves.resolveTension(cornerStyle, Settings?.scoopTension, cornerSmoothing)
     readonly property real hullS: root.scoopR
-    readonly property real hullR: Math.min(root.defaultRadius, Math.min(root.width, root.height) * 0.4)
+    readonly property real hullR: isSharpCorner ? 0 : Math.min(root.defaultRadius, Math.min(root.width, root.height) * 0.4)
     readonly property real hullK: root.tension
 
     radius: !isConcave ? defaultRadius : 0
@@ -70,321 +75,65 @@ Rectangle {
     border.width: isConcave ? 0 : cardBorderWidth
     clip: false
 
-    // unified concave hull + seamless border open along the docked screen bezel edge
+    // unified GPU CurveRenderer concave hull + glass highlight + seamless bezel-open border
     Shape {
-        id: hullRight
+        id: concaveHullShape
         anchors.fill: parent
-        visible: root.isConcave && root.isEdgeRight
+        visible: root.isConcave && root.width > 0 && root.height > 0
         preferredRendererType: Shape.CurveRenderer
+        antialiasing: true
+        smooth: true
         z: -1
 
-        readonly property real w: root.width
-        readonly property real h: root.height
-        readonly property real s: root.hullS
-        readonly property real r: root.hullR
-        readonly property real k: root.hullK
+        readonly property var paths: visible ? Curves.buildNotificationHullPaths({
+            w: root.width,
+            h: root.height,
+            s: root.hullS,
+            r: root.hullR,
+            style: root.cornerStyle,
+            tension: root.hullK,
+            smoothing: root.cornerSmoothing,
+            edge: root.notifEdge,
+            highlightInset: Math.max(1.0, (root.cardBorderWidth * 0.5) + 1.0)
+        }) : ({ fillPath: "", borderPath: "", highlightPath: "" })
 
         ShapePath {
             fillColor: root.cardBg
             strokeColor: "transparent"
             strokeWidth: 0
-
-            startX: hullRight.w; startY: -hullRight.s
-            PathCubic {
-                x: hullRight.w - hullRight.s; y: 0
-                control1X: hullRight.w; control1Y: -hullRight.s * (1.0 - hullRight.k)
-                control2X: hullRight.w - hullRight.s * (1.0 - hullRight.k); control2Y: 0
-            }
-            PathLine { x: hullRight.r; y: 0 }
-            PathCubic {
-                x: 0; y: hullRight.r
-                control1X: hullRight.r * (1.0 - hullRight.k); control1Y: 0
-                control2X: 0; control2Y: hullRight.r * (1.0 - hullRight.k)
-            }
-            PathLine { x: 0; y: hullRight.h - hullRight.r }
-            PathCubic {
-                x: hullRight.r; y: hullRight.h
-                control1X: 0; control1Y: hullRight.h - hullRight.r * (1.0 - hullRight.k)
-                control2X: hullRight.r * (1.0 - hullRight.k); control2Y: hullRight.h
-            }
-            PathLine { x: hullRight.w - hullRight.s; y: hullRight.h }
-            PathCubic {
-                x: hullRight.w; y: hullRight.h + hullRight.s
-                control1X: hullRight.w - hullRight.s * (1.0 - hullRight.k); control1Y: hullRight.h
-                control2X: hullRight.w; control2Y: hullRight.h + hullRight.s * (1.0 - hullRight.k)
-            }
-            PathLine { x: hullRight.w; y: -hullRight.s }
+            PathSvg { path: concaveHullShape.paths.fillPath }
         }
 
         ShapePath {
             fillColor: "transparent"
-            strokeColor: root.cardBorderWidth > 0 ? root.cardBorderColor : "transparent"
-            strokeWidth: root.cardBorderWidth
+            strokeColor: ((Theme?.isGlass ?? false) && (Theme?.popupGlassHighlight ?? true) && concaveHullShape.paths.highlightPath !== "")
+                ? Theme.glassHighlight
+                : "transparent"
+            strokeWidth: ((Theme?.isGlass ?? false) && (Theme?.popupGlassHighlight ?? true)) ? 1 : 0
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
+            PathSvg { path: concaveHullShape.paths.highlightPath }
+        }
 
-            startX: hullRight.w; startY: -hullRight.s
-            PathCubic {
-                x: hullRight.w - hullRight.s; y: 0
-                control1X: hullRight.w; control1Y: -hullRight.s * (1.0 - hullRight.k)
-                control2X: hullRight.w - hullRight.s * (1.0 - hullRight.k); control2Y: 0
-            }
-            PathLine { x: hullRight.r; y: 0 }
-            PathCubic {
-                x: 0; y: hullRight.r
-                control1X: hullRight.r * (1.0 - hullRight.k); control1Y: 0
-                control2X: 0; control2Y: hullRight.r * (1.0 - hullRight.k)
-            }
-            PathLine { x: 0; y: hullRight.h - hullRight.r }
-            PathCubic {
-                x: hullRight.r; y: hullRight.h
-                control1X: 0; control1Y: hullRight.h - hullRight.r * (1.0 - hullRight.k)
-                control2X: hullRight.r * (1.0 - hullRight.k); control2Y: hullRight.h
-            }
-            PathLine { x: hullRight.w - hullRight.s; y: hullRight.h }
-            PathCubic {
-                x: hullRight.w; y: hullRight.h + hullRight.s
-                control1X: hullRight.w - hullRight.s * (1.0 - hullRight.k); control1Y: hullRight.h
-                control2X: hullRight.w; control2Y: hullRight.h + hullRight.s * (1.0 - hullRight.k)
-            }
+        ShapePath {
+            fillColor: "transparent"
+            strokeColor: (root.cardBorderWidth > 0 && concaveHullShape.paths.borderPath !== "") ? root.cardBorderColor : "transparent"
+            strokeWidth: root.cardBorderWidth
+            capStyle: ShapePath.FlatCap
+            joinStyle: ShapePath.RoundJoin
+            PathSvg { path: concaveHullShape.paths.borderPath }
         }
     }
 
-    Shape {
-        id: hullLeft
-        anchors.fill: parent
-        visible: root.isConcave && root.isEdgeLeft
-        preferredRendererType: Shape.CurveRenderer
-        z: -1
-
-        readonly property real w: root.width
-        readonly property real h: root.height
-        readonly property real s: root.hullS
-        readonly property real r: root.hullR
-        readonly property real k: root.hullK
-
-        ShapePath {
-            fillColor: root.cardBg
-            strokeColor: "transparent"
-            strokeWidth: 0
-
-            startX: 0; startY: -hullLeft.s
-            PathCubic {
-                x: hullLeft.s; y: 0
-                control1X: 0; control1Y: -hullLeft.s * (1.0 - hullLeft.k)
-                control2X: hullLeft.s * (1.0 - hullLeft.k); control2Y: 0
-            }
-            PathLine { x: hullLeft.w - hullLeft.r; y: 0 }
-            PathCubic {
-                x: hullLeft.w; y: hullLeft.r
-                control1X: hullLeft.w - hullLeft.r * (1.0 - hullLeft.k); control1Y: 0
-                control2X: hullLeft.w; control2Y: hullLeft.r * (1.0 - hullLeft.k)
-            }
-            PathLine { x: hullLeft.w; y: hullLeft.h - hullLeft.r }
-            PathCubic {
-                x: hullLeft.w - hullLeft.r; y: hullLeft.h
-                control1X: hullLeft.w; control1Y: hullLeft.h - hullLeft.r * (1.0 - hullLeft.k)
-                control2X: hullLeft.w - hullLeft.r * (1.0 - hullLeft.k); control2Y: hullLeft.h
-            }
-            PathLine { x: hullLeft.s; y: hullLeft.h }
-            PathCubic {
-                x: 0; y: hullLeft.h + hullLeft.s
-                control1X: hullLeft.s * (1.0 - hullLeft.k); control1Y: hullLeft.h
-                control2X: 0; control2Y: hullLeft.h + hullLeft.s * (1.0 - hullLeft.k)
-            }
-            PathLine { x: 0; y: -hullLeft.s }
-        }
-
-        ShapePath {
-            fillColor: "transparent"
-            strokeColor: root.cardBorderWidth > 0 ? root.cardBorderColor : "transparent"
-            strokeWidth: root.cardBorderWidth
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-
-            startX: 0; startY: -hullLeft.s
-            PathCubic {
-                x: hullLeft.s; y: 0
-                control1X: 0; control1Y: -hullLeft.s * (1.0 - hullLeft.k)
-                control2X: hullLeft.s * (1.0 - hullLeft.k); control2Y: 0
-            }
-            PathLine { x: hullLeft.w - hullLeft.r; y: 0 }
-            PathCubic {
-                x: hullLeft.w; y: hullLeft.r
-                control1X: hullLeft.w - hullLeft.r * (1.0 - hullLeft.k); control1Y: 0
-                control2X: hullLeft.w; control2Y: hullLeft.r * (1.0 - hullLeft.k)
-            }
-            PathLine { x: hullLeft.w; y: hullLeft.h - hullLeft.r }
-            PathCubic {
-                x: hullLeft.w - hullLeft.r; y: hullLeft.h
-                control1X: hullLeft.w; control1Y: hullLeft.h - hullLeft.r * (1.0 - hullLeft.k)
-                control2X: hullLeft.w - hullLeft.r * (1.0 - hullLeft.k); control2Y: hullLeft.h
-            }
-            PathLine { x: hullLeft.s; y: hullLeft.h }
-            PathCubic {
-                x: 0; y: hullLeft.h + hullLeft.s
-                control1X: hullLeft.s * (1.0 - hullLeft.k); control1Y: hullLeft.h
-                control2X: 0; control2Y: hullLeft.h + hullLeft.s * (1.0 - hullLeft.k)
-            }
-        }
-    }
-
-    Shape {
-        id: hullTop
-        anchors.fill: parent
-        visible: root.isConcave && root.isEdgeTop
-        preferredRendererType: Shape.CurveRenderer
-        z: -1
-
-        readonly property real w: root.width
-        readonly property real h: root.height
-        readonly property real s: root.hullS
-        readonly property real r: root.hullR
-        readonly property real k: root.hullK
-
-        ShapePath {
-            fillColor: root.cardBg
-            strokeColor: "transparent"
-            strokeWidth: 0
-
-            startX: -hullTop.s; startY: 0
-            PathCubic {
-                x: 0; y: hullTop.s
-                control1X: -hullTop.s * (1.0 - hullTop.k); control1Y: 0
-                control2X: 0; control2Y: hullTop.s * (1.0 - hullTop.k)
-            }
-            PathLine { x: 0; y: hullTop.h - hullTop.r }
-            PathCubic {
-                x: hullTop.r; y: hullTop.h
-                control1X: 0; control1Y: hullTop.h - hullTop.r * (1.0 - hullTop.k)
-                control2X: hullTop.r * (1.0 - hullTop.k); control2Y: hullTop.h
-            }
-            PathLine { x: hullTop.w - hullTop.r; y: hullTop.h }
-            PathCubic {
-                x: hullTop.w; y: hullTop.h - hullTop.r
-                control1X: hullTop.w - hullTop.r * (1.0 - hullTop.k); control1Y: hullTop.h
-                control2X: hullTop.w; control2Y: hullTop.h - hullTop.r * (1.0 - hullTop.k)
-            }
-            PathLine { x: hullTop.w; y: hullTop.s }
-            PathCubic {
-                x: hullTop.w + hullTop.s; y: 0
-                control1X: hullTop.w; control1Y: hullTop.s * (1.0 - hullTop.k)
-                control2X: hullTop.w + hullTop.s * (1.0 - hullTop.k); control2Y: 0
-            }
-            PathLine { x: -hullTop.s; y: 0 }
-        }
-
-        ShapePath {
-            fillColor: "transparent"
-            strokeColor: root.cardBorderWidth > 0 ? root.cardBorderColor : "transparent"
-            strokeWidth: root.cardBorderWidth
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-
-            startX: -hullTop.s; startY: 0
-            PathCubic {
-                x: 0; y: hullTop.s
-                control1X: -hullTop.s * (1.0 - hullTop.k); control1Y: 0
-                control2X: 0; control2Y: hullTop.s * (1.0 - hullTop.k)
-            }
-            PathLine { x: 0; y: hullTop.h - hullTop.r }
-            PathCubic {
-                x: hullTop.r; y: hullTop.h
-                control1X: 0; control1Y: hullTop.h - hullTop.r * (1.0 - hullTop.k)
-                control2X: hullTop.r * (1.0 - hullTop.k); control2Y: hullTop.h
-            }
-            PathLine { x: hullTop.w - hullTop.r; y: hullTop.h }
-            PathCubic {
-                x: hullTop.w; y: hullTop.h - hullTop.r
-                control1X: hullTop.w - hullTop.r * (1.0 - hullTop.k); control1Y: hullTop.h
-                control2X: hullTop.w; control2Y: hullTop.h - hullTop.r * (1.0 - hullTop.k)
-            }
-            PathLine { x: hullTop.w; y: hullTop.s }
-            PathCubic {
-                x: hullTop.w + hullTop.s; y: 0
-                control1X: hullTop.w; control1Y: hullTop.s * (1.0 - hullTop.k)
-                control2X: hullTop.w + hullTop.s * (1.0 - hullTop.k); control2Y: 0
-            }
-        }
-    }
-
-    Shape {
-        id: hullBottom
-        anchors.fill: parent
-        visible: root.isConcave && root.isEdgeBottom
-        preferredRendererType: Shape.CurveRenderer
-        z: -1
-
-        readonly property real w: root.width
-        readonly property real h: root.height
-        readonly property real s: root.hullS
-        readonly property real r: root.hullR
-        readonly property real k: root.hullK
-
-        ShapePath {
-            fillColor: root.cardBg
-            strokeColor: "transparent"
-            strokeWidth: 0
-
-            startX: -hullBottom.s; startY: hullBottom.h
-            PathCubic {
-                x: 0; y: hullBottom.h - hullBottom.s
-                control1X: -hullBottom.s * (1.0 - hullBottom.k); control1Y: hullBottom.h
-                control2X: 0; control2Y: hullBottom.h - hullBottom.s * (1.0 - hullBottom.k)
-            }
-            PathLine { x: 0; y: hullBottom.r }
-            PathCubic {
-                x: hullBottom.r; y: 0
-                control1X: 0; control1Y: hullBottom.r * (1.0 - hullBottom.k)
-                control2X: hullBottom.r * (1.0 - hullBottom.k); control2Y: 0
-            }
-            PathLine { x: hullBottom.w - hullBottom.r; y: 0 }
-            PathCubic {
-                x: hullBottom.w; y: hullBottom.r
-                control1X: hullBottom.w - hullBottom.r * (1.0 - hullBottom.k); control1Y: 0
-                control2X: hullBottom.w; control2Y: hullBottom.r * (1.0 - hullBottom.k)
-            }
-            PathLine { x: hullBottom.w; y: hullBottom.h - hullBottom.s }
-            PathCubic {
-                x: hullBottom.w + hullBottom.s; y: hullBottom.h
-                control1X: hullBottom.w; control1Y: hullBottom.h - hullBottom.s * (1.0 - hullBottom.k)
-                control2X: hullBottom.w + hullBottom.s * (1.0 - hullBottom.k); control2Y: hullBottom.h
-            }
-            PathLine { x: -hullBottom.s; y: hullBottom.h }
-        }
-
-        ShapePath {
-            fillColor: "transparent"
-            strokeColor: root.cardBorderWidth > 0 ? root.cardBorderColor : "transparent"
-            strokeWidth: root.cardBorderWidth
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-
-            startX: -hullBottom.s; startY: hullBottom.h
-            PathCubic {
-                x: 0; y: hullBottom.h - hullBottom.s
-                control1X: -hullBottom.s * (1.0 - hullBottom.k); control1Y: hullBottom.h
-                control2X: 0; control2Y: hullBottom.h - hullBottom.s * (1.0 - hullBottom.k)
-            }
-            PathLine { x: 0; y: hullBottom.r }
-            PathCubic {
-                x: hullBottom.r; y: 0
-                control1X: 0; control1Y: hullBottom.r * (1.0 - hullBottom.k)
-                control2X: hullBottom.r * (1.0 - hullBottom.k); control2Y: 0
-            }
-            PathLine { x: hullBottom.w - hullBottom.r; y: 0 }
-            PathCubic {
-                x: hullBottom.w; y: hullBottom.r
-                control1X: hullBottom.w - hullBottom.r * (1.0 - hullBottom.k); control1Y: 0
-                control2X: hullBottom.w; control2Y: hullBottom.r * (1.0 - hullBottom.k)
-            }
-            PathLine { x: hullBottom.w; y: hullBottom.h - hullBottom.s }
-            PathCubic {
-                x: hullBottom.w + hullBottom.s; y: hullBottom.h
-                control1X: hullBottom.w; control1Y: hullBottom.h - hullBottom.s * (1.0 - hullBottom.k)
-                control2X: hullBottom.w + hullBottom.s * (1.0 - hullBottom.k); control2Y: hullBottom.h
-            }
-        }
+    Rectangle {
+        visible: !root.isConcave && (Theme?.isGlass ?? false) && (Theme?.popupGlassHighlight ?? true)
+        anchors.top: parent.top
+        anchors.topMargin: Math.max(1, root.cardBorderWidth)
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(0, parent.width - (Math.min(parent.radius, parent.height / 2) * 1.4))
+        height: 1
+        color: Theme.glassHighlight
+        z: 1
     }
 
     // check theme icon existence first so qt doesn't cry about missing qrc paths

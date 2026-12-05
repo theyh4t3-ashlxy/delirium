@@ -443,8 +443,14 @@ QtObject {
             if (presetData.barModulesRight !== undefined) Settings.barModulesRight = Settings.normalizeZoneList(ConfFmt.parseList(presetData.barModulesRight), false);
             if (presetData.cornerStyle !== undefined) Settings.cornerStyle = presetData.cornerStyle;
             if (presetData.scoopRadius !== undefined) Settings.scoopRadius = Number(presetData.scoopRadius);
+            if (presetData.scoopTension !== undefined) Settings.scoopTension = Number(presetData.scoopTension);
+            if (presetData.cornerSmoothing !== undefined) Settings.cornerSmoothing = Number(presetData.cornerSmoothing);
+            if (presetData.cornerFillets !== undefined) Settings.cornerFillets = Boolean(presetData.cornerFillets);
             if (presetData.scoopBorderEnabled !== undefined) Settings.scoopBorderEnabled = Boolean(presetData.scoopBorderEnabled);
             if (presetData.scoopBorderWidth !== undefined) Settings.scoopBorderWidth = Number(presetData.scoopBorderWidth);
+            if (presetData.scoopBorderColor !== undefined) Settings.scoopBorderColor = presetData.scoopBorderColor;
+            if (presetData.screenCornerRadius !== undefined) Settings.screenCornerRadius = Number(presetData.screenCornerRadius);
+            if (presetData.screenBorderWidth !== undefined) Settings.screenBorderWidth = Number(presetData.screenBorderWidth);
             if (presetData.widgetRadius !== undefined) Settings.widgetRadius = Number(presetData.widgetRadius);
             if (presetData.widgetSpacing !== undefined) Settings.widgetSpacing = Number(presetData.widgetSpacing);
             if (presetData.widgetPaddingH !== undefined) Settings.widgetPaddingH = Number(presetData.widgetPaddingH);
@@ -498,8 +504,14 @@ QtObject {
             "barModulesRight=" + ConfFmt.serializeList(Settings?.barModulesRight ?? []),
             'cornerStyle="' + (Settings?.cornerStyle ?? "continuous-bezier") + '"',
             'scoopRadius=' + (Settings?.scoopRadius ?? 16),
+            'scoopTension=' + (Settings?.scoopTension ?? 0.55228475),
+            'cornerSmoothing=' + (Settings?.cornerSmoothing ?? 0.7),
+            'cornerFillets=' + (Settings?.cornerFillets ?? true),
             'scoopBorderEnabled=' + (Settings?.scoopBorderEnabled ?? false),
             'scoopBorderWidth=' + (Settings?.scoopBorderWidth ?? 2),
+            'scoopBorderColor="' + (Settings?.scoopBorderColor ?? "auto") + '"',
+            'screenCornerRadius=' + (Settings?.screenCornerRadius ?? 16),
+            'screenBorderWidth=' + (Settings?.screenBorderWidth ?? 0),
             'widgetRadius=' + (Settings?.widgetRadius ?? 8),
             'widgetSpacing=' + (Settings?.widgetSpacing ?? 4),
             'widgetPaddingH=' + (Settings?.widgetPaddingH ?? 8),

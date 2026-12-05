@@ -1183,9 +1183,10 @@ PopupPanel {
                         }
 
                         ConcaveCorner {
-                            visible: !barPreviewMock.isFloating && Theme.screenFrameDocked
-                            radius: 8
+                            visible: !barPreviewMock.isFloating && Theme.screenFrameDocked && (Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp" && (Settings?.scoopRadius ?? 16) > 0
+                            radius: Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5)))
                             fillColor: Theme.cornerFill
+                            borderWidth: Theme.scoopBorderEnabled ? 1 : 0
                             x: barPreviewMock.isLeft ? mockBar.width : (barPreviewMock.isRight ? (screenMock.width - mockBar.width - width) : 0)
                             y: barPreviewMock.isTop ? mockBar.height : (barPreviewMock.isBottom ? (screenMock.height - mockBar.height - height) : 0)
                             flipX: barPreviewMock.isRight
@@ -1194,14 +1195,39 @@ PopupPanel {
                         }
 
                         ConcaveCorner {
-                            visible: !barPreviewMock.isFloating && Theme.screenFrameDocked
-                            radius: 8
+                            visible: !barPreviewMock.isFloating && Theme.screenFrameDocked && (Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp" && (Settings?.scoopRadius ?? 16) > 0
+                            radius: Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5)))
                             fillColor: Theme.cornerFill
+                            borderWidth: Theme.scoopBorderEnabled ? 1 : 0
                             x: barPreviewMock.isLeft ? mockBar.width : (barPreviewMock.isRight ? (screenMock.width - mockBar.width - width) : (screenMock.width - width))
                             y: barPreviewMock.isTop ? mockBar.height : (barPreviewMock.isBottom ? (screenMock.height - mockBar.height - height) : (screenMock.height - height))
                             flipX: !barPreviewMock.isLeft
                             flipY: !barPreviewMock.isTop
                             z: 2
+                        }
+
+                        Rectangle {
+                            visible: !barPreviewMock.isFloating && Theme.scoopBorderEnabled && !barPreviewMock.isVertical
+                            readonly property real pScoop: ((Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp" && Theme.screenFrameDocked && (Settings?.scoopRadius ?? 16) > 0)
+                                ? Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5))) : 0
+                            x: pScoop
+                            y: barPreviewMock.isBottom ? mockBar.y : (mockBar.y + mockBar.height - 1)
+                            width: Math.max(0, mockBar.width - (pScoop * 2))
+                            height: 1
+                            color: (Theme.isOutlined || Theme.isTinted) && (Settings?.scoopBorderColor ?? "auto") === "auto" ? Theme.primary : Theme.scoopBorderColor
+                            z: 3
+                        }
+
+                        Rectangle {
+                            visible: !barPreviewMock.isFloating && Theme.scoopBorderEnabled && barPreviewMock.isVertical
+                            readonly property real pScoop: ((Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp" && Theme.screenFrameDocked && (Settings?.scoopRadius ?? 16) > 0)
+                                ? Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5))) : 0
+                            x: barPreviewMock.isRight ? mockBar.x : (mockBar.x + mockBar.width - 1)
+                            y: pScoop
+                            width: 1
+                            height: Math.max(0, mockBar.height - (pScoop * 2))
+                            color: (Theme.isOutlined || Theme.isTinted) && (Settings?.scoopBorderColor ?? "auto") === "auto" ? Theme.primary : Theme.scoopBorderColor
+                            z: 3
                         }
 
                         Rectangle {

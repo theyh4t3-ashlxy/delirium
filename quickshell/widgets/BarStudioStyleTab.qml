@@ -5,6 +5,7 @@ import ".."
 import "../controls"
 import "../services"
 import "../theme/styleEngine.mjs" as StyleEngine
+import "../theme/concaveCurves.mjs" as Curves
 
 Item {
     id: root
@@ -314,10 +315,46 @@ Item {
                         onMoved: (val) => Settings.scoopRadius = val
                     }
 
+                    Dropdown {
+                        width: parent.width
+                        label: "scoop curvature style"
+                        icon: Theme.iconSparkles
+                        model: Curves.CORNER_STYLE_OPTIONS
+                        currentValue: Curves.normalizeCornerStyle(Settings.cornerStyle)
+                        onSelected: (val) => {
+                            Settings.cornerStyle = val;
+                            if (Settings?.save) Settings.save();
+                        }
+                    }
+
+                    SliderRow {
+                        visible: Settings.cornerStyle !== "sharp" && Settings.cornerStyle !== "chamfer"
+                        title: "corner smoothing"
+                        from: 0.0
+                        to: 1.0
+                        stepSize: 0.05
+                        value: Settings.cornerSmoothing ?? 0.7
+                        formatter: (v) => Math.round(v * 100) + "%"
+                        onMoved: (val) => Settings.cornerSmoothing = val
+                    }
+
+                    SliderRow {
+                        visible: Curves.normalizeCornerStyle(Settings.cornerStyle) === "cubic"
+                        title: "cubic bezier tension"
+                        from: 0.25
+                        to: 0.85
+                        stepSize: 0.02
+                        value: Settings.scoopTension ?? 0.55228475
+                        formatter: (v) => v.toFixed(2)
+                        onMoved: (val) => Settings.scoopTension = val
+                    }
+
+                    RowDivider {}
+
                     ToggleRow {
                         icon: Theme.iconSparkles
                         title: "scoop border outlines"
-                        subtitle: "draw continuous stroke along docked bar and concave scoops"
+                        subtitle: "draw continuous stroke along docked bar, frame rails and concave scoops"
                         checked: Settings.scoopBorderEnabled
                         onToggled: {
                             Settings.scoopBorderEnabled = !Settings.scoopBorderEnabled;
@@ -334,6 +371,14 @@ Item {
                         suffix: "px"
                         value: Settings.scoopBorderWidth
                         onMoved: (val) => Settings.scoopBorderWidth = val
+                    }
+
+                    ChoiceRow {
+                        visible: Settings.scoopBorderEnabled
+                        title: "scoop outline color"
+                        model: Curves.SCOOP_OUTLINE_COLOR_OPTIONS
+                        currentValue: Settings.scoopBorderColor || "auto"
+                        onSelected: (val) => Settings.scoopBorderColor = val
                     }
                 }
             }

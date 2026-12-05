@@ -1,6 +1,8 @@
+// ConcaveCurves.qml — GPU CurveRenderer tab/badge concave fillet driven by theme/concaveCurves.mjs
 import QtQuick
 import QtQuick.Shapes
 import ".."
+import "../theme/concaveCurves.mjs" as Curves
 
 Shape {
     id: root
@@ -16,121 +18,40 @@ Shape {
     property bool flipX: mirrored
     property bool flipY: !isTop
     property string cornerStyle: (typeof Settings !== "undefined" ? Settings?.cornerStyle : null) ?? "cubic"
+    property real cornerSmoothing: (typeof Theme !== "undefined" ? Theme?.cornerSmoothing : null) ?? (typeof Settings !== "undefined" ? Settings?.cornerSmoothing : null) ?? 0.7
+    property real customTension: (typeof Theme !== "undefined" ? Theme?.scoopTension : null) ?? (typeof Settings !== "undefined" ? Settings?.scoopTension : null) ?? 0.55228475
 
-    visible: width > 0 && height > 0
-    implicitWidth: Math.max(0, radiusX)
-    implicitHeight: Math.max(0, radiusY)
+    readonly property string normStyle: Curves.normalizeCornerStyle(cornerStyle)
+    readonly property bool isSharp: normStyle === "sharp"
+
+    visible: !isSharp && width > 0 && height > 0
+    implicitWidth: isSharp ? 0 : Math.max(0, radiusX)
+    implicitHeight: isSharp ? 0 : Math.max(0, radiusY)
     width: implicitWidth
     height: implicitHeight
 
     preferredRendererType: Shape.CurveRenderer
+    antialiasing: true
+    smooth: true
 
     readonly property real w: width
     readonly property real h: height
-
-    readonly property real tension: {
-        if (cornerStyle === "squircle") return 0.65;
-        if (cornerStyle === "flared") return 0.44;
-        return (typeof Settings !== "undefined" ? Settings?.scoopTension : null) ?? 0.55228475;
-    }
+    readonly property real tension: Curves.resolveTension(normStyle, customTension, cornerSmoothing)
 
     Behavior on color {
         ColorAnimation {
-            duration: (typeof Theme !== "undefined" ? Theme.animFast : null) ?? 150
+            duration: (typeof Theme !== "undefined" ? Theme?.animFast : null) ?? 150
         }
     }
 
     ShapePath {
-        id: curvedPath
-        fillColor: (root.cornerStyle !== "chamfer" && root.cornerStyle !== "stepped") ? root.color : "transparent"
+        fillColor: root.isSharp ? "transparent" : root.color
         strokeColor: "transparent"
         strokeWidth: 0
-
-        startX: root.flipX ? 0 : root.w
-        startY: root.flipY ? root.h : 0
-
-        PathLine {
-            x: root.flipX ? root.w : 0
-            y: root.flipY ? root.h : 0
-        }
-
-        PathLine {
-            x: root.flipX ? root.w : 0
-            y: root.flipY ? 0 : root.h
-        }
-
-        PathCubic {
-            x: root.flipX ? 0 : root.w
-            y: root.flipY ? root.h : 0
-            control1X: root.flipX ? root.w : 0
-            control1Y: root.flipY ? (root.h * root.tension) : (root.h * (1.0 - root.tension))
-            control2X: root.flipX ? (root.w * root.tension) : (root.w * (1.0 - root.tension))
-            control2Y: root.flipY ? root.h : 0
-        }
-    }
-
-    ShapePath {
-        id: chamferPath
-        fillColor: (root.cornerStyle === "chamfer") ? root.color : "transparent"
-        strokeColor: "transparent"
-        strokeWidth: 0
-
-        startX: root.flipX ? 0 : root.w
-        startY: root.flipY ? root.h : 0
-
-        PathLine {
-            x: root.flipX ? root.w : 0
-            y: root.flipY ? root.h : 0
-        }
-
-        PathLine {
-            x: root.flipX ? root.w : 0
-            y: root.flipY ? 0 : root.h
-        }
-
-        PathLine {
-            x: root.flipX ? 0 : root.w
-            y: root.flipY ? root.h : 0
-        }
-    }
-
-    ShapePath {
-        id: steppedPath
-        fillColor: (root.cornerStyle === "stepped") ? root.color : "transparent"
-        strokeColor: "transparent"
-        strokeWidth: 0
-
-        startX: root.flipX ? 0 : root.w
-        startY: root.flipY ? root.h : 0
-
-        PathLine {
-            x: root.flipX ? root.w : 0
-            y: root.flipY ? root.h : 0
-        }
-
-        PathLine {
-            x: root.flipX ? root.w : 0
-            y: root.flipY ? 0 : root.h
-        }
-
-        PathLine {
-            x: root.w * 0.5
-            y: root.flipY ? 0 : root.h
-        }
-
-        PathLine {
-            x: root.w * 0.5
-            y: root.h * 0.5
-        }
-
-        PathLine {
-            x: root.flipX ? 0 : root.w
-            y: root.h * 0.5
-        }
-
-        PathLine {
-            x: root.flipX ? 0 : root.w
-            y: root.flipY ? root.h : 0
+        PathSvg {
+            path: (root.w > 0 && root.h > 0 && !root.isSharp)
+                ? Curves.buildCornerFillPath(root.w, root.h, root.flipX, root.flipY, root.normStyle, root.tension, root.cornerSmoothing)
+                : ""
         }
     }
 }

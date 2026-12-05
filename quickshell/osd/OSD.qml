@@ -273,7 +273,7 @@ PanelWindow {
 
         // clamp radius to height/2 so Theme.radiusPill (9999) doesn't turn width into -13698px
         Rectangle {
-            visible: Theme.isGlass
+            visible: Theme.isGlass && (Theme?.popupGlassHighlight ?? true)
             anchors.top: parent.top
             anchors.topMargin: 1
             anchors.horizontalCenter: parent.horizontalCenter

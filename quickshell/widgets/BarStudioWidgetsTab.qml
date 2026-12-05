@@ -165,8 +165,20 @@ Item {
                         onSelected: (value) => Settings.workspaceMode = value
                     }
 
-                    SliderRow {
+                    ToggleRow {
                         visible: Settings.workspaceMode === "fluid-trail"
+                        icon: Theme.iconWorkspaces
+                        title: "elastic active trail"
+                        subtitle: "stretch indicator tail dynamically across jumped workspaces"
+                        checked: Settings.workspaceActiveTrail ?? true
+                        onToggled: {
+                            Settings.workspaceActiveTrail = !(Settings.workspaceActiveTrail ?? true);
+                            if (Settings?.save) Settings.save();
+                        }
+                    }
+
+                    SliderRow {
+                        visible: Settings.workspaceMode === "fluid-trail" && (Settings.workspaceActiveTrail ?? true)
                         title: "workspace trail duration"
                         from: 120
                         to: 400

@@ -129,6 +129,7 @@ BarPill {
     }
 
     readonly property string wsMode: Settings?.workspaceMode ?? "slide"
+    readonly property bool fluidTrailActive: wsMode === "fluid-trail" && (Theme?.workspaceActiveTrail ?? true)
 
     function syncAnchor() {
         let pt = wsContainer.mapToItem(null, 0, 0);
@@ -184,31 +185,31 @@ BarPill {
             property real bottomEdge: targetY + targetH
 
             Behavior on topEdge {
-                enabled: wsContainer.wsMode === "fluid-trail"
+                enabled: wsContainer.fluidTrailActive
                 NumberAnimation {
                     duration: wsContainer.movingForward ? Theme.workspaceTrailDuration : Theme.animFast
                     easing.type: Theme.animEasing
                 }
             }
             Behavior on bottomEdge {
-                enabled: wsContainer.wsMode === "fluid-trail"
+                enabled: wsContainer.fluidTrailActive
                 NumberAnimation {
                     duration: wsContainer.movingForward ? Theme.animFast : Theme.workspaceTrailDuration
                     easing.type: Theme.animEasing
                 }
             }
 
-            y: wsContainer.wsMode === "fluid-trail" ? topEdge : targetY
-            height: wsContainer.wsMode === "fluid-trail"
+            y: wsContainer.fluidTrailActive ? topEdge : targetY
+            height: wsContainer.fluidTrailActive
                 ? Math.max(Theme.workspaceDotSize, bottomEdge - topEdge)
                 : targetH
 
             Behavior on y {
-                enabled: wsContainer.wsMode === "slide"
+                enabled: wsContainer.wsMode === "slide" || (wsContainer.wsMode === "fluid-trail" && !wsContainer.fluidTrailActive)
                 NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
             }
             Behavior on height {
-                enabled: wsContainer.wsMode === "slide"
+                enabled: wsContainer.wsMode === "slide" || (wsContainer.wsMode === "fluid-trail" && !wsContainer.fluidTrailActive)
                 NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }
             }
         }
@@ -281,31 +282,31 @@ BarPill {
             property real rightEdge: targetX + targetW
 
             Behavior on leftEdge {
-                enabled: wsContainer.wsMode === "fluid-trail"
+                enabled: wsContainer.fluidTrailActive
                 NumberAnimation {
                     duration: wsContainer.movingForward ? Theme.workspaceTrailDuration : Theme.animFast
                     easing.type: Theme.animEasing
                 }
             }
             Behavior on rightEdge {
-                enabled: wsContainer.wsMode === "fluid-trail"
+                enabled: wsContainer.fluidTrailActive
                 NumberAnimation {
                     duration: wsContainer.movingForward ? Theme.animFast : Theme.workspaceTrailDuration
                     easing.type: Theme.animEasing
                 }
             }
 
-            x: wsContainer.wsMode === "fluid-trail" ? leftEdge : targetX
-            width: wsContainer.wsMode === "fluid-trail"
+            x: wsContainer.fluidTrailActive ? leftEdge : targetX
+            width: wsContainer.fluidTrailActive
                 ? Math.max(Theme.workspaceDotSize, rightEdge - leftEdge)
                 : targetW
 
             Behavior on x {
-                enabled: wsContainer.wsMode === "slide"
+                enabled: wsContainer.wsMode === "slide" || (wsContainer.wsMode === "fluid-trail" && !wsContainer.fluidTrailActive)
                 NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
             }
             Behavior on width {
-                enabled: wsContainer.wsMode === "slide"
+                enabled: wsContainer.wsMode === "slide" || (wsContainer.wsMode === "fluid-trail" && !wsContainer.fluidTrailActive)
                 NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }
             }
         }

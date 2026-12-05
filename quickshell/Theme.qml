@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 
 import "theme/styleEngine.mjs" as StyleEngine
+import "theme/concaveCurves.mjs" as Curves
 import "theme/motion.mjs" as Motion
 import "theme/icons.mjs" as Icons
 import "theme/quotes.mjs" as Quotes
@@ -327,17 +328,20 @@ Singleton {
     readonly property real   paddingScaleMult:      StyleEngine.getPaddingScaleMult(paddingScale)
     readonly property real   barOpacity:            cfg?.barOpacity ?? 1.0
     readonly property real   popupOpacity:          cfg?.popupOpacity ?? 1.0
-    readonly property real   glassmorphismLevel:    cfg?.glassmorphismLevel ?? 0.85
+    readonly property real   glassmorphismLevel:    Math.max(0.1, Math.min(1.0, cfg?.glassmorphismLevel ?? 0.85))
     readonly property real   cardOpacity:           cfg?.cardOpacity ?? 0.95
-    readonly property real   surfaceOpacity:        cfg?.surfaceOpacity ?? 0.90
+    readonly property real   surfaceOpacity:        Math.max(0.2, Math.min(1.0, cfg?.surfaceOpacity ?? 0.90))
 
     readonly property int    scoopRadiusX:          cfg?.scoopRadius ?? 16
     readonly property int    scoopRadiusY:          cfg?.scoopRadius ?? 16
     readonly property real   scoopTension:          cfg?.scoopTension ?? 0.5522847498307936
     readonly property string scoopStyle:            cfg?.cornerStyle ?? "cubic"
+    readonly property string effectiveCornerStyle:  Curves.normalizeCornerStyle(scoopStyle)
     readonly property bool   cornerFillets:         cfg?.cornerFillets ?? true
-    readonly property real   cornerSmoothing:       cfg?.cornerSmoothing ?? 0.7
+    readonly property real   cornerSmoothing:       Math.max(0.0, Math.min(1.0, cfg?.cornerSmoothing ?? 0.7))
     readonly property int    screenCornerRadius:    cfg?.screenCornerRadius ?? 16
+    readonly property int    effectiveScoopRadius:  (cornerFillets && effectiveCornerStyle !== "sharp") ? scoopRadius : 0
+    readonly property int    effectiveScreenCornerRadius: (cornerFillets && effectiveCornerStyle !== "sharp") ? screenCornerRadius : 0
     readonly property int    screenBorderWidth:     cfg?.screenBorderWidth ?? 2
     readonly property bool   screenFrameDocked:     cfg?.screenFrameDocked ?? true
     readonly property string screenCornerMode:      cfg?.screenCornerMode ?? "all"
@@ -370,6 +374,8 @@ Singleton {
         isLightMode: root.isLightMode,
         cfg: root.cfg,
         adaptiveAlphaBoost: root.adaptiveAlphaBoost,
+        glassmorphismLevel: root.glassmorphismLevel,
+        surfaceOpacity: root.surfaceOpacity,
         primary: root.primary,
         primary_container: root.primary_container,
         on_surface: root.on_surface,
@@ -402,18 +408,23 @@ Singleton {
     readonly property color pillHover:        getStyleColor("pillHover", barStyle)
     readonly property color pillBorder:       getStyleColor("pillBorder", barStyle)
 
-    readonly property color  glassHighlight:        isLightMode ? alpha(outline_variant, 0.45) : Qt.rgba(1, 1, 1, 0.16)
-    readonly property color  glassBorder:           isLightMode ? alpha(outline_variant, 0.40) : Qt.rgba(1, 1, 1, 0.12)
+    readonly property color  glassHighlight:        isLightMode ? alpha(outline_variant, Math.min(0.85, 0.45 * (glassmorphismLevel / 0.85))) : Qt.rgba(1, 1, 1, Math.min(0.45, 0.16 * (glassmorphismLevel / 0.85)))
+    readonly property color  glassBorder:           isLightMode ? alpha(outline_variant, Math.min(0.80, 0.40 * (glassmorphismLevel / 0.85))) : Qt.rgba(1, 1, 1, Math.min(0.40, 0.12 * (glassmorphismLevel / 0.85)))
     readonly property color  glassGlow:             alpha(primary, 0.25)
     readonly property int    popupBorderWidth:      cfg?.popupBorderWidth ?? 1
+    readonly property bool   popupGlassHighlight:   cfg?.popupGlassHighlight ?? true
     readonly property bool   scoopBorderEnabled:    cfg?.scoopBorderEnabled ?? true
     readonly property int    scoopBorderWidth:      cfg?.scoopBorderWidth ?? (screenBorderWidth > 0 ? screenBorderWidth : 2)
-    readonly property color  scoopBorderColor: {
-        let sc = cfg?.scoopBorderColor ?? "auto";
-        if (sc !== "auto" && sc !== "") return sc;
-        if (cornerColorMode === "accent") return primary;
-        return barBorderColor;
-    }
+    readonly property color  scoopBorderColor:      StyleEngine.getScoopBorderColor(
+        cfg?.scoopBorderColor ?? "auto",
+        cornerColorMode,
+        barBorderColor,
+        primary,
+        outline,
+        glassHighlight,
+        isLightMode,
+        (r, g, b, al) => Qt.rgba(r, g, b, al)
+    )
 
     // --- popup & workspace dimensions ---
     readonly property int    popupWidth:             460

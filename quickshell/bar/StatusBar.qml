@@ -1,6 +1,7 @@
 // StatusBar.qml
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -8,6 +9,7 @@ import ".."
 import "../widgets"
 import "../controls"
 import "../corners"
+import "../theme/concaveCurves.mjs" as Curves
 import Quickshell.Services.UPower
 
 PanelWindow {
@@ -161,7 +163,9 @@ PanelWindow {
     readonly property int barRadius: Settings?.barRadius ?? 0
     readonly property int effectiveBarRadius: root.isFloating ? (root.barRadius > 0 ? root.barRadius : Theme.screenCornerRadius) : 0
 
-    readonly property int scoopRadius: Math.round(Settings?.scoopRadius ?? Settings?.screenCornerRadius ?? Theme.scoopRadius)
+    readonly property string cornerStyle: Theme.effectiveCornerStyle
+    readonly property bool isSharpCorner: cornerStyle === "sharp" || !Theme.cornerFillets
+    readonly property int scoopRadius: root.isSharpCorner ? 0 : Math.round(Settings?.scoopRadius ?? Settings?.screenCornerRadius ?? Theme.scoopRadius)
     readonly property string cornerMode: Settings?.screenCornerMode ?? Theme.screenCornerMode
 
     readonly property bool scoopAllowedLeft: {
@@ -219,15 +223,23 @@ PanelWindow {
         root.isVertical ? (scoopAllowedTop || scoopAllowedBottom) : (scoopAllowedLeft || scoopAllowedRight)
     )
 
-    readonly property string cornerStyle: Theme.scoopStyle
-    readonly property real scoopTension: {
-        if (cornerStyle === "squircle") return 0.72;
-        if (cornerStyle === "continuous-bezier" || cornerStyle === "g2") return 0.58;
-        if (cornerStyle === "flared") return 0.38;
-        return Theme.scoopTension;
-    }
+    readonly property real scoopTension: Curves.resolveTension(root.cornerStyle, Theme.scoopTension, Theme.cornerSmoothing)
 
-    readonly property real dpr: Math.max(1.0, (Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1.0))
+    readonly property bool outlineActive: Theme.scoopBorderEnabled
+    readonly property real outlineStrokeWidth: {
+        if (!outlineActive) return 0;
+        if (Theme.scoopBorderWidth > 0) return Theme.scoopBorderWidth;
+        return (Theme.isOutlined || Theme.isTinted) ? 2 : 1;
+    }
+    readonly property color outlineStrokeColor: {
+        if (!outlineActive) return "transparent";
+        let scMode = Settings?.scoopBorderColor ?? "auto";
+        if (scMode !== "auto" && scMode !== "") return Theme.scoopBorderColor;
+        if (Theme.isOutlined || Theme.isTinted) return Theme.primary;
+        if (Theme.isGlass) return Theme.glassHighlight;
+        if (Theme.isOled) return Theme.barBorderColor;
+        return Theme.scoopBorderColor;
+    }
 
     readonly property bool hasCaptureModuleOnBar: {
         if (!root.isModuleVisible("screenCapture")) return false;
@@ -249,30 +261,7 @@ PanelWindow {
             || right.indexOf("notifications") !== -1;
     }
 
-    function traceScoopCurve(ctx, x0, y0, cx, cy, x1, y1, style, t) {
-        if (style === "chamfer") {
-            ctx.lineTo(x1, y1);
-        } else if (style === "stepped") {
-            var ux = x0 - cx, uy = y0 - cy;
-            var vx = x1 - cx, vy = y1 - cy;
-            ctx.lineTo(cx + ux + vx / 3.0, cy + uy + vy / 3.0);
-            ctx.lineTo(cx + (2.0 * ux) / 3.0 + vx / 3.0, cy + (2.0 * uy) / 3.0 + vy / 3.0);
-            ctx.lineTo(cx + (2.0 * ux) / 3.0 + (2.0 * vx) / 3.0, cy + (2.0 * uy) / 3.0 + (2.0 * vy) / 3.0);
-            ctx.lineTo(cx + ux / 3.0 + (2.0 * vx) / 3.0, cy + uy / 3.0 + (2.0 * vy) / 3.0);
-            ctx.lineTo(cx + ux / 3.0 + vx, cy + uy / 3.0 + vy);
-            ctx.lineTo(x1, y1);
-        } else if (style === "hyperbolic") {
-            var hx = cx + (x0 + x1 - 2.0 * cx) * 0.2;
-            var hy = cy + (y0 + y1 - 2.0 * cy) * 0.2;
-            ctx.quadraticCurveTo(hx, hy, x1, y1);
-        } else {
-            var c1x = x0 + (cx - x0) * t;
-            var c1y = y0 + (cy - y0) * t;
-            var c2x = x1 + (cx - x1) * t;
-            var c2y = y1 + (cy - y1) * t;
-            ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x1, y1);
-        }
-    }
+    // concave scoop curve tracing moved cleanly into theme/concaveCurves.mjs (GPU CurveRenderer)
 
     anchors {
         top: root.isTop || root.isVertical
@@ -714,18 +703,14 @@ PanelWindow {
             z: -2
         }
 
-        // single unified shape for docked bar + concave corners
-        Canvas {
-            id: unifiedBarCanvas
-            width: Math.round(parent.width * root.dpr)
-            height: Math.round(parent.height * root.dpr)
-            scale: 1.0 / root.dpr
-            transformOrigin: Item.TopLeft
+        // single unified GPU vector shape for docked bar + concave corners + continuous outline
+        Shape {
+            id: unifiedBarShape
+            anchors.fill: parent
             visible: !root.isFloating && !root.isIslandMode
+            preferredRendererType: Shape.CurveRenderer
             antialiasing: true
             smooth: true
-            renderTarget: Canvas.FramebufferObject
-            renderStrategy: Canvas.Immediate
 
             property color fillColor: Theme.cornerFill
             Behavior on fillColor { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
@@ -733,219 +718,53 @@ PanelWindow {
 
             SequentialAnimation on glowOpacity {
                 loops: Animation.Infinite
-                running: Theme.isOutlined && !root.isIslandMode && !root.isFloating
+                running: Theme.isOutlined && root.outlineActive && !root.isIslandMode && !root.isFloating
                 NumberAnimation { from: 0.55; to: 1.0; duration: 1200; easing.type: Easing.InOutQuad }
                 NumberAnimation { from: 1.0; to: 0.55; duration: 1200; easing.type: Easing.InOutQuad }
             }
 
-            onFillColorChanged: requestPaint()
-            onGlowOpacityChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onHeightChanged: requestPaint()
-            onAvailableChanged: if (available) requestPaint()
-            Component.onCompleted: requestPaint()
+            readonly property bool alreadyInsetH: root.screen ? (width < root.screen.width) : false
+            readonly property bool alreadyInsetV: root.screen ? (height < root.screen.height) : false
+            readonly property int rEff: root.hasBarScoops ? root.scoopRadius : 0
+            readonly property int bwL: (!alreadyInsetH && root.borderLeftAllowed) ? root.borderWidth : 0
+            readonly property int bwR: (!alreadyInsetH && root.borderRightAllowed) ? root.borderWidth : 0
+            readonly property int bwT: (!alreadyInsetV && root.borderTopAllowed) ? root.borderWidth : 0
+            readonly property int bwB: (!alreadyInsetV && root.borderBottomAllowed) ? root.borderWidth : 0
+            readonly property bool sL: root.hasBarScoops && !root.isVertical && rEff > 0 && root.scoopAllowedLeft
+            readonly property bool sR: root.hasBarScoops && !root.isVertical && rEff > 0 && root.scoopAllowedRight
+            readonly property bool sT: root.hasBarScoops && root.isVertical && rEff > 0 && root.scoopAllowedTop
+            readonly property bool sB: root.hasBarScoops && root.isVertical && rEff > 0 && root.scoopAllowedBottom
 
-            Connections {
-                target: root
-                function onPosChanged() { unifiedBarCanvas.requestPaint(); }
-                function onScoopRadiusChanged() { unifiedBarCanvas.requestPaint(); }
-                function onHasBarScoopsChanged() { unifiedBarCanvas.requestPaint(); }
-                function onScoopAllowedLeftChanged() { unifiedBarCanvas.requestPaint(); }
-                function onScoopAllowedRightChanged() { unifiedBarCanvas.requestPaint(); }
-                function onScoopAllowedTopChanged() { unifiedBarCanvas.requestPaint(); }
-                function onScoopAllowedBottomChanged() { unifiedBarCanvas.requestPaint(); }
-                function onBorderLeftAllowedChanged() { unifiedBarCanvas.requestPaint(); }
-                function onBorderRightAllowedChanged() { unifiedBarCanvas.requestPaint(); }
-                function onBorderTopAllowedChanged() { unifiedBarCanvas.requestPaint(); }
-                function onBorderBottomAllowedChanged() { unifiedBarCanvas.requestPaint(); }
-                function onBorderWidthChanged() { unifiedBarCanvas.requestPaint(); }
-                function onCornerStyleChanged() { unifiedBarCanvas.requestPaint(); }
-                function onScoopTensionChanged() { unifiedBarCanvas.requestPaint(); }
-                function onDprChanged() { unifiedBarCanvas.requestPaint(); }
+            readonly property var paths: (visible && width > 0 && height > 0) ? Curves.buildDockedBarPaths({
+                W: width, H: height, barH: Theme.barHeight, r: rEff,
+                bwL: bwL, bwR: bwR, bwT: bwT, bwB: bwB,
+                sL: sL, sR: sR, sT: sT, sB: sB,
+                isTop: root.isTop, isBottom: root.isBottom, isLeft: root.isLeft, isRight: root.isRight,
+                style: root.cornerStyle, tension: root.scoopTension, smoothing: Theme.cornerSmoothing,
+                strokeW: root.outlineActive ? root.outlineStrokeWidth : 0
+            }) : ({ fillPath: "", strokePath: "" })
+
+            readonly property bool useGlowAlpha: (Theme.isOutlined || Theme.isTinted) && (Settings?.scoopBorderColor ?? "auto") === "auto"
+            readonly property color strokePaintColor: useGlowAlpha
+                ? Qt.rgba(root.outlineStrokeColor.r, root.outlineStrokeColor.g, root.outlineStrokeColor.b, unifiedBarShape.glowOpacity)
+                : root.outlineStrokeColor
+
+            ShapePath {
+                fillColor: unifiedBarShape.fillColor
+                strokeColor: "transparent"
+                strokeWidth: 0
+                PathSvg { path: unifiedBarShape.paths.fillPath }
             }
 
-            Connections {
-                target: Theme
-                function onScoopBorderEnabledChanged() { unifiedBarCanvas.requestPaint(); }
-                function onScoopBorderWidthChanged() { unifiedBarCanvas.requestPaint(); }
-                function onScoopBorderColorChanged() { unifiedBarCanvas.requestPaint(); }
-                function onBarStyleChanged() { unifiedBarCanvas.requestPaint(); }
-            }
-
-            onPaint: {
-                var ctx = getContext("2d");
-                ctx.reset();
-                ctx.clearRect(0, 0, unifiedBarCanvas.width, unifiedBarCanvas.height);
-                ctx.save();
-                ctx.scale(root.dpr, root.dpr);
-
-                var W = barRootItem.width;
-                var H = barRootItem.height;
-                var barH = Theme.barHeight;
-                var r = root.hasBarScoops ? root.scoopRadius : 0;
-                var style = root.cornerStyle;
-                var t = root.scoopTension;
-
-                var alreadyInsetH = root.screen ? (W < root.screen.width) : false;
-                var alreadyInsetV = root.screen ? (H < root.screen.height) : false;
-
-                var bwL = (!alreadyInsetH && root.borderLeftAllowed) ? root.borderWidth : 0;
-                var bwR = (!alreadyInsetH && root.borderRightAllowed) ? root.borderWidth : 0;
-                var bwT = (!alreadyInsetV && root.borderTopAllowed) ? root.borderWidth : 0;
-                var bwB = (!alreadyInsetV && root.borderBottomAllowed) ? root.borderWidth : 0;
-
-                var sL = root.hasBarScoops && !root.isVertical && r > 0 && root.scoopAllowedLeft;
-                var sR = root.hasBarScoops && !root.isVertical && r > 0 && root.scoopAllowedRight;
-                var sT = root.hasBarScoops && root.isVertical && r > 0 && root.scoopAllowedTop;
-                var sB = root.hasBarScoops && root.isVertical && r > 0 && root.scoopAllowedBottom;
-
-                ctx.fillStyle = unifiedBarCanvas.fillColor;
-                ctx.beginPath();
-
-                if (root.isTop) {
-                    ctx.moveTo(0, 0);
-                    ctx.lineTo(W, 0);
-                    if (sR) {
-                        ctx.lineTo(W, barH + r);
-                        if (bwR > 0) ctx.lineTo(W - bwR, barH + r);
-                        root.traceScoopCurve(ctx, W - bwR, barH + r, W - bwR, barH, W - bwR - r, barH, style, t);
-                    } else {
-                        ctx.lineTo(W, barH);
-                    }
-                    ctx.lineTo(sL ? (bwL + r) : 0, barH);
-                    if (sL) {
-                        root.traceScoopCurve(ctx, bwL + r, barH, bwL, barH, bwL, barH + r, style, t);
-                        if (bwL > 0) ctx.lineTo(0, barH + r);
-                    }
-                    ctx.closePath();
-                } else if (root.isBottom) {
-                    var topY = H - barH;
-                    ctx.moveTo(0, H);
-                    ctx.lineTo(W, H);
-                    if (sR) {
-                        ctx.lineTo(W, 0);
-                        if (bwR > 0) ctx.lineTo(W - bwR, 0);
-                        root.traceScoopCurve(ctx, W - bwR, 0, W - bwR, topY, W - bwR - r, topY, style, t);
-                    } else {
-                        ctx.lineTo(W, topY);
-                    }
-                    ctx.lineTo(sL ? (bwL + r) : 0, topY);
-                    if (sL) {
-                        root.traceScoopCurve(ctx, bwL + r, topY, bwL, topY, bwL, 0, style, t);
-                        if (bwL > 0) ctx.lineTo(0, 0);
-                    }
-                    ctx.closePath();
-                } else if (root.isLeft) {
-                    ctx.moveTo(0, 0);
-                    ctx.lineTo(0, H);
-                    if (sB) {
-                        ctx.lineTo(barH + r, H);
-                        if (bwB > 0) ctx.lineTo(barH + r, H - bwB);
-                        root.traceScoopCurve(ctx, barH + r, H - bwB, barH, H - bwB, barH, H - bwB - r, style, t);
-                    } else {
-                        ctx.lineTo(barH, H);
-                    }
-                    ctx.lineTo(barH, sT ? (bwT + r) : 0);
-                    if (sT) {
-                        root.traceScoopCurve(ctx, barH, bwT + r, barH, bwT, barH + r, bwT, style, t);
-                        if (bwT > 0) ctx.lineTo(barH + r, 0);
-                    }
-                    ctx.closePath();
-                } else if (root.isRight) {
-                    var leftX = W - barH;
-                    ctx.moveTo(W, 0);
-                    ctx.lineTo(W, H);
-                    if (sB) {
-                        ctx.lineTo(0, H);
-                        if (bwB > 0) ctx.lineTo(0, H - bwB);
-                        root.traceScoopCurve(ctx, 0, H - bwB, leftX, H - bwB, leftX, H - bwB - r, style, t);
-                    } else {
-                        ctx.lineTo(leftX, H);
-                    }
-                    ctx.lineTo(leftX, sT ? (bwT + r) : 0);
-                    if (sT) {
-                        root.traceScoopCurve(ctx, leftX, bwT + r, leftX, bwT, 0, bwT, style, t);
-                        if (bwT > 0) ctx.lineTo(0, 0);
-                    }
-                    ctx.closePath();
-                }
-
-                ctx.fill();
-
-                var hasCustomBorder = Theme.scoopBorderEnabled && Theme.scoopBorderWidth > 0 && Theme.scoopBorderColor !== "transparent" && Theme.scoopBorderColor.a > 0.01;
-                var hasAccentBorder = Theme.isOutlined || Theme.isTinted;
-                var hasGlass = Theme.isGlass;
-                var hasOled = Theme.isOled;
-
-                if (hasCustomBorder || hasAccentBorder || hasGlass || hasOled) {
-                    ctx.beginPath();
-                    if (root.isTop) {
-                        if (sL) {
-                            ctx.moveTo(bwL, barH + r);
-                            root.traceScoopCurve(ctx, bwL, barH + r, bwL, barH, bwL + r, barH, style, t);
-                        } else {
-                            ctx.moveTo(0, barH);
-                        }
-                        ctx.lineTo(sR ? (W - bwR - r) : W, barH);
-                        if (sR) {
-                            root.traceScoopCurve(ctx, W - bwR - r, barH, W - bwR, barH, W - bwR, barH + r, style, t);
-                        }
-                    } else if (root.isBottom) {
-                        var bTopY = H - barH;
-                        if (sL) {
-                            ctx.moveTo(bwL, 0);
-                            root.traceScoopCurve(ctx, bwL, 0, bwL, bTopY, bwL + r, bTopY, style, t);
-                        } else {
-                            ctx.moveTo(0, bTopY);
-                        }
-                        ctx.lineTo(sR ? (W - bwR - r) : W, bTopY);
-                        if (sR) {
-                            root.traceScoopCurve(ctx, W - bwR - r, bTopY, W - bwR, bTopY, W - bwR, 0, style, t);
-                        }
-                    } else if (root.isLeft) {
-                        if (sT) {
-                            ctx.moveTo(barH + r, bwT);
-                            root.traceScoopCurve(ctx, barH + r, bwT, barH, bwT, barH, bwT + r, style, t);
-                        } else {
-                            ctx.moveTo(barH, 0);
-                        }
-                        ctx.lineTo(barH, sB ? (H - bwB - r) : H);
-                        if (sB) {
-                            root.traceScoopCurve(ctx, barH, H - bwB - r, barH, H - bwB, barH + r, H - bwB, style, t);
-                        }
-                    } else if (root.isRight) {
-                        var rLeftX = W - barH;
-                        if (sT) {
-                            ctx.moveTo(0, bwT);
-                            root.traceScoopCurve(ctx, 0, bwT, rLeftX, bwT, rLeftX, bwT + r, style, t);
-                        } else {
-                            ctx.moveTo(rLeftX, 0);
-                        }
-                        ctx.lineTo(rLeftX, sB ? (H - bwB - r) : H);
-                        if (sB) {
-                            root.traceScoopCurve(ctx, rLeftX, H - bwB - r, rLeftX, H - bwB, 0, H - bwB, style, t);
-                        }
-                    }
-
-                    ctx.lineCap = "butt";
-                    ctx.lineJoin = "round";
-                    if (hasAccentBorder && (Settings?.scoopBorderColor ?? "auto") === "auto") {
-                        ctx.lineWidth = Theme.scoopBorderWidth > 0 ? Theme.scoopBorderWidth : 2;
-                        ctx.strokeStyle = Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, unifiedBarCanvas.glowOpacity);
-                    } else if (hasCustomBorder) {
-                        ctx.lineWidth = Theme.scoopBorderWidth;
-                        ctx.strokeStyle = Theme.scoopBorderColor;
-                    } else if (hasGlass) {
-                        ctx.lineWidth = 1;
-                        ctx.strokeStyle = Theme.glassHighlight;
-                    } else if (hasOled) {
-                        ctx.lineWidth = 1;
-                        ctx.strokeStyle = Theme.barBorderColor;
-                    }
-                    ctx.stroke();
-                }
-
-                ctx.restore();
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: (root.outlineActive && root.outlineStrokeWidth > 0 && unifiedBarShape.paths.strokePath !== "")
+                    ? unifiedBarShape.strokePaintColor
+                    : "transparent"
+                strokeWidth: root.outlineActive ? root.outlineStrokeWidth : 0
+                capStyle: ShapePath.FlatCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: unifiedBarShape.paths.strokePath }
             }
         }
 

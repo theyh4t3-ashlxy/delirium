@@ -20,9 +20,11 @@ PanelWindow {
     readonly property bool isVertical: isLeft || isRight
 
     readonly property bool isConcave: (Settings?.notificationCornerStyle ?? "concave") === "concave"
-    readonly property real cardScoopR: Math.min(18, Math.max(8, Theme?.scoopRadiusX ?? Settings?.scoopRadius ?? 14))
-    readonly property real scoopW: Math.max(16, Theme?.scoopRadiusX ?? 16)
-    readonly property real scoopH: Math.max(16, Theme?.scoopRadiusY ?? 16)
+        && (Theme?.cornerFillets ?? true)
+        && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp"
+    readonly property real cardScoopR: isConcave ? Math.min(18, Math.max(8, Theme?.scoopRadiusX ?? Settings?.scoopRadius ?? 14)) : 0
+    readonly property real scoopW: isConcave ? Math.max(16, Theme?.scoopRadiusX ?? 16) : 0
+    readonly property real scoopH: isConcave ? Math.max(16, Theme?.scoopRadiusY ?? 16) : 0
     readonly property bool barFloating: Settings?.barFloating ?? false
     readonly property int barMarginOffset: barFloating ? ((Settings?.barMargin ?? 0) > 0 ? Settings.barMargin : 8) : 0
     readonly property int barOffset: Theme.barHeight + barMarginOffset + (barFloating ? 6 : 0)
@@ -173,7 +175,7 @@ PanelWindow {
     readonly property bool isEdgeLeft: notifEdge === "left"
     readonly property bool isEdgeTop: notifEdge === "top"
     readonly property bool isEdgeBottom: notifEdge === "bottom"
-    readonly property int screenBorder: Settings?.screenBorderWidth ?? 0
+    readonly property int screenBorder: (Settings?.screenFrameDocked ?? true) ? Math.round(Settings?.screenBorderWidth ?? 0) : 0
     readonly property int cornerOffset: (Settings?.screenCornerRadius ?? 16) + (root.isConcave ? (Math.round(root.cardScoopR) + 6) : 8)
 
     ScriptModel {

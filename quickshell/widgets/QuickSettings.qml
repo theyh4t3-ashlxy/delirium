@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import ".."
 import "../controls"
 import "../theme/styleEngine.mjs" as StyleEngine
+import "../theme/concaveCurves.mjs" as Curves
 import "../theme/confFormat.mjs" as ConfFmt
 import Quickshell
 import Quickshell.Wayland
@@ -632,6 +633,26 @@ BarPill {
                                 onMoved: (val) => Settings.popupOpacity = val
                             }
 
+                            SliderRow {
+                                title: "card & widget opacity"
+                                from: 0.35
+                                to: 1.0
+                                stepSize: 0.05
+                                value: Settings.surfaceOpacity
+                                formatter: (v) => Math.round(v * 100) + "%"
+                                onMoved: (val) => Settings.surfaceOpacity = val
+                            }
+
+                            SliderRow {
+                                title: "glass frost intensity"
+                                from: 0.2
+                                to: 1.0
+                                stepSize: 0.05
+                                value: Settings.glassmorphismLevel
+                                formatter: (v) => Math.round(v * 100) + "%"
+                                onMoved: (val) => Settings.glassmorphismLevel = val
+                            }
+
                             ChoiceRow {
                                 title: "popup border width"
                                 model: [
@@ -645,6 +666,17 @@ BarPill {
                             }
 
                             RowDivider {}
+
+                            ToggleRow {
+                                icon: Theme.iconSparkles
+                                title: "glass specular highlight"
+                                subtitle: "render subtle top rim reflection across frosted glass popups and toasts"
+                                checked: Settings.popupGlassHighlight ?? true
+                                onToggled: {
+                                    Settings.popupGlassHighlight = !(Settings.popupGlassHighlight ?? true);
+                                    root.saveSettings();
+                                }
+                            }
 
                             ToggleRow {
                                 icon: Theme.iconWallpaper
@@ -663,7 +695,7 @@ BarPill {
                             title: "screen frame & corners"
                             subtitle: "screen-edge concave fillets, curvature math & border frame"
                             icon: Theme.iconGrid
-                            badge: Settings.screenCornerRadius + "px"
+                            badge: (!(Settings.cornerFillets ?? true) || Curves.normalizeCornerStyle(Settings.cornerStyle) === "sharp") ? "sharp" : (Settings.screenCornerRadius + "px")
 
                             Dropdown {
                                 width: parent.width
@@ -690,20 +722,34 @@ BarPill {
                                 width: parent.width
                                 label: "corner curvature style"
                                 icon: Theme.iconSparkles
-                                model: [
-                                    { label: "g2 continuous", value: "continuous-bezier" },
-                                    { label: "cubic circle", value: "cubic" },
-                                    { label: "squircle", value: "squircle" },
-                                    { label: "hyperbolic", value: "hyperbolic" },
-                                    { label: "stepped pixel", value: "stepped" },
-                                    { label: "chamfer 45°", value: "chamfer" },
-                                    { label: "flared", value: "flared" }
-                                ]
-                                currentValue: Settings.cornerStyle
+                                model: Curves.CORNER_STYLE_OPTIONS
+                                currentValue: Curves.normalizeCornerStyle(Settings.cornerStyle)
                                 onSelected: (val) => {
                                     Settings.cornerStyle = val;
                                     root.saveSettings();
                                 }
+                            }
+
+                            SliderRow {
+                                visible: Settings.cornerStyle !== "sharp" && Settings.cornerStyle !== "chamfer"
+                                title: "corner smoothing"
+                                from: 0.0
+                                to: 1.0
+                                stepSize: 0.05
+                                value: Settings.cornerSmoothing ?? 0.7
+                                formatter: (v) => Math.round(v * 100) + "%"
+                                onMoved: (val) => Settings.cornerSmoothing = val
+                            }
+
+                            SliderRow {
+                                visible: Curves.normalizeCornerStyle(Settings.cornerStyle) === "cubic"
+                                title: "cubic scoop tension"
+                                from: 0.25
+                                to: 0.85
+                                stepSize: 0.02
+                                value: Settings.scoopTension ?? 0.55228475
+                                formatter: (v) => v.toFixed(2)
+                                onMoved: (val) => Settings.scoopTension = val
                             }
 
                             ChoiceRow {
@@ -740,6 +786,32 @@ BarPill {
 
                             SettingCard {
                                 width: parent.width
+                                ToggleRow {
+                                    icon: Theme.iconSparkles
+                                    title: "concave corner fillets"
+                                    subtitle: "apply liquid concave cutouts to screen edges, bar scoops & popups"
+                                    checked: Settings.cornerFillets ?? true
+                                    onToggled: {
+                                        Settings.cornerFillets = !(Settings.cornerFillets ?? true);
+                                        root.saveSettings();
+                                    }
+                                }
+
+                                RowDivider {}
+
+                                ToggleRow {
+                                    icon: Theme.iconSparkles
+                                    title: "scoop & frame outlines"
+                                    subtitle: "trace continuous border outline around docked frame rails and scoops"
+                                    checked: Settings.scoopBorderEnabled
+                                    onToggled: {
+                                        Settings.scoopBorderEnabled = !Settings.scoopBorderEnabled;
+                                        root.saveSettings();
+                                    }
+                                }
+
+                                RowDivider {}
+
                                 ToggleRow {
                                     icon: Theme.iconGrid
                                     title: "docked screen frame"

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import ".."
+import "../theme/concaveCurves.mjs" as Curves
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -41,9 +42,15 @@ PanelWindow {
     readonly property int barMargin: Settings?.barMargin ?? 0
     readonly property int effectiveBarMargin: isFloating ? (barMargin > 0 ? barMargin : 8) : 0
 
-    readonly property real scoopW: isFloating ? 0 : Math.max(8, Theme?.scoopRadiusX ?? Settings?.scoopRadius ?? 16)
-    readonly property real scoopH: isFloating ? 0 : Math.max(8, Theme?.scoopRadiusY ?? Settings?.scoopRadius ?? 16)
-    readonly property real screenMargin: 8
+    readonly property string cornerStyle: Theme?.effectiveCornerStyle ?? Curves.normalizeCornerStyle(Settings?.cornerStyle ?? "cubic")
+    readonly property real cornerSmoothing: Theme?.cornerSmoothing ?? (Settings?.cornerSmoothing ?? 0.7)
+    readonly property bool isSharpCorner: cornerStyle === "sharp"
+    readonly property bool filletsActive: (Theme?.cornerFillets ?? true) && !isSharpCorner
+
+    readonly property real scoopW: (isFloating || !filletsActive) ? 0 : Math.max(8, Theme?.scoopRadiusX ?? Settings?.scoopRadius ?? 16)
+    readonly property real scoopH: (isFloating || !filletsActive) ? 0 : Math.max(8, Theme?.scoopRadiusY ?? Settings?.scoopRadius ?? 16)
+    readonly property int dockedFrameBorder: (Theme?.screenFrameDocked ?? true) ? Math.max(0, Theme?.screenBorderWidth ?? 0) : 0
+    readonly property real screenMargin: 8 + dockedFrameBorder
 
     readonly property real screenW: root.screen?.width ?? root.width
     readonly property real screenH: root.screen?.height ?? root.height
@@ -81,15 +88,16 @@ PanelWindow {
     readonly property real curScoopH: isVertical
         ? Math.max(0, scoopH * Math.min(1.0, morphT * 1.5))
         : Math.max(0, Math.min(scoopH * morphT, curBodyH * 0.40))
-    readonly property real curRadius: Math.max(0, Math.min((Theme.popupRadius ?? 16), (isVertical ? curBodyW : curBodyH) * 0.40))
+    readonly property real curRadius: isSharpCorner ? 0 : Math.max(0, Math.min((Theme.popupRadius ?? 16), (isVertical ? curBodyW : curBodyH) * 0.40))
+    readonly property real tension: Curves.resolveTension(cornerStyle, Settings?.scoopTension, cornerSmoothing)
 
-    readonly property real tension: {
-        let cs = Settings?.cornerStyle ?? "cubic";
-        if (cs === "squircle") return 0.65;
-        if (cs === "flared") return 0.44;
-        if (cs === "continuous-bezier" || cs === "g2") return 0.58;
-        return Settings?.scoopTension ?? 0.55228475;
-    }
+    readonly property bool _useScoopSeamOutline: !root.isFloating && curScoopW > 0 && curScoopH > 0 && (Theme?.scoopBorderEnabled ?? false) && (Theme?.popupBorderWidth ?? 1) === 0
+    readonly property real effectiveBorderWidth: (Theme?.popupBorderWidth ?? 1) > 0
+        ? (Theme?.popupBorderWidth ?? 1)
+        : (_useScoopSeamOutline ? Math.max(1, Theme?.scoopBorderWidth ?? 1) : 0)
+    readonly property color effectiveBorderColor: (Theme?.popupBorderWidth ?? 1) > 0
+        ? (Theme?.popupBorderColor ?? "transparent")
+        : (_useScoopSeamOutline ? (Theme?.scoopBorderColor ?? "transparent") : "transparent")
 
     // coordinate shorthands for the welded vector contour
     readonly property real bx: isVertical ? (isLeft ? 0 : (root.width - curBodyW)) : clampedBodyX
@@ -194,17 +202,32 @@ PanelWindow {
             ? Math.min(1.0, root.morphProgress * 2.0)
             : Math.min(1.0, root.morphProgress * 1.4)
 
-        // ==========================================
-        // AMBIENT ELEVATION DROP SHADOWS
-        // ==========================================
+        readonly property var _hullPaths: (root.morphProgress > 0.01 && root.bw > 0 && root.bh > 0) ? Curves.buildPopupHullPaths({
+            bx: root.bx,
+            by: root.by,
+            bw: root.bw,
+            bh: root.bh,
+            sw: root.sw,
+            sh: root.sh,
+            br: root.br,
+            style: root.cornerStyle,
+            tension: root.k,
+            smoothing: root.cornerSmoothing,
+            isFloating: root.isFloating,
+            edge: root.pos,
+            highlightInset: Math.max(1.0, (root.effectiveBorderWidth * 0.5) + 1.0)
+        }) : ({ fillPath: "", borderPath: "", highlightPath: "" })
 
-        // Shadow: Top Docked
+        // unified ambient elevation drop shadow
         Shape {
-            id: shadowTop
+            id: shadowShape
             anchors.fill: parent
-            visible: !root.isFloating && root.isTop && root.morphProgress > 0.05
+            visible: root.morphProgress > 0.05 && morphContainer._hullPaths.fillPath !== ""
             preferredRendererType: Shape.CurveRenderer
-            y: 2
+            antialiasing: true
+            smooth: true
+            x: (!root.isFloating && root.isLeft) ? 2 : ((!root.isFloating && root.isRight) ? -2 : 0)
+            y: root.isFloating ? 3 : ((!root.isFloating && root.isTop) ? 2 : ((!root.isFloating && root.isBottom) ? -2 : 0))
             opacity: root.morphProgress * 0.75
             z: 0
 
@@ -214,605 +237,47 @@ PanelWindow {
                 strokeWidth: Theme.isOutlined ? 4 : 3
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin
-
-                startX: root.bx - root.sw; startY: 0
-                PathCubic {
-                    x: root.bx; y: root.sh
-                    control1X: root.bx - root.sw * (1.0 - root.k); control1Y: 0
-                    control2X: root.bx; control2Y: root.sh * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.bh
-                    control1X: root.bx; control1Y: root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.bh
-                }
-                PathLine { x: root.bx + root.bw - root.br; y: root.bh }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.bh - root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.bh
-                    control2X: root.bx + root.bw; control2Y: root.bh - root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: root.sh }
-                PathCubic {
-                    x: root.bx + root.bw + root.sw; y: 0
-                    control1X: root.bx + root.bw; control1Y: root.sh * (1.0 - root.k)
-                    control2X: root.bx + root.bw + root.sw * (1.0 - root.k); control2Y: 0
-                }
-                PathLine { x: root.bx - root.sw; y: 0 }
+                PathSvg { path: morphContainer._hullPaths.fillPath }
             }
         }
 
-        // Shadow: Bottom Docked
+        // welded GPU vector hull + glass specular rim + seamless open/closed perimeter border
         Shape {
-            id: shadowBottom
+            id: hullShape
             anchors.fill: parent
-            visible: !root.isFloating && root.isBottom && root.morphProgress > 0.05
+            visible: root.morphProgress > 0.01 && morphContainer._hullPaths.fillPath !== ""
             preferredRendererType: Shape.CurveRenderer
-            y: -2
-            opacity: root.morphProgress * 0.75
-            z: 0
-
-            readonly property real botY: root.by + root.bh
-
-            ShapePath {
-                fillColor: Qt.rgba(0, 0, 0, 0.28 * root.morphProgress)
-                strokeColor: Theme.isOutlined ? Theme.glassGlow : Qt.rgba(0, 0, 0, 0.20 * root.morphProgress)
-                strokeWidth: Theme.isOutlined ? 4 : 3
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: root.bx - root.sw; startY: shadowBottom.botY
-                PathCubic {
-                    x: root.bx; y: shadowBottom.botY - root.sh
-                    control1X: root.bx - root.sw * (1.0 - root.k); control1Y: shadowBottom.botY
-                    control2X: root.bx; control2Y: shadowBottom.botY - root.sh * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by
-                    control1X: root.bx; control1Y: root.by + root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bx + root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.by + root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx + root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: shadowBottom.botY - root.sh }
-                PathCubic {
-                    x: root.bx + root.bw + root.sw; y: shadowBottom.botY
-                    control1X: root.bx + root.bw; control1Y: shadowBottom.botY - root.sh * (1.0 - root.k)
-                    control2X: root.bx + root.bw + root.sw * (1.0 - root.k); control2Y: shadowBottom.botY
-                }
-                PathLine { x: root.bx - root.sw; y: shadowBottom.botY }
-            }
-        }
-
-        // Shadow: Left Docked
-        Shape {
-            id: shadowLeft
-            anchors.fill: parent
-            visible: !root.isFloating && root.isLeft && root.morphProgress > 0.05
-            preferredRendererType: Shape.CurveRenderer
-            x: 2
-            opacity: root.morphProgress * 0.75
-            z: 0
-
-            ShapePath {
-                fillColor: Qt.rgba(0, 0, 0, 0.28 * root.morphProgress)
-                strokeColor: Theme.isOutlined ? Theme.glassGlow : Qt.rgba(0, 0, 0, 0.20 * root.morphProgress)
-                strokeWidth: Theme.isOutlined ? 4 : 3
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: 0; startY: root.by - root.sh
-                PathCubic {
-                    x: root.sw; y: root.by
-                    control1X: 0; control1Y: root.by - root.sh * (1.0 - root.k)
-                    control2X: root.sw * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bw; y: root.by + root.br
-                    control1X: root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bw; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bw - root.br; y: root.by + root.bh
-                    control1X: root.bw; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bw - root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: root.sw; y: root.by + root.bh }
-                PathCubic {
-                    x: 0; y: root.by + root.bh + root.sh
-                    control1X: root.sw * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: 0; control2Y: root.by + root.bh + root.sh * (1.0 - root.k)
-                }
-                PathLine { x: 0; y: root.by - root.sh }
-            }
-        }
-
-        // Shadow: Right Docked
-        Shape {
-            id: shadowRight
-            anchors.fill: parent
-            visible: !root.isFloating && root.isRight && root.morphProgress > 0.05
-            preferredRendererType: Shape.CurveRenderer
-            x: -2
-            opacity: root.morphProgress * 0.75
-            z: 0
-
-            readonly property real rx: root.bx + root.bw
-
-            ShapePath {
-                fillColor: Qt.rgba(0, 0, 0, 0.28 * root.morphProgress)
-                strokeColor: Theme.isOutlined ? Theme.glassGlow : Qt.rgba(0, 0, 0, 0.20 * root.morphProgress)
-                strokeWidth: Theme.isOutlined ? 4 : 3
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: shadowRight.rx; startY: root.by - root.sh
-                PathCubic {
-                    x: shadowRight.rx - root.sw; y: root.by
-                    control1X: shadowRight.rx; control1Y: root.by - root.sh * (1.0 - root.k)
-                    control2X: shadowRight.rx - root.sw * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bx + root.br; y: root.by }
-                PathCubic {
-                    x: root.bx; y: root.by + root.br
-                    control1X: root.bx + root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by + root.bh
-                    control1X: root.bx; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: shadowRight.rx - root.sw; y: root.by + root.bh }
-                PathCubic {
-                    x: shadowRight.rx; y: root.by + root.bh + root.sh
-                    control1X: shadowRight.rx - root.sw * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: shadowRight.rx; control2Y: root.by + root.bh + root.sh * (1.0 - root.k)
-                }
-                PathLine { x: shadowRight.rx; y: root.by - root.sh }
-            }
-        }
-
-        // Shadow: Floating Card
-        Shape {
-            id: shadowFloating
-            anchors.fill: parent
-            visible: root.isFloating && root.morphProgress > 0.05
-            preferredRendererType: Shape.CurveRenderer
-            y: 3
-            opacity: root.morphProgress * 0.75
-            z: 0
-
-            ShapePath {
-                fillColor: Qt.rgba(0, 0, 0, 0.28 * root.morphProgress)
-                strokeColor: Theme.isOutlined ? Theme.glassGlow : Qt.rgba(0, 0, 0, 0.20 * root.morphProgress)
-                strokeWidth: Theme.isOutlined ? 4 : 3
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: root.bx + root.br; startY: root.by
-                PathLine { x: root.bx + root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.by + root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx + root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.bw - root.br; y: root.by + root.bh
-                    control1X: root.bx + root.bw; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.bw - root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: root.bx + root.br; y: root.by + root.bh }
-                PathCubic {
-                    x: root.bx; y: root.by + root.bh - root.br
-                    control1X: root.bx + root.br * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: root.bx; control2Y: root.by + root.bh - root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by
-                    control1X: root.bx; control1Y: root.by + root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by
-                }
-            }
-        }
-
-        // ==========================================
-        // WELDED HULLS & OPEN PERIMETER BORDERS
-        // ==========================================
-
-        // Hull: Top Docked
-        Shape {
-            id: hullTop
-            anchors.fill: parent
-            visible: !root.isFloating && root.isTop && root.morphProgress > 0.01
-            preferredRendererType: Shape.CurveRenderer
+            antialiasing: true
+            smooth: true
             z: 1
 
-            // Unified Solid Fill
             ShapePath {
                 fillColor: Theme.popupBg
                 strokeColor: "transparent"
                 strokeWidth: 0
-
-                startX: root.bx - root.sw; startY: 0
-                PathCubic {
-                    x: root.bx; y: root.sh
-                    control1X: root.bx - root.sw * (1.0 - root.k); control1Y: 0
-                    control2X: root.bx; control2Y: root.sh * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.bh
-                    control1X: root.bx; control1Y: root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.bh
-                }
-                PathLine { x: root.bx + root.bw - root.br; y: root.bh }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.bh - root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.bh
-                    control2X: root.bx + root.bw; control2Y: root.bh - root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: root.sh }
-                PathCubic {
-                    x: root.bx + root.bw + root.sw; y: 0
-                    control1X: root.bx + root.bw; control1Y: root.sh * (1.0 - root.k)
-                    control2X: root.bx + root.bw + root.sw * (1.0 - root.k); control2Y: 0
-                }
-                PathLine { x: root.bx - root.sw; y: 0 }
+                PathSvg { path: morphContainer._hullPaths.fillPath }
             }
 
-            // Continuous Perimeter Border (open at top boundary, zero seam)
             ShapePath {
                 fillColor: "transparent"
-                strokeColor: (Theme.popupBorderWidth > 0) ? Theme.popupBorderColor : "transparent"
-                strokeWidth: Theme.popupBorderWidth ?? 1
+                strokeColor: (Theme.isGlass && (Theme?.popupGlassHighlight ?? true) && morphContainer._hullPaths.highlightPath !== "")
+                    ? Theme.glassHighlight
+                    : "transparent"
+                strokeWidth: (Theme.isGlass && (Theme?.popupGlassHighlight ?? true)) ? 1 : 0
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin
-
-                startX: root.bx - root.sw; startY: 0
-                PathCubic {
-                    x: root.bx; y: root.sh
-                    control1X: root.bx - root.sw * (1.0 - root.k); control1Y: 0
-                    control2X: root.bx; control2Y: root.sh * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.bh
-                    control1X: root.bx; control1Y: root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.bh
-                }
-                PathLine { x: root.bx + root.bw - root.br; y: root.bh }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.bh - root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.bh
-                    control2X: root.bx + root.bw; control2Y: root.bh - root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: root.sh }
-                PathCubic {
-                    x: root.bx + root.bw + root.sw; y: 0
-                    control1X: root.bx + root.bw; control1Y: root.sh * (1.0 - root.k)
-                    control2X: root.bx + root.bw + root.sw * (1.0 - root.k); control2Y: 0
-                }
-            }
-        }
-
-        // Hull: Bottom Docked
-        Shape {
-            id: hullBottom
-            anchors.fill: parent
-            visible: !root.isFloating && root.isBottom && root.morphProgress > 0.01
-            preferredRendererType: Shape.CurveRenderer
-            z: 1
-
-            readonly property real botY: root.by + root.bh
-
-            // Unified Solid Fill
-            ShapePath {
-                fillColor: Theme.popupBg
-                strokeColor: "transparent"
-                strokeWidth: 0
-
-                startX: root.bx - root.sw; startY: hullBottom.botY
-                PathCubic {
-                    x: root.bx; y: hullBottom.botY - root.sh
-                    control1X: root.bx - root.sw * (1.0 - root.k); control1Y: hullBottom.botY
-                    control2X: root.bx; control2Y: hullBottom.botY - root.sh * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by
-                    control1X: root.bx; control1Y: root.by + root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bx + root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.by + root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx + root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: hullBottom.botY - root.sh }
-                PathCubic {
-                    x: root.bx + root.bw + root.sw; y: hullBottom.botY
-                    control1X: root.bx + root.bw; control1Y: hullBottom.botY - root.sh * (1.0 - root.k)
-                    control2X: root.bx + root.bw + root.sw * (1.0 - root.k); control2Y: hullBottom.botY
-                }
-                PathLine { x: root.bx - root.sw; y: hullBottom.botY }
+                PathSvg { path: morphContainer._hullPaths.highlightPath }
             }
 
-            // Continuous Perimeter Border (open at bottom boundary, zero seam)
             ShapePath {
                 fillColor: "transparent"
-                strokeColor: (Theme.popupBorderWidth > 0) ? Theme.popupBorderColor : "transparent"
-                strokeWidth: Theme.popupBorderWidth ?? 1
-                capStyle: ShapePath.RoundCap
+                strokeColor: (root.effectiveBorderWidth > 0 && morphContainer._hullPaths.borderPath !== "")
+                    ? root.effectiveBorderColor
+                    : "transparent"
+                strokeWidth: root.effectiveBorderWidth
+                capStyle: root.isFloating ? ShapePath.RoundCap : ShapePath.FlatCap
                 joinStyle: ShapePath.RoundJoin
-
-                startX: root.bx - root.sw; startY: hullBottom.botY
-                PathCubic {
-                    x: root.bx; y: hullBottom.botY - root.sh
-                    control1X: root.bx - root.sw * (1.0 - root.k); control1Y: hullBottom.botY
-                    control2X: root.bx; control2Y: hullBottom.botY - root.sh * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by
-                    control1X: root.bx; control1Y: root.by + root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bx + root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.by + root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx + root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: hullBottom.botY - root.sh }
-                PathCubic {
-                    x: root.bx + root.bw + root.sw; y: hullBottom.botY
-                    control1X: root.bx + root.bw; control1Y: hullBottom.botY - root.sh * (1.0 - root.k)
-                    control2X: root.bx + root.bw + root.sw * (1.0 - root.k); control2Y: hullBottom.botY
-                }
-            }
-        }
-
-        // Hull: Left Docked
-        Shape {
-            id: hullLeft
-            anchors.fill: parent
-            visible: !root.isFloating && root.isLeft && root.morphProgress > 0.01
-            preferredRendererType: Shape.CurveRenderer
-            z: 1
-
-            // Unified Solid Fill
-            ShapePath {
-                fillColor: Theme.popupBg
-                strokeColor: "transparent"
-                strokeWidth: 0
-
-                startX: 0; startY: root.by - root.sh
-                PathCubic {
-                    x: root.sw; y: root.by
-                    control1X: 0; control1Y: root.by - root.sh * (1.0 - root.k)
-                    control2X: root.sw * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bw; y: root.by + root.br
-                    control1X: root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bw; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bw - root.br; y: root.by + root.bh
-                    control1X: root.bw; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bw - root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: root.sw; y: root.by + root.bh }
-                PathCubic {
-                    x: 0; y: root.by + root.bh + root.sh
-                    control1X: root.sw * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: 0; control2Y: root.by + root.bh + root.sh * (1.0 - root.k)
-                }
-                PathLine { x: 0; y: root.by - root.sh }
-            }
-
-            // Continuous Perimeter Border (open at left boundary, zero seam)
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: (Theme.popupBorderWidth > 0) ? Theme.popupBorderColor : "transparent"
-                strokeWidth: Theme.popupBorderWidth ?? 1
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: 0; startY: root.by - root.sh
-                PathCubic {
-                    x: root.sw; y: root.by
-                    control1X: 0; control1Y: root.by - root.sh * (1.0 - root.k)
-                    control2X: root.sw * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bw; y: root.by + root.br
-                    control1X: root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bw; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bw - root.br; y: root.by + root.bh
-                    control1X: root.bw; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bw - root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: root.sw; y: root.by + root.bh }
-                PathCubic {
-                    x: 0; y: root.by + root.bh + root.sh
-                    control1X: root.sw * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: 0; control2Y: root.by + root.bh + root.sh * (1.0 - root.k)
-                }
-            }
-        }
-
-        // Hull: Right Docked
-        Shape {
-            id: hullRight
-            anchors.fill: parent
-            visible: !root.isFloating && root.isRight && root.morphProgress > 0.01
-            preferredRendererType: Shape.CurveRenderer
-            z: 1
-
-            readonly property real rx: root.bx + root.bw
-
-            // Unified Solid Fill
-            ShapePath {
-                fillColor: Theme.popupBg
-                strokeColor: "transparent"
-                strokeWidth: 0
-
-                startX: hullRight.rx; startY: root.by - root.sh
-                PathCubic {
-                    x: hullRight.rx - root.sw; y: root.by
-                    control1X: hullRight.rx; control1Y: root.by - root.sh * (1.0 - root.k)
-                    control2X: hullRight.rx - root.sw * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bx + root.br; y: root.by }
-                PathCubic {
-                    x: root.bx; y: root.by + root.br
-                    control1X: root.bx + root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by + root.bh
-                    control1X: root.bx; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: hullRight.rx - root.sw; y: root.by + root.bh }
-                PathCubic {
-                    x: hullRight.rx; y: root.by + root.bh + root.sh
-                    control1X: hullRight.rx - root.sw * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: hullRight.rx; control2Y: root.by + root.bh + root.sh * (1.0 - root.k)
-                }
-                PathLine { x: hullRight.rx; y: root.by - root.sh }
-            }
-
-            // Continuous Perimeter Border (open at right boundary, zero seam)
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: (Theme.popupBorderWidth > 0) ? Theme.popupBorderColor : "transparent"
-                strokeWidth: Theme.popupBorderWidth ?? 1
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: hullRight.rx; startY: root.by - root.sh
-                PathCubic {
-                    x: hullRight.rx - root.sw; y: root.by
-                    control1X: hullRight.rx; control1Y: root.by - root.sh * (1.0 - root.k)
-                    control2X: hullRight.rx - root.sw * (1.0 - root.k); control2Y: root.by
-                }
-                PathLine { x: root.bx + root.br; y: root.by }
-                PathCubic {
-                    x: root.bx; y: root.by + root.br
-                    control1X: root.bx + root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by + root.bh
-                    control1X: root.bx; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: hullRight.rx - root.sw; y: root.by + root.bh }
-                PathCubic {
-                    x: hullRight.rx; y: root.by + root.bh + root.sh
-                    control1X: hullRight.rx - root.sw * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: hullRight.rx; control2Y: root.by + root.bh + root.sh * (1.0 - root.k)
-                }
-            }
-        }
-
-        // Hull: Floating Card
-        Shape {
-            id: hullFloating
-            anchors.fill: parent
-            visible: root.isFloating && root.morphProgress > 0.01
-            preferredRendererType: Shape.CurveRenderer
-            z: 1
-
-            // Solid Fill
-            ShapePath {
-                fillColor: Theme.popupBg
-                strokeColor: "transparent"
-                strokeWidth: 0
-
-                startX: root.bx + root.br; startY: root.by
-                PathLine { x: root.bx + root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.by + root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx + root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.bw - root.br; y: root.by + root.bh
-                    control1X: root.bx + root.bw; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.bw - root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: root.bx + root.br; y: root.by + root.bh }
-                PathCubic {
-                    x: root.bx; y: root.by + root.bh - root.br
-                    control1X: root.bx + root.br * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: root.bx; control2Y: root.by + root.bh - root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by
-                    control1X: root.bx; control1Y: root.by + root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by
-                }
-            }
-
-            // Continuous Perimeter Border (full perimeter)
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: (Theme.popupBorderWidth > 0) ? Theme.popupBorderColor : "transparent"
-                strokeWidth: Theme.popupBorderWidth ?? 1
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-
-                startX: root.bx + root.br; startY: root.by
-                PathLine { x: root.bx + root.bw - root.br; y: root.by }
-                PathCubic {
-                    x: root.bx + root.bw; y: root.by + root.br
-                    control1X: root.bx + root.bw - root.br * (1.0 - root.k); control1Y: root.by
-                    control2X: root.bx + root.bw; control2Y: root.by + root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx + root.bw; y: root.by + root.bh - root.br }
-                PathCubic {
-                    x: root.bx + root.bw - root.br; y: root.by + root.bh
-                    control1X: root.bx + root.bw; control1Y: root.by + root.bh - root.br * (1.0 - root.k)
-                    control2X: root.bx + root.bw - root.br * (1.0 - root.k); control2Y: root.by + root.bh
-                }
-                PathLine { x: root.bx + root.br; y: root.by + root.bh }
-                PathCubic {
-                    x: root.bx; y: root.by + root.bh - root.br
-                    control1X: root.bx + root.br * (1.0 - root.k); control1Y: root.by + root.bh
-                    control2X: root.bx; control2Y: root.by + root.bh - root.br * (1.0 - root.k)
-                }
-                PathLine { x: root.bx; y: root.by + root.br }
-                PathCubic {
-                    x: root.bx + root.br; y: root.by
-                    control1X: root.bx; control1Y: root.by + root.br * (1.0 - root.k)
-                    control2X: root.bx + root.br * (1.0 - root.k); control2Y: root.by
-                }
+                PathSvg { path: morphContainer._hullPaths.borderPath }
             }
         }
 
