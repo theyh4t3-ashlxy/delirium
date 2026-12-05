@@ -512,8 +512,8 @@ BarPill {
 
                 Text {
                     text: "clipboard"
-                    font.family: Theme.fontFamily
-                    font.variableAxes: Theme.titleAxes
+                    font.family: Theme.fontDisplay
+                    font.variableAxes: Theme.displayAxes
                     font.pixelSize: Theme.fontSizeLg
                     font.weight: Theme.fontWeightBold
                     color: Theme.on_surface
@@ -523,13 +523,15 @@ BarPill {
                     height: 20
                     implicitWidth: countTxt.implicitWidth + 12
                     radius: Theme.radiusPill
-                    color: root.copiedFeedback ? Theme.primary_overlay : Theme.surface_container_highest
-                    border.color: root.copiedFeedback ? Theme.primary : Theme.outline_variant
+                    color: root.copiedFeedback ? Theme.primary_overlay : Theme.pillBg
+                    border.color: root.copiedFeedback ? Theme.primary : Theme.widgetBorder
                     border.width: 1
 
                     Text {
                         id: countTxt
                         anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                         text: root.copiedFeedback
                             ? "copied to clipboard"
                             : (root.visibleEntries.length + " items" + (root.pinEntries.length > 0 ? (" • " + root.pinEntries.length + " pinned") : ""))
@@ -550,13 +552,15 @@ BarPill {
                     readonly property bool ttlOn: (Settings?.clipAutoExpireSeconds ?? 0) > 0
                     color: ttlMouse.containsMouse
                         ? Theme.primary_overlay
-                        : (ttlOn ? Theme.alpha(Theme.primary, 0.14) : Theme.surface_container_high)
-                    border.color: ttlOn ? Theme.primary : Theme.outline_variant
+                        : (ttlOn ? Theme.alpha(Theme.primary, 0.14) : Theme.pillBg)
+                    border.color: ttlOn ? Theme.primary : Theme.widgetBorder
                     border.width: 1
 
                     Text {
                         id: ttlTxt
                         anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                         text: root.formatTtlChip(Settings?.clipAutoExpireSeconds ?? 0)
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
@@ -578,13 +582,15 @@ BarPill {
                     height: 22
                     implicitWidth: newSnipTxt.implicitWidth + 12
                     radius: Theme.radiusPill
-                    color: (newSnipMouse.containsMouse || root.showSnippetEditor) ? Theme.primary_overlay : Theme.surface_container_high
-                    border.color: root.showSnippetEditor ? Theme.primary : Theme.outline_variant
+                    color: (newSnipMouse.containsMouse || root.showSnippetEditor) ? Theme.primary_overlay : Theme.pillBg
+                    border.color: root.showSnippetEditor ? Theme.primary : Theme.widgetBorder
                     border.width: 1
 
                     Text {
                         id: newSnipTxt
                         anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                         text: root.showSnippetEditor ? "back" : "+ snippet"
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
@@ -721,8 +727,8 @@ BarPill {
                             height: 24
                             implicitWidth: cNoTxt.implicitWidth + 14
                             radius: Theme.radiusPill
-                            color: cNoMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_high
-                            border.color: Theme.outline_variant
+                            color: cNoMouse.containsMouse ? Theme.widgetHover : Theme.pillBg
+                            border.color: Theme.widgetBorder
                             border.width: 1
 
                             Text {
@@ -795,12 +801,12 @@ BarPill {
                 visible: !root.showSnippetEditor
                 Layout.fillWidth: true
                 height: 38
-                color: Theme.surface_container_highest
-                radius: Theme.widgetRadius
+                color: Theme.widgetBg
+                radius: Theme.radiusMd
                 border.color: clipInput.activeFocus ? Theme.primary : Theme.widgetBorder
                 border.width: 1
 
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
                 RowLayout {
                     anchors.fill: parent
@@ -908,11 +914,13 @@ BarPill {
                         Layout.fillWidth: true
                         height: 26
                         radius: Theme.radiusPill
-                        color: isCur ? Theme.primary : (fMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_high)
-                        border.color: isCur ? Theme.primary : Theme.outline_variant
+                        color: isCur ? Theme.primary : (fMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
+                        border.color: isCur ? Theme.primary : Theme.widgetBorder
                         border.width: 1
+                        scale: fMouse.pressed ? 0.95 : 1.0
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                         Text {
                             anchors.centerIn: parent
@@ -943,8 +951,8 @@ BarPill {
                 visible: root.showSnippetEditor
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Theme.widgetRadius
-                color: Theme.surface_container_low
+                radius: Theme.radiusMd
+                color: Theme.cardBg
                 border.color: Theme.primary
                 border.width: 1
 
@@ -955,8 +963,8 @@ BarPill {
 
                     Text {
                         text: root.editingPinId !== "" ? "edit snippet" : "new saved snippet"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeSm
                         font.weight: Theme.fontWeightBold
                         color: Theme.primary
@@ -966,7 +974,7 @@ BarPill {
                         Layout.fillWidth: true
                         height: 32
                         radius: Theme.radiusSm
-                        color: Theme.surface_container_highest
+                        color: Theme.widgetBg
                         border.color: snippetLabelInput.activeFocus ? Theme.primary : Theme.widgetBorder
                         border.width: 1
 
@@ -997,7 +1005,7 @@ BarPill {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: Theme.radiusSm
-                        color: Theme.surface_container_highest
+                        color: Theme.widgetBg
                         border.color: snippetBodyInput.activeFocus ? Theme.primary : Theme.widgetBorder
                         border.width: 1
                         clip: true
@@ -1042,8 +1050,8 @@ BarPill {
                             height: 26
                             implicitWidth: snipCancelTxt.implicitWidth + 16
                             radius: Theme.radiusPill
-                            color: snipCancelMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_high
-                            border.color: Theme.outline_variant
+                            color: snipCancelMouse.containsMouse ? Theme.widgetHover : Theme.pillBg
+                            border.color: Theme.widgetBorder
                             border.width: 1
 
                             Text {
@@ -1074,7 +1082,7 @@ BarPill {
                             radius: Theme.radiusPill
                             color: snippetBodyInput.text.trim() !== ""
                                 ? (snipSaveMouse.containsMouse ? Theme.alpha(Theme.primary, 0.85) : Theme.primary)
-                                : Theme.surface_container_high
+                                : Theme.pillBg
 
                             Text {
                                 id: snipSaveTxt
@@ -1123,15 +1131,16 @@ BarPill {
                         implicitHeight: col.implicitHeight + 16
                         color: isSelected
                             ? Theme.primary_overlay
-                            : (cMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_low)
-                        radius: Theme.widgetRadius
+                            : (cMouse.pressed ? Theme.statePress(Theme.cardBg, Theme.on_surface) : (cMouse.containsMouse ? Theme.widgetHover : Theme.cardBg))
+                        radius: Theme.radiusMd
                         border.color: isSelected
                             ? Theme.primary
-                            : (modelData.pinned ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder)
-                        border.width: 1
+                            : (modelData.pinned ? Theme.alpha(Theme.primary, 0.45) : Theme.cardBorder)
+                        border.width: isSelected ? 1.5 : Theme.popupBorderWidth
+                        clip: true
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
                         MouseArea {
                             id: cMouse
@@ -1165,7 +1174,9 @@ BarPill {
                                     height: 18
                                     implicitWidth: kindTxt.implicitWidth + 10
                                     radius: Theme.radiusPill
-                                    color: clipDelegate.modelData.pinned ? Theme.primary : Theme.surface_container_highest
+                                    color: clipDelegate.modelData.pinned ? Theme.primary : Theme.pillBg
+                                    border.color: clipDelegate.modelData.pinned ? Theme.primary : Theme.widgetBorder
+                                    border.width: 1
 
                                     Text {
                                         id: kindTxt
@@ -1316,8 +1327,8 @@ BarPill {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 96
                                 radius: Theme.radiusSm
-                                color: Theme.surface_container_lowest
-                                border.color: Theme.outline_variant
+                                color: Theme.widgetBg
+                                border.color: Theme.widgetBorder
                                 border.width: 1
                                 clip: true
 

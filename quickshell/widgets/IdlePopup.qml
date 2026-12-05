@@ -76,14 +76,26 @@ PopupPanel {
         // Header
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 10
 
-            Text {
-                text: Theme.iconCoffee
-                font.family: Theme.fontIcon
-                font.variableAxes: Theme.iconAxes
-                font.pixelSize: Theme.fontSizeLg
-                color: !IdleService.enabled ? Theme.primary : Theme.on_surface_variant
+            Rectangle {
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                radius: Theme.radiusMd
+                color: !IdleService.enabled ? Theme.primary_overlay : Theme.pillBg
+                border.color: !IdleService.enabled ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
+                border.width: 1
+
+                Text {
+                    anchors.centerIn: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: Theme.iconCoffee
+                    font.family: Theme.fontIcon
+                    font.variableAxes: Theme.iconAxes
+                    font.pixelSize: Theme.fontSizeMd
+                    color: !IdleService.enabled ? Theme.primary : Theme.on_surface_variant
+                }
             }
 
             ColumnLayout {
@@ -92,8 +104,8 @@ PopupPanel {
 
                 Text {
                     text: "caffeine & sleep inhibitor"
-                    font.family: Theme.fontFamily
-                    font.variableAxes: Theme.sansAxes
+                    font.family: Theme.fontDisplay
+                    font.variableAxes: Theme.displayAxes
                     font.pixelSize: Theme.fontSizeMd
                     font.weight: Theme.fontWeightBold
                     color: Theme.on_surface
@@ -115,17 +127,21 @@ PopupPanel {
                 height: 22
                 implicitWidth: statusBadge.implicitWidth + 14
                 radius: Theme.radiusPill
-                color: !IdleService.enabled ? Theme.primary_container : Theme.surface_container_highest
+                color: !IdleService.enabled ? Theme.primary_overlay : Theme.pillBg
+                border.color: !IdleService.enabled ? Theme.primary : Theme.widgetBorder
+                border.width: 1
 
                 Text {
                     id: statusBadge
                     anchors.centerIn: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     text: !IdleService.enabled ? "awake" : "sleepable"
-                    font.family: Theme.fontFamily
-                    font.variableAxes: Theme.sansAxes
+                    font.family: Theme.fontMono
+                    font.variableAxes: Theme.monoAxes
                     font.pixelSize: 10
-                    font.weight: Theme.fontWeightBold
-                    color: !IdleService.enabled ? Theme.on_primary_container : Theme.on_surface_variant
+                    font.weight: Theme.monoWeightBold
+                    color: !IdleService.enabled ? Theme.primary : Theme.on_surface_variant
                 }
             }
         }
@@ -135,9 +151,19 @@ PopupPanel {
             Layout.fillWidth: true
             implicitHeight: presetsCol.implicitHeight + 20
             radius: Theme.radiusMd
-            color: Theme.surface_container
-            border.color: Theme.glassBorder
-            border.width: 1
+            color: Theme.cardBg
+            border.color: Theme.cardBorder
+            border.width: Theme.popupBorderWidth
+            clip: true
+
+            Rectangle {
+                visible: Theme.isGlass
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: Theme.glassHighlight
+            }
 
             ColumnLayout {
                 id: presetsCol
@@ -172,24 +198,31 @@ PopupPanel {
                             Layout.preferredWidth: 1
                             height: 32
                             radius: Theme.radiusSm
-                            color: (!IdleService.enabled && ((modelData.val === 0 && !root.hasTimer) || (root.hasTimer && Math.round(root.remainingSecs/60) === modelData.val)))
-                                ? Theme.primary : Theme.surface_container_high
-                            border.color: Theme.glassBorder
+                            readonly property bool isSel: !IdleService.enabled && ((modelData.val === 0 && !root.hasTimer) || (root.hasTimer && Math.round(root.remainingSecs/60) === modelData.val))
+                            color: isSel ? Theme.primary : (presetBtnMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
+                            border.color: isSel ? Theme.primary : Theme.widgetBorder
                             border.width: 1
+                            scale: presetBtnMouse.pressed ? 0.95 : 1.0
+
+                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                            Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                             Text {
                                 anchors.centerIn: parent
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                                 text: modelData.label
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 font.weight: Theme.fontWeightMedium
-                                color: (!IdleService.enabled && ((modelData.val === 0 && !root.hasTimer) || (root.hasTimer && Math.round(root.remainingSecs/60) === modelData.val)))
-                                    ? Theme.on_primary : Theme.on_surface
+                                color: isSel ? Theme.on_primary : Theme.on_surface
                             }
 
                             MouseArea {
+                                id: presetBtnMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.setCaffeineTimer(modelData.val)
                             }
@@ -199,18 +232,22 @@ PopupPanel {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 24
-                    radius: Theme.radiusSm
-                    color: IdleService.enabled ? Theme.primary_container : Theme.surface_container_highest
+                    height: 26
+                    radius: Theme.radiusPill
+                    color: IdleService.enabled ? Theme.primary_overlay : Theme.widgetBg
+                    border.color: IdleService.enabled ? Theme.primary : Theme.widgetBorder
+                    border.width: 1
 
                     Text {
                         anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                         text: IdleService.enabled ? "sleep active (click to inhibit)" : "turn off inhibitor (allow sleep)"
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.pixelSize: 10
                         font.weight: Theme.fontWeightMedium
-                        color: IdleService.enabled ? Theme.on_primary_container : Theme.on_surface
+                        color: IdleService.enabled ? Theme.primary : Theme.on_surface
                     }
 
                     MouseArea {
@@ -234,9 +271,13 @@ PopupPanel {
                 Layout.fillWidth: true
                 height: 36
                 radius: Theme.radiusSm
-                color: Theme.surface_container_high
-                border.color: Theme.glassBorder
+                color: blankMouse.pressed ? Theme.widgetActive : (blankMouse.containsMouse ? Theme.widgetHover : Theme.cardBg)
+                border.color: blankMouse.containsMouse ? Theme.primary : Theme.cardBorder
                 border.width: 1
+                scale: blankMouse.pressed ? 0.96 : 1.0
+
+                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                 RowLayout {
                     anchors.centerIn: parent
@@ -261,7 +302,9 @@ PopupPanel {
                 }
 
                 MouseArea {
+                    id: blankMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         Settings.dispatchDpms("disable");
@@ -274,9 +317,13 @@ PopupPanel {
                 Layout.fillWidth: true
                 height: 36
                 radius: Theme.radiusSm
-                color: Theme.surface_container_high
-                border.color: Theme.glassBorder
+                color: lockNowMouse.pressed ? Theme.widgetActive : (lockNowMouse.containsMouse ? Theme.widgetHover : Theme.cardBg)
+                border.color: lockNowMouse.containsMouse ? Theme.primary : Theme.cardBorder
                 border.width: 1
+                scale: lockNowMouse.pressed ? 0.96 : 1.0
+
+                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                 RowLayout {
                     anchors.centerIn: parent
@@ -301,7 +348,9 @@ PopupPanel {
                 }
 
                 MouseArea {
+                    id: lockNowMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         Quickshell.execDetached(["qs", "ipc", "call", "lock", "lock"]);
@@ -316,9 +365,9 @@ PopupPanel {
             Layout.fillWidth: true
             implicitHeight: timeoutCol.implicitHeight + 16
             radius: Theme.radiusMd
-            color: Theme.surface_container
-            border.color: Theme.glassBorder
-            border.width: 1
+            color: Theme.cardBg
+            border.color: Theme.cardBorder
+            border.width: Theme.popupBorderWidth
 
             ColumnLayout {
                 id: timeoutCol
@@ -396,7 +445,7 @@ PopupPanel {
                     readonly property bool batAware: Settings?.idleBatteryAware ?? true
                     color: mouseBatAware.containsMouse
                         ? (batAware ? Theme.alpha(Theme.primary, 0.22) : Theme.widgetHover)
-                        : (batAware ? Theme.primary_overlay : Theme.surface_container_high)
+                        : (batAware ? Theme.primary_overlay : Theme.widgetBg)
                     border.color: batAware ? Theme.primary : Theme.widgetBorder
                     border.width: 1
 
@@ -466,7 +515,7 @@ PopupPanel {
                             height: 22
                             width: 38
                             radius: Theme.radiusPill
-                            color: idleRuleRow.isOn ? Theme.primary_overlay : Theme.surface_container_high
+                            color: idleRuleRow.isOn ? Theme.primary_overlay : Theme.pillBg
                             border.color: idleRuleRow.isOn ? Theme.primary : Theme.widgetBorder
                             border.width: 1
 

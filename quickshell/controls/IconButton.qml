@@ -23,8 +23,13 @@ Rectangle {
             : highlighted
                 ? Theme.primary_overlay
                 : "transparent"
+    border.color: highlighted ? Theme.alpha(Theme.primary, 0.45) : (mouseArea.containsMouse ? Theme.widgetBorder : "transparent")
+    border.width: 1
+    scale: mouseArea.pressed ? 0.92 : 1.0
 
-    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+    Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
     Text {
         text: root.icon

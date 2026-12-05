@@ -17,10 +17,21 @@ Rectangle {
     implicitWidth: 320
     implicitHeight: headerRow.height + (root.collapsed ? 0 : (bodyContainer.implicitHeight + 8))
 
-    radius: Theme.widgetRadius
-    color: Theme.surface_container_lowest
-    border.width: 1
-    border.color: Theme.outline_variant
+    radius: Theme.radiusMd
+    color: Theme.cardBg
+    border.width: Theme.popupBorderWidth
+    border.color: Theme.cardBorder
+    clip: true
+
+    Rectangle {
+        visible: Theme.isGlass
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 1
+        color: Theme.glassHighlight
+        z: 2
+    }
 
     Behavior on implicitHeight {
         NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
@@ -35,12 +46,12 @@ Rectangle {
             id: headerRow
             width: parent.width
             height: 38
-            radius: root.collapsed ? Theme.widgetRadius : (Theme.widgetRadius > 0 ? Theme.widgetRadius - 1 : 0)
+            radius: root.collapsed ? Theme.radiusMd : (Theme.radiusMd > 0 ? Theme.radiusMd - 1 : 0)
             color: headerMouse.pressed
-                ? Theme.surface_container_highest
-                : (headerMouse.containsMouse ? Theme.surface_container_high : Theme.surface_container_low)
+                ? Theme.widgetActive
+                : (headerMouse.containsMouse ? Theme.widgetHover : "transparent")
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
             RowLayout {
                 anchors.fill: parent
@@ -56,7 +67,7 @@ Rectangle {
                     font.pixelSize: Theme.fontSizeMd
                     color: root.collapsed ? Theme.on_surface_variant : root.accentColor
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
                 }
 
                 ColumnLayout {
@@ -66,10 +77,10 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         text: root.title
-                        font.family: Theme.fontSans
-                        font.variableAxes: Theme.sansAxes
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeSm
-                        font.weight: Theme.fontWeightDemiBold
+                        font.weight: Theme.fontWeightBold
                         color: Theme.on_surface
                         elide: Text.ElideRight
                     }
@@ -78,7 +89,7 @@ Rectangle {
                         Layout.fillWidth: true
                         visible: root.subtitle !== ""
                         text: root.subtitle
-                        font.family: Theme.fontSans
+                        font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
                         font.pixelSize: Theme.fontSizeXs
@@ -92,17 +103,21 @@ Rectangle {
                     implicitWidth: badgeText.implicitWidth + 10
                     implicitHeight: 18
                     radius: Theme.radiusPill
-                    color: Theme.primary_container
+                    color: Theme.primary_overlay
+                    border.color: Theme.alpha(Theme.primary, 0.35)
+                    border.width: 1
 
                     Text {
                         id: badgeText
                         anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                         text: root.badge
-                        font.family: Theme.fontSans
-                        font.variableAxes: Theme.sansAxes
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
                         font.pixelSize: Theme.fontSizeXs
-                        font.weight: Theme.fontWeightMedium
-                        color: Theme.on_primary_container
+                        font.weight: Theme.monoWeightBold
+                        color: Theme.primary
                     }
                 }
 
@@ -117,7 +132,7 @@ Rectangle {
                     Behavior on rotation {
                         NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
                     }
-                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
                 }
             }
 

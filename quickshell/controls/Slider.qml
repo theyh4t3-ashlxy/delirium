@@ -77,13 +77,18 @@ Item {
                 implicitWidth: valText.implicitWidth + 12
                 implicitHeight: 20
                 radius: Theme.radiusPill
-                color: mouseArea.pressed ? Theme.primary_container : Theme.surface_container_high
+                color: mouseArea.pressed ? Theme.primary_overlay : Theme.pillBg
+                border.color: mouseArea.pressed ? Theme.primary : Theme.widgetBorder
+                border.width: 1
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
                 Text {
                     id: valText
                     anchors.centerIn: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     text: {
                         let v = root.value;
                         if (root.stepSize >= 1) {
@@ -95,7 +100,7 @@ Item {
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeXs
                     font.weight: Theme.monoWeightBold
-                    color: mouseArea.pressed ? Theme.on_primary_container : Theme.on_surface
+                    color: mouseArea.pressed ? Theme.primary : Theme.on_surface
                 }
             }
         }
@@ -112,9 +117,13 @@ Item {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                height: 6
-                radius: 3
-                color: Theme.surface_container_highest
+                height: mouseArea.containsMouse || mouseArea.pressed ? 8 : 6
+                radius: height / 2
+                color: Theme.widgetBg
+                border.color: Theme.widgetBorder
+                border.width: 1
+
+                Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                 Rectangle {
                     id: fillTrack
@@ -122,7 +131,7 @@ Item {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     width: Math.max(0, handle.x + (handle.width / 2))
-                    radius: 3
+                    radius: parent.radius
                     color: root.accentColor
 
                     Behavior on width {
@@ -144,7 +153,7 @@ Item {
                 border.color: Theme.surface
 
                 Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
                 Behavior on x {
                     enabled: !mouseArea.pressed
                     NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }

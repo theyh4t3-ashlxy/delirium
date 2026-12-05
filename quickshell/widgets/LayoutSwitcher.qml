@@ -386,31 +386,35 @@ BarPill {
 
     PopupPanel {
         id: popup
-        panelWidth: 360
-        panelHeight: 460
+        cardWidth: 380
+        cardHeight: Math.min(Theme.popupMaxHeight ?? 520, Math.round(lsCol.implicitHeight + (Theme.popupPadding * 2)))
         screen: root.barScreen
 
         onOpenChanged: {
             if (open) root.refreshLayout();
         }
 
-        ColumnLayout {
+        content: ColumnLayout {
+            id: lsCol
             anchors.fill: parent
-            anchors.margins: Theme?.popupPadding ?? 14
             spacing: Theme?.popupSpacing ?? 10
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
 
                 Rectangle {
-                    width: 32
-                    height: 32
-                    radius: Theme?.radiusSm ?? 8
-                    color: Theme?.primary_overlay ?? "#33ffffff"
+                    Layout.preferredWidth: 34
+                    Layout.preferredHeight: 34
+                    radius: Theme.radiusMd
+                    color: Theme.primary_overlay
+                    border.color: Theme.alpha(Theme.primary, 0.35)
+                    border.width: 1
 
                     Text {
                         anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                         text: root.getLayoutIcon(root.currentLayout)
                         font.family: Theme?.fontMono ?? "monospace"
                         font.variableAxes: Theme?.monoAxes ?? ({})
@@ -426,54 +430,37 @@ BarPill {
 
                     Text {
                         text: "window tiling layouts"
-                        font.family: Theme?.fontFamily ?? "sans-serif"
-                        font.variableAxes: Theme?.sansAxes ?? ({})
-                        font.pixelSize: Theme?.fontSizeSm ?? 12
-                        font.weight: Theme?.fontWeightBold ?? Font.Bold
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
+                        font.pixelSize: Theme.fontSizeMd
+                        font.weight: Theme.fontWeightBold
                         color: Theme.on_surface
                     }
 
                     Text {
                         text: "switch tiling engine or eval custom lua layout"
-                        font.family: Theme?.fontFamily ?? "sans-serif"
-                        font.variableAxes: Theme?.sansAxes ?? ({})
-                        font.weight: Theme?.fontWeightRegular ?? Font.Normal
-                        font.pixelSize: Theme?.fontSizeXs ?? 10
+                        font.family: Theme.fontFamily
+                        font.variableAxes: Theme.sansAxes
+                        font.weight: Theme.fontWeightRegular
+                        font.pixelSize: Theme.fontSizeXs
                         color: Theme.on_surface_variant
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
                     }
                 }
 
-                Rectangle {
-                    width: 26
-                    height: 26
-                    radius: Theme?.radiusPill ?? 999
-                    color: closeMouse.containsMouse ? (Theme?.pillHover ?? "#33ffffff") : "transparent"
-
-                    Behavior on color { ColorAnimation { duration: Theme?.animFast ?? 120 } }
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: Theme?.iconClose ?? "✕"
-                        font.family: Theme?.fontIcon ?? "sans-serif"
-                        font.variableAxes: Theme?.iconAxes ?? ({})
-                        font.pixelSize: Theme?.fontSizeSm ?? 11
-                        color: Theme.on_surface_variant
-                    }
-
-                    MouseArea {
-                        id: closeMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: popup.open = false
-                    }
+                IconButton {
+                    icon: Theme.iconClose
+                    iconSize: Theme.fontSizeSm
+                    tooltip: "close"
+                    onClicked: popup.open = false
                 }
             }
 
             Rectangle {
                 Layout.fillWidth: true
                 height: Theme?.popupDividerHeight ?? 1
-                color: Theme?.cardBorder ?? Qt.rgba(1, 1, 1, 0.08)
+                color: Theme.cardBorder
             }
 
             ScrollView {
@@ -494,19 +481,31 @@ BarPill {
                             required property var modelData
                             Layout.fillWidth: true
                             implicitHeight: cardCol.implicitHeight + 16
-                            radius: Theme?.radiusSm ?? 8
+                            radius: Theme.radiusMd
 
                             readonly property bool isCurrent: root.currentLayout === modelData.id
                             color: isCurrent
-                                ? (Theme?.primary_overlay ?? "#33ffffff")
+                                ? Theme.primary_overlay
                                 : (cardMouse.pressed
                                     ? Theme.statePress(Theme.cardBg, Theme.on_surface)
-                                    : (cardMouse.containsMouse ? (Theme?.pillHover ?? "#22ffffff") : (Theme?.cardBg ?? "#11ffffff")))
-                            border.color: isCurrent ? Theme.primary : (Theme?.cardBorder ?? Qt.rgba(1, 1, 1, 0.06))
+                                    : (cardMouse.containsMouse ? Theme.widgetHover : Theme.cardBg))
+                            border.color: isCurrent ? Theme.primary : Theme.cardBorder
                             border.width: isCurrent ? 1.5 : 1
+                            scale: cardMouse.pressed ? 0.985 : 1.0
+                            clip: true
 
                             Behavior on color { ColorAnimation { duration: Theme?.animFast ?? 120; easing.type: Theme?.animColorEasing ?? Easing.OutQuad } }
                             Behavior on border.color { ColorAnimation { duration: Theme?.animFast ?? 120; easing.type: Theme?.animColorEasing ?? Easing.OutQuad } }
+                            Behavior on scale { NumberAnimation { duration: Theme?.animFast ?? 120; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
+
+                            Rectangle {
+                                visible: Theme.isGlass
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                height: 1
+                                color: Theme.glassHighlight
+                            }
 
                             ColumnLayout {
                                 id: cardCol
@@ -529,29 +528,33 @@ BarPill {
 
                                     Text {
                                         text: layoutCard.modelData.title
-                                        font.family: Theme?.fontFamily ?? "sans-serif"
-                                        font.variableAxes: Theme?.sansAxes ?? ({})
+                                        font.family: Theme.fontDisplay
+                                        font.variableAxes: Theme.displayAxes
                                         font.pixelSize: Theme?.fontSizeSm ?? 12
-                                        font.weight: Theme?.fontWeightDemiBold ?? Font.DemiBold
+                                        font.weight: Theme?.fontWeightBold ?? Font.Bold
                                         color: layoutCard.isCurrent ? Theme.primary : Theme.on_surface
                                     }
 
                                     Rectangle {
                                         implicitWidth: badgeText.implicitWidth + 10
                                         height: 18
-                                        radius: Theme?.radiusPill ?? 999
+                                        radius: Theme.radiusPill
                                         color: layoutCard.isCurrent
-                                            ? (Theme?.alpha ? Theme.alpha(Theme.primary, 0.2) : Qt.rgba(0, 1, 1, 0.2))
-                                            : (Theme?.pillBg ?? "#22ffffff")
+                                            ? Theme.alpha(Theme.primary, 0.2)
+                                            : Theme.pillBg
+                                        border.color: layoutCard.isCurrent ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
+                                        border.width: 1
 
                                         Text {
                                             id: badgeText
                                             anchors.centerIn: parent
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
                                             text: layoutCard.modelData.badge
-                                            font.family: Theme?.fontFamily ?? "sans-serif"
-                                            font.variableAxes: Theme?.sansAxes ?? ({})
-                                            font.pixelSize: Theme?.fontSizeXs ?? 9
-                                            font.weight: Theme?.fontWeightMedium ?? Font.Medium
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: 9
+                                            font.weight: Theme.monoWeightMedium
                                             color: layoutCard.isCurrent ? Theme.primary : Theme.on_surface_variant
                                         }
                                     }
@@ -572,9 +575,9 @@ BarPill {
                                 Text {
                                     Layout.fillWidth: true
                                     text: layoutCard.modelData.desc
-                                    font.family: Theme?.fontFamily ?? "sans-serif"
-                                    font.variableAxes: Theme?.sansAxes ?? ({})
-                                    font.weight: Theme?.fontWeightRegular ?? Font.Normal
+                                    font.family: Theme.fontFamily
+                                    font.variableAxes: Theme.sansAxes
+                                    font.weight: Theme.fontWeightRegular
                                     font.pixelSize: Theme?.fontSizeXs ?? 10
                                     color: Theme.on_surface_variant
                                     wrapMode: Text.Wrap
@@ -600,14 +603,13 @@ BarPill {
                         id: customCard
                         Layout.fillWidth: true
                         implicitHeight: customCol.implicitHeight + 16
-                        radius: Theme?.radiusSm ?? 8
+                        radius: Theme.radiusMd
 
                         readonly property bool isCustomActive: !root.layoutDefinitions.some(d => d.id === root.currentLayout)
-                        color: isCustomActive
-                            ? (Theme?.primary_overlay ?? "#33ffffff")
-                            : (Theme?.cardBg ?? "#11ffffff")
-                        border.color: isCustomActive ? Theme.primary : (Theme?.cardBorder ?? Qt.rgba(1, 1, 1, 0.06))
+                        color: isCustomActive ? Theme.primary_overlay : Theme.cardBg
+                        border.color: isCustomActive ? Theme.primary : Theme.cardBorder
                         border.width: isCustomActive ? 1.5 : 1
+                        clip: true
 
                         ColumnLayout {
                             id: customCol
@@ -630,29 +632,31 @@ BarPill {
 
                                 Text {
                                     text: "custom lua layout"
-                                    font.family: Theme?.fontFamily ?? "sans-serif"
-                                    font.variableAxes: Theme?.sansAxes ?? ({})
+                                    font.family: Theme.fontDisplay
+                                    font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme?.fontSizeSm ?? 12
-                                    font.weight: Theme?.fontWeightDemiBold ?? Theme?.fontWeightDemiBold ?? Font.DemiBold
+                                    font.weight: Theme?.fontWeightBold ?? Font.Bold
                                     color: Theme.on_surface
                                 }
 
                                 Rectangle {
                                     implicitWidth: luaBadge.implicitWidth + 10
                                     height: 18
-                                    radius: Theme?.radiusPill ?? 999
-                                    color: customCard.isCustomActive
-                                        ? (Theme?.alpha ? Theme.alpha(Theme.primary, 0.2) : Qt.rgba(0, 1, 1, 0.2))
-                                        : (Theme?.pillBg ?? "#22ffffff")
+                                    radius: Theme.radiusPill
+                                    color: customCard.isCustomActive ? Theme.alpha(Theme.primary, 0.2) : Theme.pillBg
+                                    border.color: customCard.isCustomActive ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
+                                    border.width: 1
 
                                     Text {
                                         id: luaBadge
                                         anchors.centerIn: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
                                         text: "lua engine"
-                                        font.family: Theme?.fontFamily ?? "sans-serif"
-                                        font.variableAxes: Theme?.sansAxes ?? ({})
-                                        font.pixelSize: Theme?.fontSizeXs ?? 9
-                                        font.weight: Theme?.fontWeightMedium ?? Theme?.fontWeightMedium ?? Font.Medium
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.pixelSize: 9
+                                        font.weight: Theme.monoWeightMedium
                                         color: customCard.isCustomActive ? Theme.primary : Theme.on_surface_variant
                                     }
                                 }
@@ -673,9 +677,9 @@ BarPill {
                             Text {
                                 Layout.fillWidth: true
                                 text: "passes a custom layout or plugin name into hyprctl eval."
-                                font.family: Theme?.fontFamily ?? "sans-serif"
-                                font.variableAxes: Theme?.sansAxes ?? ({})
-                                font.weight: Theme?.fontWeightRegular ?? Font.Normal
+                                font.family: Theme.fontFamily
+                                font.variableAxes: Theme.sansAxes
+                                font.weight: Theme.fontWeightRegular
                                 font.pixelSize: Theme?.fontSizeXs ?? 10
                                 color: Theme.on_surface_variant
                                 wrapMode: Text.Wrap
@@ -687,10 +691,10 @@ BarPill {
 
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    height: 28
-                                    radius: Theme?.radiusXs ?? 4
-                                    color: Theme?.pillBg ?? "#22ffffff"
-                                    border.color: luaInput.activeFocus ? Theme.primary : (Theme?.pillBorder ?? "transparent")
+                                    height: 30
+                                    radius: Theme.radiusSm
+                                    color: Theme.widgetBg
+                                    border.color: luaInput.activeFocus ? Theme.primary : Theme.widgetBorder
                                     border.width: 1
 
                                     TextInput {
@@ -719,9 +723,9 @@ BarPill {
                                             anchors.left: parent.left
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: "enter custom layout name..."
-                                            font.family: Theme?.fontFamily ?? "sans-serif"
-                                            font.variableAxes: Theme?.sansAxes ?? ({})
-                                            font.weight: Theme?.fontWeightRegular ?? Font.Normal
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.weight: Theme.fontWeightRegular
                                             font.pixelSize: Theme?.fontSizeXs ?? 10
                                             color: Theme.on_surface_variant
                                             opacity: 0.6
@@ -733,21 +737,25 @@ BarPill {
                                 }
 
                                 Rectangle {
-                                    width: applyBtnText.implicitWidth + 16
-                                    height: 28
-                                    radius: Theme?.radiusXs ?? 4
-                                    color: applyMouse.containsMouse ? (Theme?.primary_overlay ?? "#33ffffff") : (Theme?.pillBg ?? "#22ffffff")
+                                    width: applyBtnText.implicitWidth + 18
+                                    height: 30
+                                    radius: Theme.radiusPill
+                                    color: applyMouse.pressed ? Theme.widgetActive : (applyMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg)
                                     border.color: Theme.primary
                                     border.width: 1
+                                    scale: applyMouse.pressed ? 0.94 : 1.0
 
-                                    Behavior on color { ColorAnimation { duration: Theme?.animFast ?? 120 } }
+                                    Behavior on color { ColorAnimation { duration: Theme?.animFast ?? 120; easing.type: Theme?.animColorEasing ?? Easing.OutQuad } }
+                                    Behavior on scale { NumberAnimation { duration: Theme?.animFast ?? 120; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
 
                                     Text {
                                         id: applyBtnText
                                         anchors.centerIn: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
                                         text: "apply"
-                                        font.family: Theme?.fontFamily ?? "sans-serif"
-                                        font.variableAxes: Theme?.sansAxes ?? ({})
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme?.fontSizeXs ?? 10
                                         font.weight: Theme?.fontWeightBold ?? Font.Bold
                                         color: Theme.primary

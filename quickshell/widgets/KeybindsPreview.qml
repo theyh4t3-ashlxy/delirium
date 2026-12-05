@@ -99,10 +99,12 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 height: 36
-                radius: Theme.widgetRadius
-                color: Theme.surface_container_low
+                radius: Theme.radiusMd
+                color: Theme.widgetBg
                 border.width: 1
-                border.color: searchInput.activeFocus ? Theme.primary : Theme.outline_variant
+                border.color: searchInput.activeFocus ? Theme.primary : Theme.widgetBorder
+
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
                 RowLayout {
                     anchors.fill: parent
@@ -121,7 +123,7 @@ Item {
                     TextInput {
                         id: searchInput
                         Layout.fillWidth: true
-                        font.family: Theme.fontSans
+                        font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
                         font.pixelSize: Theme.fontSizeSm
@@ -134,7 +136,7 @@ Item {
                         Text {
                             visible: parent.text === "" && !parent.activeFocus
                             text: "search keybinds, actions, or keys..."
-                            font.family: Theme.fontSans
+                            font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular
                             font.pixelSize: Theme.fontSizeSm
@@ -160,8 +162,10 @@ Item {
             Rectangle {
                 implicitWidth: countText.implicitWidth + 14
                 height: 36
-                radius: Theme.widgetRadius
-                color: Theme.surface_container_high
+                radius: Theme.radiusMd
+                color: Theme.pillBg
+                border.color: Theme.widgetBorder
+                border.width: 1
 
                 Text {
                     id: countText
@@ -216,11 +220,14 @@ Item {
                         implicitWidth: catLabel.implicitWidth + 16
                         height: 28
                         radius: Theme.radiusPill
-                        color: isSelected ? Theme.primary_container : (catMouse.containsMouse ? Theme.surface_container_high : Theme.surface_container_low)
+                        color: isSelected ? Theme.primary_overlay : (catMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
                         border.width: 1
-                        border.color: isSelected ? Theme.primary : "transparent"
+                        border.color: isSelected ? Theme.primary : Theme.widgetBorder
+                        scale: catMouse.pressed ? 0.95 : 1.0
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                         Text {
                             id: catLabel
@@ -228,11 +235,11 @@ Item {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             text: modelData.label
-                            font.family: Theme.fontSans
+                            font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.pixelSize: Theme.fontSizeXs
-                            font.weight: isSelected ? Theme.fontWeightDemiBold : Theme.fontWeightRegular
-                            color: isSelected ? Theme.on_primary_container : Theme.on_surface
+                            font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightRegular
+                            color: isSelected ? Theme.primary : Theme.on_surface
                         }
 
                         MouseArea {
@@ -280,13 +287,23 @@ Item {
 
                         width: bindsCol.width
                         height: 48
-                        radius: Theme.widgetRadius
-                        color: cardMouse.containsMouse ? Theme.surface_container_high : Theme.surface_container_low
-                        border.width: 1
-                        border.color: cardMouse.containsMouse ? Theme.outline : Theme.outline_variant
+                        radius: Theme.radiusMd
+                        color: cardMouse.containsMouse ? Theme.widgetHover : Theme.cardBg
+                        border.width: Theme.popupBorderWidth
+                        border.color: cardMouse.containsMouse ? Theme.primary : Theme.cardBorder
+                        clip: true
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+
+                        Rectangle {
+                            visible: Theme.isGlass
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: 1
+                            color: Theme.glassHighlight
+                        }
 
                         RowLayout {
                             anchors.fill: parent
@@ -303,10 +320,10 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: modelData.desc
-                                    font.family: Theme.fontSans
-                                    font.variableAxes: Theme.sansAxes
+                                    font.family: Theme.fontDisplay
+                                    font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeSm
-                                    font.weight: Theme.fontWeightMedium
+                                    font.weight: Theme.fontWeightBold
                                     color: Theme.on_surface
                                     elide: Text.ElideRight
                                 }
@@ -335,10 +352,10 @@ Item {
                                         required property string modelData
                                         implicitWidth: kbdText.implicitWidth + 10
                                         height: 24
-                                        radius: 4
-                                        color: Theme.surface_container_highest
+                                        radius: Theme.radiusSm
+                                        color: Theme.pillBg
                                         border.width: 1
-                                        border.color: Theme.outline_variant
+                                        border.color: Theme.widgetBorder
 
                                         Text {
                                             id: kbdText

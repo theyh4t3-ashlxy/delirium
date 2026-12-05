@@ -60,9 +60,13 @@ PopupPanel {
         if (root.activeTab !== "layout" && root.isDragging) {
             root.cancelDrag();
         }
+        contentRoot.focus = true;
         if (root.activeTab === "style" && styleTab) styleTab.resetScroll();
         else if (root.activeTab === "widgets" && widgetsTab) widgetsTab.resetScroll();
-        else if (root.activeTab === "motion" && motionTab) motionTab.resetScroll();
+        else if (root.activeTab === "motion" && motionTab) {
+            motionTab.resetScroll();
+            contentRoot.forceActiveFocus();
+        }
     }
 
     readonly property var moduleCatalog: ({
@@ -377,6 +381,17 @@ PopupPanel {
         spacing: Theme.popupSpacing
         focus: true
 
+        Keys.onPressed: (event) => {
+            if (root.activeTab === "motion" && !root.showSavePresetInput && motionTab && motionTab.handleKey(event, true)) {
+                event.accepted = true;
+            }
+        }
+        Keys.onReleased: (event) => {
+            if (root.activeTab === "motion" && !root.showSavePresetInput && motionTab && motionTab.handleKey(event, false)) {
+                event.accepted = true;
+            }
+        }
+
         Keys.onEscapePressed: (event) => {
             if (root.showSavePresetInput) {
                 root.showSavePresetInput = false;
@@ -468,11 +483,14 @@ PopupPanel {
                 Layout.preferredHeight: 28
                 Layout.preferredWidth: openSetRow.implicitWidth + 16
                 radius: Theme.radiusPill
-                color: openSetMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
+                color: openSetMouse.pressed ? Theme.widgetActive : (openSetMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg)
                 border.color: openSetMouse.containsMouse ? Theme.primary : Theme.widgetBorder
                 border.width: 1
+                scale: openSetMouse.pressed ? 0.94 : 1.0
 
                 Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                 Row {
                     id: openSetRow
@@ -491,7 +509,7 @@ PopupPanel {
                         text: "settings"
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightRegular
+                        font.weight: Theme.fontWeightMedium
                         font.pixelSize: Theme.fontSizeXs
                         color: openSetMouse.containsMouse ? Theme.primary : Theme.on_surface
                         anchors.verticalCenter: parent.verticalCenter
@@ -517,10 +535,13 @@ PopupPanel {
                 Layout.preferredWidth: resetRow.implicitWidth + 16
                 radius: Theme.radiusPill
                 color: resetMouse.pressed ? Theme.widgetActive : (resetMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                border.color: Theme.widgetBorder
+                border.color: resetMouse.containsMouse ? Theme.primary : Theme.widgetBorder
                 border.width: 1
+                scale: resetMouse.pressed ? 0.94 : 1.0
 
                 Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                 Row {
                     id: resetRow
@@ -539,7 +560,7 @@ PopupPanel {
                         text: "reset bar"
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightRegular
+                        font.weight: Theme.fontWeightMedium
                         font.pixelSize: Theme.fontSizeXs
                         color: Theme.on_surface
                         anchors.verticalCenter: parent.verticalCenter
@@ -566,11 +587,14 @@ PopupPanel {
                 Layout.preferredHeight: 28
                 Layout.preferredWidth: reloadShellRow.implicitWidth + 16
                 radius: Theme.radiusPill
-                color: reloadShellMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
+                color: reloadShellMouse.pressed ? Theme.widgetActive : (reloadShellMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg)
                 border.color: reloadShellMouse.containsMouse ? Theme.primary : Theme.widgetBorder
                 border.width: 1
+                scale: reloadShellMouse.pressed ? 0.94 : 1.0
 
                 Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
                 Row {
                     id: reloadShellRow
@@ -589,7 +613,7 @@ PopupPanel {
                         text: "reload shell"
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightRegular
+                        font.weight: Theme.fontWeightMedium
                         font.pixelSize: Theme.fontSizeXs
                         color: reloadShellMouse.containsMouse ? Theme.primary : Theme.on_surface
                         anchors.verticalCenter: parent.verticalCenter
@@ -610,34 +634,18 @@ PopupPanel {
             }
 
             // close button
-            Rectangle {
+            IconButton {
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
                 radius: Theme.radiusPill
-                color: closeMouse.containsMouse ? Theme.error_overlay : Theme.pillBg
-                border.color: closeMouse.containsMouse ? Theme.error : Theme.widgetBorder
-                border.width: 1
-
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: Theme.iconClose
-                    font.family: Theme.fontIcon
-                    font.variableAxes: Theme.iconAxes
-                    font.pixelSize: Theme.fontSizeXs
-                    color: closeMouse.containsMouse ? Theme.error : Theme.on_surface
-                }
-
-                MouseArea {
-                    id: closeMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (Settings) Settings.showBarStudio = false;
-                        root.open = false;
-                    }
+                icon: Theme.iconClose
+                iconSize: Theme.fontSizeXs
+                iconColor: closeMouseHint.hovered ? Theme.error : Theme.on_surface
+                tooltip: "close studio"
+                HoverHandler { id: closeMouseHint }
+                onClicked: {
+                    if (Settings) Settings.showBarStudio = false;
+                    root.open = false;
                 }
             }
         }

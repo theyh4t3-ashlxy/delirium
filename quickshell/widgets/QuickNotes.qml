@@ -492,19 +492,21 @@ BarPill {
         implicitWidth: mChipRow.implicitWidth + 14
         radius: Theme.radiusPill
         color: {
-            if (mChip.selected) return mChip.danger ? (Theme.error_overlay ?? Theme.primary_overlay) : Theme.primary_overlay;
-            if (mChipMouse.containsMouse) return Theme.surface_container_high;
-            return "transparent";
+            if (mChip.selected) return mChip.danger ? Theme.error_overlay : Theme.primary_overlay;
+            if (mChipMouse.containsMouse) return Theme.widgetHover;
+            return Theme.pillBg;
         }
         border.color: {
-            if (mChip.selected) return mChip.danger ? (Theme.error ?? "#ff5449") : Theme.primary;
-            if (mChipMouse.containsMouse) return Theme.outline;
-            return Theme.outline_variant ?? Theme.widgetBorder;
+            if (mChip.selected) return mChip.danger ? Theme.error : Theme.primary;
+            if (mChipMouse.containsMouse) return Theme.primary;
+            return Theme.widgetBorder;
         }
         border.width: 1
+        scale: mChipMouse.pressed ? 0.95 : 1.0
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
         RowLayout {
             id: mChipRow
@@ -818,8 +820,8 @@ BarPill {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 36
                 radius: Theme.radiusPill
-                color: Theme.surface_container_lowest
-                border.color: Theme.outline_variant ?? Theme.widgetBorder
+                color: Theme.cardBg
+                border.color: Theme.cardBorder
                 border.width: 1
 
                 RowLayout {
@@ -842,12 +844,13 @@ BarPill {
                             readonly property bool isSelected: root.activeTab === modelData.id
 
                             color: isSelected
-                                ? (Theme.surface_container_high ?? Theme.primary_container)
-                                : (segMouse.containsMouse ? Theme.surface_container_low : "transparent")
-                            border.color: isSelected ? (Theme.outline_variant ?? Theme.primary) : "transparent"
+                                ? Theme.primary_overlay
+                                : (segMouse.containsMouse ? Theme.widgetHover : "transparent")
+                            border.color: isSelected ? Theme.primary : "transparent"
                             border.width: isSelected ? 1 : 0
 
-                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
                             RowLayout {
                                 anchors.centerIn: parent
@@ -863,11 +866,11 @@ BarPill {
 
                                 Text {
                                     text: modelData.label
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
+                                    font.family: Theme.fontDisplay
+                                    font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeSm
-                                    font.weight: isSelected ? Theme.fontWeightDemiBold : Theme.fontWeightMedium
-                                    color: isSelected ? Theme.on_surface : Theme.on_surface_variant
+                                    font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                    color: isSelected ? Theme.primary : Theme.on_surface_variant
                                 }
                             }
 
@@ -939,12 +942,12 @@ BarPill {
                                     radius: Theme.radiusPill
                                     color: isCurrent
                                         ? Theme.primary_overlay
-                                        : (tabPillMouse.containsMouse ? Theme.surface_container_high : Theme.cardBg)
+                                        : (tabPillMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
                                     border.color: isCurrent ? Theme.primary : Theme.cardBorder
                                     border.width: 1
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
                                     RowLayout {
                                         id: tabPillRow
@@ -1111,8 +1114,8 @@ BarPill {
                                         height: 22
                                         implicitWidth: snipTxt.implicitWidth + 12
                                         radius: Theme.radiusPill
-                                        color: snipMouse.containsMouse ? Theme.primary_overlay : Theme.surface_container_high
-                                        border.color: snipMouse.containsMouse ? Theme.primary : Theme.outline_variant
+                                        color: snipMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
+                                        border.color: snipMouse.containsMouse ? Theme.primary : Theme.widgetBorder
                                         border.width: 1
 
                                         Text {
@@ -1342,13 +1345,13 @@ BarPill {
                             implicitWidth: prioComposerRow.implicitWidth + 14
                             radius: Theme.radiusPill
                             color: {
-                                if (root.newPriority === "urgent") return Theme.alpha(Theme.error ?? "#ff5449", 0.16);
-                                if (root.newPriority === "low") return Theme.surface_container_highest;
+                                if (root.newPriority === "urgent") return Theme.error_overlay;
+                                if (root.newPriority === "low") return Theme.pillBg;
                                 return Theme.primary_overlay;
                             }
                             border.color: {
-                                if (root.newPriority === "urgent") return Theme.error ?? "#ff5449";
-                                if (root.newPriority === "low") return Theme.outline_variant;
+                                if (root.newPriority === "urgent") return Theme.error;
+                                if (root.newPriority === "low") return Theme.widgetBorder;
                                 return Theme.primary;
                             }
                             border.width: 1
@@ -1363,7 +1366,7 @@ BarPill {
                                     height: 6
                                     radius: 3
                                     color: {
-                                        if (root.newPriority === "urgent") return Theme.error ?? "#ff5449";
+                                        if (root.newPriority === "urgent") return Theme.error;
                                         if (root.newPriority === "low") return Theme.on_surface_variant;
                                         return Theme.primary;
                                     }
@@ -1376,7 +1379,7 @@ BarPill {
                                     font.pixelSize: 10
                                     font.weight: Theme.monoWeightBold
                                     color: {
-                                        if (root.newPriority === "urgent") return Theme.error ?? "#ff5449";
+                                        if (root.newPriority === "urgent") return Theme.error;
                                         if (root.newPriority === "low") return Theme.on_surface_variant;
                                         return Theme.primary;
                                     }
@@ -1437,7 +1440,9 @@ BarPill {
                             radius: Theme.radiusPill
                             color: taskInput.text.trim() !== ""
                                 ? Theme.primary
-                                : (addTaskMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_high)
+                                : (addTaskMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
+                            border.color: taskInput.text.trim() !== "" ? Theme.primary : Theme.widgetBorder
+                            border.width: 1
 
                             Text {
                                 id: addBtnTxt
@@ -1503,7 +1508,9 @@ BarPill {
                             width: 64
                             height: 6
                             radius: 3
-                            color: Theme.surface_container_highest
+                            color: Theme.widgetBg
+                            border.color: Theme.widgetBorder
+                            border.width: 1
                             clip: true
 
                             Rectangle {
@@ -1583,19 +1590,20 @@ BarPill {
                             width: tasksListView.width
                             implicitHeight: Math.max(40, taskTextEdit.implicitHeight + 18)
                             height: implicitHeight
-                            radius: Theme.radiusSm
-                            color: taskHover.hovered || taskTextEdit.activeFocus ? Theme.surface_container_highest : Theme.surface_container_high
+                            radius: Theme.radiusMd
+                            color: taskHover.hovered || taskTextEdit.activeFocus ? Theme.widgetHover : Theme.widgetBg
                             border.color: {
                                 if (taskTextEdit.activeFocus) return Theme.primary;
                                 if (taskCard.done) return "transparent";
-                                if (taskHover.hovered) return Theme.outline_variant;
+                                if (taskHover.hovered) return Theme.primary;
                                 return Theme.widgetBorder;
                             }
                             border.width: 1
                             opacity: taskCard.done ? 0.62 : 1.0
 
-                            Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
-                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
                             HoverHandler { id: taskHover }
 
@@ -1642,13 +1650,13 @@ BarPill {
                                     Layout.alignment: Qt.AlignVCenter
                                     radius: Theme.radiusPill
                                     color: {
-                                        if (taskCard.priority === "urgent") return Theme.alpha(Theme.error ?? "#ff5449", 0.16);
-                                        if (taskCard.priority === "low") return Theme.surface_container_highest;
+                                        if (taskCard.priority === "urgent") return Theme.error_overlay;
+                                        if (taskCard.priority === "low") return Theme.pillBg;
                                         return Theme.primary_overlay;
                                     }
                                     border.color: {
-                                        if (taskCard.priority === "urgent") return Theme.error ?? "#ff5449";
-                                        if (taskCard.priority === "low") return Theme.outline_variant;
+                                        if (taskCard.priority === "urgent") return Theme.error;
+                                        if (taskCard.priority === "low") return Theme.widgetBorder;
                                         return Theme.primary;
                                     }
                                     border.width: 1
@@ -1662,7 +1670,7 @@ BarPill {
                                         font.pixelSize: 9
                                         font.weight: Theme.monoWeightBold
                                         color: {
-                                            if (taskCard.priority === "urgent") return Theme.error ?? "#ff5449";
+                                            if (taskCard.priority === "urgent") return Theme.error;
                                             if (taskCard.priority === "low") return Theme.on_surface_variant;
                                             return Theme.primary;
                                         }

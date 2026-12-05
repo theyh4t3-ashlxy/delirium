@@ -154,7 +154,7 @@ PanelWindow {
                     }
                     return Theme?.animEasing ?? Easing.OutCubic;
                 }
-                return Easing.InCubic;
+                return Theme?.animEasingExit ?? Easing.InCubic;
             }
             easing.bezierCurve: (Theme?.animCurve === "expressive" || Theme?.animCurve === "spline" || Theme?.animCurve === "bezier")
                 ? (Theme?.motionExpressiveDefault ?? [0.34, 1.45, 0.22, 1.0, 1.0, 1.0])
