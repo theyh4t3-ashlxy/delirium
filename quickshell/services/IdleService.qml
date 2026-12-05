@@ -11,9 +11,13 @@ QtObject {
 
     property bool enabled: true
     readonly property bool onBattery: Boolean(UPower.onBattery)
-    readonly property real activeScale: (onBattery && (Settings?.idleBatteryAware ?? true))
-        ? Math.max(0.25, Math.min(1.0, Settings?.idleBatteryScale ?? 0.5))
-        : 1.0
+    readonly property real activeScale: {
+        if (!onBattery || !(Settings?.idleBatteryAware ?? true)) return 1.0;
+        const raw = Number(Settings?.idleBatteryScale);
+        const safe = Number.isFinite(raw) ? raw : 0.5;
+        return Math.max(0.25, Math.min(1.0, safe));
+    }
+    readonly property string sessionScriptPath: decodeURIComponent(Qt.resolvedUrl("../scripts/session.py").toString().replace(/^file:\/\//, ""))
 
     function scaledTimeout(rawSec, minSec) {
         return Math.max(minSec, Math.round(rawSec * activeScale));
@@ -95,7 +99,7 @@ QtObject {
         respectInhibitors: true
         onIsIdleChanged: {
             if (!root.enabled || !(Settings?.idleSuspendEnabled ?? true) || !isIdle) return;
-            Quickshell.execDetached(["systemctl", "suspend"]);
+            Quickshell.execDetached(["python3", root.sessionScriptPath, "suspend"]);
         }
     }
 }

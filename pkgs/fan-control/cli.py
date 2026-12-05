@@ -174,7 +174,13 @@ def cmd_watchdog(proxy, args):
         return
 
     val_str = args[0].lower()
-    enable = val_str in ["on", "true", "1", "enable", "enabled"]
+    if val_str in ["on", "true", "1", "enable", "enabled"]:
+        enable = True
+    elif val_str in ["off", "false", "0", "disable", "disabled"]:
+        enable = False
+    else:
+        print(f"{C_RED}error:{C_RESET} invalid value '{args[0]}' (expected on/off)", file=sys.stderr)
+        sys.exit(1)
     try:
         res = proxy.EnableAutoUnstick("(b)", enable)
         success = res[0] if isinstance(res, (tuple, list)) else res
@@ -286,7 +292,13 @@ def main():
     elif cmd in ["json", "-j", "--json"]:
         cmd_json(proxy)
     elif cmd in ["watch", "-w"]:
-        interval = float(args[1]) if len(args) > 1 else 1.0
+        try:
+            interval = float(args[1]) if len(args) > 1 else 1.0
+        except ValueError:
+            print(f"{C_RED}error:{C_RESET} invalid watch interval '{args[1]}'", file=sys.stderr)
+            sys.exit(1)
+        if not (interval >= 0.2):
+            interval = 0.2
         cmd_watch(proxy, interval)
     elif cmd in ["ui", "gui"]:
         gui_bin = shutil.which("fan-control")

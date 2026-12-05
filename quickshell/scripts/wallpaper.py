@@ -1,27 +1,44 @@
 #!/usr/bin/env python3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import random
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import threading
 import time
-from typing import List, Optional
+from typing import List, Optional, Tuple
+import urllib.error
 import urllib.parse
 import urllib.request
 
-# ansi paint so terminal output doesn't look like a 1998 bios screen
-C_RESET = "\033[0m"
-C_BOLD = "\033[1m"
-C_DIM = "\033[2m"
-C_MAGENTA = "\033[38;5;141m"
-C_GREEN = "\033[38;5;120m"
-C_CYAN = "\033[38;5;81m"
-C_YELLOW = "\033[38;5;221m"
-C_RED = "\033[38;5;203m"
+
+# disable ansi paint when piped or NO_COLOR is set so logs and scripts stay clean
+def _use_color() -> bool:
+  if os.environ.get("NO_COLOR") is not None:
+    return False
+  if os.environ.get("CLICOLOR_FORCE", "0") not in ("", "0"):
+    return True
+  return sys.stdout.isatty()
+
+
+USE_COLOR = _use_color()
+C_RESET = "\033[0m" if USE_COLOR else ""
+C_BOLD = "\033[1m" if USE_COLOR else ""
+C_DIM = "\033[2m" if USE_COLOR else ""
+C_MAGENTA = "\033[38;5;141m" if USE_COLOR else ""
+C_GREEN = "\033[38;5;120m" if USE_COLOR else ""
+C_CYAN = "\033[38;5;81m" if USE_COLOR else ""
+C_YELLOW = "\033[38;5;221m" if USE_COLOR else ""
+C_RED = "\033[38;5;203m" if USE_COLOR else ""
+C_MUTED = "\033[38;5;244m" if USE_COLOR else ""
 
 
 def log_info(msg: str, detail: str = ""):
@@ -42,16 +59,16 @@ def log_err(msg: str):
   sys.stderr.write(f"{C_RED}( ;´Д` ) {msg.lower()}{C_RESET}\n")
 
 
-XDG_CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-XDG_RUNTIME_DIR = Path(
-    os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-)
-XDG_CONFIG_HOME = Path(
-    os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")
-)
-XDG_STATE_HOME = Path(
-    os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")
-)
+# empty XDG_* env vars should never turn into Path(".") and litter cwd
+def _xdg_dir(env_key: str, default: Path) -> Path:
+  raw = os.environ.get(env_key, "").strip()
+  return Path(raw).expanduser() if raw else default
+
+
+XDG_CACHE_HOME = _xdg_dir("XDG_CACHE_HOME", Path.home() / ".cache")
+XDG_RUNTIME_DIR = _xdg_dir("XDG_RUNTIME_DIR", Path(f"/run/user/{os.getuid()}"))
+XDG_CONFIG_HOME = _xdg_dir("XDG_CONFIG_HOME", Path.home() / ".config")
+XDG_STATE_HOME = _xdg_dir("XDG_STATE_HOME", Path.home() / ".local" / "state")
 
 APP_CACHE_DIR = XDG_CACHE_HOME / "quickshell"
 APP_STATE_DIR = XDG_STATE_HOME / "quickshell"
@@ -66,22 +83,37 @@ EXTRA_WALLPAPER_DIRS = [
 SETTINGS_CONF = APP_STATE_DIR / "settings.conf"
 FALLBACK_SETTINGS_CONF = XDG_CONFIG_HOME / "quickshell" / "settings.conf"
 SAVED_WP_FILE = APP_STATE_DIR / "saved_wp"
+STATE_LOCK_FILE = APP_STATE_DIR / ".wp_state.lock"
 
 for _d in (APP_CACHE_DIR, APP_STATE_DIR, THUMB_DIR, WALLPAPERS_DIR):
-  _d.mkdir(parents=True, exist_ok=True)
+  try:
+    _d.mkdir(parents=True, exist_ok=True)
+  except OSError:
+    pass
 
-# make sure saved_wp exists on disk right away so quickshell's FileView always has an inode to watch
+# keep saved_wp on disk from day one so quickshell's FileView always has an inode to watch
 if not SAVED_WP_FILE.exists():
   try:
     SAVED_WP_FILE.write_text("", encoding="utf-8")
-  except Exception:
+  except OSError:
     pass
 
 CURR_WALL_SYMLINK = Path.home() / ".curr_wall"
 CURR_WALL_STATIC = Path.home() / ".curr_wall_static.jpg"
 CACHE_WALLPAPER = APP_CACHE_DIR / "current_wallpaper"
 GLOBAL_CACHE_WALLPAPER = XDG_CACHE_HOME / "current_wallpaper"
-FALLBACK_WALLPAPER = WALLPAPERS_DIR / "hyprland" / "hyprland.png"
+
+# fallback wallpaper lives in ~/.wallpapers/hyprland/ and gets copied from /run/current-system/sw/share/hypr
+FALLBACK_WALLPAPER_DIR = WALLPAPERS_DIR / "hyprland"
+FALLBACK_WALLPAPER = FALLBACK_WALLPAPER_DIR / "wall0.png"
+LEGACY_FALLBACK_WALLPAPER = FALLBACK_WALLPAPER_DIR / "hyprland.png"
+SYSTEM_HYPR_SHARE_DIRS = [
+    Path("/run/current-system/sw/share/hypr"),
+    Path(f"/etc/profiles/per-user/{os.environ.get('USER', '')}/share/hypr"),
+    Path.home() / ".nix-profile" / "share" / "hypr",
+    Path("/usr/share/hypr"),
+    Path("/usr/local/share/hypr"),
+]
 
 DEFAULT_SETTINGS = {
     "currentWallpaper": str(FALLBACK_WALLPAPER),
@@ -107,41 +139,253 @@ DEFAULT_SETTINGS = {
     "wallhavenAtleast": "1920x1080",
 }
 
-IMAGE_EXTS = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".webp",
-    ".avif",
-    ".svg",
-    ".bmp",
-    ".tiff",
-    ".tga",
-    ".pnm",
-}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".avif", ".svg", ".bmp", ".tiff", ".tga", ".pnm"}
 ANIM_EXTS = {".gif"}
 VIDEO_EXTS = {".mp4", ".webm", ".mkv", ".mov"}
 ALL_EXTS = IMAGE_EXTS | ANIM_EXTS | VIDEO_EXTS
+RASTERIZE_FOR_STATIC_EXTS = VIDEO_EXTS | ANIM_EXTS | {".svg"}
+
+MIME_TO_EXT = {
+    "image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg",
+    "image/webp": ".webp", "image/avif": ".avif", "image/gif": ".gif",
+    "image/svg+xml": ".svg", "image/bmp": ".bmp", "image/tiff": ".tiff",
+    "video/mp4": ".mp4", "video/webm": ".webm", "video/x-matroska": ".mkv",
+    "video/quicktime": ".mov",
+}
 
 SCHEMES = [
-    "scheme-tonal-spot",
-    "scheme-smart",
-    "scheme-vibrant",
-    "scheme-expressive",
-    "scheme-content",
-    "scheme-fruit-salad",
-    "scheme-rainbow",
-    "scheme-fidelity",
-    "scheme-monochrome",
-    "scheme-neutral",
+    "scheme-tonal-spot", "scheme-smart", "scheme-vibrant", "scheme-expressive",
+    "scheme-content", "scheme-fruit-salad", "scheme-rainbow", "scheme-fidelity",
+    "scheme-monochrome", "scheme-neutral",
 ]
+VALID_TRANSITIONS = {
+    "simple", "fade", "left", "right", "top", "bottom", "wipe", "wave",
+    "grow", "center", "any", "outer", "random", "none",
+}
+VALID_FILTERS = {"Nearest", "Bilinear", "CatmullRom", "Mitchell", "Lanczos3"}
+VALID_RESIZES = {"crop", "fit", "stretch", "no"}
+VALID_GRAVITIES = {
+    "top-left", "top", "top-right", "left", "center", "right",
+    "bottom-left", "bottom", "bottom-right",
+}
+BEZIER_RE = re.compile(r"-?(?:\d+(?:\.\d+)?|\.\d+)(?:,-?(?:\d+(?:\.\d+)?|\.\d+)){3}")
+POS_PAIR_RE = re.compile(r"^\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*$")
+FZF_COLORS = (
+    "fg:#cdd6f4,bg:-1,hl:#c6a0f6,fg+:#ffffff,bg+:#313244,hl+:#89dceb,"
+    "info:#a6e3a1,prompt:#c6a0f6,pointer:#89dceb,marker:#a6e3a1,"
+    "spinner:#f9e2af,header:#cba6f7,border:#585b70"
+)
+
+
+@contextmanager
+def state_lock():
+  # serialize state writes so spamming the random keybind can't shred settings.conf or saved_wp
+  fd = None
+  try:
+    STATE_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(STATE_LOCK_FILE), os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+  except OSError:
+    pass
+  try:
+    yield
+  finally:
+    if fd is not None:
+      for fn in (lambda: fcntl.flock(fd, fcntl.LOCK_UN), lambda: os.close(fd)):
+        try:
+          fn()
+        except OSError:
+          pass
+
+
+def _is_nonempty_file(p: Path) -> bool:
+  try:
+    return p.is_file() and p.stat().st_size > 0
+  except OSError:
+    return False
+
+
+def _find_system_hypr_wallpaper() -> Optional[Path]:
+  # deliberately skip lockdead*.png unless you enjoy waking up to a fake crash screen
+  preferred = ("wall0.png", "wall1.png", "wall2.png")
+  for share_dir in SYSTEM_HYPR_SHARE_DIRS:
+    if not share_dir.is_dir():
+      continue
+    for name in preferred:
+      cand = share_dir / name
+      if _is_nonempty_file(cand):
+        return cand
+    try:
+      extras = sorted(
+          p for p in share_dir.iterdir()
+          if p.name.lower().startswith("wall")
+          and "lockdead" not in p.name.lower()
+          and p.suffix.lower() in IMAGE_EXTS
+          and _is_nonempty_file(p)
+      )
+      if extras:
+        return extras[0]
+    except OSError:
+      continue
+  return None
+
+
+def ensure_fallback_wallpaper(copy_all_walls: bool = False) -> Optional[Path]:
+  """Ensure a local writable fallback wallpaper exists, copied from /run/current-system/sw/share/hypr."""
+  if _is_nonempty_file(FALLBACK_WALLPAPER):
+    return FALLBACK_WALLPAPER
+  if _is_nonempty_file(LEGACY_FALLBACK_WALLPAPER):
+    return LEGACY_FALLBACK_WALLPAPER
+
+  src = _find_system_hypr_wallpaper()
+  if not src:
+    return None
+
+  try:
+    FALLBACK_WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
+    targets = [src]
+    if copy_all_walls:
+      for extra_name in ("wall0.png", "wall1.png", "wall2.png"):
+        extra = src.parent / extra_name
+        if extra != src and _is_nonempty_file(extra):
+          targets.append(extra)
+
+    copied_primary: Optional[Path] = None
+    for item in targets:
+      dest = FALLBACK_WALLPAPER_DIR / item.name
+      if not _is_nonempty_file(dest):
+        tmp = dest.with_name(f".tmp_{dest.name}_{os.getpid()}")
+        try:
+          # copyfile + chmod 0644 because /nix/store assets are 0444 read-only
+          shutil.copyfile(item, tmp)
+          os.chmod(tmp, 0o644)
+          os.replace(tmp, dest)
+        finally:
+          tmp.unlink(missing_ok=True)
+      if copied_primary is None and _is_nonempty_file(dest):
+        copied_primary = dest
+
+    return copied_primary
+  except OSError as e:
+    log_warn(f"could not copy fallback wallpaper from {src}: {e}")
+    return src if _is_nonempty_file(src) else None
+
+
+def sanitize_host_dbus() -> None:
+  """Replace leaked Flatpak session bus paths when running directly on the host."""
+  if os.path.exists("/.flatpak-info"):
+    return
+  dbus_addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+  if "/run/flatpak/bus" not in dbus_addr and dbus_addr:
+    return
+  host_bus = os.path.join(str(XDG_RUNTIME_DIR), "bus")
+  try:
+    if stat.S_ISSOCK(os.stat(host_bus).st_mode):
+      os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={host_bus}"
+  except OSError:
+    pass
+
+
+sanitize_host_dbus()
+
+
+def in_gnome_session() -> bool:
+  return any(
+      "gnome" in os.environ.get(k, "").lower()
+      for k in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION")
+  )
+
+
+def _read_dconf_str(path: str) -> str:
+  if not shutil.which("dconf"):
+    return ""
+  try:
+    r = subprocess.run(["dconf", "read", path], capture_output=True, text=True, timeout=1.5)
+    if r.returncode == 0:
+      return r.stdout.strip().strip("'").strip('"')
+  except Exception:
+    pass
+  return ""
+
+
+def _gnome_set_str(schema: str, key: str, dconf_path: str, value: str) -> bool:
+  if shutil.which("gsettings"):
+    try:
+      r = subprocess.run(
+          ["gsettings", "set", schema, key, value],
+          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+      )
+      if r.returncode == 0:
+        return True
+    except Exception:
+      pass
+  if shutil.which("dconf"):
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
+    try:
+      r = subprocess.run(
+          ["dconf", "write", dconf_path, f"'{escaped}'"],
+          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+      )
+      return r.returncode == 0
+    except Exception:
+      pass
+  return False
+
+
+def _gnome_apply_mode(mode: str) -> None:
+  _gnome_set_str(
+      "org.gnome.desktop.interface",
+      "color-scheme",
+      "/org/gnome/desktop/interface/color-scheme",
+      "prefer-dark" if mode == "dark" else "default",
+  )
+
+
+def _gnome_apply_picture(img_path: str, mode: str, resize: str = "crop") -> None:
+  # encode as a real file:// URI so spaces, # and unicode filenames don't break GNOME backgrounds
+  uri = Path(img_path).resolve().as_uri()
+  pic_opt = {"crop": "zoom", "fit": "scaled", "stretch": "stretched", "no": "centered"}.get(resize, "zoom")
+  for key, val in (("picture-uri", uri), ("picture-uri-dark", uri), ("picture-options", pic_opt)):
+    _gnome_set_str("org.gnome.desktop.background", key, f"/org/gnome/desktop/background/{key}", val)
+  _gnome_apply_mode(mode)
+
+
+def _gnome_apply_solid_color(hex_color: str, mode: str) -> None:
+  pairs = (
+      ("picture-uri", ""),
+      ("picture-uri-dark", ""),
+      ("picture-options", "none"),
+      ("color-shading-type", "solid"),
+      ("primary-color", hex_color),
+  )
+  for key, val in pairs:
+    _gnome_set_str("org.gnome.desktop.background", key, f"/org/gnome/desktop/background/{key}", val)
+  _gnome_apply_mode(mode)
+
+
+def sync_gnome_backgrounds(quiet: bool = False) -> bool:
+  sync_bin = Path.home() / ".local" / "bin" / "sync-gnome-wallpapers"
+  if not sync_bin.exists():
+    if not quiet:
+      log_warn(f"sync-gnome-wallpapers helper not found at {sync_bin}")
+    return False
+  try:
+    res = subprocess.run([str(sync_bin)], capture_output=quiet, text=True, timeout=15)
+    if res.returncode == 0:
+      if not quiet:
+        log_ok("synced gnome background picker xml from ~/.wallpapers")
+      return True
+    if not quiet:
+      log_err("sync-gnome-wallpapers failed")
+  except Exception as e:
+    if not quiet:
+      log_err(f"sync-gnome-wallpapers failed: {e}")
+  return False
 
 
 def load_settings() -> dict:
   settings = dict(DEFAULT_SETTINGS)
-  conf_path = (
-      SETTINGS_CONF if SETTINGS_CONF.exists() else FALLBACK_SETTINGS_CONF
-  )
+  conf_path = SETTINGS_CONF if SETTINGS_CONF.exists() else FALLBACK_SETTINGS_CONF
   if not conf_path.exists():
     return settings
 
@@ -152,16 +396,10 @@ def load_settings() -> dict:
         continue
       key, val = line.split("=", 1)
       key, val = key.strip(), val.strip()
-      if (val.startswith('"') and val.endswith('"')) or (
-          val.startswith("'") and val.endswith("'")
-      ):
+      if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
         val = val[1:-1]
 
-      if key in {
-          "awwwTransitionAngle",
-          "awwwTransitionStep",
-          "awwwTransitionFps",
-      }:
+      if key in {"awwwTransitionAngle", "awwwTransitionStep", "awwwTransitionFps"}:
         try:
           settings[key] = int(val)
         except ValueError:
@@ -186,43 +424,59 @@ def format_kv_value(v) -> str:
     return "true" if v else "false"
   if isinstance(v, (int, float)):
     return str(v)
-  return f'"{v}"'
+  safe = str(v).replace("\n", "").replace("\r", "")
+  return f'"{safe}"'
 
 
 def update_settings(updates: dict):
-  try:
-    SETTINGS_CONF.parent.mkdir(parents=True, exist_ok=True)
-    if SETTINGS_CONF.exists():
-      real_conf = SETTINGS_CONF.resolve()
-      lines = real_conf.read_text(encoding="utf-8").splitlines()
-    elif FALLBACK_SETTINGS_CONF.exists():
-      real_conf = SETTINGS_CONF
-      lines = FALLBACK_SETTINGS_CONF.read_text(encoding="utf-8").splitlines()
-    else:
-      real_conf = SETTINGS_CONF
-      lines = [f"{k}={format_kv_value(v)}" for k, v in DEFAULT_SETTINGS.items()]
+  with state_lock():
+    try:
+      SETTINGS_CONF.parent.mkdir(parents=True, exist_ok=True)
+      if SETTINGS_CONF.exists() or SETTINGS_CONF.is_symlink():
+        resolved = SETTINGS_CONF.resolve()
+        # if home-manager symlinked settings.conf into /nix/store, break it into a writable local copy
+        is_ro = (
+            str(resolved).startswith("/nix/store/")
+            or not os.access(resolved, os.W_OK)
+            or (resolved.exists() and not (resolved.stat().st_mode & 0o222))
+        )
+        if is_ro:
+          lines = (
+              resolved.read_text(encoding="utf-8").splitlines()
+              if resolved.is_file()
+              else [f"{k}={format_kv_value(v)}" for k, v in DEFAULT_SETTINGS.items()]
+          )
+          SETTINGS_CONF.unlink(missing_ok=True)
+          real_conf = SETTINGS_CONF
+        else:
+          real_conf = resolved
+          lines = real_conf.read_text(encoding="utf-8").splitlines()
+      elif FALLBACK_SETTINGS_CONF.exists():
+        real_conf = SETTINGS_CONF
+        lines = FALLBACK_SETTINGS_CONF.read_text(encoding="utf-8").splitlines()
+      else:
+        real_conf = SETTINGS_CONF
+        lines = [f"{k}={format_kv_value(v)}" for k, v in DEFAULT_SETTINGS.items()]
 
-    keys_to_update = dict(updates)
-    updated_lines = []
+      keys_to_update = dict(updates)
+      updated_lines = []
+      for line in lines:
+        trimmed = line.strip()
+        if trimmed and not trimmed.startswith("#") and "=" in trimmed:
+          k, _ = trimmed.split("=", 1)
+          k = k.strip()
+          if k in keys_to_update:
+            updated_lines.append(f"{k}={format_kv_value(keys_to_update.pop(k))}")
+            continue
+        updated_lines.append(line)
 
-    for line in lines:
-      trimmed = line.strip()
-      if trimmed and not trimmed.startswith("#") and "=" in trimmed:
-        k, _ = trimmed.split("=", 1)
-        k = k.strip()
-        if k in keys_to_update:
-          v = keys_to_update.pop(k)
-          updated_lines.append(f"{k}={format_kv_value(v)}")
-          continue
-      updated_lines.append(line)
+      for k, v in keys_to_update.items():
+        updated_lines.append(f"{k}={format_kv_value(v)}")
 
-    for k, v in keys_to_update.items():
-      updated_lines.append(f"{k}={format_kv_value(v)}")
-
-    # write in-place so Settings.qml's FileView doesn't lose its inotify watch
-    real_conf.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
-  except Exception as e:
-    log_warn(f"failed to update settings.conf: {e}")
+      # write in-place so Settings.qml's FileView keeps its inotify watch glued to the inode
+      real_conf.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+    except Exception as e:
+      log_warn(f"failed to update settings.conf: {e}")
 
 
 def clean_field(val: str) -> str:
@@ -235,66 +489,59 @@ def write_saved_wp(
     mode: Optional[str] = None,
     scheme: Optional[str] = None,
 ):
-  cfg = load_settings()
-  existing_wps = []
+  with state_lock():
+    cfg = load_settings()
+    existing_wps = []
 
-  if wallpapers is None and SAVED_WP_FILE.exists():
+    if wallpapers is None and SAVED_WP_FILE.exists():
+      try:
+        for line in SAVED_WP_FILE.read_text(encoding="utf-8").splitlines():
+          if line.startswith("wp="):
+            existing_wps.append(line)
+          elif line.startswith("current=") and current_wp is None:
+            current_wp = line.split("=", 1)[1].strip()
+          elif line.startswith("mode=") and mode is None:
+            mode = line.split("=", 1)[1].strip()
+          elif line.startswith("scheme=") and scheme is None:
+            scheme = line.split("=", 1)[1].strip()
+      except Exception:
+        pass
+
+    cur = current_wp if current_wp is not None else str(cfg.get("currentWallpaper", ""))
+    m = mode if mode is not None else str(cfg.get("matugenMode", "dark"))
+    s = scheme if scheme is not None else str(cfg.get("matugenScheme", "scheme-tonal-spot"))
+
+    out_lines = [
+        f"current={clean_field(cur)}",
+        f"static={clean_field(str(CURR_WALL_STATIC))}",
+        f"mode={clean_field(m)}",
+        f"scheme={clean_field(s)}",
+    ]
+
+    if wallpapers is not None:
+      for w in wallpapers:
+        p = clean_field(w.get("path", ""))
+        thumb = clean_field(w.get("thumb", p))
+        name = clean_field(w.get("name", ""))
+        ext = clean_field(w.get("ext", ""))
+        live = "1" if w.get("isLive") else "0"
+        video = "1" if w.get("isVideo") else "0"
+        gif = "1" if w.get("isGif") else "0"
+        cat = clean_field(w.get("category", "root"))
+        parent = clean_field(w.get("parentCategory", "root"))
+        sub = clean_field(w.get("subCategory", ""))
+        out_lines.append(
+            f"wp={p}|thumb={thumb}|name={name}|ext={ext}|live={live}|video={video}|gif={gif}|cat={cat}|parent={parent}|sub={sub}"
+        )
+    else:
+      out_lines.extend(existing_wps)
+
     try:
-      for line in SAVED_WP_FILE.read_text(encoding="utf-8").splitlines():
-        if line.startswith("wp="):
-          existing_wps.append(line)
-        elif line.startswith("current=") and current_wp is None:
-          current_wp = line.split("=", 1)[1].strip()
-        elif line.startswith("mode=") and mode is None:
-          mode = line.split("=", 1)[1].strip()
-        elif line.startswith("scheme=") and scheme is None:
-          scheme = line.split("=", 1)[1].strip()
-    except Exception:
-      pass
-
-  cur = (
-      current_wp
-      if current_wp is not None
-      else str(cfg.get("currentWallpaper", ""))
-  )
-  m = mode if mode is not None else str(cfg.get("matugenMode", "dark"))
-  s = (
-      scheme
-      if scheme is not None
-      else str(cfg.get("matugenScheme", "scheme-tonal-spot"))
-  )
-
-  out_lines = [
-      f"current={clean_field(cur)}",
-      f"static={clean_field(str(CURR_WALL_STATIC))}",
-      f"mode={clean_field(m)}",
-      f"scheme={clean_field(s)}",
-  ]
-
-  if wallpapers is not None:
-    for w in wallpapers:
-      p = clean_field(w.get("path", ""))
-      thumb = clean_field(w.get("thumb", p))
-      name = clean_field(w.get("name", ""))
-      ext = clean_field(w.get("ext", ""))
-      live = "1" if w.get("isLive") else "0"
-      video = "1" if w.get("isVideo") else "0"
-      gif = "1" if w.get("isGif") else "0"
-      cat = clean_field(w.get("category", "root"))
-      parent = clean_field(w.get("parentCategory", "root"))
-      sub = clean_field(w.get("subCategory", ""))
-      out_lines.append(
-          f"wp={p}|thumb={thumb}|name={name}|ext={ext}|live={live}|video={video}|gif={gif}|cat={cat}|parent={parent}|sub={sub}"
-      )
-  else:
-    out_lines.extend(existing_wps)
-
-  try:
-    SAVED_WP_FILE.parent.mkdir(parents=True, exist_ok=True)
-    # write in-place so FileView's inotify watcher stays glued to the inode
-    SAVED_WP_FILE.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
-  except Exception as e:
-    log_warn(f"failed to write saved_wp: {e}")
+      SAVED_WP_FILE.parent.mkdir(parents=True, exist_ok=True)
+      # write in-place so FileView's inotify watcher stays glued to the inode
+      SAVED_WP_FILE.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+    except Exception as e:
+      log_warn(f"failed to write saved_wp: {e}")
 
 
 def read_saved_wp_list() -> list:
@@ -310,16 +557,9 @@ def read_saved_wp_list() -> list:
       if not parts or not parts[0]:
         continue
       item = {
-          "path": parts[0],
-          "thumb": parts[0],
-          "name": "",
-          "ext": "",
-          "isLive": False,
-          "isVideo": False,
-          "isGif": False,
-          "category": "root",
-          "parentCategory": "root",
-          "subCategory": "",
+          "path": parts[0], "thumb": parts[0], "name": "", "ext": "",
+          "isLive": False, "isVideo": False, "isGif": False,
+          "category": "root", "parentCategory": "root", "subCategory": "",
       }
       for kv in parts[1:]:
         if "=" not in kv:
@@ -349,245 +589,280 @@ def read_saved_wp_list() -> list:
   return wps
 
 
-def make_video_thumb(video_path: str, target_thumb: Path) -> bool:
-  if target_thumb.exists() and target_thumb.stat().st_size > 0:
+def _thumb_is_fresh(src_path: str, target_thumb: Path) -> bool:
+  try:
+    if not target_thumb.exists():
+      return False
+    t_stat = target_thumb.stat()
+    return t_stat.st_size > 0 and t_stat.st_mtime >= os.stat(src_path).st_mtime
+  except OSError:
+    return False
+
+
+def make_static_thumb(src_path: str, target_thumb: Path) -> bool:
+  """Render a static jpg frame from video, gif, or svg into target_thumb."""
+  if _thumb_is_fresh(src_path, target_thumb):
     return True
   target_thumb.parent.mkdir(parents=True, exist_ok=True)
-  for args in (
-      [
-          "ffmpeg",
-          "-y",
-          "-ss",
-          "00:00:00.5",
-          "-i",
-          video_path,
-          "-vframes",
-          "1",
-          "-q:v",
-          "2",
-          str(target_thumb),
-      ],
-      [
-          "ffmpeg",
-          "-y",
-          "-i",
-          video_path,
-          "-vframes",
-          "1",
-          "-q:v",
-          "2",
-          str(target_thumb),
-      ],
-  ):
+  ext = Path(src_path).suffix.lower()
+
+  if ext == ".svg":
+    if shutil.which("rsvg-convert"):
+      tmp_png = target_thumb.with_suffix(".tmp.png")
+      try:
+        subprocess.run(
+            ["rsvg-convert", "-w", "1920", "-o", str(tmp_png), src_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
+        )
+        if _is_nonempty_file(tmp_png):
+          if shutil.which("magick"):
+            subprocess.run(
+                ["magick", str(tmp_png), str(target_thumb)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=True,
+            )
+            tmp_png.unlink(missing_ok=True)
+            if _is_nonempty_file(target_thumb):
+              return True
+          else:
+            os.replace(tmp_png, target_thumb)
+            return True
+      except Exception:
+        tmp_png.unlink(missing_ok=True)
+    if shutil.which("magick"):
+      try:
+        subprocess.run(
+            ["magick", src_path, str(target_thumb)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
+        )
+        if _is_nonempty_file(target_thumb):
+          return True
+      except Exception:
+        pass
+    return False
+
+  if shutil.which("ffmpeg"):
+    # skip the 0.5s seek on gifs so short loops don't pay for two ffmpeg spawns
+    attempts = (
+        [["ffmpeg", "-y", "-i", src_path, "-vframes", "1", "-q:v", "2", str(target_thumb)]]
+        if ext in ANIM_EXTS
+        else [
+            ["ffmpeg", "-y", "-ss", "00:00:00.5", "-i", src_path, "-vframes", "1", "-q:v", "2", str(target_thumb)],
+            ["ffmpeg", "-y", "-i", src_path, "-vframes", "1", "-q:v", "2", str(target_thumb)],
+        ]
+    )
+    for args in attempts:
+      try:
+        subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True)
+        if _is_nonempty_file(target_thumb):
+          return True
+      except Exception:
+        pass
+
+  if shutil.which("magick"):
     try:
       subprocess.run(
-          args,
-          stdout=subprocess.DEVNULL,
-          stderr=subprocess.DEVNULL,
-          timeout=8,
-          check=True,
+          ["magick", f"{src_path}[0]", str(target_thumb)],
+          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
       )
-      if target_thumb.exists() and target_thumb.stat().st_size > 0:
+      if _is_nonempty_file(target_thumb):
         return True
     except Exception:
       pass
-
-  try:
-    if shutil.which("magick"):
-      subprocess.run(
-          ["magick", f"{video_path}[0]", str(target_thumb)],
-          stdout=subprocess.DEVNULL,
-          stderr=subprocess.DEVNULL,
-          timeout=8,
-          check=True,
-      )
-      if target_thumb.exists() and target_thumb.stat().st_size > 0:
-        return True
-  except Exception:
-    pass
   return False
+
+
+make_video_thumb = make_static_thumb
 
 
 def is_live_url(url: str) -> bool:
   clean = url.lower().split("?")[0]
   return (
-      any(
-          clean.endswith(ext)
-          for ext in [".gif", ".mp4", ".webm", ".mkv", ".mov"]
-      )
+      any(clean.endswith(ext) for ext in (".gif", ".mp4", ".webm", ".mkv", ".mov"))
       or "giphy.com" in clean
       or "tenor.com" in clean
   )
 
 
-def extract_filename(url: str, is_live: bool) -> str:
+def extract_filename(url: str, is_live: bool, content_type: str = "") -> str:
   parsed_path = urllib.parse.urlsplit(url).path
   decoded_path = urllib.parse.unquote(parsed_path)
-  stem = Path(decoded_path).stem
+  raw_stem = Path(decoded_path).stem
   suffix = Path(decoded_path).suffix.lower()
-  h = hashlib.md5(url.encode()).hexdigest()[:10]
+  h = hashlib.md5(url.encode("utf-8")).hexdigest()[:10]
 
-  generic = {
-      "",
-      "giphy",
-      "image",
-      "download",
-      "wallpaper",
-      "thumb",
-      "200",
-      "default",
-      "view",
-  }
+  # sanitize pipes (saved_wp delimiter) and cap length well under NAME_MAX
+  stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw_stem).strip("._-")[:80]
+  generic = {"", "giphy", "image", "download", "wallpaper", "thumb", "200", "default", "view"}
   if not suffix or suffix not in ALL_EXTS:
-    suffix = ".mp4" if is_live else ".jpg"
+    ct_base = content_type.split(";")[0].strip().lower()
+    suffix = MIME_TO_EXT.get(ct_base, ".mp4" if is_live else ".jpg")
 
-  if not stem or stem.lower() in generic:
-    stem = f"live_{h}" if is_live else f"wp_{h}"
-  else:
-    stem = f"{stem}_{h}"
-
+  stem = (f"live_{h}" if is_live else f"wp_{h}") if (not stem or stem.lower() in generic) else f"{stem}_{h}"
   return f"{stem}{suffix}"
 
 
-def stream_download(url: str, dest_path: Path, timeout: int = 30) -> bool:
+def stream_download(url: str, dest_path: Path, timeout: int = 30) -> Optional[Path]:
+  """Download url atomically; infers missing extension from Content-Type and rejects HTML error pages."""
   dest_path.parent.mkdir(parents=True, exist_ok=True)
-  temp_dest = dest_path.with_name(f".part_{dest_path.name}")
-  req = urllib.request.Request(
-      url, headers={"User-Agent": "Mozilla/5.0 quickshell/1.0"}
-  )
+  uniq = f"{os.getpid()}_{threading.get_ident()}"
+  temp_dest = dest_path.with_name(f".part_{uniq}_{dest_path.name}")
+  req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) quickshell/1.0"})
   try:
-    with (
-        urllib.request.urlopen(req, timeout=timeout) as resp,
-        open(temp_dest, "wb") as out_file,
-    ):
-      shutil.copyfileobj(resp, out_file)
-    temp_dest.replace(dest_path)
-    return True
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+      ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+      if ct.startswith("text/html") or ct.startswith("application/json"):
+        log_err(f"server returned {ct} instead of media for {url}")
+        return None
+
+      url_ext = Path(urllib.parse.unquote(urllib.parse.urlsplit(url).path)).suffix.lower()
+      final_dest = dest_path.with_suffix(MIME_TO_EXT[ct]) if (url_ext not in ALL_EXTS and ct in MIME_TO_EXT) else dest_path
+
+      with open(temp_dest, "wb") as out_file:
+        shutil.copyfileobj(resp, out_file)
+
+    if not _is_nonempty_file(temp_dest):
+      temp_dest.unlink(missing_ok=True)
+      log_err(f"downloaded empty file from {url}")
+      return None
+
+    os.replace(temp_dest, final_dest)
+    return final_dest
   except Exception as e:
-    if temp_dest.exists():
-      temp_dest.unlink()
+    temp_dest.unlink(missing_ok=True)
     log_err(f"download failed for {url}: {e}")
-    return False
+    return None
 
 
-def sanitize_host_dbus() -> None:
-  """Replace leaked Flatpak session bus paths when running directly on the host."""
-  if os.path.exists("/.flatpak-info"):
-    return
-  dbus_addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
-  if "/run/flatpak/bus" not in dbus_addr and dbus_addr:
-    return
-  import stat
-
-  runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-  host_bus = os.path.join(runtime_dir, "bus")
-  try:
-    if stat.S_ISSOCK(os.stat(host_bus).st_mode):
-      os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={host_bus}"
-  except OSError:
-    pass
-
-
-sanitize_host_dbus()
-
-
-def in_gnome_session() -> bool:
-  return "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
-
-
-def _read_dconf_str(path: str) -> str:
-  if not shutil.which("dconf"):
-    return ""
-  try:
-    r = subprocess.run(
-        ["dconf", "read", path],
-        capture_output=True,
-        text=True,
-        timeout=1.5,
-    )
-    if r.returncode == 0:
-      return r.stdout.strip().strip("'").strip('"')
-  except Exception:
-    pass
-  return ""
-
-
-def sync_gnome_backgrounds() -> bool:
-  sync_bin = Path.home() / ".local" / "bin" / "sync-gnome-wallpapers"
-  if not sync_bin.exists():
-    log_warn(f"sync-gnome-wallpapers helper not found at {sync_bin}")
-    return False
-  res = subprocess.run([str(sync_bin)])
-  if res.returncode == 0:
-    log_ok("synced gnome background picker xml from ~/.wallpapers")
+def _ensure_wayland_env() -> bool:
+  if os.environ.get("WAYLAND_DISPLAY"):
     return True
-  log_err("sync-gnome-wallpapers failed")
+  # sniff an active wayland socket when invoked from ssh/tmux/systemd
+  if XDG_RUNTIME_DIR.is_dir():
+    for sock in sorted(XDG_RUNTIME_DIR.glob("wayland-*")):
+      if sock.suffix == ".lock":
+        continue
+      try:
+        if stat.S_ISSOCK(sock.stat().st_mode):
+          os.environ["WAYLAND_DISPLAY"] = sock.name
+          return True
+      except OSError:
+        continue
   return False
+
+
+def _awww_running() -> bool:
+  if not shutil.which("awww"):
+    return False
+  try:
+    return subprocess.run(
+        ["awww", "query"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2
+    ).returncode == 0
+  except Exception:
+    return False
+
+
+def _mpvpaper_running() -> bool:
+  if not shutil.which("pgrep"):
+    return False
+  try:
+    return subprocess.run(
+        ["pgrep", "-x", "mpvpaper"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5
+    ).returncode == 0
+  except Exception:
+    return False
 
 
 def ensure_awww_daemon() -> bool:
   if in_gnome_session():
     return False
+  if not shutil.which("awww") or not shutil.which("awww-daemon"):
+    log_err("awww / awww-daemon not found in PATH")
+    return False
+  if not _ensure_wayland_env():
+    log_err("no active WAYLAND_DISPLAY found; cannot reach awww-daemon")
+    return False
+  if _awww_running():
+    return True
+
   try:
-    res = subprocess.run(
-        ["awww", "query"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
-    if res.returncode == 0:
-      return True
-    if XDG_RUNTIME_DIR.exists():
-      for p in XDG_RUNTIME_DIR.glob("*awww-daemon*"):
-        try:
-          p.unlink()
-        except Exception:
-          pass
+    # only clean stale sockets for our WAYLAND_DISPLAY so we don't nuke another session
+    wdisp = os.environ.get("WAYLAND_DISPLAY", "")
+    if XDG_RUNTIME_DIR.exists() and wdisp:
+      for p in XDG_RUNTIME_DIR.glob(f"{wdisp}-awww-daemon*"):
+        p.unlink(missing_ok=True)
     subprocess.Popen(
         ["awww-daemon", "--format", "argb"],
-        start_new_session=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-    for _ in range(15):
-      time.sleep(0.05)
-      if (
-          subprocess.run(
-              ["awww", "query"],
-              stdout=subprocess.DEVNULL,
-              stderr=subprocess.DEVNULL,
-          ).returncode
-          == 0
-      ):
+    for _ in range(25):
+      time.sleep(0.1)
+      if _awww_running():
         return True
-  except Exception:
-    pass
+  except Exception as e:
+    log_err(f"failed to start awww-daemon: {e}")
   return False
 
 
 def kill_mpvpaper() -> bool:
+  if not shutil.which("pkill"):
+    return False
   try:
-    subprocess.run(
-        ["pkill", "-9", "-x", "mpvpaper"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    # ask nicely first so layer-shell tears down cleanly, then bring the hammer if it stalls
+    res = subprocess.run(["pkill", "-TERM", "-x", "mpvpaper"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+    if res.returncode == 0:
+      for _ in range(6):
+        time.sleep(0.05)
+        if not _mpvpaper_running():
+          return True
+      subprocess.run(["pkill", "-KILL", "-x", "mpvpaper"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
     return True
   except Exception:
     return False
 
 
-# follow symlinked folders too so nix-store / dotfile wallpaper links don't vanish
+def _stable_wallpaper_path(p: Path) -> str:
+  """Keep logical path for symlinks into /nix/store so nix GC won't snap saved paths."""
+  try:
+    resolved = p.resolve()
+  except Exception:
+    return str(p.absolute())
+  if str(resolved).startswith("/nix/store/"):
+    return os.path.abspath(str(p))
+  return str(resolved)
+
+
+def _visit_dir_once(path: str, visited: set) -> bool:
+  try:
+    st = os.stat(path)
+    key = (st.st_dev, st.st_ino)
+    if key in visited:
+      return False
+    visited.add(key)
+    return True
+  except OSError:
+    return False
+
+
 def scan() -> list:
+  # seed fallback from /run/current-system/sw/share/hypr so fresh setups aren't empty
+  ensure_fallback_wallpaper()
+
   wallpapers = []
-  seen_paths = set()
+  seen_inodes, seen_paths, visited_dirs = set(), set(), set()
   videos_to_thumb = []
 
-  search_roots = [WALLPAPERS_DIR] + [
-      d for d in EXTRA_WALLPAPER_DIRS if d.is_dir()
-  ]
-
+  search_roots = [WALLPAPERS_DIR] + [d for d in EXTRA_WALLPAPER_DIRS if d.is_dir()]
   for base_dir in search_roots:
-    if not base_dir.is_dir():
+    if not base_dir.is_dir() or not _visit_dir_once(str(base_dir), visited_dirs):
       continue
-    for root_dir, _, files in os.walk(base_dir, followlinks=True):
+
+    for root_dir, dirnames, files in os.walk(base_dir, followlinks=True):
+      # skip hidden dirs (.git, .thumbs) and guard against infinite symlink loops
+      dirnames[:] = [
+          d for d in dirnames
+          if not d.startswith(".") and _visit_dir_once(os.path.join(root_dir, d), visited_dirs)
+      ]
+
       for fname in files:
         if fname.startswith("."):
           continue
@@ -596,73 +871,68 @@ def scan() -> list:
         if ext not in ALL_EXTS:
           continue
 
+        # skip broken symlinks and 0-byte ghosts
         try:
-          resolved = str(p.resolve())
-        except Exception:
-          resolved = str(p.absolute())
-
-        if resolved in seen_paths:
+          st = p.stat()
+          if not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+            continue
+        except OSError:
           continue
-        seen_paths.add(resolved)
+
+        inode_key = (st.st_dev, st.st_ino)
+        if inode_key in seen_inodes:
+          continue
+        seen_inodes.add(inode_key)
+
+        stored_path = _stable_wallpaper_path(p)
+        if stored_path in seen_paths:
+          continue
+        seen_paths.add(stored_path)
 
         try:
           rel_dir = Path(root_dir).relative_to(base_dir)
           rel_parts = rel_dir.parts
           category = str(rel_dir) if str(rel_dir) != "." else "root"
-          parent_category = (
-              rel_parts[0]
-              if len(rel_parts) > 0 and rel_parts[0] != "."
-              else "root"
-          )
+          parent_category = rel_parts[0] if len(rel_parts) > 0 and rel_parts[0] != "." else "root"
           sub_category = rel_parts[1] if len(rel_parts) > 1 else ""
         except ValueError:
-          category = "general"
-          parent_category = "general"
-          sub_category = ""
+          category, parent_category, sub_category = "general", "general", ""
 
         is_video = ext in VIDEO_EXTS
         is_gif = ext in ANIM_EXTS
-        thumb_path = resolved
+        thumb_path = stored_path
 
-        if is_video:
-          h = hashlib.md5(resolved.encode()).hexdigest()
+        if is_video or ext == ".svg":
+          h = hashlib.md5(stored_path.encode("utf-8")).hexdigest()
           t_file = THUMB_DIR / f"{h}.jpg"
           thumb_path = str(t_file.resolve())
-          if not t_file.exists():
-            videos_to_thumb.append((resolved, t_file))
+          if not _thumb_is_fresh(stored_path, t_file):
+            videos_to_thumb.append((stored_path, t_file))
 
         wallpapers.append({
-            "path": resolved,
-            "thumb": thumb_path,
-            "name": p.stem,
-            "ext": ext.lstrip("."),
-            "isVideo": is_video,
-            "isGif": is_gif,
-            "isLive": is_video or is_gif,
-            "category": category,
-            "parentCategory": parent_category,
-            "subCategory": sub_category,
+            "path": stored_path, "thumb": thumb_path, "name": p.stem,
+            "ext": ext.lstrip("."), "isVideo": is_video, "isGif": is_gif,
+            "isLive": is_video or is_gif, "category": category,
+            "parentCategory": parent_category, "subCategory": sub_category,
         })
 
   if videos_to_thumb:
-    with ThreadPoolExecutor(
-        max_workers=min(4, os.cpu_count() or 1)
-    ) as executor:
-      list(
-          executor.map(
-              lambda item: make_video_thumb(item[0], item[1]), videos_to_thumb
-          )
-      )
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as executor:
+      list(executor.map(lambda item: make_static_thumb(item[0], item[1]), videos_to_thumb))
 
-  wallpapers.sort(
-      key=lambda w: (w["parentCategory"], w["subCategory"], w["name"].lower())
-  )
+  wallpapers.sort(key=lambda w: (w["parentCategory"], w["subCategory"], w["name"].lower()))
   write_saved_wp(wallpapers=wallpapers)
   return wallpapers
 
 
 def atomic_symlink(target_path: Path, symlink_path: Path):
-  target_str = str(target_path.resolve())
+  # never point a managed symlink at itself
+  if os.path.abspath(str(target_path)) == os.path.abspath(str(symlink_path)):
+    return
+  target_str = _stable_wallpaper_path(target_path)
+  if os.path.abspath(target_str) == os.path.abspath(str(symlink_path)):
+    target_str = str(target_path.resolve())
+
   symlink_path.parent.mkdir(parents=True, exist_ok=True)
   tmp_link = symlink_path.parent / f".tmp_{symlink_path.name}_{os.getpid()}"
   try:
@@ -679,17 +949,33 @@ def atomic_symlink(target_path: Path, symlink_path: Path):
       pass
 
 
-def resolve_wallpaper_path(path_str: Optional[str] = None) -> Optional[str]:
+def _normalize_local_path(raw: str) -> Path:
+  if raw.startswith("file://"):
+    return Path(urllib.parse.unquote(urllib.parse.urlsplit(raw).path)).expanduser()
+  return Path(raw).expanduser()
+
+
+def resolve_wallpaper_path(path_str: Optional[str] = None, allow_fallback: bool = True) -> Optional[str]:
   if path_str:
-    p = Path(path_str).expanduser()
-    if p.is_file():
-      return str(p.resolve())
+    p = _normalize_local_path(path_str)
+    if _is_nonempty_file(p):
+      if os.path.abspath(str(p)) in (os.path.abspath(str(CURR_WALL_SYMLINK)), os.path.abspath(str(CURR_WALL_STATIC))):
+        try:
+          return str(p.resolve())
+        except Exception:
+          return None
+      return _stable_wallpaper_path(p)
+    if not allow_fallback:
+      return None
 
   if CURR_WALL_SYMLINK.is_symlink() or CURR_WALL_SYMLINK.exists():
     try:
-      target = CURR_WALL_SYMLINK.resolve()
-      if target.is_file():
-        return str(target)
+      raw_target = os.readlink(CURR_WALL_SYMLINK) if CURR_WALL_SYMLINK.is_symlink() else str(CURR_WALL_SYMLINK)
+      cand = Path(raw_target)
+      if not cand.is_absolute():
+        cand = CURR_WALL_SYMLINK.parent / cand
+      if _is_nonempty_file(cand):
+        return _stable_wallpaper_path(cand)
     except Exception:
       pass
 
@@ -697,93 +983,92 @@ def resolve_wallpaper_path(path_str: Optional[str] = None) -> Optional[str]:
     if cache_p.exists():
       try:
         line = cache_p.read_text(encoding="utf-8").strip()
-        if line and os.path.isfile(line):
-          return str(Path(line).resolve())
+        if line and _is_nonempty_file(Path(line)):
+          return _stable_wallpaper_path(Path(line))
       except Exception:
         pass
 
   try:
-    cfg = load_settings()
-    cw = cfg.get("currentWallpaper", "")
-    if cw and os.path.isfile(cw):
-      return str(Path(cw).resolve())
+    cw = load_settings().get("currentWallpaper", "")
+    if cw and _is_nonempty_file(Path(cw)):
+      return _stable_wallpaper_path(Path(cw))
   except Exception:
     pass
 
-  candidates = [
+  seeded_fallback = ensure_fallback_wallpaper()
+  for c in (
+      seeded_fallback,
       FALLBACK_WALLPAPER,
+      LEGACY_FALLBACK_WALLPAPER,
       WALLPAPERS_DIR / "windows" / "10" / "win10-1809-img0_3840x2160.jpg",
       WALLPAPERS_DIR / "windows" / "xp" / "bliss.png",
-  ]
-  for c in candidates:
-    if c.is_file():
-      return str(c.resolve())
+  ):
+    if c is not None and _is_nonempty_file(c):
+      return _stable_wallpaper_path(c)
 
   for base_dir in [WALLPAPERS_DIR] + EXTRA_WALLPAPER_DIRS:
     if base_dir.is_dir():
-      for root_dir, _, files in os.walk(base_dir, followlinks=True):
+      visited = set()
+      for root_dir, dirnames, files in os.walk(base_dir, followlinks=True):
+        dirnames[:] = [
+            d for d in dirnames
+            if not d.startswith(".") and _visit_dir_once(os.path.join(root_dir, d), visited)
+        ]
         for f in files:
-          if Path(f).suffix.lower() in IMAGE_EXTS:
+          if not f.startswith(".") and Path(f).suffix.lower() in IMAGE_EXTS:
             cand = Path(root_dir) / f
-            if cand.is_file():
-              return str(cand.resolve())
-
+            if _is_nonempty_file(cand):
+              return _stable_wallpaper_path(cand)
   return None
 
 
 def update_wallpaper_symlinks(img_path: str) -> bool:
-  target = Path(img_path).resolve()
-  if not target.is_file():
-    fallback = resolve_wallpaper_path(None)
+  target = Path(img_path)
+  if not _is_nonempty_file(target):
+    fallback = resolve_wallpaper_path(None, allow_fallback=True)
     if not fallback:
       return False
-    target = Path(fallback).resolve()
+    target = Path(fallback)
 
-  atomic_symlink(target, CURR_WALL_SYMLINK)
+  stored_target = _stable_wallpaper_path(target)
+  atomic_symlink(Path(stored_target), CURR_WALL_SYMLINK)
 
-  ext_lower = target.suffix.lower()
-  if ext_lower in VIDEO_EXTS or ext_lower in ANIM_EXTS:
-    v_hash = hashlib.md5(str(target).encode()).hexdigest()
+  if target.suffix.lower() in RASTERIZE_FOR_STATIC_EXTS:
+    v_hash = hashlib.md5(stored_target.encode("utf-8")).hexdigest()
     v_thumb = THUMB_DIR / f"{v_hash}.jpg"
-    if not v_thumb.exists() or v_thumb.stat().st_size == 0:
-      make_video_thumb(str(target), v_thumb)
-    if v_thumb.exists() and v_thumb.stat().st_size > 0:
+    if not _thumb_is_fresh(stored_target, v_thumb):
+      make_static_thumb(stored_target, v_thumb)
+    if _is_nonempty_file(v_thumb):
       atomic_symlink(v_thumb, CURR_WALL_STATIC)
     else:
-      fallback_img = resolve_wallpaper_path(str(FALLBACK_WALLPAPER))
-      if fallback_img and os.path.isfile(fallback_img):
-        atomic_symlink(Path(fallback_img), CURR_WALL_STATIC)
+      fb = ensure_fallback_wallpaper()
+      if fb and _is_nonempty_file(fb):
+        atomic_symlink(fb, CURR_WALL_STATIC)
   else:
-    atomic_symlink(target, CURR_WALL_STATIC)
+    atomic_symlink(Path(stored_target), CURR_WALL_STATIC)
 
   for cp in (CACHE_WALLPAPER, GLOBAL_CACHE_WALLPAPER):
     try:
       cp.parent.mkdir(parents=True, exist_ok=True)
-      cp.write_text(str(target) + "\n", encoding="utf-8")
+      cp.write_text(stored_target + "\n", encoding="utf-8")
     except Exception:
       pass
-
   return True
 
 
 def ensure_symlinks_valid():
-  needs_repair = False
   for link in (CURR_WALL_SYMLINK, CURR_WALL_STATIC):
-    if not link.is_symlink():
-      needs_repair = True
-      break
     try:
-      if not link.resolve().is_file():
-        needs_repair = True
-        break
+      if not link.is_symlink() or not _is_nonempty_file(link.resolve()):
+        resolved = resolve_wallpaper_path(None, allow_fallback=True)
+        if resolved:
+          update_wallpaper_symlinks(resolved)
+        return
     except Exception:
-      needs_repair = True
-      break
-
-  if needs_repair:
-    resolved = resolve_wallpaper_path(None)
-    if resolved:
-      update_wallpaper_symlinks(resolved)
+      resolved = resolve_wallpaper_path(None, allow_fallback=True)
+      if resolved:
+        update_wallpaper_symlinks(resolved)
+      return
 
 
 def resolve_fill_color(raw_color: str) -> str:
@@ -792,21 +1077,52 @@ def resolve_fill_color(raw_color: str) -> str:
     palette_css = XDG_CONFIG_HOME / "quickshell" / "palette.css"
     try:
       if palette_css.is_file():
-        m = re.search(
-            r"--background\s*:\s*(#[0-9a-fA-F]{6})\b",
-            palette_css.read_text(encoding="utf-8"),
-        )
+        m = re.search(r"--background\s*:\s*(#[0-9a-fA-F]{6})\b", palette_css.read_text(encoding="utf-8"))
         if m:
           return m.group(1).lstrip("#").lower() + "ff"
     except Exception:
       pass
     return "000000ff"
   cleaned = raw.lstrip("#").lower()
+  if re.fullmatch(r"[0-9a-f]{3}", cleaned):
+    cleaned = "".join(c * 2 for c in cleaned)
   if re.fullmatch(r"[0-9a-f]{6}", cleaned):
     return cleaned + "ff"
-  if re.fullmatch(r"[0-9a-f]{8}", cleaned):
-    return cleaned
-  return "000000ff"
+  return cleaned if re.fullmatch(r"[0-9a-f]{8}", cleaned) else "000000ff"
+
+
+def _normalize_hex_color(raw: str) -> Optional[str]:
+  cleaned = raw.strip().lstrip("#").lower()
+  if re.fullmatch(r"[0-9a-f]{3}", cleaned):
+    cleaned = "".join(c * 2 for c in cleaned)
+  return cleaned if re.fullmatch(r"[0-9a-f]{6}", cleaned) else None
+
+
+def _normalize_scheme(raw: str, default: str = "scheme-tonal-spot") -> str:
+  s = (raw or "").strip().lower()
+  if not s:
+    return default
+  s = s if s.startswith("scheme-") else f"scheme-{s}"
+  return s if s in SCHEMES else default
+
+
+def _normalize_mode(raw: str, default: str = "dark") -> str:
+  m = (raw or "").strip().lower()
+  return m if m in ("dark", "light") else default
+
+
+def _clamp_int(val: str, lo: int, hi: int, default: int) -> int:
+  try:
+    return max(lo, min(hi, int(float(val))))
+  except (ValueError, TypeError):
+    return default
+
+
+def _clamp_float(val: str, lo: float, hi: float, default: float) -> float:
+  try:
+    return max(lo, min(hi, float(val)))
+  except (ValueError, TypeError):
+    return default
 
 
 def parse_wallpaper_args(raw_args: list) -> dict:
@@ -834,118 +1150,67 @@ def parse_wallpaper_args(raw_args: list) -> dict:
   }
 
   pos_keys = [
-      "img_path",
-      "transition",
-      "angle",
-      "step",
-      "duration",
-      "fps",
-      "filt",
-      "mode",
-      "scheme",
-      "target_mon",
-      "panscan",
-      "mpv_audio",
-      "resize",
-      "transition_pos",
-      "crop_gravity",
-      "fill_color",
-      "bezier",
-      "wave",
-      "invert_y",
+      "img_path", "transition", "angle", "step", "duration", "fps", "filt",
+      "mode", "scheme", "target_mon", "panscan", "mpv_audio", "resize",
+      "transition_pos", "crop_gravity", "fill_color", "bezier", "wave", "invert_y",
   ]
+  value_flags = {
+      "--transition": "transition", "-t": "transition",
+      "--angle": "angle", "-a": "angle",
+      "--step": "step", "-s": "step",
+      "--duration": "duration", "-d": "duration",
+      "--fps": "fps",
+      "--filter": "filt", "--filt": "filt", "-f": "filt",
+      "--mode": "mode", "-m": "mode",
+      "--scheme": "scheme",
+      "--monitor": "target_mon", "--mon": "target_mon", "-o": "target_mon",
+      "--panscan": "panscan",
+      "--resize": "resize", "-r": "resize",
+      "--transition-pos": "transition_pos", "--pos": "transition_pos", "-p": "transition_pos",
+      "--crop-gravity": "crop_gravity", "--gravity": "crop_gravity", "-g": "crop_gravity",
+      "--fill-color": "fill_color", "--fill": "fill_color",
+      "--transition-bezier": "bezier", "--bezier": "bezier",
+      "--transition-wave": "wave", "--wave": "wave",
+  }
+  bool_flags = {
+      "--audio": ("mpv_audio", "true"), "--no-audio": ("mpv_audio", "false"),
+      "--no-resize": ("resize", "no"),
+      "--invert-y": ("invert_y", "true"), "--no-invert-y": ("invert_y", "false"),
+  }
 
-  explicit_flags = set()
-  idx = 0
-  pos_idx = 0
+  # expand --flag=value before scanning, stopping at --
+  expanded, after_ddash = [], False
+  for raw in raw_args:
+    s = str(raw)
+    if after_ddash:
+      expanded.append(s)
+    elif s == "--":
+      after_ddash = True
+      expanded.append(s)
+    elif s.startswith("--") and "=" in s:
+      flag, val = s.split("=", 1)
+      expanded.extend([flag, val] if flag in value_flags else [s])
+    else:
+      expanded.append(s)
 
-  while idx < len(raw_args):
-    arg = str(raw_args[idx]).strip()
-    if arg in ("--transition", "-t") and idx + 1 < len(raw_args):
-      opts["transition"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("transition")
-      idx += 2
-    elif arg in ("--angle", "-a") and idx + 1 < len(raw_args):
-      opts["angle"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("angle")
-      idx += 2
-    elif arg in ("--step", "-s") and idx + 1 < len(raw_args):
-      opts["step"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("step")
-      idx += 2
-    elif arg in ("--duration", "-d") and idx + 1 < len(raw_args):
-      opts["duration"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("duration")
-      idx += 2
-    elif arg in ("--fps",) and idx + 1 < len(raw_args):
-      opts["fps"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("fps")
-      idx += 2
-    elif arg in ("--filter", "--filt", "-f") and idx + 1 < len(raw_args):
-      opts["filt"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("filt")
-      idx += 2
-    elif arg in ("--mode", "-m") and idx + 1 < len(raw_args):
-      opts["mode"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("mode")
-      idx += 2
-    elif arg in ("--scheme",) and idx + 1 < len(raw_args):
-      opts["scheme"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("scheme")
-      idx += 2
-    elif arg in ("--monitor", "--mon", "-o") and idx + 1 < len(raw_args):
-      opts["target_mon"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("target_mon")
-      idx += 2
-    elif arg in ("--panscan",) and idx + 1 < len(raw_args):
-      opts["panscan"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("panscan")
-      idx += 2
-    elif arg in ("--audio",):
-      opts["mpv_audio"] = "true"
-      explicit_flags.add("mpv_audio")
+  explicit_flags, idx, pos_idx, literal_mode = set(), 0, 0, False
+  while idx < len(expanded):
+    arg = expanded[idx].strip()
+    if not literal_mode and arg == "--":
+      literal_mode = True
       idx += 1
-    elif arg in ("--no-audio",):
-      opts["mpv_audio"] = "false"
-      explicit_flags.add("mpv_audio")
+      continue
+    if not literal_mode and arg in value_flags and idx + 1 < len(expanded):
+      key = value_flags[arg]
+      opts[key] = expanded[idx + 1].strip()
+      explicit_flags.add(key)
+      idx += 2
+    elif not literal_mode and arg in bool_flags:
+      key, val = bool_flags[arg]
+      opts[key] = val
+      explicit_flags.add(key)
       idx += 1
-    elif arg in ("--resize", "-r") and idx + 1 < len(raw_args):
-      opts["resize"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("resize")
-      idx += 2
-    elif arg in ("--no-resize",):
-      opts["resize"] = "no"
-      explicit_flags.add("resize")
-      idx += 1
-    elif arg in ("--transition-pos", "--pos", "-p") and idx + 1 < len(raw_args):
-      opts["transition_pos"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("transition_pos")
-      idx += 2
-    elif arg in ("--crop-gravity", "--gravity", "-g") and idx + 1 < len(raw_args):
-      opts["crop_gravity"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("crop_gravity")
-      idx += 2
-    elif arg in ("--fill-color", "--fill") and idx + 1 < len(raw_args):
-      opts["fill_color"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("fill_color")
-      idx += 2
-    elif arg in ("--transition-bezier", "--bezier") and idx + 1 < len(raw_args):
-      opts["bezier"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("bezier")
-      idx += 2
-    elif arg in ("--transition-wave", "--wave") and idx + 1 < len(raw_args):
-      opts["wave"] = str(raw_args[idx + 1]).strip()
-      explicit_flags.add("wave")
-      idx += 2
-    elif arg in ("--invert-y",):
-      opts["invert_y"] = "true"
-      explicit_flags.add("invert_y")
-      idx += 1
-    elif arg in ("--no-invert-y",):
-      opts["invert_y"] = "false"
-      explicit_flags.add("invert_y")
-      idx += 1
-    elif not arg.startswith("-"):
+    elif literal_mode or not arg.startswith("-"):
       while pos_idx < len(pos_keys) and pos_keys[pos_idx] in explicit_flags:
         pos_idx += 1
       if pos_idx < len(pos_keys):
@@ -953,308 +1218,256 @@ def parse_wallpaper_args(raw_args: list) -> dict:
         pos_idx += 1
       idx += 1
     else:
+      log_warn(f"ignoring unknown flag: {arg}")
       idx += 1
 
   return opts
 
 
+def _last_stderr_line(err_text: str) -> str:
+  lines = [ln.strip() for ln in (err_text or "").splitlines() if ln.strip()]
+  return lines[-1] if lines else ""
+
+
 def set_wallpaper(raw_args) -> bool:
   if not raw_args:
+    log_err("usage: wp set <file> [options...]")
     return False
 
   opts = parse_wallpaper_args(raw_args)
   if not opts["img_path"]:
+    log_err("no wallpaper path provided")
     return False
 
-  resolved = resolve_wallpaper_path(opts["img_path"])
+  resolved = resolve_wallpaper_path(opts["img_path"], allow_fallback=False)
   if not resolved:
-    log_err(f"wallpaper file does not exist: {opts['img_path']}")
+    log_err(f"wallpaper file does not exist or is empty: {opts['img_path']}")
     return False
 
   img_path = resolved
-  update_wallpaper_symlinks(img_path)
-
-  valid_transitions = {
-      "simple",
-      "fade",
-      "left",
-      "right",
-      "top",
-      "bottom",
-      "wipe",
-      "wave",
-      "grow",
-      "center",
-      "any",
-      "outer",
-      "random",
-      "none",
-  }
-  transition = (
-      opts["transition"] if opts["transition"] in valid_transitions else "wipe"
-  )
-  valid_filters = {"Nearest", "Bilinear", "CatmullRom", "Mitchell", "Lanczos3"}
-  filt = opts["filt"] if opts["filt"] in valid_filters else "Lanczos3"
-  valid_resizes = {"crop", "fit", "stretch", "no"}
-  resize = opts["resize"] if opts["resize"] in valid_resizes else "crop"
-  valid_gravities = {
-      "top-left", "top", "top-right",
-      "left", "center", "right",
-      "bottom-left", "bottom", "bottom-right",
-  }
-  crop_gravity = (
-      opts["crop_gravity"]
-      if opts["crop_gravity"] in valid_gravities
-      else "center"
-  )
-  fill_color = resolve_fill_color(opts.get("fill_color", "auto"))
-
-  raw_bezier = str(opts.get("bezier", ".54,0,.34,.99")).replace(" ", "")
-  bezier = (
-      raw_bezier
-      if re.fullmatch(
-          r"-?\d*(?:\.\d+)?,-?\d*(?:\.\d+)?,-?\d*(?:\.\d+)?,-?\d*(?:\.\d+)?",
-          raw_bezier,
-      )
-      else ".54,0,.34,.99"
-  )
-
-  raw_wave = str(opts.get("wave", "20,20")).replace(" ", "")
-  wave = (
-      raw_wave if re.fullmatch(r"\d+,\d+", raw_wave) else "20,20"
-  )
-  invert_y = str(opts.get("invert_y", "false")).lower() in ("true", "1", "yes")
-
-  pos_map = {
-      "center": "center",
-      "top": "0.5,0.0",
-      "bottom": "0.5,1.0",
-      "left": "0.0,0.5",
-      "right": "1.0,0.5",
-      "top-left": "0.0,0.0",
-      "top-right": "1.0,0.0",
-      "bottom-left": "0.0,1.0",
-      "bottom-right": "1.0,1.0",
-  }
-  raw_pos = opts["transition_pos"]
-  pos = pos_map.get(
-      raw_pos,
-      raw_pos if ("," in raw_pos or raw_pos == "center") else "center",
-  )
-
-  update_settings({
-      "currentWallpaper": img_path,
-      "matugenMode": opts["mode"],
-      "matugenScheme": opts["scheme"],
-  })
-  write_saved_wp(current_wp=img_path, mode=opts["mode"], scheme=opts["scheme"])
-
   ext_lower = Path(img_path).suffix.lower()
   in_gnome = in_gnome_session()
 
+  # preflight backend checks before mutating symlinks/settings so failed runs don't poison state
   if ext_lower in VIDEO_EXTS:
-    try:
-      subprocess.run(["awww", "kill"], stderr=subprocess.DEVNULL)
-      subprocess.run(["pkill", "-x", "awww-daemon"], stderr=subprocess.DEVNULL)
-    except Exception:
-      pass
-    kill_mpvpaper()
+    if not in_gnome and not shutil.which("mpvpaper"):
+      log_err("mpvpaper not found in PATH; refusing to kill awww for a video wallpaper")
+      return False
+  elif not in_gnome and not ensure_awww_daemon():
+    return False
 
-    v_hash = hashlib.md5(img_path.encode()).hexdigest()
+  cfg = load_settings()
+  mode = _normalize_mode(opts["mode"], str(cfg.get("matugenMode", "dark")))
+  scheme = _normalize_scheme(opts["scheme"], str(cfg.get("matugenScheme", "scheme-tonal-spot")))
+  transition = opts["transition"] if opts["transition"] in VALID_TRANSITIONS else "wipe"
+  filt = opts["filt"] if opts["filt"] in VALID_FILTERS else "Lanczos3"
+  resize = opts["resize"] if opts["resize"] in VALID_RESIZES else "crop"
+  crop_gravity = opts["crop_gravity"] if opts["crop_gravity"] in VALID_GRAVITIES else "center"
+  fill_color = resolve_fill_color(opts.get("fill_color", "auto"))
+
+  angle = _clamp_int(opts["angle"], -360, 360, 30)
+  step = _clamp_int(opts["step"], 1, 255, 90)
+  duration = _clamp_float(opts["duration"], 0.0, 60.0, 3.0)
+  fps = _clamp_int(opts["fps"], 1, 360, 60)
+  panscan = _clamp_float(opts["panscan"], 0.0, 1.0, 1.0)
+
+  raw_bezier = str(opts.get("bezier", ".54,0,.34,.99")).replace(" ", "")
+  bezier = raw_bezier if BEZIER_RE.fullmatch(raw_bezier) else ".54,0,.34,.99"
+  raw_wave = str(opts.get("wave", "20,20")).replace(" ", "")
+  wave = raw_wave if re.fullmatch(r"[1-9]\d*,[1-9]\d*", raw_wave) else "20,20"
+  invert_y = str(opts.get("invert_y", "false")).lower() in ("true", "1", "yes")
+
+  pos_map = {
+      "center": "center", "top": "0.5,0.0", "bottom": "0.5,1.0",
+      "left": "0.0,0.5", "right": "1.0,0.5", "top-left": "0.0,0.0",
+      "top-right": "1.0,0.0", "bottom-left": "0.0,1.0", "bottom-right": "1.0,1.0",
+  }
+  raw_pos = opts["transition_pos"].strip()
+  pos = pos_map[raw_pos] if raw_pos in pos_map else (raw_pos.replace(" ", "") if POS_PAIR_RE.fullmatch(raw_pos) else "center")
+
+  has_matugen = bool(shutil.which("matugen"))
+  scheme_short = scheme.replace("scheme-", "")
+
+  if ext_lower in VIDEO_EXTS:
+    v_hash = hashlib.md5(img_path.encode("utf-8")).hexdigest()
     v_thumb = THUMB_DIR / f"{v_hash}.jpg"
-    if make_video_thumb(img_path, v_thumb):
+    thumb_ok = make_static_thumb(img_path, v_thumb)
+    if in_gnome and not thumb_ok:
+      log_err("could not extract a static frame from video (install ffmpeg or imagemagick)")
+      return False
+
+    update_wallpaper_symlinks(img_path)
+    update_settings({"currentWallpaper": img_path, "matugenMode": mode, "matugenScheme": scheme})
+    write_saved_wp(current_wp=img_path, mode=mode, scheme=scheme)
+
+    if thumb_ok and has_matugen:
       try:
-        subprocess.run(
-            [
-                "matugen",
-                "image",
-                str(v_thumb),
-                "-m",
-                opts["mode"],
-                "-t",
-                opts["scheme"],
-                "--source-color-index",
-                "0",
-            ],
-            stderr=subprocess.DEVNULL,
+        m_res = subprocess.run(
+            ["matugen", "image", str(v_thumb), "-m", mode, "-t", scheme, "--source-color-index", "0"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=20,
         )
-      except Exception:
-        pass
+        if m_res.returncode != 0 and _last_stderr_line(m_res.stderr):
+          log_warn(f"matugen warning: {_last_stderr_line(m_res.stderr)}")
+      except Exception as e:
+        log_warn(f"matugen failed: {e}")
 
     if in_gnome:
-      log_ok("gnome static frame & palette synced from video:", Path(img_path).name)
+      _gnome_apply_picture(str(v_thumb), mode=mode, resize=resize)
+      log_ok("gnome static frame & palette synced from video:", f"{Path(img_path).name} ({mode} • {scheme_short})")
       return True
 
-    audio_flag = (
-        "volume=70"
-        if opts["mpv_audio"].lower() in ("true", "1", "yes")
-        else "no-audio"
-    )
-    mpv_out = (
-        "*" if opts["target_mon"] in {"all", "*", ""} else opts["target_mon"]
-    )
-    mpv_opts = (
-        f"loop-file=inf loop-playlist=inf panscan={opts['panscan']} {audio_flag}"
-        " hwdec=auto-safe keep-open=yes"
-    )
+    for cmd in (["awww", "kill"], ["pkill", "-x", "awww-daemon"]):
+      if shutil.which(cmd[0]):
+        try:
+          subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        except Exception:
+          pass
+    kill_mpvpaper()
 
+    audio_flag = "volume=70" if opts["mpv_audio"].lower() in ("true", "1", "yes") else "no-audio"
+    mpv_out = "*" if opts["target_mon"] in {"all", "*", ""} else opts["target_mon"]
+    mpv_opts = f"loop-file=inf loop-playlist=inf panscan={panscan} {audio_flag} hwdec=auto-safe keep-open=yes"
     try:
       subprocess.Popen(
           ["mpvpaper", "-f", "-o", mpv_opts, mpv_out, img_path],
-          start_new_session=True,
-          stdout=subprocess.DEVNULL,
-          stderr=subprocess.DEVNULL,
+          start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
       )
-      log_ok("live video wallpaper applied:", Path(img_path).name)
+      log_ok("live video wallpaper applied:", f"{Path(img_path).name} ({mode} • {scheme_short})")
       return True
     except Exception as e:
       log_err(f"failed to spawn mpvpaper: {e}")
       return False
-  else:
+
+  update_wallpaper_symlinks(img_path)
+  update_settings({"currentWallpaper": img_path, "matugenMode": mode, "matugenScheme": scheme})
+  write_saved_wp(current_wp=img_path, mode=mode, scheme=scheme)
+
+  if not in_gnome:
     kill_mpvpaper()
 
-    matugen_target = (
-        str(CURR_WALL_STATIC.resolve())
-        if CURR_WALL_STATIC.is_symlink()
-        else img_path
-    )
-    matugen_cmd = [
-        "matugen",
-        "image",
-        matugen_target,
-        "-m",
-        opts["mode"],
-        "-t",
-        opts["scheme"],
-        "--source-color-index",
-        "0",
-    ]
+  matugen_target = (
+      str(CURR_WALL_STATIC.resolve())
+      if CURR_WALL_STATIC.is_symlink() and _is_nonempty_file(CURR_WALL_STATIC)
+      else img_path
+  )
+  matugen_cmd = ["matugen", "image", matugen_target, "-m", mode, "-t", scheme, "--source-color-index", "0"]
 
-    # On GNOME, gnome-theme-reload.zsh updates picture-uri/dark & user-theme via matugen directly
-    if in_gnome:
+  if in_gnome:
+    # enforce dconf/gsettings directly and also run matugen so shell/ptyxis hooks fire
+    _gnome_apply_picture(matugen_target, mode=mode, resize=resize)
+    if has_matugen:
       try:
-        subprocess.run(matugen_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        m_res = subprocess.run(matugen_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=20)
+        if m_res.returncode != 0:
+          detail = _last_stderr_line(m_res.stderr)
+          log_warn(f"matugen exited {m_res.returncode}{': ' + detail if detail else ''}")
       except Exception as e:
         log_err(f"failed to execute matugen: {e}")
         return False
-      log_ok(
-          "gnome wallpaper & palette synced:",
-          f"{Path(img_path).name} ({opts['mode']} • {opts['scheme'].replace('scheme-', '')})",
-      )
-      return True
+    log_ok("gnome wallpaper & palette synced:", f"{Path(img_path).name} ({mode} • {scheme_short})")
+    return True
 
-    ensure_awww_daemon()
+  awww_cmd = ["awww", "img"]
+  if opts["target_mon"] not in {"all", "*", ""}:
+    awww_cmd.extend(["-o", opts["target_mon"]])
 
-    awww_cmd = ["awww", "img"]
-    if opts["target_mon"] not in {"all", "*", ""}:
-      awww_cmd.extend(["-o", opts["target_mon"]])
+  if resize == "crop":
+    awww_cmd.extend(["--resize", "crop", "--crop-gravity", crop_gravity])
+  elif resize == "no":
+    awww_cmd.extend(["--no-resize", "--fill-color", fill_color])
+  elif resize == "fit":
+    awww_cmd.extend(["--resize", "fit", "--fill-color", fill_color])
+  else:
+    awww_cmd.extend(["--resize", resize])
 
-    if resize == "crop":
-      awww_cmd.extend(["--resize", "crop", "--crop-gravity", crop_gravity])
-    elif resize == "no":
-      awww_cmd.extend(["--no-resize", "--fill-color", fill_color])
-    elif resize == "fit":
-      awww_cmd.extend(["--resize", "fit", "--fill-color", fill_color])
-    else:
-      awww_cmd.extend(["--resize", resize])
+  awww_cmd.extend([
+      img_path, "--transition-type", transition,
+      "--transition-step", str(step), "--transition-duration", str(duration),
+      "--transition-fps", str(fps), "--filter", filt,
+  ])
+  if transition not in {"none", "simple"}:
+    awww_cmd.extend(["--transition-bezier", bezier])
+  if transition in {"wipe", "wave"}:
+    awww_cmd.extend(["--transition-angle", str(angle)])
+  if transition == "wave":
+    awww_cmd.extend(["--transition-wave", wave])
+  if transition in {"grow", "outer"}:
+    awww_cmd.extend(["--transition-pos", pos])
+    if invert_y:
+      awww_cmd.append("--invert-y")
 
-    awww_cmd.extend([
-        img_path,
-        "--transition-type",
-        transition,
-        "--transition-step",
-        str(opts["step"]),
-        "--transition-duration",
-        str(opts["duration"]),
-        "--transition-fps",
-        str(opts["fps"]),
-        "--filter",
-        filt,
-    ])
+  # fire awww and matugen in parallel so colors morph during the wipe instead of after
+  try:
+    awww_proc = subprocess.Popen(awww_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+  except Exception as e:
+    log_err(f"failed to execute awww: {e}")
+    return False
 
-    if transition not in {"none", "simple"}:
-      awww_cmd.extend(["--transition-bezier", bezier])
-    if transition in {"wipe", "wave"}:
-      awww_cmd.extend(["--transition-angle", str(opts["angle"])])
-    if transition == "wave":
-      awww_cmd.extend(["--transition-wave", wave])
-    if transition in {"grow", "outer"}:
-      awww_cmd.extend(["--transition-pos", pos])
-      if invert_y:
-        awww_cmd.append("--invert-y")
-
-    # fire awww and matugen in parallel so colors morph during the wipe instead of after
-    awww_proc = None
-    matugen_proc = None
+  matugen_proc = None
+  if has_matugen:
     try:
-      awww_proc = subprocess.Popen(
-          awww_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-      )
-    except Exception as e:
-      log_err(f"failed to execute awww: {e}")
-
-    try:
-      matugen_proc = subprocess.Popen(
-          matugen_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-      )
+      matugen_proc = subprocess.Popen(matugen_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     except Exception:
       pass
 
-    success = True
-    if awww_proc is not None:
-      awww_proc.wait()
-      if awww_proc.returncode != 0:
-        success = False
-    if matugen_proc is not None:
-      matugen_proc.wait()
+  _, awww_err = awww_proc.communicate()
+  success = awww_proc.returncode == 0
+  if not success:
+    detail = _last_stderr_line(awww_err)
+    log_err(f"awww img failed{': ' + detail if detail else ''}")
 
-    log_ok(
-        "wallpaper & palette synced:",
-        f"{Path(img_path).name} ({opts['mode']} • {opts['scheme'].replace('scheme-', '')})",
-    )
-    return success
+  if matugen_proc is not None:
+    _, mat_err = matugen_proc.communicate()
+    if matugen_proc.returncode != 0:
+      detail = _last_stderr_line(mat_err)
+      log_warn(f"matugen exited {matugen_proc.returncode}{': ' + detail if detail else ''}")
+
+  if success:
+    log_ok("wallpaper & palette synced:", f"{Path(img_path).name} ({mode} • {scheme_short})")
+  return success
 
 
 def random_wallpaper(args) -> bool:
-  filter_cat = (
-      args[0].lower() if args and not args[0].startswith("-") else "all"
-  )
-
+  filter_cat = args[0].lower() if args and not args[0].startswith("-") else "all"
   if filter_cat in ("online", "wallhaven", "wh"):
     return random_wallhaven(args[1:])
 
-  wps = read_saved_wp_list()
-  if not wps:
-    wps = scan()
+  wps = read_saved_wp_list() or scan()
   if not wps:
     log_err("no wallpapers found in library. drop some in ~/.wallpapers first.")
     return False
 
-  cur_wp = ""
-  if CURR_WALL_SYMLINK.is_symlink():
-    try:
-      target = CURR_WALL_SYMLINK.resolve()
-      if target.is_file():
-        cur_wp = str(target)
-    except Exception:
-      pass
+  cur_wp = resolve_wallpaper_path(None, allow_fallback=False) or ""
 
-  if filter_cat not in {"all", ""}:
-    filtered = [
-        w["path"]
-        for w in wps
-        if filter_cat in w["category"].lower()
-        or filter_cat in w["parentCategory"].lower()
-        or filter_cat in w["subCategory"].lower()
-    ]
-    candidates = filtered if filtered else [w["path"] for w in wps]
-  else:
-    candidates = [w["path"] for w in wps]
+  def _pick(items: list) -> Tuple[List[str], bool]:
+    fell_back = False
+    if filter_cat not in {"all", ""}:
+      filtered = [
+          w["path"] for w in items
+          if filter_cat in w["category"].lower()
+          or filter_cat in w["parentCategory"].lower()
+          or filter_cat in w["subCategory"].lower()
+      ]
+      if filtered:
+        cands = filtered
+      else:
+        fell_back = True
+        cands = [w["path"] for w in items]
+    else:
+      cands = [w["path"] for w in items]
+    return [p for p in cands if _is_nonempty_file(Path(p))], fell_back
 
-  candidates = [p for p in candidates if os.path.isfile(p)]
+  candidates, fell_back = _pick(wps)
+  # if cached paths went stale on disk, rescan once before giving up
   if not candidates:
+    wps = scan()
+    candidates, fell_back = _pick(wps)
+  if not candidates:
+    log_err("no valid wallpaper files found even after rescanning")
     return False
 
+  if fell_back:
+    log_warn(f"no wallpapers matched category '{filter_cat}', rolling from full library")
   if len(candidates) > 1 and cur_wp in candidates:
     candidates.remove(cur_wp)
 
@@ -1264,26 +1477,38 @@ def random_wallpaper(args) -> bool:
   return set_wallpaper([chosen] + rest)
 
 
-def fetch_wallhaven_wallpaper(
-    query: str = "", category: str = "all", sorting: str = "random"
-) -> Optional[str]:
-  cfg = load_settings()
-  api_key = (
-      os.environ.get("WALLHAVEN_API_KEY", "")
-      or cfg.get("wallhavenApiKey", "").strip()
-  )
-  ratios = cfg.get("wallhavenRatios", "16x9,16x10,21x9")
-  atleast = cfg.get("wallhavenAtleast", "1920x1080")
+def _wallhaven_headers() -> dict:
+  return {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) quickshell/1.0"}
 
-  cat_map = {"all": "111", "general": "100", "anime": "010", "people": "001"}
-  cat_code = cat_map.get(category.lower(), "111")
+
+def _resolve_wallhaven_page_url(url: str) -> Optional[str]:
+  """Turn a wallhaven.cc/w/<id> page URL into its direct image URL via the v1 API."""
+  m = re.search(r"wallhaven\.cc/w/([a-zA-Z0-9]+)", url)
+  if not m:
+    return None
+  wid = m.group(1)
+  cfg = load_settings()
+  api_key = os.environ.get("WALLHAVEN_API_KEY", "").strip() or str(cfg.get("wallhavenApiKey", "")).strip()
+  api_url = f"https://wallhaven.cc/api/v1/w/{wid}" + (f"?{urllib.parse.urlencode({'apikey': api_key})}" if api_key else "")
+  req = urllib.request.Request(api_url, headers=_wallhaven_headers())
+  try:
+    with urllib.request.urlopen(req, timeout=12) as resp:
+      payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+      return (payload.get("data") or {}).get("path")
+  except Exception as e:
+    log_err(f"could not resolve wallhaven page {wid}: {e}")
+    return None
+
+
+def fetch_wallhaven_wallpaper(query: str = "", category: str = "all", sorting: str = "random") -> Optional[str]:
+  cfg = load_settings()
+  api_key = os.environ.get("WALLHAVEN_API_KEY", "").strip() or str(cfg.get("wallhavenApiKey", "")).strip()
+  cat_code = {"all": "111", "general": "100", "anime": "010", "people": "001"}.get(category.lower(), "111")
 
   params = {
-      "sorting": sorting,
-      "purity": "100",
-      "categories": cat_code,
-      "ratios": ratios,
-      "atleast": atleast,
+      "sorting": sorting, "purity": "100", "categories": cat_code,
+      "ratios": cfg.get("wallhavenRatios", "16x9,16x10,21x9"),
+      "atleast": cfg.get("wallhavenAtleast", "1920x1080"),
   }
   if query:
     params["q"] = query
@@ -1291,128 +1516,126 @@ def fetch_wallhaven_wallpaper(
     params["apikey"] = api_key
 
   api_url = f"https://wallhaven.cc/api/v1/search?{urllib.parse.urlencode(params)}"
-  req = urllib.request.Request(
-      api_url,
-      headers={
-          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) quickshell/1.0"
-      },
-  )
-
+  req = urllib.request.Request(api_url, headers=_wallhaven_headers())
   try:
     with urllib.request.urlopen(req, timeout=12) as resp:
-      body = resp.read().decode("utf-8", errors="ignore")
-      paths = [
-          p.replace("\\/", "/")
-          for p in re.findall(r'"path"\s*:\s*"(https?:[^"]+)"', body)
-      ]
-      if not paths:
-        return None
-      return random.choice(paths)
+      payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+      paths = [item["path"] for item in (payload.get("data") or []) if isinstance(item, dict) and item.get("path")]
+      return random.choice(paths) if paths else None
+  except urllib.error.HTTPError as e:
+    if e.code == 429:
+      log_err("wallhaven rate-limited us (429); give it a few seconds")
+    elif e.code == 401:
+      log_err("wallhaven rejected the api key (401)")
+    else:
+      log_err(f"wallhaven http error: {e.code}")
+    return None
   except Exception as e:
     log_err(f"wallhaven api error: {e}")
     return None
 
 
 def random_wallhaven(args) -> bool:
-  query = ""
-  rest = []
-  if args and not args[0].startswith("-"):
-    query = args[0].strip()
-    rest = args[1:]
-  else:
-    rest = args
-
+  query = args[0].strip() if (args and not args[0].startswith("-")) else ""
+  rest = args[1:] if query else args
   log_info("fetching random wallpaper from wallhaven", query or "random")
   img_url = fetch_wallhaven_wallpaper(query=query)
   if not img_url:
-    log_err(f"nothing found on wallhaven for '{query}'")
+    log_err(f"nothing found on wallhaven for '{query or 'random'}'")
     return False
 
-  save_dir = WALLPAPERS_DIR / "wallhaven"
-  dest = save_dir / extract_filename(img_url, is_live=False)
-
-  if dest.exists() and dest.stat().st_size > 0:
+  dest = WALLPAPERS_DIR / "wallhaven" / extract_filename(img_url, is_live=False)
+  if _is_nonempty_file(dest):
     return set_wallpaper([str(dest)] + rest)
 
-  if stream_download(img_url, dest):
+  saved = stream_download(img_url, dest)
+  if saved:
     scan()
-    return set_wallpaper([str(dest)] + rest)
+    if in_gnome_session():
+      sync_gnome_backgrounds(quiet=True)
+    return set_wallpaper([str(saved)] + rest)
   return False
 
 
 def set_color(args) -> bool:
   cfg = load_settings()
-  raw_hex = args[0] if len(args) > 0 and args[0] else "#787756"
-  raw_hex = raw_hex.lstrip("#")
+  raw_input = args[0] if len(args) > 0 and args[0] else "#787756"
+  raw_hex = _normalize_hex_color(raw_input)
+  if not raw_hex:
+    log_err(f"invalid hex color '{raw_input}' (expected #rrggbb or #rgb)")
+    return False
+
   hex_color = f"#{raw_hex}"
-  mode = (
-      args[1] if len(args) > 1 and args[1] else cfg.get("matugenMode", "dark")
-  )
-  scheme = (
-      args[2]
-      if len(args) > 2 and args[2]
-      else cfg.get("matugenScheme", "scheme-tonal-spot")
-  )
+  mode = _normalize_mode(args[1] if len(args) > 1 else "", str(cfg.get("matugenMode", "dark")))
+  scheme = _normalize_scheme(args[2] if len(args) > 2 else "", str(cfg.get("matugenScheme", "scheme-tonal-spot")))
 
-  kill_mpvpaper()
-  in_gnome = in_gnome_session()
-  if not in_gnome:
-    ensure_awww_daemon()
+  if in_gnome_session():
+    _gnome_apply_solid_color(hex_color, mode=mode)
+  else:
+    kill_mpvpaper()
+    if ensure_awww_daemon():
+      try:
+        subprocess.run(["awww", "clear", raw_hex], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+      except Exception:
+        pass
 
-  try:
-    if not in_gnome:
-      subprocess.run(["awww", "clear", raw_hex], stderr=subprocess.DEVNULL)
-    subprocess.run(
-        ["matugen", "color", "hex", hex_color, "-m", mode, "-t", scheme],
-        stderr=subprocess.DEVNULL,
-    )
-  except Exception:
-    pass
+  if shutil.which("matugen"):
+    try:
+      subprocess.run(
+          ["matugen", "color", "hex", hex_color, "-m", mode, "-t", scheme],
+          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
+      )
+    except Exception:
+      pass
 
   update_settings({"matugenMode": mode, "matugenScheme": scheme})
   write_saved_wp(mode=mode, scheme=scheme)
-  log_ok("applied solid color palette:", hex_color)
+  swatch = _ansi_swatch(hex_color)
+  log_ok("applied solid color palette:", f"{swatch} {hex_color} ({mode} • {scheme.replace('scheme-', '')})")
   return True
 
 
 def reapply(args) -> bool:
   log_info("re-applying current wallpaper & matugen palette...")
   cfg = load_settings()
-  mode = (
-      args[0] if len(args) > 0 and args[0] else cfg.get("matugenMode", "dark")
-  )
-  scheme = (
-      args[1]
-      if len(args) > 1 and args[1]
-      else cfg.get("matugenScheme", "scheme-tonal-spot")
-  )
+  mode_val = ""
+  scheme_val = ""
+  extra_flags = []
+  i = 0
+  while i < len(args):
+    a = args[i]
+    if a in ("--mode", "-m") and i + 1 < len(args):
+      mode_val = args[i + 1]
+      i += 2
+      continue
+    if a in ("--scheme", "-s") and i + 1 < len(args):
+      scheme_val = args[i + 1]
+      i += 2
+      continue
+    if not a.startswith("-"):
+      if not mode_val:
+        mode_val = a
+      elif not scheme_val:
+        scheme_val = a
+    else:
+      extra_flags.append(a)
+    i += 1
+  mode = _normalize_mode(mode_val, str(cfg.get("matugenMode", "dark")))
+  scheme = _normalize_scheme(scheme_val, str(cfg.get("matugenScheme", "scheme-tonal-spot")))
 
-  cur_wp = ""
-  if CURR_WALL_SYMLINK.is_symlink():
-    try:
-      target = CURR_WALL_SYMLINK.resolve()
-      if target.is_file():
-        cur_wp = str(target)
-    except Exception:
-      pass
+  cur_wp = resolve_wallpaper_path(None, allow_fallback=True)
+  if cur_wp and _is_nonempty_file(Path(cur_wp)):
+    return set_wallpaper([cur_wp, "--mode", mode, "--scheme", scheme] + extra_flags)
 
-  if not cur_wp or not os.path.isfile(cur_wp):
-    cur_wp = resolve_wallpaper_path(cfg.get("currentWallpaper", ""))
-
-  if cur_wp and os.path.isfile(cur_wp):
-    return set_wallpaper(
-        [cur_wp, "--mode", mode, "--scheme", scheme]
-        + (args[2:] if len(args) > 2 else [])
-    )
-  else:
-    log_warn("no active wallpaper found, falling back to solid color")
-    return set_color(["#787756", mode, scheme])
+  log_warn("no active or fallback wallpaper found, falling back to solid color")
+  return set_color(["#787756", mode, scheme])
 
 
 def set_mode(args) -> bool:
   cfg = load_settings()
-  cur_mode = cfg.get("matugenMode", "dark")
-  target_mode = args[0].strip().lower() if args else "toggle"
+  cur_mode = str(cfg.get("matugenMode", "dark"))
+  target_mode = args[0].strip().lower() if args and not args[0].startswith("-") else "toggle"
+  extra = args[1:] if args and not args[0].startswith("-") else args
 
   if target_mode in ("toggle", "t"):
     target_mode = "light" if cur_mode == "dark" else "dark"
@@ -1422,166 +1645,264 @@ def set_mode(args) -> bool:
 
   update_settings({"matugenMode": target_mode})
   log_info("switched theme mode to", target_mode)
-  return reapply([target_mode, cfg.get("matugenScheme", "scheme-tonal-spot")])
+  return reapply([target_mode, str(cfg.get("matugenScheme", "scheme-tonal-spot"))] + extra)
 
 
 def set_scheme(args) -> bool:
   cfg = load_settings()
-  if not args:
+  cur_scheme = str(cfg.get("matugenScheme", "scheme-tonal-spot"))
+  if not args or args[0].startswith("-"):
     if shutil.which("fzf"):
-      chosen = fzf_prompt(
-          [s.replace("scheme-", "") for s in SCHEMES],
-          [
-              "--header=( ✧ω✧ ) select matugen color scheme",
-              "--reverse",
-              "--height=45%",
-          ],
-      )
+      lines = [f"{'●' if s == cur_scheme else ' '} {s.replace('scheme-', '')}" for s in SCHEMES]
+      chosen = fzf_prompt(lines, ["--header=( ✧ω✧ ) select matugen color scheme", "--reverse", "--height=45%"])
       if not chosen:
         return False
-      scheme = f"scheme-{chosen}"
+      scheme = f"scheme-{chosen.lstrip('● ').strip()}"
+      extra = args
     else:
-      log_err(
-          f"usage: wp scheme <{' | '.join([s.replace('scheme-', '') for s in SCHEMES])}>"
-      )
+      log_err(f"usage: wp scheme <{' | '.join(s.replace('scheme-', '') for s in SCHEMES)}>")
       return False
   else:
     raw = args[0].strip().lower()
     scheme = raw if raw.startswith("scheme-") else f"scheme-{raw}"
     if scheme not in SCHEMES:
-      log_err(
-          f"unknown scheme '{args[0]}'. options: {', '.join([s.replace('scheme-', '') for s in SCHEMES])}"
-      )
+      log_err(f"unknown scheme '{args[0]}'. options: {', '.join(s.replace('scheme-', '') for s in SCHEMES)}")
       return False
+    extra = args[1:]
 
   update_settings({"matugenScheme": scheme})
   log_info("switched color scheme to", scheme)
-  return reapply([cfg.get("matugenMode", "dark"), scheme])
+  return reapply([str(cfg.get("matugenMode", "dark")), scheme] + extra)
 
 
 def download(args) -> bool:
   if not args:
     log_err("usage: wp download <url>")
     return False
-  raw_url = args[0].strip()
-  rest = args[1:]
+  raw_url, rest = args[0].strip(), args[1:]
 
   if raw_url.startswith(("/", "~", "file://")):
-    local_path = Path(raw_url.replace("file://", "")).expanduser()
-    if local_path.is_file():
+    local_path = _normalize_local_path(raw_url)
+    if _is_nonempty_file(local_path):
       res = set_wallpaper([str(local_path)] + rest)
       scan()
       return res
+    log_err(f"local file not found: {local_path}")
+    return False
+
+  if not raw_url.startswith(("http://", "https://")):
+    log_err(f"unsupported url or missing file: {raw_url}")
+    return False
+
+  if "wallhaven.cc/w/" in raw_url:
+    log_info("resolving wallhaven page url...", raw_url)
+    resolved_url = _resolve_wallhaven_page_url(raw_url)
+    if not resolved_url:
+      return False
+    raw_url = resolved_url
 
   is_live = is_live_url(raw_url)
-  save_dir = WALLPAPERS_DIR / ("live" if is_live else "wallhaven")
-  dest = save_dir / extract_filename(raw_url, is_live)
-
-  if dest.exists() and dest.stat().st_size > 0:
+  dest = WALLPAPERS_DIR / ("live" if is_live else "wallhaven") / extract_filename(raw_url, is_live)
+  if _is_nonempty_file(dest):
     return set_wallpaper([str(dest)] + rest)
 
   log_info("downloading wallpaper...", raw_url)
-  if stream_download(raw_url, dest):
+  saved = stream_download(raw_url, dest)
+  if saved:
     scan()
-    return set_wallpaper([str(dest)] + rest)
+    if in_gnome_session():
+      sync_gnome_backgrounds(quiet=True)
+    return set_wallpaper([str(saved)] + rest)
   return False
 
 
 def batch_download(args) -> bool:
-  urls = [u.strip() for u in args if u and u.strip().startswith("http")]
+  seen, urls = set(), []
+  for u in args:
+    u = (u or "").strip()
+    if u.startswith(("http://", "https://")) and u not in seen:
+      seen.add(u)
+      urls.append(u)
   if not urls:
+    log_err("usage: wp batch-download <url1> [url2 ...]")
     return False
 
-  def _dl(url: str) -> bool:
+  def _dl(url: str) -> str:
+    if "wallhaven.cc/w/" in url:
+      url = _resolve_wallhaven_page_url(url) or ""
+      if not url:
+        return "failed"
     live = is_live_url(url)
-    save_dir = WALLPAPERS_DIR / ("live" if live else "wallhaven")
-    dest = save_dir / extract_filename(url, live)
-    if dest.exists() and dest.stat().st_size > 0:
-      return True
-    return stream_download(url, dest)
+    dest = WALLPAPERS_DIR / ("live" if live else "wallhaven") / extract_filename(url, live)
+    if _is_nonempty_file(dest):
+      return "skipped"
+    return "ok" if stream_download(url, dest) else "failed"
 
   log_info("batch downloading wallpapers", f"{len(urls)} queued")
   with ThreadPoolExecutor(max_workers=min(4, len(urls))) as pool:
     results = list(pool.map(_dl, urls))
-  scan()
-  return any(results)
+  ok_n, skip_n, fail_n = results.count("ok"), results.count("skipped"), results.count("failed")
+  if ok_n > 0:
+    scan()
+    if in_gnome_session():
+      sync_gnome_backgrounds(quiet=True)
+  log_ok("batch download finished:", f"{ok_n} downloaded • {skip_n} cached • {fail_n} failed")
+  return (ok_n + skip_n) > 0
 
 
 def _active_preview_path(cfg: dict) -> str:
   if CURR_WALL_STATIC.exists():
     try:
       p = str(CURR_WALL_STATIC.resolve())
-      if os.path.isfile(p):
+      if _is_nonempty_file(Path(p)):
         return p
     except Exception:
       pass
-  cur = resolve_wallpaper_path(cfg.get("currentWallpaper", ""))
-  if cur and os.path.isfile(cur):
-    if Path(cur).suffix.lower() in VIDEO_EXTS:
-      v_hash = hashlib.md5(cur.encode("utf-8")).hexdigest()
-      v_thumb = THUMB_DIR / f"{v_hash}.jpg"
-      if v_thumb.is_file():
-        return str(v_thumb)
-      return ""
+  cur = resolve_wallpaper_path(cfg.get("currentWallpaper", ""), allow_fallback=True)
+  if cur and _is_nonempty_file(Path(cur)):
+    if Path(cur).suffix.lower() in RASTERIZE_FOR_STATIC_EXTS:
+      v_thumb = THUMB_DIR / f"{hashlib.md5(cur.encode('utf-8')).hexdigest()}.jpg"
+      return str(v_thumb) if _is_nonempty_file(v_thumb) else ""
     return cur
   return ""
 
 
+def _in_kitty() -> bool:
+  try:
+    from _cli_ui import in_kitty
+    return in_kitty()
+  except Exception:
+    return bool(os.environ.get("KITTY_WINDOW_ID")) and bool(shutil.which("kitten"))
+
+
+def _render_terminal_image(img_path: str, max_w: int = 420, max_h: int = 210) -> bool:
+  try:
+    from _cli_ui import in_kitty, render_kitty_image
+    if in_kitty():
+      return render_kitty_image(img_path, max_w=max_w, max_h=max_h, align="left")
+  except Exception:
+    pass
+  if os.environ.get("KITTY_WINDOW_ID") and shutil.which("kitten"):
+    try:
+      return subprocess.run(["kitten", "icat", "--align=left", "--transfer-mode=memory", img_path], timeout=5).returncode == 0
+    except Exception:
+      pass
+  # nice fallback for ptyxis / ghostty / foot on GNOME or Hyprland
+  if shutil.which("chafa") and sys.stdout.isatty():
+    try:
+      return subprocess.run(["chafa", "--size=48x18", "--animate=off", img_path], timeout=5).returncode == 0
+    except Exception:
+      pass
+  return False
+
+
 def preview_wallpaper(args) -> bool:
-  from _cli_ui import in_kitty, render_kitty_image
   cfg = load_settings()
   target = args[0] if args else _active_preview_path(cfg)
-  if not target or not os.path.isfile(target):
+  if not target or not _is_nonempty_file(Path(target)):
     log_warn("no previewable image found")
     return False
-  if Path(target).suffix.lower() in VIDEO_EXTS:
-    v_hash = hashlib.md5(target.encode("utf-8")).hexdigest()
-    v_thumb = THUMB_DIR / f"{v_hash}.jpg"
-    if not v_thumb.is_file():
-      make_video_thumb(target, v_thumb)
+  if Path(target).suffix.lower() in RASTERIZE_FOR_STATIC_EXTS:
+    v_thumb = THUMB_DIR / f"{hashlib.md5(str(Path(target).resolve()).encode('utf-8')).hexdigest()}.jpg"
+    if not _thumb_is_fresh(target, v_thumb):
+      make_static_thumb(target, v_thumb)
     target = str(v_thumb)
-  if not in_kitty():
-    print(target)
+  if _render_terminal_image(target, max_w=640, max_h=340):
     return True
-  return render_kitty_image(target, max_w=640, max_h=340, align="left")
+  print(target)
+  return True
+
+
+def _ansi_swatch(hex_color: str) -> str:
+  if not USE_COLOR:
+    return ""
+  clean = _normalize_hex_color(hex_color)
+  if not clean:
+    return ""
+  r, g, b = int(clean[0:2], 16), int(clean[2:4], 16), int(clean[4:6], 16)
+  return f"\033[48;2;{r};{g};{b}m  \033[0m"
+
+
+def _read_palette_swatches() -> str:
+  if not USE_COLOR:
+    return ""
+  palette_css = XDG_CONFIG_HOME / "quickshell" / "palette.css"
+  if not palette_css.is_file():
+    return ""
+  try:
+    text = palette_css.read_text(encoding="utf-8")
+    swatches = []
+    for k in ("--background", "--surface", "--primary", "--secondary", "--tertiary", "--error"):
+      m = re.search(rf"{re.escape(k)}\s*:\s*(#[0-9a-fA-F]{{6}})\b", text)
+      if m:
+        swatches.append(_ansi_swatch(m.group(1)))
+    return " ".join(s for s in swatches if s)
+  except Exception:
+    return ""
+
+
+def _human_size(num_bytes: int) -> str:
+  val = float(num_bytes)
+  for unit in ("B", "KB", "MB", "GB"):
+    if val < 1024.0 or unit == "GB":
+      return f"{val:.1f}{unit}" if unit != "B" else f"{int(val)}B"
+    val /= 1024.0
+  return f"{int(num_bytes)}B"
+
+
+def _describe_file(path_str: str) -> str:
+  p = Path(path_str)
+  if not _is_nonempty_file(p):
+    return ""
+  parts = [p.suffix.lstrip(".").lower() or "file"]
+  try:
+    parts.append(_human_size(p.stat().st_size))
+  except OSError:
+    pass
+  return " • ".join(parts)
 
 
 def print_status(show_img: bool = True) -> bool:
-  from _cli_ui import in_kitty, render_kitty_image
   cfg = load_settings()
   wps = read_saved_wp_list()
-  cur = resolve_wallpaper_path(cfg.get("currentWallpaper", "")) or "none"
+  cur = resolve_wallpaper_path(cfg.get("currentWallpaper", ""), allow_fallback=True) or "none"
   mode = str(cfg.get("matugenMode", "dark")).lower()
-  scheme = (
-      str(cfg.get("matugenScheme", "scheme-tonal-spot"))
-      .replace("scheme-", "")
-      .lower()
-  )
+  scheme = str(cfg.get("matugenScheme", "scheme-tonal-spot")).replace("scheme-", "").lower()
   trans = str(cfg.get("awwwTransitionType", "wipe")).lower()
   in_gnome = in_gnome_session()
+  file_meta = _describe_file(cur) if cur != "none" else ""
+  meta_tag = f" {C_MUTED}({file_meta}){C_RESET}" if file_meta else ""
+  live_count = sum(1 for w in wps if w.get("isLive"))
+  swatches = _read_palette_swatches()
 
-  print(f"{C_MAGENTA}( ⌐■_■ ) wallpaper & matugen status{C_RESET}")
-  print(f"  {C_DIM}current:{C_RESET}    {C_CYAN}{cur}{C_RESET}")
-  print(f"  {C_DIM}mode:{C_RESET}       {C_GREEN}{mode}{C_RESET}")
-  print(f"  {C_DIM}scheme:{C_RESET}     {C_GREEN}{scheme}{C_RESET}")
+  print(f"{C_MAGENTA}( ⌐■_■ ) {C_BOLD}wallpaper & matugen status{C_RESET}")
+  print(f"  {C_DIM}current:{C_RESET}    {C_CYAN}{cur}{C_RESET}{meta_tag}")
+  print(f"  {C_DIM}theme:{C_RESET}      {C_GREEN}{mode}{C_RESET} {C_MUTED}•{C_RESET} {C_GREEN}{scheme}{C_RESET}")
+  if swatches:
+    print(f"  {C_DIM}palette:{C_RESET}    {swatches}")
   if in_gnome:
     shell_theme = _read_dconf_str("/org/gnome/shell/extensions/user-theme/name") or "default"
+    gnome_scheme = _read_dconf_str("/org/gnome/desktop/interface/color-scheme") or "default"
+    accent = _read_dconf_str("/org/gnome/desktop/interface/accent-color") or "default"
     uuid = _read_dconf_str("/org/gnome/Ptyxis/default-profile-uuid")
-    ptyxis_pal = (
-        _read_dconf_str(f"/org/gnome/Ptyxis/Profiles/{uuid}/palette")
-        if uuid
-        else "default"
-    )
-    print(f"  {C_DIM}backend:{C_RESET}    gnome (dconf + matugen)")
-    print(f"  {C_DIM}themes:{C_RESET}     shell={shell_theme} • ptyxis={ptyxis_pal}")
+    ptyxis_pal = _read_dconf_str(f"/org/gnome/Ptyxis/Profiles/{uuid}/palette") if uuid else "default"
+    print(f"  {C_DIM}backend:{C_RESET}    gnome {C_MUTED}({gnome_scheme} • accent={accent}){C_RESET}")
+    print(f"  {C_DIM}themes:{C_RESET}     shell={shell_theme} {C_MUTED}•{C_RESET} ptyxis={ptyxis_pal}")
   else:
-    print(f"  {C_DIM}transition:{C_RESET} {trans}")
-  print(f"  {C_DIM}indexed:{C_RESET}    {len(wps)} wallpapers in saved_wp")
-  if show_img and in_kitty():
+    if _mpvpaper_running():
+      backend_str = f"{C_GREEN}mpvpaper{C_RESET} {C_MUTED}(live video){C_RESET}"
+    elif _awww_running():
+      backend_str = f"{C_GREEN}awww-daemon{C_RESET} {C_MUTED}(transition={trans}, resize={cfg.get('awwwResize', 'crop')}){C_RESET}"
+    else:
+      backend_str = f"{C_YELLOW}awww-daemon idle{C_RESET} {C_MUTED}(transition={trans}){C_RESET}"
+    print(f"  {C_DIM}backend:{C_RESET}    {backend_str}")
+  live_note = f" {C_MUTED}({live_count} live){C_RESET}" if live_count else ""
+  print(f"  {C_DIM}library:{C_RESET}    {len(wps)} wallpapers indexed{live_note}")
+  if show_img and sys.stdout.isatty():
     p_img = _active_preview_path(cfg)
-    if p_img:
+    if p_img and (_in_kitty() or shutil.which("chafa")):
       print("")
-      render_kitty_image(p_img, max_w=420, max_h=210, align="left")
+      _render_terminal_image(p_img, max_w=420, max_h=210)
   return True
 
 
@@ -1589,18 +1910,31 @@ def fzf_prompt(lines: List[str], fzf_args: List[str]) -> Optional[str]:
   if not shutil.which("fzf"):
     log_warn("fzf not installed. install fzf for interactive pickers.")
     return None
+  styled_defaults = [
+      f"--color={FZF_COLORS}", "--border=rounded", "--prompt=❯ ",
+      "--pointer=▶", "--marker=✓", "--info=inline-right",
+  ]
   try:
-    proc = subprocess.run(
-        ["fzf"] + fzf_args,
-        input="\n".join(lines),
-        text=True,
-        capture_output=True,
-    )
+    proc = subprocess.run(["fzf"] + styled_defaults + fzf_args, input="\n".join(lines), text=True, capture_output=True)
     if proc.returncode == 0:
       return proc.stdout.strip()
   except Exception:
     pass
   return None
+
+
+def _fzf_preview_cmd(fallback_field: str = "{4}") -> str:
+  return (
+      'img={4}; '
+      'if [ -n "${KITTY_WINDOW_ID:-}" ] && command -v kitten >/dev/null 2>&1 && [ -f "$img" ]; then '
+      '  kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no '
+      '    --place="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}@0x0" "$img"; '
+      'elif command -v chafa >/dev/null 2>&1 && [ -f "$img" ]; then '
+      '  chafa --size="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}" --animate=off "$img"; '
+      'elif command -v viu >/dev/null 2>&1 && [ -f "$img" ]; then '
+      '  viu -w "${FZF_PREVIEW_COLUMNS}" "$img"; '
+      f'else file -b {fallback_field}; fi'
+  )
 
 
 def interactive_picker():
@@ -1610,18 +1944,16 @@ def interactive_picker():
 
   cur_cfg = load_settings()
   cur_m = str(cur_cfg.get("matugenMode", "dark")).lower()
-  cur_s = (
-      str(cur_cfg.get("matugenScheme", "scheme-tonal-spot"))
-      .replace("scheme-", "")
-      .lower()
-  )
+  cur_s = str(cur_cfg.get("matugenScheme", "scheme-tonal-spot")).replace("scheme-", "").lower()
   wps = read_saved_wp_list() or scan()
+  live_n = sum(1 for w in wps if w.get("isLive"))
 
   options = [
       f"roll       • random local wallpaper ({len(wps)} indexed)",
       "wallhaven  • roll random online wallpaper",
       "library    • browse & filter local wallpapers",
-      "live       • browse video & gif wallpapers",
+      f"live       • browse video & gif wallpapers ({live_n} found)",
+      "color      • apply solid hex color theme",
       f"mode       • toggle dark / light (active: {cur_m})",
       f"scheme     • switch matugen algorithm (active: {cur_s})",
       "reload     • re-apply current wallpaper & palette",
@@ -1631,52 +1963,39 @@ def interactive_picker():
   if in_gnome_session() and (Path.home() / ".local" / "bin" / "sync-gnome-wallpapers").exists():
     options.append("gnome-sync • refresh gnome background picker xml")
 
-  choice = fzf_prompt(
-      options,
-      [
-          "--header=( ✧_✧ ) wp hub • pick an action",
-          "--reverse",
-          "--height=45%",
-      ],
-  )
+  choice = fzf_prompt(options, ["--header=( ✧_✧ ) wp hub • pick an action", "--reverse", "--height=50%"])
   if not choice:
     return
-
   action = choice.split("•")[0].strip()
 
   if action == "roll":
     random_wallpaper(["all"])
   elif action == "wallhaven":
     try:
-      q = input(
-          f"{C_CYAN}search query (enter for random): {C_RESET}"
-      ).strip()
+      q = input(f"{C_CYAN}search query (enter for random): {C_RESET}").strip()
     except (EOFError, KeyboardInterrupt):
       return
     random_wallhaven([q] if q else [])
+  elif action == "color":
+    try:
+      hx = input(f"{C_CYAN}hex color (e.g. #1e1e2e): {C_RESET}").strip()
+    except (EOFError, KeyboardInterrupt):
+      return
+    if hx:
+      set_color([hx])
   elif action == "library":
-    lines = [
-        f"{w['path']}\t[{w['category'].lower()}]\t{w['name'].lower()}\t{w.get('thumb') or w['path']}"
-        for w in wps
-    ]
-    prev_cmd = (
-        'img={4}; '
-        'if [ -n "${KITTY_WINDOW_ID:-}" ] && command -v kitten >/dev/null 2>&1 && [ -f "$img" ]; then '
-        '  kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no --place="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}@0x0" "$img"; '
-        'else file -b "$img"; fi'
-    )
-    res = fzf_prompt(
-        lines,
-        [
-            "--with-nth=2,3",
-            "--delimiter=\t",
-            "--header=( ✧_✧ ) select wallpaper",
-            "--preview", prev_cmd,
-            "--preview-window=right:55%",
-            "--reverse",
-            "--height=65%",
-        ],
-    )
+    lines = []
+    for w in wps:
+      badge = "vid" if w.get("isVideo") else ("gif" if w.get("isGif") else "img")
+      cat = f"[{w['category'].lower()}]"
+      safe_path = w["path"].replace("\t", " ")
+      safe_thumb = (w.get("thumb") or w["path"]).replace("\t", " ")
+      lines.append(f"{safe_path}\t{badge:<3} {cat:<16}\t{w['name'].lower()}\t{safe_thumb}")
+    res = fzf_prompt(lines, [
+        "--with-nth=2,3", "--delimiter=\t", "--header=( ✧_✧ ) select wallpaper",
+        "--preview", _fzf_preview_cmd("{4}"), "--preview-window=right:55%",
+        "--reverse", "--height=70%",
+    ])
     if res:
       set_wallpaper([res.split("\t")[0]])
   elif action == "live":
@@ -1685,27 +2004,14 @@ def interactive_picker():
       log_warn("no live video or gif wallpapers found in ~/.wallpapers")
       return
     lines = [
-        f"{w['path']}\t[live {w.get('ext', '').lower()}]\t{w.get('name', '').lower()}\t{w.get('thumb') or w['path']}"
+        f"{w['path'].replace(chr(9), ' ')}\t[{w.get('ext', '').lower():<4}]\t{w.get('name', '').lower()}\t{(w.get('thumb') or w['path']).replace(chr(9), ' ')}"
         for w in live
     ]
-    prev_cmd = (
-        'img={4}; '
-        'if [ -n "${KITTY_WINDOW_ID:-}" ] && command -v kitten >/dev/null 2>&1 && [ -f "$img" ]; then '
-        '  kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no --place="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}@0x0" "$img"; '
-        'else file -b {1}; fi'
-    )
-    res = fzf_prompt(
-        lines,
-        [
-            "--with-nth=2,3",
-            "--delimiter=\t",
-            "--header=( ▸‿▸ ) select live wallpaper",
-            "--preview", prev_cmd,
-            "--preview-window=right:55%",
-            "--reverse",
-            "--height=60%",
-        ],
-    )
+    res = fzf_prompt(lines, [
+        "--with-nth=2,3", "--delimiter=\t", "--header=( ▸‿▸ ) select live wallpaper",
+        "--preview", _fzf_preview_cmd("{1}"), "--preview-window=right:55%",
+        "--reverse", "--height=65%",
+    ])
     if res:
       set_wallpaper([res.split("\t")[0]])
   elif action == "mode":
@@ -1724,27 +2030,34 @@ def interactive_picker():
 
 
 def print_help():
-  print(f"""{C_MAGENTA}( ✧_✧ ) wp • wallpaper & matugen control hub (hyprland + gnome){C_RESET}
+  print(f"""{C_MAGENTA}( ✧_✧ ) {C_BOLD}wp{C_RESET} {C_MUTED}• wallpaper & matugen control hub (hyprland + gnome){C_RESET}
 
-{C_BOLD}usage:{C_RESET}
-  wp                           open interactive fzf picker
-  wp status                    show active wallpaper, mode, scheme & backend
-  wp mode [dark|light|toggle]  switch or toggle dark / light mode
-  wp scheme [name]             switch matugen palette algorithm
-  wp toggle                    quick toggle between dark and light mode
-  wp random [category|online]  roll random wallpaper (e.g. wp random anime)
-  wp wh [query]                roll random online wallpaper from wallhaven
-  wp preview [file]            preview wallpaper or image inline in kitty
-  wp reload                    re-apply current wallpaper & matugen palette
-  wp set <file> [options...]   apply specific image or video file
-  wp color <#hex>              apply solid color theme
-  wp scan                      rescan folders & rebuild saved_wp
-  wp gnome-sync                update gnome settings wallpaper xml entries
-  wp download <url>            download image/video and apply
-  wp pause | unpause | toggle  pause/resume animated gif playback in awww (hyprland)
-  wp clear-cache               clear awww daemon image cache (hyprland)
-  wp stop                      stop running live video wallpapers (mpvpaper)
-  wp get                       print current wallpaper path
+{C_BOLD}core:{C_RESET}
+  {C_CYAN}wp{C_RESET}                           open interactive fzf picker
+  {C_CYAN}wp set{C_RESET} <file> [options...]   apply image, gif, or video wallpaper
+  {C_CYAN}wp random{C_RESET} [cat|online]       roll random wallpaper (e.g. wp random anime)
+  {C_CYAN}wp reload{C_RESET}                    re-apply current wallpaper & matugen palette
+  {C_CYAN}wp status{C_RESET} [--no-img]         show active wallpaper, palette swatches & backend
+  {C_CYAN}wp preview{C_RESET} [file]            preview wallpaper inline in kitty / chafa
+  {C_CYAN}wp get{C_RESET}                       print current wallpaper path
+
+{C_BOLD}theming:{C_RESET}
+  {C_CYAN}wp mode{C_RESET} [dark|light|toggle]  switch or toggle dark / light mode
+  {C_CYAN}wp toggle{C_RESET} | {C_CYAN}dark{C_RESET} | {C_CYAN}light{C_RESET}     quick dark / light shortcuts
+  {C_CYAN}wp scheme{C_RESET} [name]             switch matugen palette algorithm
+  {C_CYAN}wp color{C_RESET} <#hex>              apply solid color wallpaper & palette
+
+{C_BOLD}library & online:{C_RESET}
+  {C_CYAN}wp wh{C_RESET} [query]                roll random online wallpaper from wallhaven
+  {C_CYAN}wp download{C_RESET} <url>            download image/video/wallhaven link and apply
+  {C_CYAN}wp batch-download{C_RESET} <urls...>  download multiple wallpapers in parallel
+  {C_CYAN}wp scan{C_RESET}                      rescan folders & rebuild saved_wp
+  {C_CYAN}wp gnome-sync{C_RESET}                refresh gnome settings wallpaper xml entries
+
+{C_BOLD}playback & daemons (hyprland):{C_RESET}
+  {C_CYAN}wp pause{C_RESET} | {C_CYAN}unpause{C_RESET} | {C_CYAN}awww-toggle{C_RESET}  pause/resume gif playback in awww
+  {C_CYAN}wp clear-cache{C_RESET}                    clear awww daemon image cache
+  {C_CYAN}wp stop{C_RESET}                           stop running live video wallpapers (mpvpaper)
 """)
 
 
@@ -1753,6 +2066,27 @@ def _gnome_guard_awww(cmd_name: str) -> bool:
     log_warn(f"'{cmd_name}' controls awww/hyprland only (gnome uses static wallpaper frames)")
     return True
   return False
+
+
+def _run_awww_control(cmd_name: str, subcmd: str, ok_msg: str, need_daemon: bool = True) -> bool:
+  if _gnome_guard_awww(cmd_name):
+    return False
+  if need_daemon and not ensure_awww_daemon():
+    return False
+  if not shutil.which("awww"):
+    log_err("awww not found in PATH")
+    return False
+  try:
+    res = subprocess.run(["awww", subcmd], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=5)
+    if res.returncode == 0:
+      log_ok(ok_msg)
+      return True
+    detail = _last_stderr_line(res.stderr)
+    log_err(f"awww {subcmd} failed{': ' + detail if detail else ''}")
+    return False
+  except Exception as e:
+    log_err(f"awww {subcmd} failed: {e}")
+    return False
 
 
 def main():
@@ -1769,12 +2103,7 @@ def main():
   args = sys.argv[2:]
 
   dispatch = {
-      "scan": lambda: (
-          lambda res: (
-              log_ok("wallpaper library indexed:", f"{len(res)} items"),
-              True,
-          )[1]
-      )(scan()),
+      "scan": lambda: (lambda res: (log_ok("wallpaper library indexed:", f"{len(res)} items"), True)[1])(scan()),
       "gnome-sync": lambda: sync_gnome_backgrounds(),
       "preview": lambda: preview_wallpaper(args),
       "img": lambda: preview_wallpaper(args),
@@ -1783,9 +2112,9 @@ def main():
       "set": lambda: set_wallpaper(args),
       "mode": lambda: set_mode(args),
       "scheme": lambda: set_scheme(args),
-      "toggle": lambda: set_mode(["toggle"]),
-      "dark": lambda: set_mode(["dark"]),
-      "light": lambda: set_mode(["light"]),
+      "toggle": lambda: set_mode(["toggle"] + args),
+      "dark": lambda: set_mode(["dark"] + args),
+      "light": lambda: set_mode(["light"] + args),
       "pick": lambda: (interactive_picker(), True)[1],
       "rand": lambda: random_wallpaper(args),
       "random": lambda: random_wallpaper(args),
@@ -1799,65 +2128,25 @@ def main():
       "color": lambda: set_color(args),
       "download": lambda: download(args),
       "batch-download": lambda: batch_download(args),
-      "pause": lambda: (
-          False
-          if _gnome_guard_awww("pause")
-          else (
-              ensure_awww_daemon(),
-              subprocess.run(["awww", "pause"], stderr=subprocess.DEVNULL),
-              log_ok("paused awww animation"),
-              True,
-          )[3]
-      ),
-      "unpause": lambda: (
-          False
-          if _gnome_guard_awww("unpause")
-          else (
-              ensure_awww_daemon(),
-              subprocess.run(["awww", "unpause"], stderr=subprocess.DEVNULL),
-              log_ok("resumed awww animation"),
-              True,
-          )[3]
-      ),
-      "awww-toggle": lambda: (
-          False
-          if _gnome_guard_awww("awww-toggle")
-          else (
-              ensure_awww_daemon(),
-              subprocess.run(["awww", "toggle"], stderr=subprocess.DEVNULL),
-              log_ok("toggled awww playback"),
-              True,
-          )[3]
-      ),
-      "clear-cache": lambda: (
-          False
-          if _gnome_guard_awww("clear-cache")
-          else (
-              subprocess.run(["awww", "clear-cache"], stderr=subprocess.DEVNULL),
-              log_ok("cleared awww cache"),
-              True,
-          )[2]
-      ),
-      "stop": lambda: (
-          kill_mpvpaper(),
-          log_ok("stopped live wallpapers"),
-          True,
-      )[2],
-      "kill": lambda: (
-          kill_mpvpaper(),
-          log_ok("stopped live wallpapers"),
-          True,
-      )[2],
-      "get": lambda: (print(resolve_wallpaper_path(None) or "none"), True)[1],
-      "current": lambda: (print(resolve_wallpaper_path(None) or "none"), True)[1],
+      "pause": lambda: _run_awww_control("pause", "pause", "paused awww animation"),
+      "unpause": lambda: _run_awww_control("unpause", "unpause", "resumed awww animation"),
+      "awww-toggle": lambda: _run_awww_control("awww-toggle", "toggle", "toggled awww playback"),
+      "clear-cache": lambda: _run_awww_control("clear-cache", "clear-cache", "cleared awww cache", need_daemon=False),
+      "stop": lambda: (kill_mpvpaper(), log_ok("stopped live wallpapers"), True)[2],
+      "kill": lambda: (kill_mpvpaper(), log_ok("stopped live wallpapers"), True)[2],
+      "get": lambda: (print(resolve_wallpaper_path(None, allow_fallback=True) or "none"), True)[1],
+      "current": lambda: (print(resolve_wallpaper_path(None, allow_fallback=True) or "none"), True)[1],
   }
 
   if arg in dispatch:
-    success = dispatch[arg]()
-    sys.exit(0 if success else 1)
-  elif Path(sys.argv[1]).expanduser().is_file():
-    success = set_wallpaper(sys.argv[1:])
-    sys.exit(0 if success else 1)
+    sys.exit(0 if dispatch[arg]() else 1)
+
+  direct = _normalize_local_path(sys.argv[1])
+  if _is_nonempty_file(direct):
+    sys.exit(0 if set_wallpaper(sys.argv[1:]) else 1)
+  elif direct.is_dir():
+    log_err(f"'{direct}' is a directory, not a wallpaper file")
+    sys.exit(1)
   else:
     log_err(f"unknown command '{arg}'. run 'wp --help' for usage.")
     sys.exit(1)

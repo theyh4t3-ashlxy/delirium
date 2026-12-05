@@ -224,7 +224,8 @@ alias ouch="why"
 please() {
     local last_cmd=$(fc -ln -1 | sed 's/^[[:space:]]*//')
     if [[ -n "$last_cmd" ]]; then
-        print -P "%F{3}󰀦 escalating with sudo:%f %F{6}sudo $last_cmd%f"
+        print -Pn "%F{3}󰀦 escalating with sudo:%f "
+        print -r -- "sudo $last_cmd"
         eval "sudo $last_cmd"
     fi
 }

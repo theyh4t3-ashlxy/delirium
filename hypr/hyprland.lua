@@ -1,7 +1,7 @@
 -- the bare essentials so the system doesn't explode immediately the second i log in
 
 require("config")
-require("colors")
+pcall(require, "colors")
 require("monitors")
 require("anims")
 require("binds")

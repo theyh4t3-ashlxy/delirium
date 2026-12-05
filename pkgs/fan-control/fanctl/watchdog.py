@@ -5,17 +5,19 @@ from fanctl.hardware import HardwareController
 class UnstickEngine:
     def __init__(self, hardware: HardwareController):
         self.hardware = hardware
+        self._lock = threading.Lock()
         self.is_shocking = False
         self.last_shock_time = 0.0
         self.shock_cooldown = 30.0
         self.locked_streak = 0
 
     def trigger_unstick(self, restore_callback=None) -> bool:
-        if self.is_shocking:
-            return False
+        with self._lock:
+            if self.is_shocking:
+                return False
+            self.is_shocking = True
 
         def _shock_worker():
-            self.is_shocking = True
             try:
                 # blast ec with full power to break bd prochot lock
                 self.hardware.write_fan_level("full-speed")

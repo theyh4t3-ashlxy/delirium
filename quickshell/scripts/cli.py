@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""
-cli - quickshell, Brain_Shell, and desktop action controller.
-keyboard-first terminal hub with a native python TUI.
-"""
 
 from __future__ import annotations
 
@@ -21,7 +17,6 @@ import tempfile
 import termios
 import time
 import tty
-import unicodedata
 from collections import deque
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -31,26 +26,29 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from _cli_ui import (
-    ANSI_RE,
     Style,
-    char_width,
     clip_ansi as _ui_clip_ansi,
+    in_gnome_session,
     in_kitty as _ui_in_kitty,
     pad_ansi as _ui_pad_ansi,
     render_box as _ui_render_box,
     render_kitty_image as _ui_render_kitty_image,
     sanitize_host_dbus,
     should_color as _ui_should_color,
-    strip_ansi,
     term_size,
     vis_len,
 )
 
 
+def _xdg_dir(env_name: str, default_path: Path) -> Path:
+    val = os.environ.get(env_name, "").strip()
+    return Path(os.path.expanduser(val)) if val else default_path
+
+
 HOME = Path.home()
-CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache"))
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
-STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local" / "state"))
+CACHE_DIR = _xdg_dir("XDG_CACHE_HOME", HOME / ".cache")
+CONFIG_DIR = _xdg_dir("XDG_CONFIG_HOME", HOME / ".config")
+STATE_DIR = _xdg_dir("XDG_STATE_HOME", HOME / ".local" / "state")
 CACHE_FILE = CACHE_DIR / "current_shell"
 DOTFILES_DIR = HOME / ".local" / "share" / "dotfiles"
 USER_PREFS_FILE = CONFIG_DIR / "zsh" / "user_prefs.conf"
@@ -96,7 +94,21 @@ def render_box(
     )
 
 
-# config, prefs, and runtime discovery
+def _atomic_write_text(path: Path, text: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def get_brain_shell_dir() -> Path:
     env_dir = os.environ.get("BRAIN_SHELL_DIR")
     if env_dir:
@@ -121,24 +133,12 @@ def get_current_shell() -> str:
 
 
 def set_current_shell(target: str):
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    # atomic replace so a crash mid-write never truncates ~/.cache/current_shell
-    fd, tmp_name = tempfile.mkstemp(prefix=".current_shell.", dir=str(CACHE_DIR))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(target + "\n")
-        os.replace(tmp_name, CACHE_FILE)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
+    _atomic_write_text(CACHE_FILE, target + "\n")
 
 
 def _read_kv_file(path: Path) -> Dict[str, str]:
     data: Dict[str, str] = {}
-    if not path.exists():
+    if not path.is_file():
         return data
     try:
         for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -146,7 +146,14 @@ def _read_kv_file(path: Path) -> Dict[str, str]:
             if not s or s.startswith("#") or "=" not in s:
                 continue
             k, v = s.split("=", 1)
-            data[k.strip()] = v.strip().strip('"').strip("'")
+            k = k.strip()
+            if k.startswith("export "):
+                k = k[7:].strip()
+            v = v.strip()
+            # only strip matching outer quotes so values like "don't" keep their inner apostrophe
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+                v = v[1:-1]
+            data[k] = v
     except OSError:
         pass
     return data
@@ -163,22 +170,7 @@ def _read_user_prefs() -> Dict[str, str]:
     return _read_kv_file(USER_PREFS_FILE)
 
 
-def sanitize_host_dbus():
-    """Repair leaked Flatpak DBus env vars when spawning host commands."""
-    addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
-    if Path("/.flatpak-info").exists():
-        return
-    if not addr or "/run/flatpak/bus" in addr:
-        host_bus = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "bus"
-        if host_bus.is_socket():
-            os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={host_bus}"
-
-
 sanitize_host_dbus()
-
-
-def in_gnome_session() -> bool:
-    return "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
 
 
 def desktop_env_name() -> str:
@@ -196,7 +188,10 @@ def _dconf_read(path: str) -> str:
     try:
         r = subprocess.run(["dconf", "read", path], capture_output=True, text=True, timeout=1.5)
         if r.returncode == 0:
-            return r.stdout.strip().strip("'").strip('"')
+            v = r.stdout.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+                v = v[1:-1]
+            return v
     except Exception:
         pass
     return ""
@@ -208,7 +203,10 @@ def _gsettings_get(schema: str, key: str) -> str:
     try:
         r = subprocess.run(["gsettings", "get", schema, key], capture_output=True, text=True, timeout=1.5)
         if r.returncode == 0:
-            return r.stdout.strip().strip("'").strip('"')
+            v = r.stdout.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+                v = v[1:-1]
+            return v
     except Exception:
         pass
     return ""
@@ -236,9 +234,7 @@ def _gdbus_call(dest: str, path: str, method: str, *args: str, timeout: float = 
 
 
 def _sync_dnd_conf(enabled: bool):
-    state_dir = STATE_DIR / "quickshell"
-    state_dir.mkdir(parents=True, exist_ok=True)
-    conf_file = state_dir / "settings.conf"
+    conf_file = STATE_DIR / "quickshell" / "settings.conf"
     lines = conf_file.read_text(encoding="utf-8", errors="ignore").splitlines() if conf_file.exists() else []
     target_val = "true" if enabled else "false"
     out = []
@@ -252,7 +248,7 @@ def _sync_dnd_conf(enabled: bool):
             out.append(ln)
     if not updated:
         out.append(f"dnd={target_val}")
-    conf_file.write_text("\n".join(out) + "\n", encoding="utf-8")
+    _atomic_write_text(conf_file, "\n".join(out) + "\n")
 
 
 def _reload_gnome_theme() -> Tuple[bool, str]:
@@ -316,19 +312,27 @@ def launch_detached(cmd: List[str]) -> Tuple[bool, str]:
     if not shutil.which(cmd[0]):
         return False, f"binary not found: {cmd[0]}"
     try:
+        # disconnect stdin too so detached apps don't fight a raw tui for terminal input
         subprocess.Popen(
             cmd,
             start_new_session=True,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            close_fds=True,
         )
         return True, ""
     except Exception as e:
         return False, str(e)
 
 
+def runtime_base_dir() -> Path:
+    rt = os.environ.get("XDG_RUNTIME_DIR", "").strip() or f"/run/user/{os.getuid()}"
+    return Path(rt) / "quickshell"
+
+
 def runtime_by_pid_dir() -> Path:
-    return Path(f"/run/user/{os.getuid()}/quickshell/by-pid")
+    return runtime_base_dir() / "by-pid"
 
 
 def get_running_pids() -> List[int]:
@@ -351,7 +355,6 @@ def get_running_pids() -> List[int]:
                 pass
         return sorted(pids)
 
-    # fallback to /proc scan if pgrep is missing
     proc = Path("/proc")
     my_uid = os.getuid()
     if proc.is_dir():
@@ -370,14 +373,13 @@ def get_running_pids() -> List[int]:
 
 
 def detect_running_shell(pids: Sequence[int]) -> Optional[str]:
-    """Check /proc/<pid>/cmdline so we know what's actually running vs what's cached."""
-    brain_marker = get_brain_shell_dir().name.lower()
+    brain_path = str(get_brain_shell_dir()).lower()
     for pid in pids:
         try:
             raw = Path(f"/proc/{pid}/cmdline").read_bytes()
             args = [a.decode("utf-8", errors="ignore") for a in raw.split(b"\x00") if a]
             joined = " ".join(args).lower()
-            if brain_marker in joined or "brain_shell" in joined:
+            if brain_path in joined or "brain_shell" in joined:
                 return "brain_shell"
         except OSError:
             continue
@@ -413,9 +415,35 @@ def get_proc_ram_mb(pids: Sequence[int]) -> Optional[int]:
         return None
 
 
+def _fmt_duration(secs: int) -> str:
+    if secs < 60:
+        return f"{secs}s"
+    mins, s = divmod(secs, 60)
+    if mins < 60:
+        return f"{mins}m {s}s"
+    hrs, m = divmod(mins, 60)
+    if hrs < 24:
+        return f"{hrs}h {m}m"
+    days, h = divmod(hrs, 24)
+    return f"{days}d {h}h"
+
+
 def get_proc_uptime(pids: Sequence[int]) -> str:
     if not pids:
         return "-"
+    try:
+        stat = Path(f"/proc/{pids[0]}/stat").read_text(encoding="utf-8", errors="ignore")
+        rp = stat.rfind(")")
+        if rp != -1:
+            fields = stat[rp + 2:].split()
+            if len(fields) > 19:
+                start_ticks = int(fields[19])
+                clk = os.sysconf("SC_CLK_TCK")
+                up_sec = float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0])
+                secs = max(0, int(up_sec - (start_ticks / clk)))
+                return _fmt_duration(secs)
+    except Exception:
+        pass
     try:
         out = subprocess.check_output(
             ["ps", "-o", "etimes=", "-p", str(pids[0])],
@@ -423,38 +451,38 @@ def get_proc_uptime(pids: Sequence[int]) -> str:
             text=True,
             timeout=1.5,
         ).strip()
-        secs = int(out)
-        if secs < 60:
-            return f"{secs}s"
-        mins, s = divmod(secs, 60)
-        if mins < 60:
-            return f"{mins}m {s}s"
-        hrs, m = divmod(mins, 60)
-        if hrs < 24:
-            return f"{hrs}h {m}m"
-        days, h = divmod(hrs, 24)
-        return f"{days}d {h}h"
+        return _fmt_duration(int(out))
     except Exception:
         return "-"
 
 
 def find_stale_runtime_entries() -> List[Path]:
-    by_pid = runtime_by_pid_dir()
-    if not by_pid.is_dir():
-        return []
     stale: List[Path] = []
-    for item in by_pid.iterdir():
-        name = item.name
-        if name.isdigit():
-            if not Path(f"/proc/{name}").exists():
-                stale.append(item)
-        elif item.is_symlink() and not item.exists():
-            stale.append(item)
+    by_pid = runtime_by_pid_dir()
+    if by_pid.is_dir():
+        try:
+            for item in by_pid.iterdir():
+                name = item.name
+                if name.isdigit():
+                    if not Path(f"/proc/{name}").exists():
+                        stale.append(item)
+                elif item.is_symlink() and not item.exists():
+                    stale.append(item)
+        except OSError:
+            pass
+
+    by_id = runtime_base_dir() / "by-id"
+    if by_id.is_dir():
+        try:
+            for item in by_id.iterdir():
+                if item.is_symlink() and not item.exists():
+                    stale.append(item)
+        except OSError:
+            pass
     return stale
 
 
 def clean_stale_runtime_dirs() -> int:
-    # quickshell stores by-pid/<pid> as directories, so unlink alone used to miss them
     removed = 0
     for item in find_stale_runtime_entries():
         try:
@@ -476,13 +504,19 @@ def latest_runtime_log(pids: Optional[Sequence[int]] = None) -> Optional[Path]:
         live_logs: List[Path] = []
         for pid in pids:
             cand = by_pid / str(pid) / "log.log"
-            if cand.exists():
-                live_logs.append(cand)
+            try:
+                if cand.exists():
+                    live_logs.append(cand)
+            except OSError:
+                continue
         if live_logs:
             live_logs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
             return live_logs[0]
 
-    cands = [d / "log.log" for d in by_pid.iterdir() if d.is_dir() and (d / "log.log").exists()]
+    try:
+        cands = [d / "log.log" for d in by_pid.iterdir() if d.is_dir() and (d / "log.log").exists()]
+    except OSError:
+        return None
     if not cands:
         return None
     cands.sort(key=lambda p: p.stat().st_mtime, reverse=True)
@@ -512,7 +546,7 @@ def summarize_log(path: Optional[Path]) -> Tuple[bool, int, int, List[str]]:
                 ln = raw.rstrip("\r\n")
                 if "Configuration Loaded" in ln:
                     loaded = True
-                if " ERROR:" in ln or " Fatal:" in ln:
+                if " ERROR:" in ln or " FATAL:" in ln or " Fatal:" in ln:
                     err_cnt += 1
                     err_lines.append(ln)
                 elif " WARN:" in ln:
@@ -523,7 +557,6 @@ def summarize_log(path: Optional[Path]) -> Tuple[bool, int, int, List[str]]:
 
 
 def has_no_new_privs() -> bool:
-    """NoNewPrivs=1 blocks setuid unix_chkpwd and bricks lockscreen unlock."""
     try:
         status = Path("/proc/self/status").read_text(encoding="utf-8", errors="ignore")
         return re.search(r"(?m)^NoNewPrivs:\s*1\b", status) is not None
@@ -650,11 +683,13 @@ def launch_shell(shell_name: str, force: bool = False, quiet: bool = False) -> T
 
     pids: List[int] = []
     loaded_ok = False
+    load_failed = False
     err_lines: List[str] = []
-    deadline = time.time() + 3.0
+    deadline = time.time() + 4.5
     while time.time() < deadline:
         live = get_running_pids()
-        new_pids = [p for p in live if p not in old_pids] or live
+        # never inspect an old dying pid's log or we'll cheer for yesterday's boot
+        new_pids = [p for p in live if p not in old_pids]
         if new_pids:
             pids = new_pids
             log_file = latest_runtime_log(new_pids)
@@ -664,12 +699,17 @@ def launch_shell(shell_name: str, force: bool = False, quiet: bool = False) -> T
                     loaded_ok = True
                     break
                 if "Failed to load configuration" in txt:
-                    err_lines = [ln for ln in txt.splitlines() if " ERROR:" in ln or " Fatal:" in ln]
+                    load_failed = True
+                    err_lines = [
+                        ln for ln in txt.splitlines()
+                        if " ERROR:" in ln or " FATAL:" in ln or " Fatal:" in ln
+                    ]
                     break
         time.sleep(0.1)
 
-    if err_lines:
-        msg = f"{shell_name} config error: {err_lines[-1].strip()}"
+    if load_failed:
+        last_err = err_lines[-1].strip() if err_lines else "failed to load configuration (check 'cli logs')"
+        msg = f"{shell_name} config error: {last_err}"
         if not quiet:
             print(f"{S.red}󰅚 {shell_name} config error:{S.reset}", file=sys.stderr)
             for ln in err_lines[-3:]:
@@ -720,7 +760,6 @@ def switch_shell(target_arg: str, force: bool = False, quiet: bool = False) -> T
             print(f"{S.red}error:{S.reset} {msg}", file=sys.stderr)
         return False, msg
 
-    # validate everything before killing the running shell or mutating state
     if has_no_new_privs() and not force:
         msg = (
             f"refusing to reload into {target} under nonewprivs=1: "
@@ -788,8 +827,11 @@ def resolve_terminal() -> Optional[str]:
         *order,
     ]
     for cand in candidates:
-        if cand and shutil.which(cand):
-            return cand
+        if not cand:
+            continue
+        exe = cand.split()[0]
+        if shutil.which(exe):
+            return exe
     return None
 
 
@@ -797,11 +839,12 @@ def launch_in_terminal(inner_cmd: List[str]) -> Tuple[bool, str]:
     term = resolve_terminal()
     if not term:
         return False, "no supported terminal emulator found (kitty/ptyxis/ghostty/foot/alacritty/wezterm)"
-    if term == "wezterm":
+    name = Path(term).name.lower()
+    if name == "wezterm":
         cmd = [term, "start", "--", *inner_cmd]
-    elif term == "ptyxis":
+    elif name in ("ptyxis", "gnome-terminal", "kgx"):
         cmd = [term, "--", *inner_cmd]
-    elif term == "foot":
+    elif name == "foot":
         cmd = [term, *inner_cmd]
     else:
         cmd = [term, "-e", *inner_cmd]
@@ -905,7 +948,6 @@ def handle_record(args: Sequence[str]) -> Tuple[bool, str]:
     return ok, f"record -> {method}" if ok else (err or "ipc failed")
 
 
-# pure data collectors so CLI and TUI share one source of truth
 @dataclasses.dataclass
 class CheckResult:
     status: str  # ok | warn | fail
@@ -1075,7 +1117,8 @@ def collect_doctor() -> List[CheckResult]:
                     targets = sum(1 for ln in r.stdout.splitlines() if ln.strip().startswith("target "))
                     checks.append(CheckResult("ok", "ipc", f"responsive ({targets} targets exported)" if targets else "responsive"))
                 else:
-                    first_err = (r.stderr or "ipc show failed").strip().splitlines()[0]
+                    raw_err = (r.stderr or "").strip() or (r.stdout or "").strip() or "ipc show failed"
+                    first_err = raw_err.splitlines()[0]
                     checks.append(CheckResult("warn", "ipc", first_err))
             except subprocess.TimeoutExpired:
                 checks.append(CheckResult("fail", "ipc", "shell ipc timed out (daemon may be wedged)"))
@@ -1159,7 +1202,7 @@ def collect_doctor() -> List[CheckResult]:
         ft = re.search(r"^force_tty\s*=\s*(\w+)", bc, re.M)
         theme_val = tm.group(1) if tm else "?"
         ftty_val = ft.group(1) if ft else "?"
-        is_link = btop_conf.parent.is_symlink()
+        is_link = btop_conf.is_symlink() or btop_conf.parent.is_symlink()
         checks.append(CheckResult(
             "ok" if (is_link and ftty_val == "false") else "warn",
             "btop",
@@ -1189,11 +1232,10 @@ def collect_doctor() -> List[CheckResult]:
     return checks
 
 
-# single action registry feeding CLI dispatch, TUI menu, inspector, and typo hints
 @dataclasses.dataclass
 class ActionSpec:
     id: str
-    category: str  # Shell | Desktop | Capture | System
+    category: str  # shell | desktop | capture | system
     icon: str
     label: str
     desc: str
@@ -1237,6 +1279,8 @@ ACTIONS: List[ActionSpec] = [
                ("filemanager", "fm", "e"), cli_hint="cli files [dir]", kind="special"),
     ActionSpec("wallpaper", "desktop", "󰄛", "roll wallpaper", "randomize wallpaper or open brain_shell picker",
                ("wall", "wp", "w"), cli_hint="cli wp [subcmd...]", kind="special"),
+    ActionSpec("pick", "desktop", "󰈊", "color picker", "sample any pixel on screen & copy hex to clipboard",
+               ("eyedropper", "colorpicker"), cli_hint="cli pick", kind="special"),
     ActionSpec("audio", "desktop", "󰕾", "audio output", "toggle output volume panel",
                ("volume", "a"), ("audioOut-toggle", "toggle"), ("volume", "toggle"), "cli audio"),
     ActionSpec("mixer", "desktop", "󰺢", "audio mixer", "toggle per-app audio mixer",
@@ -1303,6 +1347,25 @@ for _a in ACTIONS:
         ACTION_BY_KEY[_al] = _a
 
 
+def _run_helper_passthrough(
+    script_name: str,
+    args: Sequence[str],
+    interactive_passthrough: bool = True,
+    terminal_when_no_args: bool = False,
+) -> Tuple[bool, str]:
+    script = _find_helper_script(script_name)
+    if not script:
+        return False, f"{script_name} not found"
+    if not args and terminal_when_no_args and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return launch_in_terminal([sys.executable, str(script)])
+    if interactive_passthrough:
+        r = subprocess.run([sys.executable, str(script), *args])
+        return r.returncode == 0, "" if r.returncode == 0 else f"{script_name} exited {r.returncode}"
+    r = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True)
+    msg = r.stdout.strip() or r.stderr.strip() or f"{script_name} {' '.join(args)}"
+    return r.returncode == 0, msg
+
+
 def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool, str]]:
     if act in ("lock",):
         if shutil.which("loginctl"):
@@ -1349,11 +1412,7 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
         return ok2, f"gnome overview -> {'closed' if cur_open else 'open'}" if ok2 else (err or "failed to toggle overview")
 
     if act in ("ocr", "qr"):
-        shot_script = _find_helper_script("screenshot.py")
-        if not shot_script:
-            return False, "screenshot.py not found"
-        r = subprocess.run([sys.executable, str(shot_script), act, *args])
-        return r.returncode == 0, f"{act} complete" if r.returncode == 0 else f"{act} exited {r.returncode}"
+        return _run_helper_passthrough("screenshot.py", [act, *args])
 
     if act in ("screenshot", "ss", "capture", "screencapture"):
         sub = args[0].lower() if args else "interactive"
@@ -1363,7 +1422,7 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
             shot_dir = HOME / "Pictures" / "Screenshots"
             shot_dir.mkdir(parents=True, exist_ok=True)
             out_path = str(shot_dir / f"Screenshot_{time.strftime('%Y%m%d_%H%M%S')}.png")
-            ok, out, err = _gdbus_call(
+            ok, _, err = _gdbus_call(
                 "org.gnome.Shell.Screenshot",
                 "/org/gnome/Shell/Screenshot",
                 "org.gnome.Shell.Screenshot.Screenshot",
@@ -1407,23 +1466,10 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
         return _reload_gnome_theme()
 
     if act in ("caffeine", "idle"):
-        sess_script = _find_helper_script("session.py")
-        if not sess_script:
-            return False, "session.py not found"
-        r = subprocess.run([sys.executable, str(sess_script), "caffeine"], capture_output=True, text=True)
-        return r.returncode == 0, "toggled gnome idle timeout" if r.returncode == 0 else (r.stderr.strip() or "caffeine toggle failed")
+        return _run_helper_passthrough("session.py", ["caffeine"], interactive_passthrough=False)
 
     if act in ("clipboard", "clip", "v"):
-        clip_script = _find_helper_script("clipboard.py")
-        if not clip_script:
-            return False, "clipboard.py not found"
-        if args:
-            r = subprocess.run([sys.executable, str(clip_script), *args])
-            return r.returncode == 0, "" if r.returncode == 0 else f"clipboard.py exited {r.returncode}"
-        if sys.stdin.isatty() and sys.stdout.isatty():
-            r = subprocess.run([sys.executable, str(clip_script)])
-            return r.returncode == 0, ""
-        return launch_in_terminal([sys.executable, str(clip_script)])
+        return _run_helper_passthrough("clipboard.py", args, interactive_passthrough=True, terminal_when_no_args=True)
 
     if act in ("record", "rec", "notifs", "notifications", "n",
                "notes", "quicknotes", "tasks", "todo", "media", "nowplaying", "vpn", "hotspot",
@@ -1435,25 +1481,6 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
     return None
 
 
-def _run_helper_passthrough(
-    script_name: str,
-    args: Sequence[str],
-    interactive_passthrough: bool = True,
-    terminal_when_no_args: bool = False,
-) -> Tuple[bool, str]:
-    script = _find_helper_script(script_name)
-    if not script:
-        return False, f"{script_name} not found"
-    if not args and terminal_when_no_args and not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return launch_in_terminal([sys.executable, str(script)])
-    if interactive_passthrough:
-        r = subprocess.run([sys.executable, str(script), *args])
-        return r.returncode == 0, "" if r.returncode == 0 else f"{script_name} exited {r.returncode}"
-    r = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True)
-    msg = r.stdout.strip() or r.stderr.strip() or f"{script_name} {' '.join(args)}"
-    return r.returncode == 0, msg
-
-
 def dispatch_action(
     action_name: str,
     args: Optional[Sequence[str]] = None,
@@ -1461,6 +1488,13 @@ def dispatch_action(
 ) -> Tuple[bool, str]:
     args = list(args or [])
     act = action_name.lower()
+
+    # compute shell flags upfront so `cli net` doesn't explode with unboundlocalerror
+    in_gnome = in_gnome_session()
+    current = get_current_shell()
+    brain_dir = get_brain_shell_dir()
+    is_bs = (not in_gnome) and current == "brain_shell" and brain_dir.is_dir()
+    b_profile = str(brain_dir) if is_bs else None
 
     if act in ("files", "filemanager", "fm", "e"):
         return open_file_manager(args[0] if args else None)
@@ -1480,11 +1514,8 @@ def dispatch_action(
         return (r.returncode == 0 and bool(hx)), (f"picked {hx}" if hx else "color pick cancelled")
 
     if act in ("stats", "system", "btop"):
-        current = get_current_shell()
-        brain_dir = get_brain_shell_dir()
-        is_bs = (not in_gnome_session()) and current == "brain_shell" and brain_dir.is_dir()
         if is_bs and act != "btop":
-            ok, _, err = send_ipc("dashboard-stats", "toggle", profile_dir=str(brain_dir))
+            ok, _, err = send_ipc("dashboard-stats", "toggle", profile_dir=b_profile)
             return ok, "toggled brain_shell stats" if ok else (err or "ipc failed")
         if not shutil.which("btop"):
             return False, "btop not found on path"
@@ -1511,8 +1542,10 @@ def dispatch_action(
         return _run_helper_passthrough("battery.py", args or ["status"], interactive_passthrough=interactive_passthrough)
 
     if act == "net":
-        if args or in_gnome_session() or is_bs or not shutil.which("qs"):
+        if args or in_gnome or is_bs or not shutil.which("qs"):
             return _run_helper_passthrough("network.py", args or ["status"], interactive_passthrough=interactive_passthrough)
+        ok, _, err = send_ipc("network", "toggle")
+        return ok, "network -> toggle" if ok else (err or "ipc failed")
 
     if act == "wx":
         return _run_helper_passthrough("weather.py", args or ["status"], interactive_passthrough=interactive_passthrough)
@@ -1523,29 +1556,20 @@ def dispatch_action(
     if act in ("clipboard", "clip", "v") and (args or not shutil.which("qs")):
         return _run_helper_passthrough("clipboard.py", args, interactive_passthrough=interactive_passthrough, terminal_when_no_args=True)
 
-    if act in ("ocr", "qr") and (in_gnome_session() or args or not shutil.which("qs")):
+    if act in ("ocr", "qr") and (in_gnome or args or not shutil.which("qs")):
         return _run_helper_passthrough("screenshot.py", [act, *args], interactive_passthrough=interactive_passthrough)
 
-    if in_gnome_session():
+    if in_gnome:
         gnome_res = _dispatch_gnome_action(act, args)
         if gnome_res is not None:
             return gnome_res
         return False, f"unknown or hyprland-only action '{act}' inside gnome session"
-
-    current = get_current_shell()
-    brain_dir = get_brain_shell_dir()
-    is_bs = current == "brain_shell" and brain_dir.is_dir()
-    b_profile = str(brain_dir) if is_bs else None
 
     if act == "battery":
         if args or is_bs or not shutil.which("qs"):
             return _run_helper_passthrough("battery.py", args or ["status"], interactive_passthrough=interactive_passthrough)
         ok, _, err = send_ipc("battery", "toggle")
         return ok, "battery -> toggle" if ok else (err or "ipc failed")
-
-    if act == "net":
-        ok, _, err = send_ipc("network", "toggle")
-        return ok, "network -> toggle" if ok else (err or "ipc failed")
 
     if act in ("ocr", "qr"):
         ok, _, err = send_ipc("screenshot", act)
@@ -1568,7 +1592,8 @@ def dispatch_action(
             ok, _, err = send_ipc("screenshot", "clearPins")
         elif sub in ("last", "editlast", "edit"):
             if len(args) > 1:
-                ok, _, err = send_ipc("screenshot", "editFile", extra_args=[args[1]])
+                resolved = str(Path(args[1]).expanduser().resolve())
+                ok, _, err = send_ipc("screenshot", "editFile", extra_args=[resolved])
             else:
                 ok, _, err = send_ipc("screenshot", "editLast")
         elif sub in ("clip", "clipboard"):
@@ -1612,15 +1637,14 @@ def dispatch_action(
     if ok:
         return True, f"ipc -> {act}.{method}"
 
-    all_keys = sorted(set(ACTION_BY_KEY.keys()) | {"qs", "bs", "ui", "menu", "ipc", "act", "clean", "help"})
+    all_keys = sorted(set(ACTION_BY_KEY.keys()) | {"qs", "bs", "ui", "menu", "ipc", "act", "clean", "help", "vol"})
     close = difflib.get_close_matches(act, all_keys, n=3, cutoff=0.6)
     hint = f" (did you mean: {', '.join(close)}?)" if close else ""
     return False, f"{err or f'ipc call failed for {act}.{method}'}{hint}"
 
 
-# shared python-rendered views
 def format_log_line(ln: str) -> str:
-    if " ERROR:" in ln or " Fatal:" in ln:
+    if " ERROR:" in ln or " FATAL:" in ln or " Fatal:" in ln:
         return f"{S.red}{ln}{S.reset}"
     if " WARN:" in ln:
         return f"{S.yellow}{ln}{S.reset}"
@@ -1634,14 +1658,13 @@ def build_status_lines(st: dict) -> List[str]:
         shell_theme = st.get("gnome_theme") or "default"
         accent = st.get("gnome_accent") or "default"
         ptyxis_pal = st.get("ptyxis_palette") or "unset"
-        lines = [
+        return [
             f" {S.dim}├─{S.reset} {S.bold}{'desktop:':<16}{S.reset} {S.green}{S.bold}gnome{S.reset} {S.dim}(wayland){S.reset}",
             f" {S.dim}├─{S.reset} {S.bold}{'gnome shell:':<16}{S.reset} user-theme={S.cyan}{shell_theme}{S.reset} {S.dim}·{S.reset} accent={S.magenta}{accent}{S.reset}",
             f" {S.dim}├─{S.reset} {S.bold}{'ptyxis palette:':<16}{S.reset} {S.green if ptyxis_pal == 'matugen' else S.yellow}{ptyxis_pal}{S.reset}",
             f" {S.dim}├─{S.reset} {S.bold}{'theme:':<16}{S.reset} {S.blue}{st['mode']}{S.reset} {S.dim}·{S.reset} {S.magenta}{st['scheme']}{S.reset}",
             f" {S.dim}└─{S.reset} {S.bold}{'wallpaper:':<16}{S.reset} {st['wallpaper']}",
         ]
-        return lines
 
     pids = st["pids"]
     if pids:
@@ -1753,7 +1776,6 @@ def build_doctor_lines(checks: Sequence[CheckResult]) -> Tuple[List[str], int, i
     return lines, ok_cnt, warn_cnt, fail_cnt
 
 
-# CLI commands
 def show_status(as_json: bool = False):
     st = collect_status()
     if as_json:
@@ -1770,7 +1792,13 @@ def _active_theme_preview(th: dict) -> Optional[Path]:
     if static_img.exists() and static_img.is_file():
         return static_img
     cur_link = HOME / ".curr_wall"
-    cand = cur_link.resolve() if cur_link.exists() else Path(str(th.get("wallpaper", "")))
+    if cur_link.exists():
+        cand = cur_link.resolve()
+    elif not th.get("wallpaper_broken"):
+        wp = str(th.get("wallpaper", ""))
+        cand = Path(wp) if Path(wp).is_absolute() else Path("/nonexistent")
+    else:
+        return None
     if cand.exists() and cand.is_file() and cand.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp"):
         return cand
     return None
@@ -1831,22 +1859,38 @@ def run_doctor(fix: bool = False, as_json: bool = False):
 
 def follow_log_colored(log_path: Path, errors_only: bool = False):
     print(f"{S.dim}tailing {log_path} (ctrl+c to stop)...{S.reset}")
+    cur_path = log_path
     try:
-        with log_path.open("r", encoding="utf-8", errors="ignore") as fh:
-            for ln in tail_lines(log_path, 25):
-                if errors_only and not (" ERROR:" in ln or " Fatal:" in ln or " WARN:" in ln):
+        fh = cur_path.open("r", encoding="utf-8", errors="ignore")
+        try:
+            for ln in tail_lines(cur_path, 25):
+                if errors_only and not (" ERROR:" in ln or " FATAL:" in ln or " Fatal:" in ln or " WARN:" in ln):
                     continue
                 print(format_log_line(ln))
             fh.seek(0, os.SEEK_END)
+            last_probe = time.monotonic()
             while True:
                 line = fh.readline()
-                if not line:
-                    time.sleep(0.12)
+                if line:
+                    s = line.rstrip("\r\n")
+                    if not errors_only or (" ERROR:" in s or " FATAL:" in s or " Fatal:" in s or " WARN:" in s):
+                        print(format_log_line(s), flush=True)
                     continue
-                s = line.rstrip("\r\n")
-                if errors_only and not (" ERROR:" in s or " Fatal:" in s or " WARN:" in s):
-                    continue
-                print(format_log_line(s), flush=True)
+
+                # if quickshell restarts underneath us, hop onto the new pid's log seamlessly
+                now = time.monotonic()
+                if now - last_probe >= 1.2:
+                    last_probe = now
+                    newer = latest_runtime_log(get_running_pids() or None)
+                    if newer and newer != cur_path and newer.exists():
+                        fh.close()
+                        cur_path = newer
+                        fh = cur_path.open("r", encoding="utf-8", errors="ignore")
+                        print(f"{S.dim}── switched log -> {cur_path.parent.name} ──{S.reset}", flush=True)
+                        continue
+                time.sleep(0.12)
+        finally:
+            fh.close()
     except KeyboardInterrupt:
         pass
 
@@ -1867,10 +1911,12 @@ def show_logs(args: Sequence[str]):
     for a in args:
         if a.isdigit():
             n = max(1, int(a))
+        elif a.startswith("-") and a[1:].isdigit():
+            n = max(1, int(a[1:]))
 
     raw_lines = tail_lines(log_path, n * 4 if errors_only else n)
     if errors_only:
-        raw_lines = [ln for ln in raw_lines if " ERROR:" in ln or " Fatal:" in ln or " WARN:" in ln][-n:]
+        raw_lines = [ln for ln in raw_lines if " ERROR:" in ln or " FATAL:" in ln or " Fatal:" in ln or " WARN:" in ln][-n:]
 
     cols, _ = term_size()
     w = min(cols, 110)
@@ -1930,7 +1976,6 @@ def print_help():
     print("\n".join(render_box(lines, width=w, title=title, border_color=S.cyan)))
 
 
-# pure-python interactive tui (zero third-party deps, double-buffered, resize-safe)
 class ControlHubTUI:
     CATEGORIES = ("all", "shell", "desktop", "capture", "system")
 
@@ -1966,7 +2011,8 @@ class ControlHubTUI:
         self._prev_winch = None
 
     def set_toast(self, msg: str, ok: bool = True, duration: float = 4.5):
-        self.toast_msg = msg
+        # flatten multiline stderr so toast errors don't shove the footer off-screen
+        self.toast_msg = " ".join(str(msg).splitlines()).strip()
         self.toast_ok = ok
         self.toast_until = time.time() + duration
 
@@ -2121,10 +2167,12 @@ class ControlHubTUI:
                 b"[Z": "SHIFT_TAB",
                 b"[5~": "PGUP",
                 b"[6~": "PGDN",
+                b"[3~": "DELETE",
                 b"[H": "HOME", b"[1~": "HOME", b"OH": "HOME",
                 b"[F": "END", b"[4~": "END", b"OF": "END",
             }
-            return mapping.get(seq, "ESC")
+            # ignore unknown sequences (f-keys, focus, ctrl+arrows) instead of rage-quitting
+            return mapping.get(seq)
 
         first = b[0]
         if first >= 0xC0:
@@ -2146,6 +2194,10 @@ class ControlHubTUI:
         else:
             self.refresh_telemetry(include_doctor=False)
         self._rebuild_modal()
+        if kind == "logs":
+            _, rows = term_size()
+            inner_h = max(2, max(4, rows - 6) - 2)
+            self.modal_scroll = max(0, len(self.modal_lines) - inner_h)
 
     def _rebuild_modal(self):
         kind = self.modal_kind
@@ -2199,7 +2251,7 @@ class ControlHubTUI:
             return
 
         if spec.id == "kill":
-            if st_cur := self.status_data.get("gnome"):
+            if self.status_data.get("gnome"):
                 self.set_toast("nothing to kill (running gnome session)", ok=True)
                 return
             self.set_toast("terminating shell instances...", ok=True, duration=10.0)
@@ -2295,7 +2347,6 @@ class ControlHubTUI:
         th = self.theme_data
         frame: List[str] = []
 
-        # header bar
         cur = st.get("configured_shell", "quickshell")
         pids = st.get("pids", [])
         if st.get("gnome"):
@@ -2321,7 +2372,6 @@ class ControlHubTUI:
         hdr_line = left_hdr + (" " * gap) + right_hdr if cols >= 66 else left_hdr
         frame.extend(render_box([hdr_line], width=cols, border_color=S.cyan))
 
-        # tabs + search bar (or modal sub-bar)
         if self.modal_kind:
             extra_hint = ""
             if self.modal_kind == "logs":
@@ -2346,9 +2396,8 @@ class ControlHubTUI:
                 srch = f"  {S.dim}/ to search{S.reset}"
             frame.append(pad_ansi(f" {tab_str}{srch}", cols))
 
-        # body area (3 rows header + 1 tab bar + 2 footer = 6 reserved)
-        body_h = max(6, rows - 6)
-        inner_h = max(4, body_h - 2)
+        body_h = max(4, rows - 6)
+        inner_h = max(2, body_h - 2)
 
         if self.modal_kind:
             total = len(self.modal_lines)
@@ -2377,7 +2426,7 @@ class ControlHubTUI:
             split = cols >= 82
             left_w = max(36, int(cols * 0.44)) if split else cols
             right_w = (cols - left_w - 1) if split else 0
-            left_inner = left_w - 2
+            left_inner = max(10, left_w - 2)
 
             list_lines: List[str] = []
             if not items:
@@ -2436,7 +2485,6 @@ class ControlHubTUI:
             else:
                 frame.extend(left_box)
 
-        # footer toast + key hints
         now = time.time()
         if self.toast_msg and now < self.toast_until:
             icon = f"{S.green}󰄲" if self.toast_ok else f"{S.red}󰅚"
@@ -2518,7 +2566,7 @@ class ControlHubTUI:
                 self.query = ""
                 self.selected = 0
                 return
-            if key == "BACKSPACE":
+            if key in ("BACKSPACE", "DELETE"):
                 self.query = self.query[:-1]
                 self.selected = 0
                 return
@@ -2779,7 +2827,7 @@ def _print_audio_status(snap: dict, as_json: bool = False) -> None:
         return
     ds = snap.get("default_sink")
     dm = snap.get("default_source")
-    w = min(max(64, shutil.get_terminal_size((88, 24)).columns - 4), 104)
+    w = min(max(44, term_size()[0] - 4), 104)
     lines: List[str] = []
     if ds:
         m = f" {S.red}[muted]{S.reset}" if ds.get("muted") else ""
@@ -2883,6 +2931,9 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
         val_tok = ""
 
     if val_tok:
+        if not re.fullmatch(r"\d+%?", val_tok):
+            print(f"{S.red}error:{S.reset} expected percentage like 50 or 50%, got '{val_tok}'", file=sys.stderr)
+            return False
         pct_num = max(0, min(int(round(max_ratio * 100)), int(val_tok.rstrip("%"))))
         ok, err = _run_wpctl(["set-volume", "-l", f"{max_ratio:.2f}", "@DEFAULT_AUDIO_SINK@", f"{pct_num}%"])
         if ok:
@@ -3089,12 +3140,16 @@ def _extract_global_flags(argv: List[str]) -> Tuple[List[str], dict]:
         "shot", "ss", "screenshot", "ocr", "qr",
         "fan", "fanctl", "thermals",
         "pwr", "battery", "net", "wx", "session",
+        "logs", "log", "act", "action",
     }
     out: List[str] = []
     stop_parsing = False
     for tok in argv:
         if stop_parsing:
             out.append(tok)
+            continue
+        if tok == "--":
+            stop_parsing = True
             continue
         if tok == "--force":
             flags["force"] = True
@@ -3232,6 +3287,11 @@ def main():
             print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
             sys.exit(1)
         return
+
+    # reject bogus flags before sending "--wat" to qs ipc!
+    if cmd.startswith("-"):
+        print(f"{S.red}error:{S.reset} unknown flag '{args[0]}' (run 'cli --help').", file=sys.stderr)
+        sys.exit(2)
 
     ok, msg = dispatch_action(cmd, rest)
     if not ok:

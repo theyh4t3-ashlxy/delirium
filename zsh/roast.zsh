@@ -184,7 +184,9 @@ command_not_found_handler() {
 
     if [[ "${ENABLE_SYNTAX_CRITIC:-true}" == "true" ]]; then
         _critic_pick ${#notes[@]} _CRITIC_RECENT 12
-        print -P "\n%F{5}󰅚%f %F{8}${notes[$REPLY]}%f"
+        print -Pn "\n%F{5}󰅚%f %F{8}"
+        print -rn -- "${notes[$REPLY]//\%\%/%}"
+        print -P "%f"
     else
         print -Pn "\n%F{5}󰅚%f %F{8}command not found:%f "
         print -r -- "$cmd"

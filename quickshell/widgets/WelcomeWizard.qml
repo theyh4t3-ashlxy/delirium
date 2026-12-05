@@ -138,12 +138,12 @@ PanelWindow {
 
     function saveEditor(choice) {
         root.prefEditor = choice;
-        Quickshell.execDetached(["zsh", "-c", "source ~/.local/share/dotfiles/zsh/settings.zsh; settings editor " + choice]);
+        Quickshell.execDetached(["zsh", "-c", "source ~/.local/share/dotfiles/zsh/settings.zsh; settings editor \"$1\"", "--", String(choice ?? "")]);
     }
 
     function saveFileManager(choice) {
         root.prefFm = choice;
-        Quickshell.execDetached(["zsh", "-c", "source ~/.local/share/dotfiles/zsh/settings.zsh; settings fm " + choice]);
+        Quickshell.execDetached(["zsh", "-c", "source ~/.local/share/dotfiles/zsh/settings.zsh; settings fm \"$1\"", "--", String(choice ?? "")]);
     }
 
     function selectShell(shellName) {

@@ -32,7 +32,7 @@ def escape_field(raw: str) -> str:
 def parse_conf(path: Path) -> dict[str, str]:
     data: dict[str, str] = {}
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return data
     for raw_line in text.splitlines():
@@ -42,9 +42,9 @@ def parse_conf(path: Path) -> dict[str, str]:
         key, val = line.split("=", 1)
         key = key.strip()
         val = val.strip()
-        if (val.startswith('"') and val.endswith('"')) or (
+        if len(val) >= 2 and ((val.startswith('"') and val.endswith('"')) or (
             val.startswith("'") and val.endswith("'")
-        ):
+        )):
             val = val[1:-1]
         data[key] = val
     return data
@@ -73,8 +73,11 @@ def cmd_list(builtin_dir: Path, user_dir: Path) -> int:
         )
         for pid in ordered_keys:
             path = all_builtin[pid]
+            try:
+                raw_text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
             data = parse_conf(path)
-            raw_text = path.read_text(encoding="utf-8")
             seen.add(pid)
             records.append(
                 {
@@ -96,8 +99,11 @@ def cmd_list(builtin_dir: Path, user_dir: Path) -> int:
             pid = path.stem
             if pid in seen:
                 continue
+            try:
+                raw_text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
             data = parse_conf(path)
-            raw_text = path.read_text(encoding="utf-8")
             records.append(
                 {
                     "id": pid,

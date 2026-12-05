@@ -29,6 +29,7 @@ Scope {
     property int failedAttempts: 0
 
     property var activeSurface: null
+    property var _lockSurfaces: []
 
     property date lockedAtTime: new Date()
     property string pendingPassword: ""
@@ -47,11 +48,25 @@ Scope {
 
     readonly property string runtimeDir: {
         let xdg = (Quickshell.env("XDG_RUNTIME_DIR") || "").trim();
-        return xdg !== "" ? xdg : "/tmp";
+        if (xdg !== "") return xdg;
+        return homeDir !== "" ? (homeDir + "/.local/state/quickshell/runtime") : "/tmp";
     }
     readonly property string currentUser: (Quickshell.env("USER") || Quickshell.env("LOGNAME") || "user")
     readonly property string lockTokenPath: runtimeDir + "/qs_session_locked_" + currentUser + ".token"
     readonly property string remoteArtCachePath: runtimeDir + "/qs_lock_art_" + currentUser + ".img"
+
+    function isSafeRemoteArtUrl(rawUrl: string): bool {
+        let u = String(rawUrl || "").trim();
+        let m = u.match(/^https?:\/\/([^\/:?#]+)/i);
+        if (!m) return false;
+        let host = m[1].toLowerCase().replace(/^\[|\]$/g, "");
+        if (!host || host === "localhost" || host.endsWith(".localhost") || host === "::1") return false;
+        if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(host)) return false;
+        if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)) return false;
+        if (/^(fe80:|fc|fd|::ffff:127\.|::ffff:10\.|::ffff:192\.168\.)/.test(host)) return false;
+        if (/^(\d+|0x[0-9a-f]+)$/i.test(host)) return false;
+        return true;
+    }
 
     PersistentProperties {
         id: sessionPersist
@@ -342,7 +357,7 @@ Scope {
 
     property string pendingCurlUrl: ""
     property Process artFetchProc: Process {
-        command: ["curl", "-fsSL", "--max-time", "4", "-o", lockRoot.remoteArtCachePath, lockRoot.pendingCurlUrl]
+        command: ["curl", "-fsSL", "--proto", "=https,http", "--max-filesize", "5242880", "--max-time", "4", "-o", lockRoot.remoteArtCachePath, "--", lockRoot.pendingCurlUrl]
         onExited: (code) => {
             if (code === 0 && lockRoot.coverArtUrl === lockRoot.pendingCurlUrl) {
                 lockRoot.lastFetchedRemoteArtUrl = lockRoot.pendingCurlUrl;
@@ -361,7 +376,7 @@ Scope {
             localQuantizerArtUrl = coverArtUrl;
             return;
         }
-        if (coverArtUrl.startsWith("http://") || coverArtUrl.startsWith("https://")) {
+        if ((coverArtUrl.startsWith("http://") || coverArtUrl.startsWith("https://")) && isSafeRemoteArtUrl(coverArtUrl)) {
             if (coverArtUrl === lastFetchedRemoteArtUrl) {
                 localQuantizerArtUrl = "file://" + remoteArtCachePath;
             } else {
@@ -485,7 +500,7 @@ Scope {
         let scheme = lockRoot.lockMatugenScheme || "scheme-tonal-spot";
         lockRoot.isExtractingPalette = true;
         if (lockMatugenProc.running) lockMatugenProc.running = false;
-        lockMatugenProc.command = ["matugen", "image", wp, "--source-color-index", "0", "--dry-run", "-j", "hex", "-m", mode, "-t", scheme];
+        lockMatugenProc.command = ["matugen", "image", "--source-color-index", "0", "--dry-run", "-j", "hex", "-m", mode, "-t", scheme, "--", wp];
         lockMatugenProc.running = true;
     }
 
@@ -945,7 +960,7 @@ Scope {
     }
 
     property Process mkdirProc: Process {
-        command: ["mkdir", "-p", lockRoot.lockStateDir]
+        command: ["sh", "-c", "mkdir -p -- \"$1\" \"$2\" && chmod 700 -- \"$2\"", "--", lockRoot.lockStateDir, lockRoot.runtimeDir]
     }
 
     property Process splashProc: Process {
@@ -969,7 +984,7 @@ Scope {
             "sh", "-c",
             "caps=0; for f in /sys/class/leds/*capslock*/brightness; do [ -f \"$f\" ] && [ \"$(cat \"$f\" 2>/dev/null)\" = \"1\" ] && caps=1 && break; done; " +
             "lay=$(hyprctl devices -j 2>/dev/null | grep -o '\"active_keymap\": *\"[^\"]*\"' | head -n1 | cut -d'\"' -f4); " +
-            "fl=$(faillock --user \"$USER\" 2>/dev/null | grep -c 'V' || true); " +
+            "fl=$(faillock --user \"$USER\" 2>/dev/null | awk 'NR>1 && /V/{c++} END{print c+0}'); " +
             "printf '%s|%s|%s\\n' \"$caps\" \"$lay\" \"$fl\""
         ]
         stdout: StdioCollector {
@@ -1095,11 +1110,18 @@ Scope {
         }
         let t = (lockTokenFile.text() || "").trim();
         if (sessionPersist.wasLocked || t === "locked") {
-            if (sessionPersist.lockedAtEpochMs > 0) {
-                lockRoot.lockedAtTime = new Date(sessionPersist.lockedAtEpochMs);
+            if (lockRoot.noNewPrivsActive) {
+                console.warn("[LockScreen] refusing auto-relock on startup under NoNewPrivs=1");
+                sessionPersist.wasLocked = false;
+                lockTokenFile.setText("");
+                Quickshell.execDetached(["rm", "-f", "--", lockTokenPath]);
+            } else {
+                if (sessionPersist.lockedAtEpochMs > 0) {
+                    lockRoot.lockedAtTime = new Date(sessionPersist.lockedAtEpochMs);
+                }
+                lockRoot.failedAttempts = sessionPersist.failedCount;
+                lockRoot.locked = true;
             }
-            lockRoot.failedAttempts = sessionPersist.failedCount;
-            lockRoot.locked = true;
         }
     }
 
@@ -1169,7 +1191,7 @@ Scope {
             clearAllInputs();
             syncToGlobalSettings();
             lockTokenFile.setText("");
-            Quickshell.execDetached(["rm", "-f", lockTokenPath]);
+            Quickshell.execDetached(["rm", "-f", "--", lockTokenPath]);
         }
     }
 
@@ -1225,7 +1247,7 @@ Scope {
 
     IpcHandler {
         target: "lock"
-        function lock(): void {
+        function lock(): bool {
             if (lockRoot.noNewPrivsActive) {
                 console.warn("[LockScreen] refusing to lock under NoNewPrivs=1 (unix_chkpwd setuid blocked)");
                 Quickshell.execDetached([
@@ -1233,17 +1255,15 @@ Scope {
                     "Refusing to lock screen",
                     "Quickshell started under NoNewPrivs=1 (unix_chkpwd blocked). Restart with 'cli reload' from a normal terminal."
                 ]);
-                return;
+                return false;
             }
             unlockFinalizeTimer.stop();
             lockRoot.unlocking = false;
             lockRoot.locked = true;
+            return true;
         }
         function isLocked(): bool {
             return lockRoot.locked;
-        }
-        function unlock(): void {
-            lockRoot.beginUnlockTransition();
         }
     }
 
@@ -1296,9 +1316,7 @@ Scope {
         function handleResponse(): void {
             if (responseRequired && !lockRoot.pamRespondedThisTurn) {
                 lockRoot.pamRespondedThisTurn = true;
-                let pw = lockRoot.pendingPassword;
-                lockRoot.pendingPassword = "";
-                pam.respond(pw);
+                pam.respond(lockRoot.pendingPassword);
             }
         }
 
@@ -1456,6 +1474,7 @@ Scope {
 
                 Component.onCompleted: {
                     entered = true;
+                    lockRoot._lockSurfaces.push(surface);
                     if (lockRoot.activeSurface === null) {
                         lockRoot.activeSurface = surface;
                         claimSurfaceFocus();
@@ -1471,8 +1490,13 @@ Scope {
                 }
 
                 Component.onDestruction: {
+                    let idx = lockRoot._lockSurfaces.indexOf(surface);
+                    if (idx !== -1) lockRoot._lockSurfaces.splice(idx, 1);
                     if (lockRoot.activeSurface === surface) {
                         lockRoot.activeSurface = null;
+                        if (lockRoot.locked && lockRoot._lockSurfaces.length > 0 && lockRoot._lockSurfaces[0]?.claimSurfaceFocus) {
+                            lockRoot._lockSurfaces[0].claimSurfaceFocus();
+                        }
                     }
                 }
 

@@ -96,7 +96,8 @@ zrecompile() {
         [[ "$f" == *"test-data"* || "$f" == *"/tests/"* ]] && continue
         zcompile -R "$f" 2>/dev/null && (( count++ ))
     done
-    [[ -f "$HOME/.zcompdump" ]] && zcompile -R "$HOME/.zcompdump" 2>/dev/null
+    local zcomp="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/zcompdump-${ZSH_VERSION}"
+    [[ -f "$zcomp" ]] && zcompile -R "$zcomp" 2>/dev/null
     print -P "%F{green}󰄲 compiled ${count} scripts into fresh .zwc bytecode%f"
 }
 
@@ -104,7 +105,8 @@ zrecompile() {
 zclean() {
     local zdir="${ZDOTDIR:-$HOME/.config/zsh}"
     local pdir="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/plugins"
-    rm -f "$zdir"/*.zwc(N) "$pdir"/**/*.zwc(N) "$HOME"/.zcompdump*.zwc(N)
+    local cdir="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
+    rm -f "$zdir"/*.zwc(N) "$pdir"/**/*.zwc(N) "$cdir"/zcompdump*.zwc(N)
     print -P "%F{yellow}󰀦 purged all .zwc bytecode caches%f"
 }
 
@@ -157,7 +159,7 @@ zle -N zle-keymap-select _vi_cursor_keymap_select
 zle -N zle-line-init _vi_cursor_line_init
 zle -N _toggle_sudo_line
 
-_apply_key_binds() {
+[[ -o interactive ]] && _apply_key_binds() {
     if [[ "${KEY_BIND_MODE:-vi}" == "vi" ]]; then
         bindkey -v
     else
@@ -182,7 +184,7 @@ _apply_key_binds() {
     _vi_cursor_update
 }
 
-_apply_key_binds
+[[ -o interactive ]] && _apply_key_binds
 
 # avoid leaving autosuggest ghost fragments during bracketed paste
 typeset -ga ZSH_AUTOSUGGEST_CLEAR_WIDGETS

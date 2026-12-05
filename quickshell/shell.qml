@@ -211,19 +211,23 @@ ShellRoot {
             if (sink && sink.audio) sink.audio.muted = !sink.audio.muted;
         }
         function up(delta: real): void {
+            let d = Number.isFinite(delta) && delta > 0 ? delta : (Settings?.volumeStep ?? 5);
             let maxRatio = Math.max(1.0, (Settings?.volumeMax ?? 150) / 100.0);
-            let step = (delta > 0 ? delta : (Settings?.volumeStep ?? 5)) / 100.0;
+            let step = d / 100.0;
             let sink = Pipewire.defaultAudioSink;
             if (sink && sink.audio) {
-                sink.audio.volume = Math.min(maxRatio, sink.audio.volume + step);
+                let cur = Number.isFinite(sink.audio.volume) ? sink.audio.volume : 0.0;
+                sink.audio.volume = Math.min(maxRatio, cur + step);
                 sink.audio.muted = false;
             }
         }
         function down(delta: real): void {
-            let step = (delta > 0 ? delta : (Settings?.volumeStep ?? 5)) / 100.0;
+            let d = Number.isFinite(delta) && delta > 0 ? delta : (Settings?.volumeStep ?? 5);
+            let step = d / 100.0;
             let sink = Pipewire.defaultAudioSink;
             if (sink && sink.audio) {
-                sink.audio.volume = Math.max(0.0, sink.audio.volume - step);
+                let cur = Number.isFinite(sink.audio.volume) ? sink.audio.volume : 0.0;
+                sink.audio.volume = Math.max(0.0, cur - step);
             }
         }
     }
@@ -238,19 +242,23 @@ ShellRoot {
             if (sink && sink.audio) sink.audio.muted = !sink.audio.muted;
         }
         function up(delta: real): void {
+            let d = Number.isFinite(delta) && delta > 0 ? delta : (Settings?.volumeStep ?? 5);
             let maxRatio = Math.max(1.0, (Settings?.volumeMax ?? 150) / 100.0);
-            let step = (delta > 0 ? delta : (Settings?.volumeStep ?? 5)) / 100.0;
+            let step = d / 100.0;
             let sink = Pipewire.defaultAudioSink;
             if (sink && sink.audio) {
-                sink.audio.volume = Math.min(maxRatio, sink.audio.volume + step);
+                let cur = Number.isFinite(sink.audio.volume) ? sink.audio.volume : 0.0;
+                sink.audio.volume = Math.min(maxRatio, cur + step);
                 sink.audio.muted = false;
             }
         }
         function down(delta: real): void {
-            let step = (delta > 0 ? delta : (Settings?.volumeStep ?? 5)) / 100.0;
+            let d = Number.isFinite(delta) && delta > 0 ? delta : (Settings?.volumeStep ?? 5);
+            let step = d / 100.0;
             let sink = Pipewire.defaultAudioSink;
             if (sink && sink.audio) {
-                sink.audio.volume = Math.max(0.0, sink.audio.volume - step);
+                let cur = Number.isFinite(sink.audio.volume) ? sink.audio.volume : 0.0;
+                sink.audio.volume = Math.max(0.0, cur - step);
             }
         }
     }
@@ -297,7 +305,8 @@ ShellRoot {
         function open(): void { Settings.requestMediaOpen(); }
         function close(): void { Settings.requestMediaClose(); }
         function playPause(): void {
-            let player = Mpris.players.values.find(p => p.canTogglePlaying) ?? Mpris.players.values.find(p => p.canPlay || p.canPause);
+            let list = Mpris.players?.values ?? [];
+            let player = list.find(p => p.canTogglePlaying) ?? list.find(p => p.canPlay || p.canPause);
             if (player) {
                 if (player.canTogglePlaying) {
                     player.togglePlaying();
@@ -309,11 +318,13 @@ ShellRoot {
             }
         }
         function next(): void {
-            let player = Mpris.players.values.find(p => p.canGoNext);
+            let list = Mpris.players?.values ?? [];
+            let player = list.find(p => p.canGoNext);
             if (player) player.next();
         }
         function previous(): void {
-            let player = Mpris.players.values.find(p => p.canGoPrevious);
+            let list = Mpris.players?.values ?? [];
+            let player = list.find(p => p.canGoPrevious);
             if (player) player.previous();
         }
     }

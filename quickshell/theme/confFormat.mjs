@@ -37,7 +37,7 @@ export function unescapeField(raw) {
 
 function unquote(v) {
     let s = String(v ?? "").trim();
-    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
         return s.slice(1, -1);
     }
     return s;

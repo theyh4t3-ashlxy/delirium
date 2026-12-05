@@ -70,20 +70,23 @@ def fft256(samples: list[float]) -> list[float]:
 
 
 def main() -> None:
-    pw = subprocess.Popen(
-        [
-            "pw-record",
-            "--format=s16",
-            f"--rate={RATE}",
-            "--channels=1",
-            "--raw",
-            "-P",
-            "stream.capture.sink=true",
-            "-",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
+    try:
+        pw = subprocess.Popen(
+            [
+                "pw-record",
+                "--format=s16",
+                f"--rate={RATE}",
+                "--channels=1",
+                "--raw",
+                "-P",
+                "stream.capture.sink=true",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        sys.exit(1)
 
     def cleanup(*_args: object) -> None:
         if pw.poll() is None:

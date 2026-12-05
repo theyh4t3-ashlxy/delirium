@@ -7,9 +7,9 @@ import Quickshell.Networking
 QtObject {
     id: root
 
-    property bool wifiEnabled: Networking.wifiEnabled
+    property bool wifiEnabled: Networking?.wifiEnabled ?? false
     onWifiEnabledChanged: {
-        if (Networking.wifiEnabled !== wifiEnabled) {
+        if (Networking && Networking.wifiEnabled !== wifiEnabled) {
             Networking.wifiEnabled = wifiEnabled;
         }
     }
@@ -19,9 +19,9 @@ QtObject {
     property var _networkList: []
 
     property Connections devConn: Connections {
-        target: Networking.devices
+        target: Networking?.devices ?? null
         function onValuesChanged() {
-            root._deviceList = (Networking.devices && Networking.devices.values) ? Networking.devices.values : [];
+            root._deviceList = (Networking?.devices && Networking.devices.values) ? Networking.devices.values : [];
         }
     }
 
@@ -94,12 +94,12 @@ QtObject {
 
         const rawSig = connectedWifi.signalStrength;
         const num = (rawSig === undefined || rawSig === null) ? NaN : Number(rawSig);
-        if (!Number.isFinite(num)) return 0;
-        return Math.round(num <= 1.0 ? num * 100 : num);
+        if (!Number.isFinite(num) || num < 0) return 0;
+        return Math.max(0, Math.min(100, Math.round(num <= 1.0 ? num * 100 : num)));
     }
 
     function toggleWifi() {
-        Networking.wifiEnabled = !Networking.wifiEnabled;
+        if (Networking) Networking.wifiEnabled = !Networking.wifiEnabled;
     }
 
     function rescan() {
@@ -110,7 +110,7 @@ QtObject {
     }
 
     Component.onCompleted: {
-        root._deviceList = (Networking.devices && Networking.devices.values) ? Networking.devices.values : [];
+        root._deviceList = (Networking?.devices && Networking.devices.values) ? Networking.devices.values : [];
         if (wifiDevice) {
             wifiDevice.scannerEnabled = true;
             root._networkList = (wifiDevice.networks && wifiDevice.networks.values) ? wifiDevice.networks.values : [];

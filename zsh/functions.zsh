@@ -290,7 +290,8 @@ confirm() {
     local cmd_str="${(j: :)cmd_args}"
 
     while true; do
-        print -P "%F{5}󰄛 confirm:%f %B${cmd_str}%b"
+        print -Pn "%F{5}󰄛 confirm:%f "
+        print -r -- "$cmd_str"
         print -Pn "  [%F{2}%By%f]es  [%F{3}%Bn%f]o  [%F{5}%Ba%f]bort  [%F{6}%Be%f]dit ❯ "
 
         local key=""
@@ -390,7 +391,7 @@ jump() {
         if (( $+commands[fzf] )); then
             local -a names=("$mdir"/*(N:t))
             (( ${#names} )) || { marks; return 0; }
-            name=$(printf "%s\n" "${names[@]}" | fzf --header="[jump to bookmark]" --preview="p=\$(readlink '$mdir/{}'); eza --icons --color=always \"\$p\" 2>/dev/null || ls \"\$p\"" --reverse --height=45%)
+            name=$(FZF_MDIR="$mdir" printf "%s\n" "${names[@]}" | FZF_MDIR="$mdir" fzf --header="[jump to bookmark]" --preview='p=$(readlink "$FZF_MDIR"/{}); eza --icons --color=always "$p" 2>/dev/null || ls "$p"' --reverse --height=45%)
             [[ -z "$name" ]] && return 0
         else
             marks
@@ -426,7 +427,8 @@ undo() {
     fi
     local msg
     msg=$(git log -1 --oneline 2>/dev/null)
-    print -P "%F{3}󰀦 soft-undoing commit:%f ${msg}"
+    print -Pn "%F{3}󰀦 soft-undoing commit:%f "
+    print -r -- "$msg"
     git reset --soft HEAD~1
 }
 

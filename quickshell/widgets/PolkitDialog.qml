@@ -142,7 +142,7 @@ Scope {
 
     function copyToClipboard(key: string, val: string) {
         if (!val) return;
-        Quickshell.execDetached(["wl-copy", val]);
+        Quickshell.execDetached(["wl-copy", "--", val]);
         dialogState.copiedKey = key;
         copiedResetTimer.restart();
     }

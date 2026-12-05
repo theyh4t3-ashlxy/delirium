@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""shared ansi styling, box rendering, session detection, and kitty icat helpers."""
 
 from __future__ import annotations
 
@@ -12,7 +11,7 @@ import unicodedata
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
-ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp", ".ico", ".tiff"}
 
 
@@ -137,6 +136,7 @@ def char_width(ch: str) -> int:
         return 0
     if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
         return 0
+    # nerd font icons sit in pua and take 1 terminal cell in kitty/ptyxis
     if 0xE000 <= o <= 0xF8FF or 0xF0000 <= o <= 0x10FFFF:
         return 1
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
@@ -147,7 +147,7 @@ def vis_len(text: str) -> int:
 
 
 def clip_ansi(text: str, max_width: int, ellipsis: str = "…", style: Optional[Style] = None) -> str:
-    if max_width <= 0:
+    if max_width <= 0 or not text:
         return ""
     if vis_len(text) <= max_width:
         return text
@@ -169,6 +169,8 @@ def clip_ansi(text: str, max_width: int, ellipsis: str = "…", style: Optional[
             continue
         ch = text[i]
         cw = char_width(ch)
+        if cw == 0 and width == 0 and target == 0:
+            break
         if width + cw > target:
             break
         out.append(ch)
@@ -183,6 +185,8 @@ def clip_ansi(text: str, max_width: int, ellipsis: str = "…", style: Optional[
 
 
 def pad_ansi(text: str, width: int, align: str = "left", style: Optional[Style] = None) -> str:
+    if width <= 0:
+        return ""
     clipped = clip_ansi(text, width, style=style)
     gap = max(0, width - vis_len(clipped))
     if align == "right":
@@ -195,7 +199,8 @@ def pad_ansi(text: str, width: int, align: str = "left", style: Optional[Style] 
 
 def term_size() -> Tuple[int, int]:
     sz = shutil.get_terminal_size((96, 28))
-    return max(40, sz.columns), max(14, sz.lines)
+    # never lie and claim 40 cols when the user shrunk the window to 28 cols
+    return max(20, sz.columns), max(10, sz.lines)
 
 
 def render_box(
@@ -212,7 +217,7 @@ def render_box(
     cols, _ = term_size()
     if width is None:
         max_line = max((vis_len(l) for l in lines), default=24)
-        width = min(cols, max(44, max_line + 4, vis_len(title) + 6))
+        width = min(cols, max(min(44, cols), max_line + 4, vis_len(title) + 6))
     width = max(12, width)
     inner = width - 2
 
@@ -255,7 +260,8 @@ def sanitize_host_dbus() -> None:
         return
     addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
     if not addr or "/run/flatpak/bus" in addr:
-        bus = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "bus"
+        rt = os.environ.get("XDG_RUNTIME_DIR", "").strip() or f"/run/user/{os.getuid()}"
+        bus = Path(rt) / "bus"
         if bus.is_socket():
             os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
 
@@ -271,14 +277,13 @@ def in_kitty() -> bool:
 
 
 def is_pretty_cli(argv: Sequence[str], binary_names: Sequence[str], raw_cmds: Sequence[str] = ()) -> bool:
-    """use pretty terminal output when run via dedicated CLI symlink or TTY human flags."""
     if "--kv" in argv:
         return False
     if "--pretty" in argv or "--json" in argv or "-h" in argv or "--help" in argv or "help" in argv[:2]:
         return True
     prog = Path(argv[0]).name if argv else ""
     first_arg = argv[1].lower() if len(argv) > 1 else ""
-    if raw_cmds and first_arg in raw_cmds and not prog.lstrip(".") in binary_names:
+    if raw_cmds and first_arg in raw_cmds and prog.lstrip(".") not in binary_names:
         return False
     if prog in binary_names:
         return True
@@ -286,7 +291,6 @@ def is_pretty_cli(argv: Sequence[str], binary_names: Sequence[str], raw_cmds: Se
 
 
 def render_kitty_image(img_path: str | Path, max_w: int = 440, max_h: int = 220, align: str = "left") -> bool:
-    """render a crisp thumbnail inline in kitty without flooding scrollback."""
     if not in_kitty() or not sys.stdout.isatty():
         return False
     p = Path(img_path)

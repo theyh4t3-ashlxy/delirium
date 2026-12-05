@@ -79,7 +79,7 @@ QtObject {
 
             if (root._discarding) {
                 root._discarding = false;
-                Quickshell.execDetached(["rm", "-f", root.currentFilePath]);
+                Quickshell.execDetached(["rm", "-f", "--", root.currentFilePath]);
                 Quickshell.execDetached([
                     "notify-send",
                     "-a", "Quickshell Screen Recorder",
@@ -87,7 +87,7 @@ QtObject {
                     "Recording Discarded",
                     "Temporary video file deleted."
                 ]);
-            } else {
+            } else if (exitCode === 0) {
                 Quickshell.execDetached([
                     "notify-send",
                     "-a", "Quickshell Screen Recorder",
@@ -95,12 +95,21 @@ QtObject {
                     "Recording Saved (" + root.elapsedTimeString + ")",
                     root.currentFilePath
                 ]);
+            } else {
+                Quickshell.execDetached([
+                    "notify-send",
+                    "-u", "critical",
+                    "-a", "Quickshell Screen Recorder",
+                    "-i", "dialog-error",
+                    "Recording Failed",
+                    "gpu-screen-recorder exited with code " + exitCode
+                ]);
             }
         }
     }
 
     function startRecording(target, audio) {
-        if (root.isRecording) return;
+        if (root.isRecording || mkdirProc.running || recProc.running) return;
 
         let tgt = target || root.activeTarget || "screen";
         let aud = audio || root.activeAudio || "both";

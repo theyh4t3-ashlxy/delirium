@@ -52,11 +52,9 @@ python3.pkgs.buildPythonApplication rec {
 
   preFixup = ''
     for prog in $out/bin/*; do
-      makeWrapperArgs+=(
-        "''${gappsWrapperArgs[@]}"
-        --prefix PYTHONPATH : "$out/lib/python3/site-packages:$PYTHONPATH"
-      )
-      wrapProgram "$prog" "''${makeWrapperArgs[@]}"
+      wrapProgram "$prog" \
+        "''${gappsWrapperArgs[@]}" \
+        --prefix PYTHONPATH : "$out/lib/python3/site-packages"
     done
   '';
 

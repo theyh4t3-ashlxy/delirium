@@ -11,7 +11,16 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-CACHE_PATH = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "quickshell_weather_cache.json"
+def _cache_path() -> Path:
+    rt = (os.environ.get("XDG_RUNTIME_DIR") or "").strip()
+    if rt:
+        return Path(rt) / "quickshell_weather_cache.json"
+    state_dir = Path.home() / ".local" / "state" / "quickshell"
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return state_dir / "weather_cache.json"
+
+
+CACHE_PATH = _cache_path()
 CACHE_TTL = 900  # 15 minutes
 
 
@@ -19,6 +28,7 @@ def _esc(val: str) -> str:
     return (
         str(val or "")
         .replace("\\", "\\\\")
+        .replace("\r", "\\r")
         .replace("\n", "\\n")
         .replace("=", "\\e")
         .replace(",", "\\c")
@@ -65,6 +75,7 @@ def _resolve_coords(query: str) -> tuple[float, float, str]:
             admin = r.get("admin1", "")
             label = f"{name}, {admin}" if admin else name
             return float(r["latitude"]), float(r["longitude"]), label
+        raise RuntimeError(f"location not found: {q}")
 
     # Fallback: IP geolocation (tries ipwho.is then ipapi.co)
     for url in ("https://ipwho.is/", "https://ipapi.co/json/"):
@@ -107,13 +118,16 @@ def get_weather(location: str = "", force: bool = False) -> dict:
     cur = data.get("current") or {}
     daily = data.get("daily") or {}
 
-    temp_c = float(cur.get("temperature_2m", 0.0))
-    feels_c = float(cur.get("apparent_temperature", temp_c))
+    def _num(v, default: float) -> float:
+        return default if v is None else float(v)
+
+    temp_c = _num(cur.get("temperature_2m"), 0.0)
+    feels_c = _num(cur.get("apparent_temperature"), temp_c)
     hi_list = daily.get("temperature_2m_max") or [temp_c]
     lo_list = daily.get("temperature_2m_min") or [temp_c]
-    hi_c = float(hi_list[0])
-    lo_c = float(lo_list[0])
-    code = int(cur.get("weather_code", 0))
+    hi_c = _num(hi_list[0], temp_c)
+    lo_c = _num(lo_list[0], temp_c)
+    code = int(cur.get("weather_code") if cur.get("weather_code") is not None else 0)
 
     res = {
         "ok": True,
@@ -128,15 +142,19 @@ def get_weather(location: str = "", force: bool = False) -> dict:
         "high_f": round(hi_c * 9.0 / 5.0 + 32.0, 1),
         "low_c": round(lo_c, 1),
         "low_f": round(lo_c * 9.0 / 5.0 + 32.0, 1),
-        "humidity": int(cur.get("relative_humidity_2m", 0)),
-        "wind_kmh": round(float(cur.get("wind_speed_10m", 0.0)), 1),
+        "humidity": int(cur.get("relative_humidity_2m") if cur.get("relative_humidity_2m") is not None else 0),
+        "wind_kmh": round(_num(cur.get("wind_speed_10m"), 0.0), 1),
         "code": code,
         "cond": _wmo_condition(code),
-        "is_day": bool(cur.get("is_day", 1)),
+        "is_day": bool(cur.get("is_day") if cur.get("is_day") is not None else 1),
     }
 
     try:
-        CACHE_PATH.write_text(json.dumps(res), encoding="utf-8")
+        import tempfile
+        fd, tmp = tempfile.mkstemp(prefix=".wx_", dir=str(CACHE_PATH.parent))
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(res))
+        os.replace(tmp, CACHE_PATH)
     except OSError:
         pass
     return res

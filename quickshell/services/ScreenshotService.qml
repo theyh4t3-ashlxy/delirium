@@ -115,7 +115,7 @@ Singleton {
     // collect the set of workspace IDs currently visible across all monitors
     function getVisibleWorkspaceIds() {
         let visibleIds = {};
-        let monitors = Hyprland.monitors?.values || [];
+        let monitors = Hyprland?.monitors?.values || [];
         for (let i = 0; i < monitors.length; i++) {
             let m = monitors[i];
             if (!m) continue;
@@ -126,7 +126,7 @@ Singleton {
                 visibleIds[m.lastIpcObject.specialWorkspace.id] = true;
             }
         }
-        if (Hyprland.focusedWorkspace?.id !== undefined) {
+        if (Hyprland?.focusedWorkspace?.id !== undefined) {
             visibleIds[Hyprland.focusedWorkspace.id] = true;
         }
         return visibleIds;
@@ -156,11 +156,11 @@ Singleton {
     }
 
     function seedClientsFromToplevels() {
-        Hyprland.refreshMonitors();
-        Hyprland.refreshWorkspaces();
-        Hyprland.refreshToplevels();
+        Hyprland?.refreshMonitors?.();
+        Hyprland?.refreshWorkspaces?.();
+        Hyprland?.refreshToplevels?.();
 
-        let toplevels = Hyprland.toplevels?.values || [];
+        let toplevels = Hyprland?.toplevels?.values || [];
         let seeded = [];
         for (let i = 0; i < toplevels.length; i++) {
             let ipc = toplevels[i]?.lastIpcObject;
@@ -457,7 +457,7 @@ Singleton {
     function copyText(rawText: string): void {
         let t = String(rawText ?? "");
         if (!t) return;
-        Quickshell.execDetached(["wl-copy", t]);
+        Quickshell.execDetached(["wl-copy", "--", t]);
     }
 
     function submitExport(rawPath, action, screenName, logicalW, logicalH, redactRects, prettifyOverride, pinAfter) {

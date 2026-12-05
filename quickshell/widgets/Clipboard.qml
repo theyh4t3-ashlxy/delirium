@@ -23,6 +23,15 @@ BarPill {
     property string editingPinId: ""
     property var _thumbQueue: []
     property string _fetchingThumbId: ""
+    property bool busyAction: false
+    property string statusError: ""
+
+    // inline zero-trust confirmation state (never launches urls, wipes, or copies escapes blindly)
+    property string confirmKind: "" // "" | "wipe" | "open" | "copy-escape"
+    property string confirmTitle: ""
+    property string confirmDetail: ""
+    property var confirmArgs: []
+    property bool confirmKeepOpen: false
 
     active: popup.open
     hovered: clipMouse.containsMouse
@@ -91,6 +100,19 @@ BarPill {
         }
     }
 
+    function fileUrl(path) {
+        if (!path) return "";
+        return "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F");
+    }
+
+    function clearConfirm() {
+        root.confirmKind = "";
+        root.confirmTitle = "";
+        root.confirmDetail = "";
+        root.confirmArgs = [];
+        root.confirmKeepOpen = false;
+    }
+
     function applyClipList(raw) {
         let recs = ConfFmt.parseRecords(raw || "", "clip");
         let list = Array.isArray(recs) ? recs : [];
@@ -110,7 +132,7 @@ BarPill {
         if (thumbProc.running || root._thumbQueue.length === 0) return;
         let nextId = root._thumbQueue.shift();
         root._fetchingThumbId = nextId;
-        thumbProc.command = ["python3", root.scriptPath, "thumb", nextId];
+        thumbProc.command = ["python3", root.scriptPath, "--kv", "thumb", nextId];
         thumbProc.running = true;
     }
 
@@ -124,8 +146,7 @@ BarPill {
             for (let i = 0; i < root.clipEntries.length; i++) {
                 let c = root.clipEntries[i];
                 if (c && c.id === cid) {
-                    let copy = Object.assign({}, c, { thumb: tpath });
-                    updated.push(copy);
+                    updated.push(Object.assign({}, c, { thumb: tpath }));
                 } else {
                     updated.push(c);
                 }
@@ -150,10 +171,12 @@ BarPill {
         let next = steps[(idx + 1) % steps.length];
         Settings.clipAutoExpireSeconds = next;
         if (Settings.save) Settings.save();
-        runClipAction(["ttl", String(next)], false);
+        runClipAction(["ttl", String(next), "--yes"], false);
     }
 
     function openSnippetModal(entry) {
+        root.clearConfirm();
+        root.statusError = "";
         if (entry && entry.pinned && entry.kind !== "image") {
             root.editingPinId = entry.id || "";
             snippetLabelInput.text = entry.label || "";
@@ -171,10 +194,11 @@ BarPill {
         let lbl = snippetLabelInput.text.trim();
         let body = snippetBodyInput.text;
         if (body.trim() === "") return;
+        // put --label= before '--' so snippets starting with '-' or containing '--label' never get eaten
         if (root.editingPinId !== "") {
-            runClipAction(["edit-pin", root.editingPinId, body, "--label", lbl], false);
+            runClipAction(["edit-pin", "--label=" + lbl, "--", root.editingPinId, body], false);
         } else {
-            runClipAction(["add-pin", body, "--label", lbl], false);
+            runClipAction(["add-pin", "--label=" + lbl, "--", body], false);
         }
         root.showSnippetEditor = false;
     }
@@ -186,14 +210,17 @@ BarPill {
 
     function refreshHistory() {
         pinsFile.reload();
-        listProc.running = false;
-        listProc.command = ["python3", root.scriptPath, "list", "80"];
-        listProc.running = true;
+        if (!listProc.running) {
+            listProc.command = ["python3", root.scriptPath, "--kv", "list", "80"];
+            listProc.running = true;
+        }
     }
 
     function runClipAction(args, closeAfter) {
-        actionProc.command = ["python3", root.scriptPath].concat(args);
-        actionProc.running = false;
+        if (root.busyAction) return;
+        root.busyAction = true;
+        root.statusError = "";
+        actionProc.command = ["python3", root.scriptPath, "--kv"].concat(args);
         actionProc.running = true;
         if (closeAfter) {
             popup.pinned = false;
@@ -201,28 +228,49 @@ BarPill {
         }
     }
 
-    function copyEntry(entry, keepOpen) {
+    function requestWipe() {
+        if (root.visibleEntries.length === 0 && root.clipEntries.length === 0) return;
+        root.statusError = "";
+        root.confirmKind = "wipe";
+        root.confirmTitle = "wipe all clipboard history?";
+        root.confirmDetail = "pinned items & snippets will be kept; unpinned history is permanently erased.";
+        root.confirmArgs = ["wipe", "--yes"];
+        root.confirmKeepOpen = false;
+    }
+
+    function requestOpenUrl(entry) {
         if (!entry) return;
-        let args = entry.pinned ? ["copy-pin", entry.id] : ["copy", entry.id];
-        Quickshell.execDetached(["python3", root.scriptPath].concat(args));
-        root.copiedFeedback = true;
-        copiedTimer.restart();
-        if (!keepOpen) {
-            popup.pinned = false;
-            popup.open = false;
-        }
+        root.statusError = "";
+        root.confirmKind = "open";
+        root.confirmTitle = "open untrusted clipboard url?";
+        root.confirmDetail = entry.preview || entry.text || "";
+        root.confirmArgs = [entry.pinned ? "open-pin" : "open", entry.id, "--yes"];
+        root.confirmKeepOpen = true;
+    }
+
+    function copyEntry(entry, keepOpen, forceYes) {
+        if (!entry || copyProc.running) return;
+        root.statusError = "";
+        let args = [entry.pinned ? "copy-pin" : "copy", entry.id];
+        if (forceYes) args.push("--yes");
+        copyProc._pendingArgs = args.slice();
+        copyProc._pendingPreview = entry.preview || "";
+        copyProc._keepOpen = Boolean(keepOpen);
+        copyProc._wasForced = Boolean(forceYes);
+        copyProc.command = ["python3", root.scriptPath, "--kv"].concat(args);
+        copyProc.running = true;
     }
 
     function togglePinEntry(entry) {
         if (!entry) return;
-        if (entry.pinned) runClipAction(["unpin", entry.id], false);
+        if (entry.pinned) runClipAction(["unpin", entry.id, "--yes"], false);
         else runClipAction(["pin", entry.id], false);
     }
 
     function removeEntry(entry) {
         if (!entry) return;
-        if (entry.pinned) runClipAction(["unpin", entry.id], false);
-        else runClipAction(["delete", entry.id], false);
+        if (entry.pinned) runClipAction(["unpin", entry.id, "--yes"], false);
+        else runClipAction(["delete", entry.id, "--yes"], false);
     }
 
     Timer {
@@ -233,17 +281,17 @@ BarPill {
 
     Process {
         id: ensureWatchProc
-        command: ["python3", root.scriptPath, "ensure-watch"]
+        command: ["python3", root.scriptPath, "--kv", "ensure-watch"]
     }
 
     Process {
         id: syncTtlProc
-        command: ["python3", root.scriptPath, "ttl", String(Settings?.clipAutoExpireSeconds ?? 0)]
+        command: ["python3", root.scriptPath, "--kv", "ttl", String(Settings?.clipAutoExpireSeconds ?? 0), "--yes"]
     }
 
     Process {
         id: listProc
-        command: ["python3", root.scriptPath, "list", "80"]
+        command: ["python3", root.scriptPath, "--kv", "list", "80"]
         stdout: StdioCollector {
             onStreamFinished: root.applyClipList(text)
         }
@@ -258,7 +306,52 @@ BarPill {
 
     Process {
         id: actionProc
-        onExited: root.refreshHistory()
+        property string _errBuf: ""
+        onStarted: _errBuf = ""
+        stderr: StdioCollector {
+            onStreamFinished: actionProc._errBuf = (text || "").trim()
+        }
+        onExited: (code) => {
+            root.busyAction = false;
+            if (code !== 0 && actionProc._errBuf !== "") {
+                let lines = actionProc._errBuf.split("\n").map(s => s.trim()).filter(Boolean);
+                root.statusError = lines.length > 0 ? lines[lines.length - 1] : actionProc._errBuf;
+            }
+            root.refreshHistory();
+        }
+    }
+
+    Process {
+        id: copyProc
+        property var _pendingArgs: []
+        property string _pendingPreview: ""
+        property bool _keepOpen: false
+        property bool _wasForced: false
+        property string _errBuf: ""
+        onStarted: _errBuf = ""
+        stderr: StdioCollector {
+            onStreamFinished: copyProc._errBuf = (text || "").trim()
+        }
+        onExited: (code) => {
+            if (code === 0) {
+                root.clearConfirm();
+                root.copiedFeedback = true;
+                copiedTimer.restart();
+                if (!_keepOpen) {
+                    popup.pinned = false;
+                    popup.open = false;
+                }
+            } else if (!_wasForced && _errBuf.includes("zero-trust")) {
+                root.confirmKind = "copy-escape";
+                root.confirmTitle = "entry contains raw terminal escapes";
+                root.confirmDetail = _pendingPreview || "pasting raw escape bytes into a terminal can spoof or trigger commands.";
+                root.confirmArgs = _pendingArgs.concat(["--yes"]);
+                root.confirmKeepOpen = _keepOpen;
+            } else if (_errBuf !== "") {
+                let lines = _errBuf.split("\n").map(s => s.trim()).filter(Boolean);
+                root.statusError = lines.length > 0 ? lines[lines.length - 1] : _errBuf;
+            }
+        }
     }
 
     FileView {
@@ -266,10 +359,8 @@ BarPill {
         path: root.pinsFilePath
         watchChanges: true
         printErrors: false
-        onFileChanged: {
-            reload();
-            root.applyPins(text());
-        }
+        // reload() is async; onLoaded will apply text() once the refreshed file is ready
+        onFileChanged: reload()
         onLoaded: root.applyPins(text())
     }
 
@@ -326,7 +417,7 @@ BarPill {
         onClicked: (mouse) => {
             root.anchorToPopup(popup);
             if (mouse.button === Qt.RightButton) {
-                if (root.visibleEntries.length > 0) root.copyEntry(root.visibleEntries[0], true);
+                if (root.visibleEntries.length > 0) root.copyEntry(root.visibleEntries[0], true, false);
                 return;
             }
             if (!popup.open) {
@@ -384,12 +475,22 @@ BarPill {
         cardWidth: 400
         cardHeight: 510
 
+        onOpenChanged: {
+            if (!open) {
+                root.clearConfirm();
+                root.statusError = "";
+                root.showSnippetEditor = false;
+            }
+        }
+
         content: ColumnLayout {
             anchors.fill: parent
             spacing: 10
             Keys.onPressed: (event) => {
                 if (event.key === Qt.Key_Escape) {
-                    if (root.showSnippetEditor) {
+                    if (root.confirmKind !== "") {
+                        root.clearConfirm();
+                    } else if (root.showSnippetEditor) {
                         root.showSnippetEditor = false;
                         clipInput.forceActiveFocus();
                     } else {
@@ -494,8 +595,12 @@ BarPill {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (root.showSnippetEditor) root.showSnippetEditor = false;
-                            else root.openSnippetModal(null);
+                            if (root.showSnippetEditor) {
+                                root.showSnippetEditor = false;
+                                clipInput.forceActiveFocus();
+                            } else {
+                                root.openSnippetModal(null);
+                            }
                         }
                     }
                 }
@@ -511,8 +616,9 @@ BarPill {
                     icon: Theme.iconTrash
                     iconSize: Theme.fontSizeMd
                     iconColor: Theme.error
+                    enabled: !root.busyAction
                     tooltip: "wipe cliphist history (keeps pinned)"
-                    onClicked: root.runClipAction(["wipe"], false)
+                    onClicked: root.requestWipe()
                 }
 
                 IconButton {
@@ -526,8 +632,163 @@ BarPill {
                 }
             }
 
+            // dismissible error banner
+            Rectangle {
+                visible: root.statusError !== ""
+                Layout.fillWidth: true
+                implicitHeight: Math.max(28, clipErrTxt.implicitHeight + 10)
+                radius: Theme.radiusSm
+                color: Theme.error_overlay
+                border.color: Theme.error
+                border.width: 1
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 4
+                    spacing: 6
+
+                    Text {
+                        id: clipErrTxt
+                        Layout.fillWidth: true
+                        text: root.statusError
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: 9
+                        color: Theme.error
+                        wrapMode: Text.WordWrap
+                    }
+
+                    IconButton {
+                        icon: Theme.iconClose
+                        iconSize: 10
+                        tooltip: "dismiss"
+                        onClicked: root.statusError = ""
+                    }
+                }
+            }
+
+            // zero-trust inline confirmation card for wipes, untrusted urls & terminal escapes
+            Rectangle {
+                visible: root.confirmKind !== ""
+                Layout.fillWidth: true
+                implicitHeight: confirmCol.implicitHeight + 16
+                radius: Theme.widgetRadius
+                color: root.confirmKind === "wipe" ? Theme.error_overlay : Theme.warn_overlay
+                border.color: root.confirmKind === "wipe" ? Theme.error : Theme.warn
+                border.width: 1
+
+                ColumnLayout {
+                    id: confirmCol
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 6
+
+                    Text {
+                        text: root.confirmTitle
+                        font.family: Theme.fontFamily
+                        font.variableAxes: Theme.sansAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        font.weight: Theme.fontWeightBold
+                        color: root.confirmKind === "wipe" ? Theme.error : Theme.warn
+                        Layout.fillWidth: true
+                    }
+
+                    Text {
+                        visible: root.confirmDetail !== ""
+                        text: root.confirmDetail
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: 9
+                        color: Theme.on_surface
+                        wrapMode: Text.WrapAnywhere
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Item { Layout.fillWidth: true }
+
+                        Rectangle {
+                            height: 24
+                            implicitWidth: cNoTxt.implicitWidth + 14
+                            radius: Theme.radiusPill
+                            color: cNoMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_high
+                            border.color: Theme.outline_variant
+                            border.width: 1
+
+                            Text {
+                                id: cNoTxt
+                                anchors.centerIn: parent
+                                text: "cancel"
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: 9
+                                color: Theme.on_surface_variant
+                            }
+
+                            MouseArea {
+                                id: cNoMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.clearConfirm()
+                            }
+                        }
+
+                        Rectangle {
+                            height: 24
+                            implicitWidth: cYesTxt.implicitWidth + 16
+                            radius: Theme.radiusPill
+                            color: root.confirmKind === "wipe" ? Theme.error : Theme.primary
+
+                            Text {
+                                id: cYesTxt
+                                anchors.centerIn: parent
+                                text: root.confirmKind === "wipe"
+                                    ? "wipe all"
+                                    : (root.confirmKind === "open" ? "open link" : "copy anyway")
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: 9
+                                font.weight: Theme.monoWeightBold
+                                color: root.confirmKind === "wipe" ? Theme.on_error : Theme.on_primary
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: !root.busyAction
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    let kind = root.confirmKind;
+                                    let args = root.confirmArgs.slice();
+                                    let keepOpen = root.confirmKeepOpen;
+                                    root.clearConfirm();
+                                    if (kind === "copy-escape") {
+                                        if (!copyProc.running) {
+                                            copyProc._pendingArgs = args;
+                                            copyProc._keepOpen = keepOpen;
+                                            copyProc._wasForced = true;
+                                            copyProc.command = ["python3", root.scriptPath, "--kv"].concat(args);
+                                            copyProc.running = true;
+                                        }
+                                    } else {
+                                        root.runClipAction(args, false);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // search box
             Rectangle {
+                visible: !root.showSnippetEditor
                 Layout.fillWidth: true
                 height: 38
                 color: Theme.surface_container_highest
@@ -563,7 +824,7 @@ BarPill {
                         color: Theme.on_surface
                         selectionColor: Theme.primary_container
                         selectedTextColor: Theme.on_primary_container
-                        focus: popup.open
+                        focus: popup.open && !root.showSnippetEditor
                         onTextChanged: {
                             root.searchFilter = text;
                             root.selectedIndex = 0;
@@ -579,8 +840,12 @@ BarPill {
                         Keys.onPressed: (event) => {
                             let list = root.visibleEntries;
                             if (event.key === Qt.Key_Escape) {
-                                popup.pinned = false;
-                                popup.open = false;
+                                if (root.confirmKind !== "") {
+                                    root.clearConfirm();
+                                } else {
+                                    popup.pinned = false;
+                                    popup.open = false;
+                                }
                                 event.accepted = true;
                             } else if (event.key === Qt.Key_Down || (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier))) {
                                 if (list.length > 0) root.selectedIndex = Math.min(list.length - 1, root.selectedIndex + 1);
@@ -591,7 +856,7 @@ BarPill {
                             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                 if (list.length > 0) {
                                     let idx = Math.max(0, Math.min(list.length - 1, root.selectedIndex));
-                                    root.copyEntry(list[idx], Boolean(event.modifiers & Qt.ShiftModifier));
+                                    root.copyEntry(list[idx], Boolean(event.modifiers & Qt.ShiftModifier), false);
                                 }
                                 event.accepted = true;
                             } else if (event.key === Qt.Key_Delete && (event.modifiers & Qt.ShiftModifier)) {
@@ -620,6 +885,7 @@ BarPill {
 
             // filter pills: all | text | images | links | pinned
             RowLayout {
+                visible: !root.showSnippetEditor
                 Layout.fillWidth: true
                 spacing: 6
 
@@ -791,7 +1057,10 @@ BarPill {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.showSnippetEditor = false
+                                onClicked: {
+                                    root.showSnippetEditor = false;
+                                    clipInput.forceActiveFocus();
+                                }
                             }
                         }
 
@@ -818,6 +1087,7 @@ BarPill {
                                 id: snipSaveMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
+                                enabled: !root.busyAction && snippetBodyInput.text.trim() !== ""
                                 cursorShape: snippetBodyInput.text.trim() !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onClicked: root.saveSnippetModal()
                             }
@@ -828,6 +1098,7 @@ BarPill {
 
             // clips list
             FlickList {
+                id: clipList
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -844,7 +1115,7 @@ BarPill {
                         readonly property bool isSelected: index === root.selectedIndex
                         readonly property bool isImage: modelData.kind === "image" && modelData.thumb !== ""
 
-                        width: parent ? parent.width : 360
+                        width: clipList.width
                         implicitHeight: col.implicitHeight + 16
                         color: isSelected
                             ? Theme.primary_overlay
@@ -871,7 +1142,7 @@ BarPill {
                                 } else if (mouse.button === Qt.MiddleButton) {
                                     root.togglePinEntry(clipDelegate.modelData);
                                 } else {
-                                    root.copyEntry(clipDelegate.modelData, Boolean(mouse.modifiers & Qt.ShiftModifier));
+                                    root.copyEntry(clipDelegate.modelData, Boolean(mouse.modifiers & Qt.ShiftModifier), false);
                                 }
                             }
                         }
@@ -954,14 +1225,7 @@ BarPill {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            Quickshell.execDetached([
-                                                "python3",
-                                                root.scriptPath,
-                                                clipDelegate.modelData.pinned ? "open-pin" : "open",
-                                                clipDelegate.modelData.id
-                                            ]);
-                                        }
+                                        onClicked: root.requestOpenUrl(clipDelegate.modelData)
                                     }
                                 }
 
@@ -1011,6 +1275,7 @@ BarPill {
                                         id: pinMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
+                                        enabled: !root.busyAction
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: root.togglePinEntry(clipDelegate.modelData)
                                     }
@@ -1035,6 +1300,7 @@ BarPill {
                                         id: delMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
+                                        enabled: !root.busyAction
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: root.removeEntry(clipDelegate.modelData)
                                     }
@@ -1054,7 +1320,7 @@ BarPill {
                                 Image {
                                     anchors.fill: parent
                                     anchors.margins: 4
-                                    source: clipDelegate.isImage ? ("file://" + clipDelegate.modelData.thumb) : ""
+                                    source: clipDelegate.isImage ? root.fileUrl(clipDelegate.modelData.thumb) : ""
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true
                                     smooth: true

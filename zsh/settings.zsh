@@ -205,14 +205,18 @@ _prompt_load_preset() {
     if [[ -z "$name" ]]; then
         local -a files=("$dir"/*.prompt(N:t:r))
         (( ${#files} )) || { print -P "%F{yellow}󰀦 no saved prompt presets yet%f"; return 0; }
-        name=$(printf "%s\n" "${files[@]}" | fzf \
+        name=$(FZF_PDIR="$dir" printf "%s\n" "${files[@]}" | FZF_PDIR="$dir" fzf \
             --header="[saved prompt presets - select to load]" \
-            --preview="cat '$dir/{}.prompt'" \
+            --preview='cat "$FZF_PDIR"/{}.prompt' \
             --preview-window=right:55%:wrap \
             --reverse --height=45%)
         [[ -z "$name" ]] && return 0
     fi
 
+    if [[ "$name" == */* || "$name" == *..* ]]; then
+        print -P "%F{red}󰅚 invalid preset name: ${name}%f"
+        return 1
+    fi
     target="$dir/${name%.prompt}.prompt"
     [[ -f "$target" ]] || { print -P "%F{red}󰅚 preset not found: ${name}%f"; return 1; }
 

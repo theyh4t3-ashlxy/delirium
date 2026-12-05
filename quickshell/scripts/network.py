@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""
-network.py — NetworkManager helper for VPNs, Hotspot, IP telemetry, saved profiles,
-and zero-dependency QR code matrix generation.
-"""
 import json
 import os
+from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+from typing import Any, Optional
+
+UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+VIRTUAL_IFACE_PREFIXES = ("lo", "docker", "veth", "virbr", "br-", "cni", "podman", "tailscale", "wg")
 
 
 def _esc(val: str) -> str:
@@ -22,18 +24,51 @@ def _esc(val: str) -> str:
     )
 
 
+def _split_nmcli_terse(line: str) -> list[str]:
+    # proper state-machine split because regex lookbehind chokes on escaped backslashes like foo\\:bar
+    fields: list[str] = []
+    buf: list[str] = []
+    escaped = False
+    for ch in line:
+        if escaped:
+            buf.append(ch)
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif ch == ":":
+            fields.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if escaped:
+        buf.append("\\")
+    fields.append("".join(buf))
+    return fields
+
+
+def _clean_nm(val: str) -> str:
+    v = (val or "").strip()
+    return "" if v in ("", "--") else v
+
+
 def _run(cmd: list[str], timeout: int = 8) -> tuple[int, str, str]:
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         return res.returncode, res.stdout.strip(), res.stderr.strip()
+    except FileNotFoundError:
+        return 127, "", f"{cmd[0]} not found in PATH"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"{cmd[0]} timed out after {timeout}s"
     except Exception as exc:
         return 1, "", str(exc)
 
 
-# ==============================================================================
-# Minimal pure-Python QR Code generator (Byte mode, Versions 1..6, ECC-L)
-# Encodes Wi-Fi strings cleanly offline with zero external binaries.
-# ==============================================================================
+def _con_selector(target: str) -> list[str]:
+    # always pass explicit uuid/id so profile names starting with '-' never look like flags
+    return ["uuid", target] if UUID_RE.match(target) else ["id", target]
+
+
+# pure-python qr encoder (byte mode, versions 1..9, ecc-l, up to 230 bytes)
 _EXP = [0] * 512
 _LOG = [0] * 256
 _x = 1
@@ -48,25 +83,18 @@ for _i in range(255, 512):
 
 
 def _gf_mul(a: int, b: int) -> int:
-    if a == 0 or b == 0:
-        return 0
-    return _EXP[_LOG[a] + _LOG[b]]
-
-
-def _rs_gen_poly(deg: int) -> list[int]:
-    poly = [1]
-    for i in range(deg):
-        nxt = [0] * (len(poly) + 1)
-        g = _EXP[i]
-        for j, c in enumerate(poly):
-            nxt[j] ^= c
-            nxt[j + 1] ^= _gf_mul(c, g)
-        poly = nxt
-    return poly
+    return 0 if (a == 0 or b == 0) else _EXP[_LOG[a] + _LOG[b]]
 
 
 def _rs_encode(data: list[int], ec_len: int) -> list[int]:
-    gen = _rs_gen_poly(ec_len)
+    gen = [1]
+    for i in range(ec_len):
+        nxt = [0] * (len(gen) + 1)
+        g = _EXP[i]
+        for j, c in enumerate(gen):
+            nxt[j] ^= c
+            nxt[j + 1] ^= _gf_mul(c, g)
+        gen = nxt
     buf = data + [0] * ec_len
     for i in range(len(data)):
         coef = buf[i]
@@ -76,7 +104,7 @@ def _rs_encode(data: list[int], ec_len: int) -> list[int]:
     return buf[len(data):]
 
 
-# Version 1..6 Level L specs: (size, total_data_codewords, ec_per_block, blocks, align_coords)
+# v1..v9 level-l specs: (size, total_data_codewords, ec_per_block, blocks, align_coords)
 _QR_SPECS = {
     1: (21, 19, 7, 1, []),
     2: (25, 34, 10, 1, [6, 18]),
@@ -84,70 +112,59 @@ _QR_SPECS = {
     4: (33, 80, 20, 1, [6, 26]),
     5: (37, 108, 26, 1, [6, 30]),
     6: (41, 136, 18, 2, [6, 34]),
+    7: (45, 156, 20, 2, [6, 22, 38]),
+    8: (49, 194, 24, 2, [6, 24, 42]),
+    9: (53, 232, 30, 2, [6, 26, 46]),
 }
+
+
+def _qr_version_bits(ver: int) -> int:
+    # 18-bit bch(18,6) version info required for v7+
+    rem = ver << 12
+    gen = 0b1111100100101
+    for b in range(17, 11, -1):
+        if (rem >> b) & 1:
+            rem ^= gen << (b - 12)
+    return (ver << 12) | rem
 
 
 def generate_qr_matrix(text: str) -> list[str]:
     payload = text.encode("utf-8")
-    n = len(payload)
-    ver = None
-    for v, (_, cap, _, _, _) in _QR_SPECS.items():
-        # Byte mode header = 4 bits + 8 bits = 12 bits; +4 terminator = 2 bytes overhead
-        if n + 2 <= cap:
-            ver = v
-            break
+    ver = next((v for v, (_, cap, _, _, _) in _QR_SPECS.items() if len(payload) + 2 <= cap), None)
     if ver is None:
-        payload = payload[: _QR_SPECS[6][1] - 2]
-        n = len(payload)
-        ver = 6
+        # slice on a clean utf-8 boundary if someone feeds a novel into the qr generator
+        max_len = _QR_SPECS[9][1] - 2
+        payload = payload[:max_len].decode("utf-8", errors="ignore").encode("utf-8")
+        ver = 9
 
     size, data_cap, ec_len, blocks, align = _QR_SPECS[ver]
+    n = len(payload)
 
     bits: list[int] = []
+
     def push_bits(val: int, width: int) -> None:
         for b in range(width - 1, -1, -1):
             bits.append((val >> b) & 1)
 
-    push_bits(0b0100, 4)  # byte mode
+    push_bits(0b0100, 4)
     push_bits(n, 8)
     for byte in payload:
         push_bits(byte, 8)
-    term = min(4, data_cap * 8 - len(bits))
-    push_bits(0, term)
-    while len(bits) % 8 != 0:
+    push_bits(0, min(4, data_cap * 8 - len(bits)))
+    while len(bits) % 8:
         bits.append(0)
-    codewords = [0] * (len(bits) // 8)
-    for i in range(len(codewords)):
-        v = 0
-        for b in range(8):
-            v = (v << 1) | bits[i * 8 + b]
-        codewords[i] = v
-    pad_bytes = [0xEC, 0x11]
-    p_idx = 0
+
+    codewords = [sum(bits[i * 8 + b] << (7 - b) for b in range(8)) for i in range(len(bits) // 8)]
+    pad_bytes = (0xEC, 0x11)
+    pad_start = len(codewords)
     while len(codewords) < data_cap:
-        codewords.append(pad_bytes[p_idx % 2])
-        p_idx += 1
+        codewords.append(pad_bytes[(len(codewords) - pad_start) % 2])
 
-    # Split into blocks and append interleaved RS ECC
     blk_size = len(codewords) // blocks
-    data_blocks = []
-    ec_blocks = []
-    pos = 0
-    for _ in range(blocks):
-        db = codewords[pos : pos + blk_size]
-        pos += blk_size
-        data_blocks.append(db)
-        ec_blocks.append(_rs_encode(db, ec_len))
+    data_blocks = [codewords[i * blk_size : (i + 1) * blk_size] for i in range(blocks)]
+    ec_blocks = [_rs_encode(db, ec_len) for db in data_blocks]
+    stream = [db[i] for i in range(blk_size) for db in data_blocks] + [eb[i] for i in range(ec_len) for eb in ec_blocks]
 
-    stream: list[int] = []
-    for i in range(blk_size):
-        for db in data_blocks:
-            stream.append(db[i])
-    for i in range(ec_len):
-        for eb in ec_blocks:
-            stream.append(eb[i])
-
-    # Build grid + reserve function modules
     mat = [[-1] * size for _ in range(size)]
     func = [[False] * size for _ in range(size)]
 
@@ -156,42 +173,31 @@ def generate_qr_matrix(text: str) -> list[str]:
             mat[r][c] = val
             func[r][c] = True
 
-    def place_finder(r0: int, c0: int) -> None:
+    for r0, c0 in ((0, 0), (0, size - 7), (size - 7, 0)):
         for dr in range(-1, 8):
             for dc in range(-1, 8):
                 r, c = r0 + dr, c0 + dc
-                if not (0 <= r < size and 0 <= c < size):
-                    continue
-                if dr in (-1, 7) or dc in (-1, 7):
-                    set_fn(r, c, 0)
-                elif dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4):
-                    set_fn(r, c, 1)
-                else:
-                    set_fn(r, c, 0)
+                if 0 <= r < size and 0 <= c < size:
+                    dark = not (dr in (-1, 7) or dc in (-1, 7)) and (
+                        dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4)
+                    )
+                    set_fn(r, c, 1 if dark else 0)
 
-    place_finder(0, 0)
-    place_finder(0, size - 7)
-    place_finder(size - 7, 0)
-
-    # Alignment patterns
     for ar in align:
         for ac in align:
             if func[ar][ac]:
                 continue
             for dr in range(-2, 3):
                 for dc in range(-2, 3):
-                    val = 1 if (abs(dr) == 2 or abs(dc) == 2 or (dr == 0 and dc == 0)) else 0
-                    set_fn(ar + dr, ac + dc, val)
+                    set_fn(ar + dr, ac + dc, 1 if (max(abs(dr), abs(dc)) == 2 or (dr == 0 and dc == 0)) else 0)
 
-    # Timing patterns
     for i in range(8, size - 8):
-        val = 1 if i % 2 == 0 else 0
+        v = 1 if i % 2 == 0 else 0
         if not func[6][i]:
-            set_fn(6, i, val)
+            set_fn(6, i, v)
         if not func[i][6]:
-            set_fn(i, 6, val)
+            set_fn(i, 6, v)
 
-    # Reserve format info & dark module
     for i in range(9):
         if i != 6:
             set_fn(8, i, 0)
@@ -201,41 +207,44 @@ def generate_qr_matrix(text: str) -> list[str]:
         set_fn(i, 8, 0)
     set_fn(size - 8, 8, 1)
 
-    # Place data bits zigzag
-    bit_stream = []
-    for cw in stream:
-        for b in range(7, -1, -1):
-            bit_stream.append((cw >> b) & 1)
+    if ver >= 7:
+        vb = _qr_version_bits(ver)
+        for i in range(18):
+            bit = (vb >> i) & 1
+            r, c = i // 3, size - 11 + (i % 3)
+            set_fn(r, c, bit)
+            set_fn(c, r, bit)
 
-    idx = 0
-    up = True
-    col = size - 1
+    bit_stream = [(cw >> b) & 1 for cw in stream for b in range(7, -1, -1)]
+    idx, up, col = 0, True, size - 1
     while col > 0:
         if col == 6:
             col -= 1
-        rows = range(size - 1, -1, -1) if up else range(size)
-        for r in rows:
-            for dc in (0, -1):
-                c = col + dc
+        for r in (range(size - 1, -1, -1) if up else range(size)):
+            for c in (col, col - 1):
                 if not func[r][c]:
                     mat[r][c] = bit_stream[idx] if idx < len(bit_stream) else 0
                     idx += 1
         col -= 2
         up = not up
 
-    # Try masks 0..7 and pick lowest penalty
-    def mask_fn(m: int, r: int, c: int) -> bool:
-        if m == 0: return (r + c) % 2 == 0
-        if m == 1: return r % 2 == 0
-        if m == 2: return c % 3 == 0
-        if m == 3: return (r + c) % 3 == 0
-        if m == 4: return ((r // 2) + (c // 3)) % 2 == 0
-        if m == 5: return ((r * c) % 2) + ((r * c) % 3) == 0
-        if m == 6: return (((r * c) % 2) + ((r * c) % 3)) % 2 == 0
-        return (((r + c) % 2) + ((r * c) % 3)) % 2 == 0
+    masks = (
+        lambda r, c: (r + c) % 2 == 0,
+        lambda r, c: r % 2 == 0,
+        lambda r, c: c % 3 == 0,
+        lambda r, c: (r + c) % 3 == 0,
+        lambda r, c: ((r // 2) + (c // 3)) % 2 == 0,
+        lambda r, c: ((r * c) % 2) + ((r * c) % 3) == 0,
+        lambda r, c: (((r * c) % 2) + ((r * c) % 3)) % 2 == 0,
+        lambda r, c: (((r + c) % 2) + ((r * c) % 3)) % 2 == 0,
+    )
+    coords1 = [
+        (8, 0), (8, 1), (8, 2), (8, 3), (8, 4), (8, 5), (8, 7), (8, 8),
+        (7, 8), (5, 8), (4, 8), (3, 8), (2, 8), (1, 8), (0, 8),
+    ]
 
     def apply_format(grid: list[list[int]], mask: int) -> None:
-        # Format bits for ECC-L (01) + 3-bit mask, BCH(15,5) ^ 0x5412
+        # format bits for ecc-l (01) + 3-bit mask, bch(15,5) ^ 0x5412
         fmt = (0b01 << 3) | mask
         rem = fmt << 10
         gen = 0b10100110111
@@ -243,29 +252,19 @@ def generate_qr_matrix(text: str) -> list[str]:
             if (rem >> b) & 1:
                 rem ^= gen << (b - 10)
         code = ((fmt << 10) | rem) ^ 0x5412
-        coords1 = [(8, 0), (8, 1), (8, 2), (8, 3), (8, 4), (8, 5), (8, 7), (8, 8),
-                   (7, 8), (5, 8), (4, 8), (3, 8), (2, 8), (1, 8), (0, 8)]
         for i in range(15):
             bit = (code >> (14 - i)) & 1
             r1, c1 = coords1[i]
             grid[r1][c1] = bit
-            if i < 8:
-                grid[size - 1 - i if i < 7 else 8][8 if i < 7 else size - 8] = bit
-                if i < 7:
-                    grid[size - 1 - i][8] = bit
-                else:
-                    grid[8][size - 8] = bit
+            if i < 7:
+                grid[size - 1 - i][8] = bit
             else:
                 grid[8][size - 15 + i] = bit
 
-    best_grid = None
+    best_grid: list[list[int]] = []
     best_pen = 10**9
-    for m in range(8):
-        g = [row[:] for row in mat]
-        for r in range(size):
-            for c in range(size):
-                if not func[r][c] and mask_fn(m, r, c):
-                    g[r][c] ^= 1
+    for m, mfn in enumerate(masks):
+        g = [[mat[r][c] ^ (1 if (not func[r][c] and mfn(r, c)) else 0) for c in range(size)] for r in range(size)]
         apply_format(g, m)
 
         pen = 0
@@ -274,8 +273,7 @@ def generate_qr_matrix(text: str) -> list[str]:
             for c in range(1, size):
                 if g[r][c] == g[r][c - 1]:
                     run += 1
-                    if run == 5: pen += 3
-                    elif run > 5: pen += 1
+                    pen += 3 if run == 5 else (1 if run > 5 else 0)
                 else:
                     run = 1
         for c in range(size):
@@ -283,283 +281,197 @@ def generate_qr_matrix(text: str) -> list[str]:
             for r in range(1, size):
                 if g[r][c] == g[r - 1][c]:
                     run += 1
-                    if run == 5: pen += 3
-                    elif run > 5: pen += 1
+                    pen += 3 if run == 5 else (1 if run > 5 else 0)
                 else:
                     run = 1
-        dark = sum(sum(r) for r in g)
-        pct = abs((dark * 100) // (size * size) - 50) // 5
-        pen += pct * 10
+        for r in range(size - 1):
+            for c in range(size - 1):
+                if g[r][c] == g[r][c + 1] == g[r + 1][c] == g[r + 1][c + 1]:
+                    pen += 3
+        dark = sum(sum(row) for row in g)
+        pen += (abs((dark * 100) // (size * size) - 50) // 5) * 10
         if pen < best_pen:
-            best_pen = pen
-            best_grid = g
+            best_pen, best_grid = pen, g
 
     return ["".join("1" if cell else "0" for cell in row) for row in best_grid]
 
 
-def _wifi_qr_payload(ssid: str, password: str, sec: str = "WPA") -> str:
+def _wifi_qr_payload(ssid: str, password: str, sec: str = "WPA", hidden: bool = False) -> str:
     def qesc(s: str) -> str:
-        return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:")
-    if not password:
-        return f"WIFI:T:nopass;S:{qesc(ssid)};;"
-    return f"WIFI:T:{sec};S:{qesc(ssid)};P:{qesc(password)};;"
+        return (
+            s.replace("\\", "\\\\")
+            .replace(";", "\\;")
+            .replace(",", "\\,")
+            .replace(":", "\\:")
+            .replace('"', '\\"')
+        )
+    h_part = "H:true;" if hidden else ""
+    if sec == "nopass" or not password:
+        return f"WIFI:T:nopass;S:{qesc(ssid)};{h_part};"
+    return f"WIFI:T:{sec};S:{qesc(ssid)};P:{qesc(password)};{h_part};"
 
 
 def _read_net_stats(iface: str) -> tuple[int, int]:
-    if not iface:
+    if not iface or "/" in iface:
         return 0, 0
-    base = f"/sys/class/net/{iface}/statistics"
+    base = Path("/sys/class/net") / iface / "statistics"
     try:
-        rx = int(open(f"{base}/rx_bytes").read().strip())
-        tx = int(open(f"{base}/tx_bytes").read().strip())
+        rx = int((base / "rx_bytes").read_text(encoding="utf-8").strip())
+        tx = int((base / "tx_bytes").read_text(encoding="utf-8").strip())
         return rx, tx
     except Exception:
         return 0, 0
 
 
-def cmd_status() -> None:
-    rc, devs_raw, _ = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
-    active_iface = ""
-    active_con = ""
-    active_type = ""
-    wifi_iface = ""
-
-    for line in devs_raw.splitlines():
-        parts = line.split(":")
-        if len(parts) < 4:
-            continue
-        dev, typ, state, con = parts[0], parts[1], parts[2], ":".join(parts[3:])
-        if typ == "wifi" and not wifi_iface:
-            wifi_iface = dev
-        if state.startswith("connected") and typ in ("wifi", "ethernet"):
-            if not active_iface or typ == "ethernet":
-                active_iface, active_type, active_con = dev, typ, con
-
-    ip4 = ""
-    gw = ""
-    dns = ""
-    if active_iface:
-        _, show_out, _ = _run(["nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "dev", "show", active_iface])
-        dns_list = []
-        for l in show_out.splitlines():
-            if l.startswith("IP4.ADDRESS"):
-                ip4 = l.split(":", 1)[1].strip()
-            elif l.startswith("IP4.GATEWAY"):
-                gw = l.split(":", 1)[1].strip()
-            elif l.startswith("IP4.DNS"):
-                val = l.split(":", 1)[1].strip()
-                if val:
-                    dns_list.append(val)
-        dns = ", ".join(dns_list[:2])
-
-    rx_b, tx_b = _read_net_stats(active_iface or wifi_iface)
-
-    # Connections: VPNs, hotspot, and saved Wi-Fi profiles
-    _, cons_raw, _ = _run(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE", "con", "show"])
-    vpns = []
-    saved_wifi = []
-    hotspot_active = False
-    hotspot_name = ""
-
-    for line in cons_raw.splitlines():
-        # Split carefully (nmcli escapes \: inside names)
-        cols = re.split(r"(?<!\\):", line)
-        if len(cols) < 5:
-            continue
-        name = cols[0].replace("\\:", ":")
-        uuid, ctype, dev, active = cols[1], cols[2], cols[3], cols[4]
-        is_act = (active.lower() == "yes")
-
-        if ctype in ("vpn", "wireguard", "tun") or "vpn" in ctype.lower():
-            vpns.append({"name": name, "uuid": uuid, "type": ctype, "active": is_act})
-        elif ctype == "802-11-wireless":
-            # Check if AP/hotspot mode
-            _, mode_out, _ = _run(["nmcli", "-g", "802-11-wireless.mode", "con", "show", "uuid", uuid], timeout=2)
-            if mode_out.strip() == "ap" or name == "Hotspot":
-                if is_act:
-                    hotspot_active = True
-                    hotspot_name = name
-            else:
-                saved_wifi.append({"name": name, "uuid": uuid, "active": is_act})
-
-    print(f"iface={_esc(active_iface or wifi_iface)}")
-    print(f"wifi_iface={_esc(wifi_iface)}")
-    print(f"active_con={_esc(active_con)}")
-    print(f"active_type={_esc(active_type)}")
-    print(f"ip4={_esc(ip4)}")
-    print(f"gateway={_esc(gw)}")
-    print(f"dns={_esc(dns)}")
-    print(f"rx_bytes={rx_b}")
-    print(f"tx_bytes={tx_b}")
-    print(f"hotspot_active={'true' if hotspot_active else 'false'}")
-    print(f"hotspot_name={_esc(hotspot_name)}")
-    print(f"vpn_count={len(vpns)}")
-    for i, v in enumerate(vpns):
-        print(f"vpn.{i}.name={_esc(v['name'])}")
-        print(f"vpn.{i}.uuid={_esc(v['uuid'])}")
-        print(f"vpn.{i}.type={_esc(v['type'])}")
-        print(f"vpn.{i}.active={'true' if v['active'] else 'false'}")
-    print(f"saved_count={len(saved_wifi)}")
-    for i, s in enumerate(saved_wifi):
-        print(f"saved.{i}.name={_esc(s['name'])}")
-        print(f"saved.{i}.uuid={_esc(s['uuid'])}")
-        print(f"saved.{i}.active={'true' if s['active'] else 'false'}")
+def _read_link_speed(iface: str) -> Optional[int]:
+    if not iface or "/" in iface:
+        return None
+    try:
+        speed = int((Path("/sys/class/net") / iface / "speed").read_text(encoding="utf-8").strip())
+        return speed if speed > 0 else None
+    except Exception:
+        return None
 
 
-def cmd_qr(ssid: str = "", password: str = "") -> None:
-    target_ssid = ssid
-    target_pass = password
-    if not target_ssid:
-        # Grab active wifi credentials cleanly via nmcli
-        _, out, _ = _run(["nmcli", "-s", "-t", "-f", "NAME,TYPE,ACTIVE", "con", "show", "--active"])
-        for l in out.splitlines():
-            cols = re.split(r"(?<!\\):", l)
-            if len(cols) >= 3 and cols[1] == "802-11-wireless" and cols[2] == "yes":
-                con_name = cols[0].replace("\\:", ":")
-                _, s_out, _ = _run(["nmcli", "-g", "802-11-wireless.ssid", "con", "show", con_name])
-                _, p_out, _ = _run(["nmcli", "-s", "-g", "802-11-wireless-security.psk", "con", "show", con_name])
-                target_ssid = s_out.strip() or con_name
-                target_pass = p_out.strip()
-                break
-    elif target_ssid and not target_pass:
-        _, p_out, _ = _run(["nmcli", "-s", "-g", "802-11-wireless-security.psk", "con", "show", target_ssid])
-        target_pass = p_out.strip()
-
-    if not target_ssid:
-        print("ok=false\nerror=no active wi-fi ssid found")
-        return
-
-    payload = _wifi_qr_payload(target_ssid, target_pass)
-    rows = generate_qr_matrix(payload)
-    print("ok=true")
-    print(f"ssid={_esc(target_ssid)}")
-    print(f"password={_esc(target_pass)}")
-    print(f"size={len(rows)}")
-    print(f"rows={'|'.join(rows)}")
-
-
-def cmd_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "nixoshotspot") -> None:
-    _, devs_raw, _ = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
-    wifi_dev = ""
-    active_ap = ""
-    for l in devs_raw.splitlines():
-        parts = l.split(":")
-        if len(parts) >= 4 and parts[1] == "wifi":
-            wifi_dev = parts[0]
-            con = ":".join(parts[3:])
-            if parts[2].startswith("connected") and con:
-                _, mode_out, _ = _run(["nmcli", "-g", "802-11-wireless.mode", "con", "show", con])
-                if mode_out.strip() == "ap" or con == "Hotspot":
-                    active_ap = con
-
-    if action == "off" or (action == "toggle" and active_ap):
-        rc, _, err = _run(["nmcli", "con", "down", active_ap or "Hotspot"])
-        print(f"ok={'true' if rc == 0 else 'false'}")
-        print("active=false")
-        if rc != 0:
-            print(f"error={_esc(err)}")
-        return
-
-    if not wifi_dev:
-        print("ok=false\nerror=no wi-fi adapter found")
-        return
-
-    s = ssid.strip() or "quickshell-ap"
-    p = password.strip() or "nixoshotspot"
-    if len(p) < 8:
-        print("ok=false\nerror=hotspot password must be at least 8 characters")
-        return
-
-    rc, out, err = _run(
-        ["nmcli", "dev", "wifi", "hotspot", "ifname", wifi_dev, "ssid", s, "password", p],
-        timeout=15,
+def _batch_wifi_modes(uuids: list[str]) -> dict[str, str]:
+    # one batched nmcli call instead of spawning 40 sequential processes for 40 saved networks
+    if not uuids:
+        return {}
+    rc, out, _ = _run(
+        ["nmcli", "-t", "-f", "connection.uuid,802-11-wireless.mode", "con", "show", *uuids],
+        timeout=5,
     )
-    print(f"ok={'true' if rc == 0 else 'false'}")
-    print(f"active={'true' if rc == 0 else 'false'}")
-    print(f"ssid={_esc(s)}")
-    print(f"password={_esc(p)}")
+    modes: dict[str, str] = {}
+    if rc == 0 and out:
+        cur_uuid = ""
+        for line in out.splitlines():
+            cols = _split_nmcli_terse(line)
+            if len(cols) < 2:
+                continue
+            key, val = cols[0], cols[1].strip()
+            if key == "connection.uuid":
+                cur_uuid = val
+            elif key == "802-11-wireless.mode" and cur_uuid:
+                modes[cur_uuid] = val
+    return modes
+
+
+def _read_active_wifi_link(wifi_iface: str) -> tuple[Optional[int], str]:
+    # --rescan no keeps status instant instead of triggering a 5s hardware scan
+    if not wifi_iface:
+        return None, ""
+    rc, out, _ = _run(
+        ["nmcli", "-t", "-f", "IN-USE,SIGNAL,FREQ", "dev", "wifi", "list", "ifname", wifi_iface, "--rescan", "no"],
+        timeout=3,
+    )
     if rc != 0:
-        print(f"error={_esc(err or out)}")
+        return None, ""
+    for line in out.splitlines():
+        cols = _split_nmcli_terse(line)
+        if len(cols) >= 3 and cols[0].strip() == "*":
+            try:
+                sig = int(cols[1].strip())
+            except ValueError:
+                sig = None
+            freq_m = re.search(r"(\d+)", cols[2])
+            band = ""
+            if freq_m:
+                mhz = int(freq_m.group(1))
+                band = "6 GHz" if mhz >= 5900 else ("5 GHz" if mhz >= 4900 else "2.4 GHz")
+            return sig, band
+    return None, ""
 
 
-def cmd_vpn(action: str, name: str) -> None:
-    sub = "up" if action == "up" else "down"
-    rc, out, err = _run(["nmcli", "con", sub, "id", name], timeout=15)
-    print(f"ok={'true' if rc == 0 else 'false'}")
-    if rc != 0:
-        print(f"error={_esc(err or out)}")
+def _collect_status_dict(include_extra: bool = True) -> dict[str, Any]:
+    rc, devs_raw, err = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
+    if rc == 127:
+        return {
+            "error": err, "iface": "", "wifi_iface": "", "active_con": "", "active_type": "",
+            "ip4": "", "ip6": "", "gateway": "", "dns": "", "rx_bytes": 0, "tx_bytes": 0,
+            "hotspot_active": False, "hotspot_name": "", "vpns": [], "saved_wifi": [],
+            "wifi_signal": None, "wifi_band": "", "link_speed": None, "wifi_enabled": True,
+        }
 
-
-def cmd_forget(target: str) -> None:
-    rc, out, err = _run(["nmcli", "con", "delete", target], timeout=8)
-    print(f"ok={'true' if rc == 0 else 'false'}")
-    if rc != 0:
-        print(f"error={_esc(err or out)}")
-
-
-def _fmt_bytes(n: int) -> str:
-    val = float(n)
-    for unit in ("b", "kb", "mb", "gb", "tb"):
-        if val < 1024 or unit == "tb":
-            return f"{val:.1f} {unit}" if unit != "b" else f"{int(val)} b"
-        val /= 1024.0
-    return f"{n} b"
-
-
-def _collect_status_dict() -> dict:
-    rc, devs_raw, _ = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
+    # rank uplinks cleanly: ethernet > wifi > cellular/bridge/bt, ignoring virtual container noise
+    prio = {"ethernet": 3, "wifi": 2, "gsm": 1, "bt": 1, "bridge": 1, "vlan": 1, "bond": 1}
     active_iface = active_con = active_type = wifi_iface = ""
+    best_prio = -1
 
     for line in devs_raw.splitlines():
-        parts = line.split(":")
-        if len(parts) < 4:
+        cols = _split_nmcli_terse(line)
+        if len(cols) < 4:
             continue
-        dev, typ, state, con = parts[0], parts[1], parts[2], ":".join(parts[3:])
-        if typ == "wifi" and not wifi_iface:
-            wifi_iface = dev
-        if state.startswith("connected") and typ in ("wifi", "ethernet"):
-            if not active_iface or typ == "ethernet":
+        dev, typ, state, con = cols[0], cols[1], cols[2], _clean_nm(cols[3])
+        if typ == "wifi":
+            if not wifi_iface or state not in ("unmanaged", "unavailable"):
+                wifi_iface = dev
+        if state.startswith("connected") and typ in prio and not dev.startswith(VIRTUAL_IFACE_PREFIXES):
+            if prio[typ] > best_prio:
+                best_prio = prio[typ]
                 active_iface, active_type, active_con = dev, typ, con
 
-    ip4 = gw = dns = ""
+    ip4 = ip6 = gw = dns = ""
     if active_iface:
-        _, show_out, _ = _run(["nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "dev", "show", active_iface])
-        dns_list = []
-        for l in show_out.splitlines():
-            if l.startswith("IP4.ADDRESS"):
-                ip4 = l.split(":", 1)[1].strip()
-            elif l.startswith("IP4.GATEWAY"):
-                gw = l.split(":", 1)[1].strip()
-            elif l.startswith("IP4.DNS"):
-                val = l.split(":", 1)[1].strip()
-                if val:
-                    dns_list.append(val)
+        _, show_out, _ = _run([
+            "nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS", "dev", "show", active_iface
+        ])
+        dns_list: list[str] = []
+        for line in show_out.splitlines():
+            cols = _split_nmcli_terse(line)
+            if len(cols) < 2:
+                continue
+            key, val = cols[0], _clean_nm(":".join(cols[1:]))
+            if not val:
+                continue
+            if key.startswith("IP4.ADDRESS") and not ip4:
+                ip4 = val
+            elif key.startswith("IP4.GATEWAY") and not gw:
+                gw = val
+            elif key.startswith("IP4.DNS") and val not in dns_list:
+                dns_list.append(val)
+            elif key.startswith("IP6.ADDRESS") and not ip6 and not val.lower().startswith("fe80:"):
+                ip6 = val
         dns = ", ".join(dns_list[:2])
 
     rx_b, tx_b = _read_net_stats(active_iface or wifi_iface)
     _, cons_raw, _ = _run(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE", "con", "show"])
-    vpns = []
-    saved_wifi = []
-    hotspot_active = False
-    hotspot_name = ""
 
+    vpns: list[dict[str, Any]] = []
+    wifi_entries: list[dict[str, Any]] = []
     for line in cons_raw.splitlines():
-        cols = re.split(r"(?<!\\):", line)
+        cols = _split_nmcli_terse(line)
         if len(cols) < 5:
             continue
-        name = cols[0].replace("\\:", ":")
-        uuid, ctype, _, active = cols[1], cols[2], cols[3], cols[4]
+        name, uuid, ctype, _, active = cols[0], cols[1], cols[2], cols[3], cols[4]
         is_act = active.lower() == "yes"
         if ctype in ("vpn", "wireguard", "tun") or "vpn" in ctype.lower():
             vpns.append({"name": name, "uuid": uuid, "type": ctype, "active": is_act})
         elif ctype == "802-11-wireless":
-            _, mode_out, _ = _run(["nmcli", "-g", "802-11-wireless.mode", "con", "show", "uuid", uuid], timeout=2)
-            if mode_out.strip() == "ap" or name == "Hotspot":
-                if is_act:
-                    hotspot_active = True
-                    hotspot_name = name
-            else:
-                saved_wifi.append({"name": name, "uuid": uuid, "active": is_act})
+            wifi_entries.append({"name": name, "uuid": uuid, "active": is_act})
+
+    modes = _batch_wifi_modes([w["uuid"] for w in wifi_entries])
+    saved_wifi: list[dict[str, Any]] = []
+    hotspot_active = False
+    hotspot_name = ""
+
+    for w in wifi_entries:
+        mode = modes.get(w["uuid"], "")
+        if not mode and (w["active"] or w["name"] == "Hotspot"):
+            _, m_out, _ = _run(["nmcli", "-g", "802-11-wireless.mode", "con", "show", "uuid", w["uuid"]], timeout=2)
+            mode = m_out.strip()
+        if mode == "ap" or w["name"] == "Hotspot":
+            if w["active"]:
+                hotspot_active = True
+                hotspot_name = w["name"]
+        else:
+            saved_wifi.append(w)
+
+    wifi_sig, wifi_band = _read_active_wifi_link(wifi_iface) if (include_extra and active_type == "wifi") else (None, "")
+    link_speed = _read_link_speed(active_iface) if (include_extra and active_type == "ethernet") else None
+    wifi_enabled = True
+    if include_extra:
+        _, radio_out, _ = _run(["nmcli", "radio", "wifi"], timeout=2)
+        wifi_enabled = radio_out.strip().lower() != "disabled"
 
     return {
         "iface": active_iface or wifi_iface,
@@ -567,6 +479,7 @@ def _collect_status_dict() -> dict:
         "active_con": active_con,
         "active_type": active_type,
         "ip4": ip4,
+        "ip6": ip6,
         "gateway": gw,
         "dns": dns,
         "rx_bytes": rx_b,
@@ -575,129 +488,529 @@ def _collect_status_dict() -> dict:
         "hotspot_name": hotspot_name,
         "vpns": vpns,
         "saved_wifi": saved_wifi,
+        "wifi_signal": wifi_sig,
+        "wifi_band": wifi_band,
+        "link_speed": link_speed,
+        "wifi_enabled": wifi_enabled,
     }
 
 
-def _pretty_status(as_json: bool = False) -> None:
-    from _cli_ui import get_style, render_box, term_size
-    d = _collect_status_dict()
+def cmd_status() -> None:
+    d = _collect_status_dict(include_extra=False)
+    print(f"iface={_esc(d['iface'])}")
+    print(f"wifi_iface={_esc(d['wifi_iface'])}")
+    print(f"active_con={_esc(d['active_con'])}")
+    print(f"active_type={_esc(d['active_type'])}")
+    print(f"ip4={_esc(d['ip4'])}")
+    print(f"gateway={_esc(d['gateway'])}")
+    print(f"dns={_esc(d['dns'])}")
+    print(f"rx_bytes={d['rx_bytes']}")
+    print(f"tx_bytes={d['tx_bytes']}")
+    print(f"hotspot_active={'true' if d['hotspot_active'] else 'false'}")
+    print(f"hotspot_name={_esc(d['hotspot_name'])}")
+    print(f"vpn_count={len(d['vpns'])}")
+    for i, v in enumerate(d["vpns"]):
+        print(f"vpn.{i}.name={_esc(v['name'])}")
+        print(f"vpn.{i}.uuid={_esc(v['uuid'])}")
+        print(f"vpn.{i}.type={_esc(v['type'])}")
+        print(f"vpn.{i}.active={'true' if v['active'] else 'false'}")
+    print(f"saved_count={len(d['saved_wifi'])}")
+    for i, s in enumerate(d["saved_wifi"]):
+        print(f"saved.{i}.name={_esc(s['name'])}")
+        print(f"saved.{i}.uuid={_esc(s['uuid'])}")
+        print(f"saved.{i}.active={'true' if s['active'] else 'false'}")
+
+
+def _inspect_wifi_profile(selector: list[str]) -> dict[str, Any]:
+    fields = (
+        "802-11-wireless.ssid,"
+        "802-11-wireless.hidden,"
+        "802-11-wireless-security.key-mgmt,"
+        "802-11-wireless-security.psk,"
+        "802-11-wireless-security.wep-key0"
+    )
+    rc, out, _ = _run(["nmcli", "-s", "-t", "-f", fields, "con", "show", *selector], timeout=4)
+    info: dict[str, Any] = {"ok": rc == 0, "ssid": "", "hidden": False, "key_mgmt": "", "psk": "", "wep": ""}
+    if rc != 0:
+        return info
+    for line in out.splitlines():
+        cols = _split_nmcli_terse(line)
+        if len(cols) < 2:
+            continue
+        k, v = cols[0], _clean_nm(":".join(cols[1:]))
+        if k == "802-11-wireless.ssid":
+            info["ssid"] = v
+        elif k == "802-11-wireless.hidden":
+            info["hidden"] = v.lower() in ("yes", "true", "1")
+        elif k == "802-11-wireless-security.key-mgmt":
+            info["key_mgmt"] = v.lower()
+        elif k == "802-11-wireless-security.psk":
+            info["psk"] = v
+        elif k == "802-11-wireless-security.wep-key0":
+            info["wep"] = v
+    return info
+
+
+def _resolve_wifi_creds(ssid: str = "", password: str = "") -> dict[str, Any]:
+    target_ssid = ssid
+    target_pass = password
+    sec = "WPA" if password else "nopass"
+    hidden = False
+
+    if not target_ssid:
+        rc, out, err = _run(["nmcli", "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "con", "show", "--active"])
+        if rc == 127:
+            return {"ok": False, "error": err}
+        for line in out.splitlines():
+            cols = _split_nmcli_terse(line)
+            if len(cols) >= 4 and cols[2] == "802-11-wireless" and cols[3].lower() == "yes":
+                con_name, con_uuid = cols[0], cols[1]
+                info = _inspect_wifi_profile(["uuid", con_uuid])
+                target_ssid = info["ssid"] or con_name
+                hidden = info["hidden"]
+                km = info["key_mgmt"]
+                if km in ("wpa-eap", "wpa-eap-suite-b-192"):
+                    return {"ok": False, "error": f"'{target_ssid}' uses 802.1x enterprise auth and can't be shared as a simple qr"}
+                if km in ("wpa-psk", "sae"):
+                    if not info["psk"]:
+                        return {"ok": False, "error": f"couldn't read password for '{target_ssid}' (check keyring/polkit or pass it manually)"}
+                    target_pass, sec = info["psk"], "WPA"
+                elif info["wep"]:
+                    target_pass, sec = info["wep"], "WEP"
+                else:
+                    target_pass, sec = "", "nopass"
+                break
+    elif not target_pass:
+        info = _inspect_wifi_profile(_con_selector(target_ssid))
+        if info["ok"]:
+            target_ssid = info["ssid"] or target_ssid
+            hidden = info["hidden"]
+            km = info["key_mgmt"]
+            if km in ("wpa-eap", "wpa-eap-suite-b-192"):
+                return {"ok": False, "error": f"'{target_ssid}' uses 802.1x enterprise auth and can't be shared as a simple qr"}
+            if km in ("wpa-psk", "sae"):
+                if not info["psk"]:
+                    return {"ok": False, "error": f"couldn't read password for '{target_ssid}' (check keyring/polkit or pass it manually)"}
+                target_pass, sec = info["psk"], "WPA"
+            elif info["wep"]:
+                target_pass, sec = info["wep"], "WEP"
+            else:
+                target_pass, sec = "", "nopass"
+        else:
+            return {"ok": False, "error": f"saved wi-fi profile '{target_ssid}' not found"}
+
+    if not target_ssid:
+        return {"ok": False, "error": "no active wi-fi ssid found"}
+
+    return {"ok": True, "ssid": target_ssid, "password": target_pass, "sec": sec, "hidden": hidden}
+
+
+def cmd_qr(ssid: str = "", password: str = "") -> None:
+    res = _resolve_wifi_creds(ssid, password)
+    if not res["ok"]:
+        print("ok=false")
+        print(f"error={_esc(res['error'])}")
+        return
+    payload = _wifi_qr_payload(res["ssid"], res["password"], sec=res["sec"], hidden=res["hidden"])
+    rows = generate_qr_matrix(payload)
+    print("ok=true")
+    print(f"ssid={_esc(res['ssid'])}")
+    print(f"password={_esc(res['password'])}")
+    print(f"size={len(rows)}")
+    print(f"rows={'|'.join(rows)}")
+
+
+def _do_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "nixoshotspot") -> dict[str, Any]:
+    rc, devs_raw, err = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
+    if rc == 127:
+        return {"ok": False, "active": False, "error": err}
+
+    wifi_dev = ""
+    active_ap = ""
+    for line in devs_raw.splitlines():
+        cols = _split_nmcli_terse(line)
+        if len(cols) >= 4 and cols[1] == "wifi":
+            dev, state, con = cols[0], cols[2], _clean_nm(cols[3])
+            if not wifi_dev or state not in ("unmanaged", "unavailable"):
+                wifi_dev = dev
+            if state.startswith("connected") and con:
+                _, mode_out, _ = _run(["nmcli", "-g", "802-11-wireless.mode", "con", "show", *_con_selector(con)], timeout=2)
+                if mode_out.strip() == "ap" or con == "Hotspot":
+                    active_ap = con
+
+    if action not in ("on", "off", "toggle"):
+        return {"ok": False, "active": bool(active_ap), "error": f"unknown hotspot action '{action}' (expected on|off|toggle)"}
+
+    if action == "off" or (action == "toggle" and active_ap):
+        if not active_ap:
+            return {"ok": True, "active": False, "ssid": "", "password": "", "note": "hotspot was already off"}
+        rc, _, err = _run(["nmcli", "con", "down", *_con_selector(active_ap)], timeout=10)
+        return {"ok": rc == 0, "active": False, "ssid": active_ap, "password": "", "error": "" if rc == 0 else err}
+
+    if action == "on" and active_ap:
+        return {"ok": True, "active": True, "ssid": active_ap, "password": "", "note": "hotspot already active"}
+
+    if not wifi_dev:
+        return {"ok": False, "active": False, "error": "no wi-fi adapter found"}
+
+    _, radio_out, _ = _run(["nmcli", "radio", "wifi"], timeout=2)
+    if radio_out.strip().lower() == "disabled":
+        return {"ok": False, "active": False, "error": "wi-fi radio is disabled (turn wi-fi on first)"}
+
+    s = ssid.strip() or "quickshell-ap"
+    p = password.strip() or "nixoshotspot"
+    if len(s.encode("utf-8")) > 32:
+        return {"ok": False, "active": False, "error": "hotspot ssid must be 32 bytes or shorter"}
+    if not (8 <= len(p) <= 63):
+        return {"ok": False, "active": False, "error": "hotspot password must be between 8 and 63 characters"}
+
+    rc, out, err = _run(
+        ["nmcli", "dev", "wifi", "hotspot", "ifname", wifi_dev, "ssid", s, "password", p],
+        timeout=15,
+    )
+    return {
+        "ok": rc == 0, "active": rc == 0, "ssid": s, "password": p,
+        "error": "" if rc == 0 else (err or out),
+    }
+
+
+def cmd_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "nixoshotspot") -> None:
+    res = _do_hotspot(action, ssid, password)
+    print(f"ok={'true' if res['ok'] else 'false'}")
+    print(f"active={'true' if res.get('active') else 'false'}")
+    if res.get("ssid"):
+        print(f"ssid={_esc(res['ssid'])}")
+    if res.get("password"):
+        print(f"password={_esc(res['password'])}")
+    if res.get("error"):
+        print(f"error={_esc(res['error'])}")
+
+
+def _do_vpn(action: str, target: str) -> dict[str, Any]:
+    if action not in ("up", "down", "toggle"):
+        return {"ok": False, "action": action, "target": target, "error": f"unknown vpn action '{action}' (expected up|down|toggle)"}
+    if action == "toggle":
+        _, act_out, _ = _run(["nmcli", "-g", "GENERAL.STATE", "con", "show", *_con_selector(target)], timeout=3)
+        sub = "down" if "activated" in act_out.lower() else "up"
+    else:
+        sub = action
+    rc, out, err = _run(["nmcli", "con", sub, *_con_selector(target)], timeout=15)
+    return {"ok": rc == 0, "action": sub, "target": target, "error": "" if rc == 0 else (err or out)}
+
+
+def cmd_vpn(action: str, name: str) -> None:
+    res = _do_vpn(action, name)
+    print(f"ok={'true' if res['ok'] else 'false'}")
+    if res.get("error"):
+        print(f"error={_esc(res['error'])}")
+
+
+def _do_forget(target: str) -> dict[str, Any]:
+    rc, out, err = _run(["nmcli", "con", "delete", *_con_selector(target)], timeout=8)
+    return {"ok": rc == 0, "target": target, "error": "" if rc == 0 else (err or out)}
+
+
+def cmd_forget(target: str) -> None:
+    res = _do_forget(target)
+    print(f"ok={'true' if res['ok'] else 'false'}")
+    if res.get("error"):
+        print(f"error={_esc(res['error'])}")
+
+
+# ui helpers with a clean built-in fallback if _cli_ui isn't on sys.path
+class _FallbackStyle:
+    def __init__(self, use_color: bool):
+        self.reset = "\033[0m" if use_color else ""
+        self.bold = "\033[1m" if use_color else ""
+        self.dim = "\033[2m" if use_color else ""
+        self.cyan = "\033[38;5;81m" if use_color else ""
+        self.green = "\033[38;5;120m" if use_color else ""
+        self.yellow = "\033[38;5;221m" if use_color else ""
+        self.red = "\033[38;5;203m" if use_color else ""
+        self.magenta = "\033[38;5;141m" if use_color else ""
+        self.color = use_color
+
+
+def _get_ui(no_color: bool = False):
+    use_color = (not no_color) and (os.environ.get("NO_COLOR") is None) and sys.stdout.isatty()
+    try:
+        from _cli_ui import get_style, render_box, term_size
+        st = get_style()
+        if not use_color:
+            st = _FallbackStyle(False)
+        return st, render_box, term_size
+    except Exception:
+        st = _FallbackStyle(use_color)
+
+        def _term_size() -> tuple[int, int]:
+            sz = shutil.get_terminal_size((80, 24))
+            return sz.columns, sz.lines
+
+        def _render_box(lines: list[str], width: int = 78, title: str = "", style: Any = st, border_color: str = "") -> list[str]:
+            ansi_re = re.compile(r"\033\[[0-9;]*m")
+            vis = lambda s: len(ansi_re.sub("", s))
+            bc = border_color or style.cyan
+            inner = max(width - 2, max((vis(l) for l in lines), default=20) + 2, vis(title) + 4)
+            if title:
+                pad_r = max(0, inner - vis(title) - 3)
+                top = f"{bc}╭─{style.reset} {title} {bc}{'─' * pad_r}╮{style.reset}"
+            else:
+                top = f"{bc}╭{'─' * inner}╮{style.reset}"
+            body = [f"{bc}│{style.reset}{ln}{' ' * max(0, inner - vis(ln))}{bc}│{style.reset}" for ln in lines]
+            bot = f"{bc}╰{'─' * inner}╯{style.reset}"
+            return [top, *body, bot]
+
+        return st, _render_box, _term_size
+
+
+def _fmt_bytes(n: int) -> str:
+    val = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if val < 1024 or unit == "TB":
+            return f"{val:.1f} {unit}" if unit != "B" else f"{int(val)} B"
+        val /= 1024.0
+    return f"{n} B"
+
+
+def _signal_bars(pct: Optional[int], st: Any) -> str:
+    if pct is None:
+        return ""
+    bars = "▂▄▆█"
+    filled = 4 if pct >= 80 else (3 if pct >= 55 else (2 if pct >= 30 else 1))
+    col = st.green if pct >= 60 else (st.yellow if pct >= 35 else getattr(st, "red", st.yellow))
+    return f"{col}{bars[:filled]}{st.dim}{bars[filled:]}{st.reset} {pct}%"
+
+
+def _pretty_status(as_json: bool = False, no_color: bool = False) -> None:
+    st, render_box, term_size = _get_ui(no_color=no_color)
+    d = _collect_status_dict(include_extra=True)
     if as_json:
         print(json.dumps(d, indent=2))
         return
-    st = get_style()
-    con_str = f"{st.green}{d['active_con']}{st.reset} ({d['active_type']})" if d["active_con"] else f"{st.yellow}disconnected{st.reset}"
+    if d.get("error"):
+        print(f"{getattr(st, 'red', st.yellow)}󰀦 {d['error']}{st.reset}", file=sys.stderr)
+        sys.exit(1)
+
+    if d["active_con"]:
+        extra = ""
+        if d["active_type"] == "wifi":
+            parts = [p for p in (_signal_bars(d["wifi_signal"], st), d["wifi_band"]) if p]
+            if parts:
+                extra = f" · {' · '.join(parts)}"
+        elif d["active_type"] == "ethernet" and d["link_speed"]:
+            spd = f"{d['link_speed'] // 1000} Gbps" if d["link_speed"] >= 1000 else f"{d['link_speed']} Mbps"
+            extra = f" · {spd}"
+        con_str = f"{st.green}● {d['active_con']}{st.reset} {st.dim}({d['active_type']} · {d['iface']}){st.reset}{extra}"
+    else:
+        radio_note = " · wi-fi off" if not d["wifi_enabled"] else ""
+        con_str = f"{st.yellow}○ disconnected{st.reset}{st.dim}{radio_note}{st.reset}"
+
     active_vpns = [v["name"] for v in d["vpns"] if v["active"]]
-    vpn_str = f"{st.green}{', '.join(active_vpns)}{st.reset}" if active_vpns else f"{st.dim}none active ({len(d['vpns'])} saved){st.reset}"
-    hs_str = f"{st.green}on ({d['hotspot_name']}){st.reset}" if d["hotspot_active"] else f"{st.dim}off{st.reset}"
+    vpn_str = (
+        f"{st.green}● {', '.join(active_vpns)}{st.reset}"
+        if active_vpns
+        else f"{st.dim}none active ({len(d['vpns'])} saved){st.reset}"
+    )
+    hs_str = f"{st.green}● on ({d['hotspot_name']}){st.reset}" if d["hotspot_active"] else f"{st.dim}off{st.reset}"
+    ip_str = f"{st.cyan}{d['ip4'] or '-'}{st.reset}" + (f" {st.dim}· gw {d['gateway']}{st.reset}" if d["gateway"] else "")
+
     lines = [
-        f" {st.dim}├─{st.reset} {st.bold}{'connection:':<13}{st.reset} {con_str} · {d['iface'] or 'n/a'}",
-        f" {st.dim}├─{st.reset} {st.bold}{'ip / gw:':<13}{st.reset} {st.cyan}{d['ip4'] or '-'}{st.reset} · gw {d['gateway'] or '-'}",
+        f" {st.dim}├─{st.reset} {st.bold}{'connection:':<13}{st.reset} {con_str}",
+        f" {st.dim}├─{st.reset} {st.bold}{'ip / gw:':<13}{st.reset} {ip_str}",
+    ]
+    if d["ip6"]:
+        lines.append(f" {st.dim}├─{st.reset} {st.bold}{'ipv6:':<13}{st.reset} {st.dim}{d['ip6']}{st.reset}")
+    lines.extend([
         f" {st.dim}├─{st.reset} {st.bold}{'dns:':<13}{st.reset} {d['dns'] or '-'}",
         f" {st.dim}├─{st.reset} {st.bold}{'traffic:':<13}{st.reset} ↓ {_fmt_bytes(d['rx_bytes'])} · ↑ {_fmt_bytes(d['tx_bytes'])}",
         f" {st.dim}├─{st.reset} {st.bold}{'hotspot:':<13}{st.reset} {hs_str}",
-        f" {st.dim}└─{st.reset} {st.bold}{'vpn:':<13}{st.reset} {vpn_str}",
-    ]
+        f" {st.dim}├─{st.reset} {st.bold}{'vpn:':<13}{st.reset} {vpn_str}",
+        f" {st.dim}└─{st.reset} {st.bold}{'saved wi-fi:':<13}{st.reset} {len(d['saved_wifi'])} profiles",
+    ])
     cols, _ = term_size()
-    print("\n".join(render_box(lines, width=min(cols, 90), title=f"{st.cyan}{st.bold}󰤨 net · network status{st.reset}", style=st, border_color=st.cyan)))
+    print("\n".join(render_box(
+        lines, width=min(cols, 92),
+        title=f"{st.cyan}{st.bold}󰤨 net · network status{st.reset}",
+        style=st, border_color=st.cyan,
+    )))
 
 
-def _pretty_qr(ssid: str = "", password: str = "") -> None:
-    from _cli_ui import get_style
-    st = get_style()
-    target_ssid = ssid
-    target_pass = password
-    if not target_ssid:
-        _, out, _ = _run(["nmcli", "-s", "-t", "-f", "NAME,TYPE,ACTIVE", "con", "show", "--active"])
-        for l in out.splitlines():
-            cols = re.split(r"(?<!\\):", l)
-            if len(cols) >= 3 and cols[1] == "802-11-wireless" and cols[2] == "yes":
-                con_name = cols[0].replace("\\:", ":")
-                _, s_out, _ = _run(["nmcli", "-g", "802-11-wireless.ssid", "con", "show", con_name])
-                _, p_out, _ = _run(["nmcli", "-s", "-g", "802-11-wireless-security.psk", "con", "show", con_name])
-                target_ssid = s_out.strip() or con_name
-                target_pass = p_out.strip()
-                break
-    elif target_ssid and not target_pass:
-        _, p_out, _ = _run(["nmcli", "-s", "-g", "802-11-wireless-security.psk", "con", "show", target_ssid])
-        target_pass = p_out.strip()
+def _pretty_list(as_json: bool = False, no_color: bool = False) -> None:
+    st, render_box, term_size = _get_ui(no_color=no_color)
+    d = _collect_status_dict(include_extra=False)
+    if as_json:
+        print(json.dumps({"vpns": d["vpns"], "saved_wifi": d["saved_wifi"]}, indent=2))
+        return
+    lines: list[str] = []
+    if d["vpns"]:
+        lines.append(f" {st.bold}vpns{st.reset}")
+        for v in d["vpns"]:
+            dot = f"{st.green}●{st.reset}" if v["active"] else f"{st.dim}○{st.reset}"
+            lines.append(f"   {dot} {v['name']} {st.dim}({v['type']}){st.reset}")
+    if d["saved_wifi"]:
+        if lines:
+            lines.append("")
+        lines.append(f" {st.bold}saved wi-fi{st.reset}")
+        for w in d["saved_wifi"]:
+            dot = f"{st.green}●{st.reset}" if w["active"] else f"{st.dim}○{st.reset}"
+            lines.append(f"   {dot} {w['name']}")
+    if not lines:
+        lines.append(f" {st.dim}no saved vpn or wi-fi profiles found{st.reset}")
+    cols, _ = term_size()
+    print("\n".join(render_box(
+        lines, width=min(cols, 84),
+        title=f"{st.cyan}{st.bold}󰤨 net · saved profiles{st.reset}",
+        style=st, border_color=st.cyan,
+    )))
 
-    if not target_ssid:
-        print(f"{st.yellow}󰀦 no active wi-fi ssid found{st.reset}", file=sys.stderr)
+
+def _pretty_qr(ssid: str = "", password: str = "", show_password: bool = False, no_color: bool = False) -> None:
+    st, _, _ = _get_ui(no_color=no_color)
+    res = _resolve_wifi_creds(ssid, password)
+    if not res["ok"]:
+        print(f"{st.yellow}󰀦 {res['error']}{st.reset}", file=sys.stderr)
         sys.exit(1)
 
-    rows = generate_qr_matrix(_wifi_qr_payload(target_ssid, target_pass))
+    rows = generate_qr_matrix(_wifi_qr_payload(res["ssid"], res["password"], sec=res["sec"], hidden=res["hidden"]))
     pad = 2
     n = len(rows)
     padded = ["0" * (n + pad * 2)] * pad + [("0" * pad) + r + ("0" * pad) for r in rows] + ["0" * (n + pad * 2)] * pad
     if len(padded) % 2:
         padded.append("0" * (n + pad * 2))
 
-    print(f"{st.cyan}{st.bold}󰤨 wi-fi qr:{st.reset} {target_ssid}")
+    # lock black fg on bright-white bg so light-mode / transparent / matugen terminals never invert the qr
+    use_ansi_qr = (not no_color) and (os.environ.get("NO_COLOR") is None) and sys.stdout.isatty()
+    qr_on = "\033[38;2;0;0;0;48;2;255;255;255m" if use_ansi_qr else ""
+    qr_off = "\033[0m" if use_ansi_qr else ""
+
+    badges = [res["sec"].lower()]
+    if res["hidden"]:
+        badges.append("hidden")
+    print(f"{st.cyan}{st.bold}󰤨 wi-fi qr:{st.reset} {res['ssid']} {st.dim}({' · '.join(badges)}){st.reset}")
+    if res["password"]:
+        pw_disp = res["password"] if show_password else f"{'•' * min(len(res['password']), 12)} {st.dim}(--show-password to reveal){st.reset}"
+        print(f"  {st.dim}password:{st.reset} {pw_disp}")
+    print("")
+
     for y in range(0, len(padded), 2):
         r0, r1 = padded[y], padded[y + 1]
         chars = []
         for a, b in zip(r0, r1):
-            # white border / dark modules look crispest with inverse terminal half-blocks
-            if a == "0" and b == "0":
-                chars.append("█")
-            elif a == "1" and b == "1":
-                chars.append(" ")
-            elif a == "0" and b == "1":
-                chars.append("▀")
+            if use_ansi_qr:
+                # fg=black (dark module), bg=white (light module)
+                if a == "1" and b == "1":
+                    chars.append("█")
+                elif a == "0" and b == "0":
+                    chars.append(" ")
+                elif a == "1" and b == "0":
+                    chars.append("▀")
+                else:
+                    chars.append("▄")
             else:
-                chars.append("▄")
-        print("  " + "".join(chars))
+                if a == "0" and b == "0":
+                    chars.append("█")
+                elif a == "1" and b == "1":
+                    chars.append(" ")
+                elif a == "0" and b == "1":
+                    chars.append("▀")
+                else:
+                    chars.append("▄")
+        print(f"  {qr_on}{''.join(chars)}{qr_off}")
 
 
-def _print_help() -> None:
-    from _cli_ui import get_style
-    st = get_style()
+def _pretty_action(ok: bool, msg: str, err: str = "", no_color: bool = False) -> None:
+    st, _, _ = _get_ui(no_color=no_color)
+    if ok:
+        print(f"{st.green}✓{st.reset} {msg}")
+    else:
+        print(f"{getattr(st, 'red', st.yellow)}✗ {err or msg}{st.reset}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _print_help(no_color: bool = False) -> None:
+    st, _, _ = _get_ui(no_color=no_color)
     print(f"""{st.cyan}{st.bold}󰤨 net{st.reset} {st.dim}· networkmanager status, wi-fi qr, hotspot & vpn cli{st.reset}
 
 {st.bold}usage:{st.reset}
-  net [status] [--json]               show interface, ip, dns, traffic & vpn
-  net qr [ssid] [password]            render scannable wi-fi qr in terminal
-  net hotspot <on|off|toggle> [ssid] [pw]
-  net vpn <up|down> <name>            connect or disconnect vpn profile
-  net forget <profile>                delete saved networkmanager profile""")
+  net [status] [--json]                        show interface, ip, dns, signal, traffic & vpn
+  net list [--json]                            list saved vpn & wi-fi profiles
+  net qr [ssid] [password] [--show-password]   render scannable wi-fi qr in terminal
+  net hotspot <on|off|toggle> [ssid] [pw]      control wi-fi hotspot
+  net vpn <up|down|toggle> <name|uuid>         connect, disconnect, or toggle vpn profile
+  net forget <name|uuid>                       delete saved networkmanager profile
 
+{st.bold}flags:{st.reset}
+  --json     output machine-readable json (status / list)
+  --kv       force key=value output (quickshell mode)
+  --pretty   force pretty terminal output
+  --no-color disable ansi colors""")
+
+
+def _detect_pretty(argv: list[str], as_json: bool) -> bool:
+    if "--kv" in argv:
+        return False
+    if "--pretty" in argv or as_json:
+        return True
+    try:
+        from _cli_ui import is_pretty_cli
+        return is_pretty_cli(argv, ("net", "netctl"), raw_cmds=("status", "qr", "hotspot", "vpn", "forget", "list"))
+    except Exception:
+        return sys.stdout.isatty()
 
 def main() -> None:
-    from _cli_ui import is_pretty_cli
-
     args = sys.argv[1:]
+    no_color = "--no-color" in args
     if any(a in ("-h", "--help", "help") for a in args):
-        _print_help()
+        _print_help(no_color=no_color)
         return
 
     as_json = "--json" in args
-    clean_args = [a for a in args if a not in ("--json", "--pretty", "--kv", "--no-color")]
-    pretty = is_pretty_cli(sys.argv, ("net", "netctl"), raw_cmds=("status", "qr", "hotspot", "vpn", "forget"))
+    show_pw = "--show-password" in args
+    flags = {"--json", "--pretty", "--kv", "--no-color", "--show-password"}
+    clean_args = [a for a in args if a not in flags]
+    pretty = _detect_pretty(sys.argv, as_json=as_json)
 
     if not clean_args or clean_args[0].lower() == "status":
         if pretty:
-            _pretty_status(as_json=as_json)
+            _pretty_status(as_json=as_json, no_color=no_color)
         else:
             cmd_status()
         return
 
     cmd = clean_args[0].lower()
-    if cmd == "qr":
+    if cmd == "list":
+        _pretty_list(as_json=as_json, no_color=no_color)
+    elif cmd == "qr":
         ssid = clean_args[1] if len(clean_args) > 1 else ""
         pw = clean_args[2] if len(clean_args) > 2 else ""
         if pretty:
-            _pretty_qr(ssid, pw)
+            _pretty_qr(ssid, pw, show_password=show_pw, no_color=no_color)
         else:
             cmd_qr(ssid, pw)
     elif cmd == "hotspot":
         act = clean_args[1].lower() if len(clean_args) > 1 else "toggle"
         ssid = clean_args[2] if len(clean_args) > 2 else "quickshell-ap"
         pwd = clean_args[3] if len(clean_args) > 3 else "nixoshotspot"
-        cmd_hotspot(act, ssid, pwd)
+        if pretty:
+            res = _do_hotspot(act, ssid, pwd)
+            msg = res.get("note") or (f"hotspot active: {res.get('ssid')}" if res.get("active") else "hotspot turned off")
+            _pretty_action(res["ok"], msg, res.get("error", ""), no_color=no_color)
+        else:
+            cmd_hotspot(act, ssid, pwd)
     elif cmd == "vpn" and len(clean_args) >= 3:
-        cmd_vpn(clean_args[1].lower(), clean_args[2])
+        act, target = clean_args[1].lower(), clean_args[2]
+        if pretty:
+            res = _do_vpn(act, target)
+            _pretty_action(res["ok"], f"vpn '{target}' {res['action']}", res.get("error", ""), no_color=no_color)
+        else:
+            cmd_vpn(act, target)
     elif cmd == "forget" and len(clean_args) >= 2:
-        cmd_forget(clean_args[1])
+        target = clean_args[1]
+        if pretty:
+            res = _do_forget(target)
+            _pretty_action(res["ok"], f"deleted profile '{target}'", res.get("error", ""), no_color=no_color)
+        else:
+            cmd_forget(target)
     else:
         print(f"error: unknown net command '{' '.join(clean_args)}'. run 'net --help'", file=sys.stderr)
         sys.exit(1)

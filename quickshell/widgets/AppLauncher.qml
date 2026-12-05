@@ -265,11 +265,11 @@ PopupPanel {
 
     function openPathInTerminal(targetPath: string) {
         if (!targetPath) return;
-        let term = root.userTerminal !== "" ? root.userTerminal.replace(/"/g, "") : "";
-        let script = "p=\"$1\"; d=\"$p\"; [ ! -d \"$d\" ] && d=\"$(dirname \"$d\")\"; [ ! -d \"$d\" ] && d=\"$HOME\"; cd \"$d\" || exit 1; " +
-            "for t in " + (term ? ("\"" + term + "\" ") : "") + "kitty foot ghostty alacritty wezterm xterm; do " +
-            "if command -v \"$t\" >/dev/null 2>&1; then exec \"$t\"; fi; done";
-        Quickshell.execDetached([root.userShell, "-c", script, "--", targetPath]);
+        let term = (root.userTerminal || "").trim();
+        let script = "p=\"$1\"; pref=\"$2\"; d=\"$p\"; [ ! -d \"$d\" ] && d=\"$(dirname \"$d\")\"; [ ! -d \"$d\" ] && d=\"$HOME\"; cd \"$d\" || exit 1; " +
+            "for t in \"$pref\" kitty foot ghostty alacritty wezterm xterm; do " +
+            "[ -n \"$t\" ] && command -v \"$t\" >/dev/null 2>&1 && exec \"$t\"; done";
+        Quickshell.execDetached([root.userShell, "-c", script, "--", targetPath, term]);
         root.open = false;
     }
 
@@ -306,13 +306,16 @@ PopupPanel {
 
     function focusHyprlandWindow(winObj) {
         if (!winObj) return;
-        let addr = winObj.address ? String(winObj.address) : "";
+        let addr = winObj.address ? String(winObj.address).trim() : "";
         if (addr !== "") {
             if (!addr.startsWith("0x")) addr = "0x" + addr;
-            Quickshell.execDetached([
-                root.userShell, "-c",
-                "hyprctl dispatch 'hl.dsp.focus({ window = \"" + addr + "\" })' 2>/dev/null || hyprctl dispatch focuswindow address:" + addr
-            ]);
+            if (/^0x[0-9a-fA-F]+$/.test(addr)) {
+                Quickshell.execDetached([
+                    root.userShell, "-c",
+                    "hyprctl dispatch 'hl.dsp.focus({ window = \"'$1'\" })' 2>/dev/null || hyprctl dispatch focuswindow address:\"$1\"",
+                    "--", addr
+                ]);
+            }
         }
         root.open = false;
     }

@@ -13,12 +13,23 @@ import tempfile
 import time
 from pathlib import Path
 
-CACHE_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "quickshell_captures"
+def _default_cache_dir() -> Path:
+    rt = (os.environ.get("XDG_RUNTIME_DIR") or "").strip()
+    if rt:
+        return Path(rt) / "quickshell_captures"
+    return Path.home() / ".local" / "state" / "quickshell" / "captures"
+
+
+CACHE_DIR = _default_cache_dir()
 MAX_CACHE_FILES = 18
 
 
 def ensure_cache_dir() -> Path:
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(CACHE_DIR, 0o700)
+    except OSError:
+        pass
     try:
         entries = sorted(
             (p for p in CACHE_DIR.iterdir() if p.is_file()),
@@ -39,6 +50,7 @@ def _kv_escape(val: str) -> str:
     return (
         str(val)
         .replace("\\", "\\\\")
+        .replace("\r", "\\r")
         .replace("\n", "\\n")
         .replace("=", "\\e")
         .replace(",", "\\c")
@@ -150,8 +162,8 @@ def apply_redactions(src_png: str, out_png: str, rects: list, logical_w: float, 
 
     img_w, img_h = _identify_size(src_png)
     if img_w <= 0 or img_h <= 0:
-        shutil.copyfile(src_png, out_png)
-        return True
+        # Fail closed: never copy an unredacted image when redactions were requested
+        return False
 
     sx = (img_w / logical_w) if logical_w > 1 else 1.0
     sy = (img_h / logical_h) if logical_h > 1 else 1.0
@@ -180,16 +192,16 @@ def apply_redactions(src_png: str, out_png: str, rects: list, logical_w: float, 
             geom = f"{rw}x{rh}+{rx}+{ry}"
 
             if mode == "solid":
-                color = str(r.get("color", "#0f1016"))
+                color = _sanitize_hex(str(r.get("color", "#0f1016")), "#0f1016")
                 cmd = [
-                    "magick", cur,
+                    "magick", f"png:{cur}",
                     "-fill", color,
                     "-draw", f"rectangle {rx},{ry} {rx + rw - 1},{ry + rh - 1}",
-                    step_out,
+                    f"png:{step_out}",
                 ]
             elif mode == "blur":
                 cmd = [
-                    "magick", cur,
+                    "magick", f"png:{cur}",
                     "-region", geom,
                     "-blur", "0x14",
                     "+region",
@@ -229,7 +241,7 @@ def apply_redactions(src_png: str, out_png: str, rects: list, logical_w: float, 
 
 def _sanitize_hex(col: str, fallback: str) -> str:
     s = str(col or "").strip()
-    if s.startswith("#") and len(s) in (4, 7, 9):
+    if re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", s):
         return s
     return fallback
 
@@ -430,7 +442,8 @@ def run_export(spec_arg: str) -> None:
     dest_path = str(spec.get("destPath", ""))
     action = str(spec.get("action", "both")).lower()
     fmt = str(spec.get("format", "png")).lower()
-    quality = int(spec.get("quality", 92))
+    raw_quality = spec.get("quality")
+    quality = int(92 if raw_quality is None else raw_quality)
     notify_flag = bool(spec.get("notify", True))
     logical_w = float(spec.get("logicalWidth", 0) or 0)
     logical_h = float(spec.get("logicalHeight", 0) or 0)
@@ -443,36 +456,51 @@ def run_export(spec_arg: str) -> None:
         return
 
     ensure_cache_dir()
-    preview_png = str(CACHE_DIR / f"shot_{int(time.time() * 1000)}.png")
+    fd, preview_png = tempfile.mkstemp(prefix="shot_", suffix=".png", dir=str(CACHE_DIR))
+    os.close(fd)
 
-    with tempfile.TemporaryDirectory(prefix="qs_export_") as tmpdir:
-        stage1 = os.path.join(tmpdir, "redacted.png")
-        apply_redactions(raw_path, stage1, rects, logical_w, logical_h)
+    try:
+        with tempfile.TemporaryDirectory(prefix="qs_export_") as tmpdir:
+            stage1 = os.path.join(tmpdir, "redacted.png")
+            if not apply_redactions(raw_path, stage1, rects, logical_w, logical_h):
+                try:
+                    os.remove(preview_png)
+                except OSError:
+                    pass
+                emit_kv({"ok": False, "error": "redaction failed (cannot verify imagemagick geometry)"})
+                return
 
-        stage2 = os.path.join(tmpdir, "final.png")
-        prettified = False
-        if isinstance(prettify, dict) and prettify.get("enabled"):
-            prettified = apply_prettify(stage1, stage2, prettify)
-        else:
-            shutil.copyfile(stage1, stage2)
+            stage2 = os.path.join(tmpdir, "final.png")
+            prettified = False
+            if isinstance(prettify, dict) and prettify.get("enabled"):
+                prettified = apply_prettify(stage1, stage2, prettify)
+            else:
+                shutil.copyfile(stage1, stage2)
 
-        shutil.copyfile(stage2, preview_png)
+            shutil.copyfile(stage2, preview_png)
 
-        saved_path = ""
-        saved = False
-        if action in ("save", "both", "prettify") and dest_path:
-            saved_path = encode_final(stage2, dest_path, fmt, quality)
-            saved = os.path.exists(saved_path)
+            saved_path = ""
+            saved = False
+            if action in ("save", "both", "prettify") and dest_path:
+                saved_path = encode_final(stage2, dest_path, fmt, quality)
+                saved = os.path.exists(saved_path)
 
-        copied = False
-        if action in ("copy", "both", "pin", "prettify"):
-            copied = copy_image_to_clipboard(preview_png)
+            copied = False
+            if action in ("copy", "both", "pin", "prettify"):
+                copied = copy_image_to_clipboard(preview_png)
 
-        if remove_raw and raw_path != saved_path and raw_path != preview_png:
-            try:
-                os.remove(raw_path)
-            except OSError:
-                pass
+            if remove_raw and raw_path != saved_path and raw_path != preview_png:
+                try:
+                    os.remove(raw_path)
+                except OSError:
+                    pass
+    except Exception as exc:
+        try:
+            os.remove(preview_png)
+        except OSError:
+            pass
+        emit_kv({"ok": False, "error": str(exc)})
+        return
 
     if not spec_arg.lstrip().startswith("{") and os.path.exists(spec_arg) and "qs_spec_" in os.path.basename(spec_arg):
         try:
@@ -866,6 +894,15 @@ def main():
         trigger_native_capture(cmd)
     elif cmd in ("ocr", "qr"):
         target = clean[1] if len(clean) > 1 else ""
+        if target and target not in ("region", "full", "fullscreen", "overlay") and not os.path.exists(target):
+            err = f"file not found: {target}"
+            if as_json:
+                print(json.dumps({"ok": False, "error": err}))
+            elif as_kv:
+                emit_kv({"ok": False, "error": err})
+            else:
+                print(f"error: {err}", file=sys.stderr)
+            sys.exit(1)
         if target and os.path.exists(target):
             rc = cli_scan_interactive(cmd, target, send_notify=(not as_kv and not as_json), as_json=as_json)
             if rc != 0 and not as_kv and not as_json:
@@ -895,7 +932,8 @@ def main():
     elif cmd == "copy-color" and len(clean) >= 2:
         hex_col = clean[1]
         ok = copy_text_to_clipboard(hex_col)
-        _notify_text("color copied", f"{hex_col} copied to clipboard")
+        if ok:
+            _notify_text("color copied", f"{hex_col} copied to clipboard")
         emit_kv({"ok": ok, "hex": hex_col})
     elif cmd == "clipboard-load":
         clipboard_load()

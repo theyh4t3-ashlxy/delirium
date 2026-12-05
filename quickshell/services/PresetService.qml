@@ -117,7 +117,7 @@ QtObject {
     function _slugifyName(rawName, builtinIds) {
         let display = String(rawName || "").trim();
         if (!display) return null;
-        let slug = display.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+        let slug = display.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "");
         if (!slug) slug = "preset_" + Math.floor(Date.now() / 1000);
         if (builtinIds && builtinIds.indexOf(slug) !== -1) {
             slug = slug + "_custom";
@@ -463,7 +463,7 @@ QtObject {
         let display = String(rawName || "").trim();
         if (!display) return false;
 
-        let slug = display.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+        let slug = display.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "");
         if (!slug) slug = "preset_" + Math.floor(Date.now() / 1000);
         if (root._builtinIds.indexOf(slug) !== -1) {
             slug = slug + "_custom";
@@ -571,7 +571,8 @@ QtObject {
     }
 
     function applyLockPresetById(presetId) {
-        let id = String(presetId || "").trim().toLowerCase();
+        let rawId = String(presetId || "").trim();
+        let id = rawId.toLowerCase();
         if (!id || typeof root._lockApplyFn !== "function") return false;
         root._applyingLockPreset = true;
         try {
@@ -581,7 +582,7 @@ QtObject {
                 root.activeLockPresetName = id;
                 return true;
             }
-            let raw = root.lockPresetDataMap ? root.lockPresetDataMap[id] : "";
+            let raw = root.lockPresetDataMap ? (root.lockPresetDataMap[rawId] ?? root.lockPresetDataMap[id]) : "";
             if (!raw) return false;
             let parsed = ConfFmt.parseFlatConf(raw);
             delete parsed.name;
@@ -650,9 +651,10 @@ QtObject {
     }
 
     function applyShellPresetById(presetId) {
-        let id = String(presetId || "").trim().toLowerCase();
-        let rec = (root.shellPresetDataMap && root.shellPresetDataMap[id])
-            ? root.shellPresetDataMap[id]
+        let rawId = String(presetId || "").trim();
+        let id = rawId.toLowerCase();
+        let rec = (root.shellPresetDataMap && (root.shellPresetDataMap[rawId] ?? root.shellPresetDataMap[id]))
+            ? (root.shellPresetDataMap[rawId] ?? root.shellPresetDataMap[id])
             : root._builtinShellPresets.find(p => p.id === id);
         if (!rec || typeof Settings === "undefined" || !Settings) return false;
 

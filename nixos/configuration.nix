@@ -115,6 +115,7 @@ in
     description = "ThinkPad fan curve and 400MHz lock unstick daemon";
     after = [ "dbus.service" ];
     wantedBy = [ "multi-user.target" ];
+    unitConfig.ConditionPathExists = "/proc/acpi/ibm/fan";
     serviceConfig = {
       Type = "simple";
       ExecStart = "${fanControlPkg}/bin/fan-control-daemon";
@@ -131,7 +132,7 @@ in
   services.btrfs.autoScrub = {
     enable = true; # periodic checksum audit so silent bitrot doesn't corrupt our unfinished side projects
     interval = "monthly";
-    fileSystems = [ "/" ];
+    fileSystems = [ "/persist" ];
   };
 
   # zram compression: trapping memory leaks in compressed ram so swap thrashing doesn't murder nvme endurance

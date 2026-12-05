@@ -50,18 +50,20 @@ def pick_color():
                 ["slurp", "-p", "-b", "00000000", "-c", "00000000"],
                 capture_output=True,
                 text=True,
+                timeout=30,
                 check=False,
             )
             geom = slurp.stdout.strip()
-            if not geom:
+            if slurp.returncode != 0 or not geom:
                 sys.exit(0)
             grim = subprocess.run(
                 ["grim", "-g", geom, "-t", "ppm", "-"],
                 capture_output=True,
+                timeout=5,
                 check=False,
             )
             raw = grim.stdout
-            if len(raw) >= 3:
+            if grim.returncode == 0 and raw.startswith(b"P6") and len(raw) >= 3:
                 r, g, b = raw[-3], raw[-2], raw[-1]
                 hx = f"#{r:02x}{g:02x}{b:02x}"
     except Exception:

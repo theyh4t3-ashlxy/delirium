@@ -461,8 +461,10 @@ PanelWindow {
                         label: "open url"
                         accent: true
                         onClicked: {
-                            let url = ScreenshotService.hudScanUrl;
-                            if (url) Quickshell.execDetached(["xdg-open", url]);
+                            let url = String(ScreenshotService.hudScanUrl || "").trim();
+                            if (/^(https?:\/\/|mailto:)/i.test(url)) {
+                                Quickshell.execDetached(["xdg-open", "--", url]);
+                            }
                             ScreenshotService.dismissHud();
                         }
                     }

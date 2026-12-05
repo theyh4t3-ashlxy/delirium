@@ -1042,6 +1042,28 @@ QtObject {
         showBarStudio: true
     })
 
+    property var _extraConfLines: ({})
+
+    function _escapeConfStr(s) {
+        return String(s ?? "").replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/"/g, '\\"');
+    }
+
+    function _unescapeConfStr(s) {
+        let str = String(s ?? "");
+        let out = "";
+        for (let i = 0; i < str.length; i++) {
+            if (str[i] === "\\" && i + 1 < str.length) {
+                let n = str[++i];
+                if (n === "n") out += "\n";
+                else if (n === "r") out += "\r";
+                else out += n;
+            } else {
+                out += str[i];
+            }
+        }
+        return out;
+    }
+
     function parseConfText(str) {
         let lines = String(str || "").split("\n");
         let data = {};
@@ -1052,8 +1074,8 @@ QtObject {
             if (eqIdx !== -1) {
                 let key = line.substring(0, eqIdx).trim();
                 let val = line.substring(eqIdx + 1).trim();
-                if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-                    val = val.substring(1, val.length - 1);
+                if (val.length >= 2 && ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))) {
+                    val = _unescapeConfStr(val.substring(1, val.length - 1));
                 }
                 data[key] = val;
             }
@@ -1089,6 +1111,13 @@ QtObject {
 
     function loadConf(str) {
         let data = parseConfText(str);
+        let schemaSet = {};
+        for (let i = 0; i < _schema.length; i++) schemaSet[_schema[i].key] = true;
+        let extras = {};
+        for (const k in data) {
+            if (!schemaSet[k] && k !== "hasCompletedWelcome") extras[k] = data[k];
+        }
+        root._extraConfLines = extras;
         root._loading = true;
         loadObject(data);
         _postLoadNormalize(data);
@@ -1213,7 +1242,7 @@ QtObject {
             if (skipKeys && skipKeys[item.key]) continue;
             let val = root[item.key] !== undefined ? root[item.key] : item.def;
             if (item.type === "string") {
-                lines.push(item.key + '="' + val + '"');
+                lines.push(item.key + '="' + _escapeConfStr(val) + '"');
             } else if (item.type === "list") {
                 lines.push(item.key + "=" + ConfFmt.serializeList(val ?? item.def));
             } else if (item.type === "map") {
@@ -1235,6 +1264,9 @@ QtObject {
 
     function toConf() {
         let lines = _serializeSchemaLines(null);
+        for (const k in root._extraConfLines) {
+            lines.push(k + '="' + _escapeConfStr(root._extraConfLines[k]) + '"');
+        }
         lines.push("hasCompletedWelcome=" + (root.hasCompletedWelcome ? "true" : "false"));
         return lines.join("\n");
     }
@@ -1350,27 +1382,32 @@ QtObject {
     }
 
     function dispatchWorkspace(target) {
+        let clean = String(target).replace(/[^a-zA-Z0-9_.:-]/g, "");
+        if (!clean) return;
         if (hyprlandLua) {
-            let arg = typeof target === "number" ? target : `"${target}"`;
+            let arg = typeof target === "number" ? target : `"${clean}"`;
             Hyprland?.dispatch?.(`hl.dsp.focus({ workspace = ${arg} })`);
         } else {
-            Hyprland?.dispatch?.(`workspace ${target}`);
+            Hyprland?.dispatch?.(`workspace ${clean}`);
         }
     }
 
     function dispatchToggleSpecial(name) {
+        let clean = String(name).replace(/[^a-zA-Z0-9_.:-]/g, "");
+        if (!clean) return;
         if (hyprlandLua) {
-            Hyprland?.dispatch?.(`hl.dsp.workspace.toggle_special("${name}")`);
+            Hyprland?.dispatch?.(`hl.dsp.workspace.toggle_special("${clean}")`);
         } else {
-            Hyprland?.dispatch?.(`togglespecialworkspace ${name}`);
+            Hyprland?.dispatch?.(`togglespecialworkspace ${clean}`);
         }
     }
 
     function dispatchDpms(action) {
+        let clean = (action === "disable" || action === "enable") ? action : "toggle";
         if (hyprlandLua) {
-            Hyprland?.dispatch?.(`hl.dsp.dpms({ action = '${action}' })`);
+            Hyprland?.dispatch?.(`hl.dsp.dpms({ action = '${clean}' })`);
         } else {
-            let cmd = action === "disable" ? "dpms off" : (action === "enable" ? "dpms on" : "dpms toggle");
+            let cmd = clean === "disable" ? "dpms off" : (clean === "enable" ? "dpms on" : "dpms toggle");
             Hyprland?.dispatch?.(cmd);
         }
     }

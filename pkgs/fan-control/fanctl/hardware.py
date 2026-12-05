@@ -68,11 +68,29 @@ class HardwareController:
                 except Exception:
                     pass
 
+        overheat_seen = False
+        for hwmon_dir in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+            name_file = os.path.join(hwmon_dir, "name")
+            name = ""
+            if os.path.exists(name_file):
+                try:
+                    with open(name_file, "r") as f:
+                        name = f.read().strip()
+                except Exception:
+                    pass
+
+            # skip GPU hwmons (especially nouveau) so 1s polling never wakes dGPU from D3cold
+            if name in ("nouveau", "nvidia", "amdgpu"):
+                continue
+
             for temp_input in glob.glob(os.path.join(hwmon_dir, "temp*_input")):
                 try:
                     with open(temp_input, "r") as f:
                         t = float(f.read().strip()) / 1000.0
-                    if not (0 < t < 120):
+                    if t >= 120:
+                        overheat_seen = True
+                        continue
+                    if t <= 0:
                         continue
 
                     label_file = temp_input.replace("_input", "_label")
@@ -95,16 +113,20 @@ class HardwareController:
                     elif name == "nvme":
                         nvme_label = label if label else "NVMe"
                         nvme_temps.append({"label": nvme_label, "temp": round(t, 1)})
-                    elif name == "nouveau":
-                        if gpu_temp is None:
-                            gpu_temp = round(t, 1)
                     elif "acpitz" in name or "k10temp" in name:
                         cpu_temps.append(t)
                 except Exception:
                     pass
 
-        # thermal fallback so we dont melt
-        primary_temp = package_temp if package_temp else (max(cpu_temps) if cpu_temps else 45.0)
+        # fail-safe thermal fallback: force high cooling on sensor failure or >=120C runaway
+        if overheat_seen:
+            primary_temp = 100.0
+        elif package_temp:
+            primary_temp = package_temp
+        elif cpu_temps:
+            primary_temp = max(cpu_temps)
+        else:
+            primary_temp = 75.0
 
         def _core_sort_key(item: dict) -> tuple[int, str]:
             m = re.search(r"(\d+)$", item["label"])
@@ -159,11 +181,10 @@ class HardwareController:
                     ptype = f.read().strip()
                 if ptype != "Mains":
                     continue
-                name = os.path.basename(ps_dir)
                 with open(os.path.join(ps_dir, "online"), "r") as f:
                     on = f.read().strip() == "1"
-                if name.startswith(("AC", "ADP")):
-                    return on
+                if on:
+                    return True
                 mains.append(on)
             except OSError:
                 continue

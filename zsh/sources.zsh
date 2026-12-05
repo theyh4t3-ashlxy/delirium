@@ -1,5 +1,5 @@
 # master dotfiles wiring
-local zdir="${ZDOTDIR:-$HOME/.config/zsh}"
+local zdir="${0:A:h}"
 
 # preferences & path exports must load first
 [[ -f "$zdir/user_prefs.conf" ]] && source "$zdir/user_prefs.conf"

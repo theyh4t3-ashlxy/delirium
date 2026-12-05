@@ -529,7 +529,7 @@ ColumnLayout {
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.topMargin: 4
                                 Layout.maximumWidth: stage.width - 16
-                                implicitWidth: Math.min(stage.width - 16, quoteTxt.implicitWidth + 24)
+                                implicitWidth: Math.min(stage.width - 16, Math.max(80, quoteTxt.contentWidth + 24))
                                 implicitHeight: quoteTxt.implicitHeight + 12
                                 radius: root.uiRadiusPill
                                 color: quoteMouse.containsMouse ? root.uiPillHover : "transparent"
@@ -541,7 +541,7 @@ ColumnLayout {
                                 Text {
                                     id: quoteTxt
                                     anchors.centerIn: parent
-                                    width: Math.min(stage.width - 40, implicitWidth)
+                                    width: stage.width - 40
                                     text: root.activeQuoteText
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes

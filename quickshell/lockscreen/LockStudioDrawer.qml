@@ -289,7 +289,7 @@ Rectangle {
                         anchors.right: statusBarItem ? statusBarItem.right : parent.right
                         anchors.topMargin: 10
                         width: 416
-                        height: Math.min(parent.height - 104, optionsLayout.implicitHeight + (Theme.popupPadding * 2))
+                        height: Math.max(180, Math.min(parent.height - 104, optionsLayout.implicitHeight + (Theme.popupPadding * 2)))
                         radius: root.uiRadiusLg
                         color: root.uiPopupBg
                         border.color: root.uiPopupBorder
@@ -363,8 +363,12 @@ Rectangle {
                                         iconSize: Theme.fontSizeXs
                                         iconColor: root.uiTextPrimary
                                         highlighted: root.studioLocked
-                                        tooltip: root.studioLocked ? "unlock studio controls" : "lock studio controls"
+                                        enabled: !root.locked || !root.studioLocked
+                                        tooltip: root.locked && root.studioLocked
+                                            ? "unlock screen to edit studio lock"
+                                            : (root.studioLocked ? "unlock studio controls" : "lock studio controls")
                                         onClicked: {
+                                            if (root.locked && root.studioLocked) return;
                                             root.studioLocked = !root.studioLocked;
                                             root.flushStateToDisk();
                                             lockSurface.claimSurfaceFocus();
@@ -1461,14 +1465,16 @@ Rectangle {
                                         icon: Theme.iconShield
                                         label: "2-step confirmation on power buttons"
                                         checked: root.confirmPowerActions
-                                        onToggled: { root.confirmPowerActions = !root.confirmPowerActions; root.saveSandbox(); }
+                                        enabled: !root.locked
+                                        onToggled: { if (root.locked) return; root.confirmPowerActions = !root.confirmPowerActions; root.saveSandbox(); }
                                     }
 
                                     SandboxToggleRow {
                                         icon: Theme.iconLogout
                                         label: "include logout button in power dock"
                                         checked: root.allowLogoutOnLock
-                                        onToggled: { root.allowLogoutOnLock = !root.allowLogoutOnLock; root.saveSandbox(); }
+                                        enabled: !root.locked
+                                        onToggled: { if (root.locked) return; root.allowLogoutOnLock = !root.allowLogoutOnLock; root.saveSandbox(); }
                                     }
 
                                     SandboxToggleRow {
@@ -1511,9 +1517,11 @@ Rectangle {
                                     }
                                 }
 
-                                // tab 5: idle timers & security pam controls
+                                // tab 5: idle timers & security pam controls (read-only while screen is locked)
                                 ColumnLayout {
                                     visible: root.studioTab === "idle"
+                                    enabled: !root.locked
+                                    opacity: root.locked ? 0.55 : 1.0
                                     Layout.fillWidth: true
                                     spacing: 8
 

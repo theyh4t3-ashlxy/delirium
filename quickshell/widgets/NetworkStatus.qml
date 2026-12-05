@@ -46,7 +46,7 @@ BarPill {
         return list;
     }
 
-    // Backend NetworkManager telemetry (IP, gateway, DNS, VPNs, hotspot, saved profiles, QR)
+    // backend networkmanager telemetry via network.py (--kv forces stable key=value output)
     readonly property string netScript: decodeURIComponent(Qt.resolvedUrl("../scripts/network.py").toString().replace(/^file:\/\//, ""))
     property string activeTab: "wifi" // wifi | vpn | hotspot
     property string ifaceName: ""
@@ -55,20 +55,23 @@ BarPill {
     property string dnsAddr: ""
     property real rxRateBps: 0
     property real txRateBps: 0
+    property string _lastIface: ""
     property real _lastRxBytes: -1
     property real _lastTxBytes: -1
     property real _lastSampleMs: 0
     property bool hotspotActive: false
+    property string hotspotName: ""
     property var vpnProfiles: []
     property var savedProfiles: []
     property bool showSavedManager: false
     property string statusError: ""
     property bool busyAction: false
 
-    // Wi-Fi / Hotspot QR sheet state
+    // wi-fi / hotspot qr sheet state
     property bool showQrSheet: false
     property string qrSsid: ""
     property string qrPassword: ""
+    property bool qrRevealPass: false
     property var qrRows: []
     property bool qrCopied: false
 
@@ -92,17 +95,35 @@ BarPill {
         return (bps / (1024 * 1024)).toFixed(2) + " MB/s";
     }
 
+    function resetRateBaseline() {
+        root.rxRateBps = 0;
+        root.txRateBps = 0;
+        root._lastRxBytes = -1;
+        root._lastTxBytes = -1;
+        root._lastSampleMs = 0;
+    }
+
+    Component.onCompleted: root.refreshNetStatus()
+
     Process {
         id: netProbeProc
-        command: ["python3", root.netScript, "status"]
+        command: ["python3", root.netScript, "--kv", "status"]
         stdout: StdioCollector {
             onStreamFinished: {
                 let kv = root.parseKv(text);
-                root.ifaceName = kv.iface || "";
+                let nextIface = kv.iface || "";
+                // switching wifi <-> ethernet changes byte counters; reset so we don't spike to 2 GB/s
+                if (nextIface !== root._lastIface) {
+                    root.resetRateBaseline();
+                    root._lastIface = nextIface;
+                }
+
+                root.ifaceName = nextIface;
                 root.ip4Addr = kv.ip4 || "";
                 root.gatewayAddr = kv.gateway || "";
                 root.dnsAddr = kv.dns || "";
                 root.hotspotActive = (kv.hotspot_active === "true");
+                root.hotspotName = kv.hotspot_name || "";
                 root.vpnProfiles = ConfFmt.parseRecords(text || "", "vpn") || [];
                 root.savedProfiles = ConfFmt.parseRecords(text || "", "saved") || [];
 
@@ -123,14 +144,37 @@ BarPill {
 
     Process {
         id: netActProc
+        onExited: root.busyAction = false
         stdout: StdioCollector {
             onStreamFinished: {
                 root.busyAction = false;
                 let kv = root.parseKv(text);
                 root.statusError = (kv.ok === "false") ? (kv.error || "command failed") : "";
                 root.refreshNetStatus();
-                if (root.activeTab === "hotspot" && kv.active === "true") {
+                if (root.activeTab === "hotspot" && kv.ok === "true" && kv.active === "true") {
                     root.fetchWifiQr(kv.ssid || "", kv.password || "");
+                }
+            }
+        }
+    }
+
+    // captures nmcli errors when connecting to a network instead of swallowing them in execDetached
+    Process {
+        id: wifiConnectProc
+        onExited: (code) => {
+            root.busyAction = false;
+            if (code === 0) {
+                root.statusError = "";
+                NetworkService.rescan();
+                root.refreshNetStatus();
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: {
+                let msg = (text || "").trim();
+                if (msg !== "") {
+                    let lines = msg.split("\n").map(s => s.trim()).filter(Boolean);
+                    root.statusError = lines.length > 0 ? lines[lines.length - 1] : msg;
                 }
             }
         }
@@ -144,10 +188,11 @@ BarPill {
                 if (kv.ok === "true" && kv.rows) {
                     root.qrSsid = kv.ssid || "";
                     root.qrPassword = kv.password || "";
+                    root.qrRevealPass = false;
                     root.qrRows = kv.rows.split("|").filter(Boolean);
                     root.showQrSheet = true;
                     root.statusError = "";
-                    qrCanvas.requestPaint();
+                    Qt.callLater(() => qrCanvas.requestPaint());
                 } else {
                     root.statusError = kv.error || "could not build wi-fi qr";
                 }
@@ -155,11 +200,12 @@ BarPill {
         }
     }
 
+    // fast 2s polling while popup is open; gentle 15s background check so bar vpn/hotspot badges stay fresh
     Timer {
         id: pollTimer
-        interval: 2000
+        interval: popup.open ? 2000 : 15000
         repeat: true
-        running: popup.open
+        running: true
         onTriggered: root.refreshNetStatus()
     }
 
@@ -174,17 +220,30 @@ BarPill {
     }
 
     function runNetCmd(args) {
+        if (root.busyAction) return;
         root.busyAction = true;
         root.statusError = "";
-        if (netActProc.running) netActProc.running = false;
-        netActProc.command = ["python3", root.netScript].concat(args);
+        netActProc.command = ["python3", root.netScript, "--kv"].concat(args);
         netActProc.running = true;
     }
 
-    function fetchWifiQr(ssidOverride, passOverride) {
-        let cmd = ["python3", root.netScript, "qr"];
-        if (ssidOverride) {
-            cmd.push(ssidOverride);
+    function connectWifi(ssid, rawPassword) {
+        if (!ssid || root.busyAction) return;
+        root.busyAction = true;
+        root.statusError = "";
+        let cmd = ["nmcli", "dev", "wifi", "connect", ssid];
+        // don't .trim() passwords — leading/trailing spaces can be intentional
+        if (rawPassword && rawPassword.length > 0) {
+            cmd.push("password", rawPassword);
+        }
+        wifiConnectProc.command = cmd;
+        wifiConnectProc.running = true;
+    }
+
+    function fetchWifiQr(targetOverride, passOverride) {
+        let cmd = ["python3", root.netScript, "--kv", "qr"];
+        if (targetOverride) {
+            cmd.push(targetOverride);
             if (passOverride) cmd.push(passOverride);
         }
         if (qrProc.running) qrProc.running = false;
@@ -243,7 +302,7 @@ BarPill {
     }
 
     function getConnectionText() {
-        if (root.hotspotActive) return "wi-fi hotspot broadcasting";
+        if (root.hotspotActive) return "wi-fi hotspot broadcasting" + (root.hotspotName ? (" • " + root.hotspotName.toLowerCase()) : "");
         if (root.anyVpnActive) return "vpn tunnel active • " + (root.ip4Addr || root.ifaceName);
         if (!NetworkService.isConnected) return Theme.getFlavor("network_off", "disconnected • offline");
         if (NetworkService.isWiredConnected) return Theme.getFlavor("network_on", "wired ethernet • link up");
@@ -371,15 +430,16 @@ BarPill {
         id: popup
         screen: root.barScreen
         cardWidth: 420
-        cardHeight: 530
+        cardHeight: 540
 
         onOpenChanged: {
             if (open) {
                 root.statusError = "";
-                root._lastSampleMs = 0;
+                root.resetRateBaseline();
                 root.refreshNetStatus();
             } else {
                 root.showQrSheet = false;
+                root.qrRevealPass = false;
             }
         }
 
@@ -530,41 +590,52 @@ BarPill {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
+                                // don't hijack the hotspot tab with the qr sheet so the stop button stays one click away
                                 root.activeTab = modelData.id;
                                 root.showQrSheet = false;
-                                if (modelData.id === "hotspot" && root.hotspotActive) {
-                                    root.fetchWifiQr();
-                                }
                             }
                         }
                     }
                 }
             }
 
-            // error banner if nmcli returns error
+            // dismissible error banner for nmcli / script errors
             Rectangle {
                 visible: root.statusError !== ""
                 Layout.fillWidth: true
-                implicitHeight: netErrTxt.implicitHeight + 10
+                implicitHeight: Math.max(26, netErrTxt.implicitHeight + 10)
                 radius: Theme.radiusSm
                 color: Theme.error_overlay
                 border.color: Theme.error
                 border.width: 1
 
-                Text {
-                    id: netErrTxt
+                RowLayout {
                     anchors.fill: parent
-                    anchors.margins: 5
-                    text: root.statusError
-                    font.family: Theme.fontMono
-                    font.variableAxes: Theme.monoAxes
-                    font.pixelSize: 9
-                    color: Theme.error
-                    wrapMode: Text.WordWrap
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 4
+                    spacing: 6
+
+                    Text {
+                        id: netErrTxt
+                        Layout.fillWidth: true
+                        text: root.statusError
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: 9
+                        color: Theme.error
+                        wrapMode: Text.WordWrap
+                    }
+
+                    IconButton {
+                        icon: Theme.iconClose
+                        iconSize: 10
+                        tooltip: "dismiss"
+                        onClicked: root.statusError = ""
+                    }
                 }
             }
 
-            // INLINE WI-FI QR SHARE CARD
+            // inline wi-fi qr share sheet
             Rectangle {
                 visible: root.showQrSheet
                 Layout.fillWidth: true
@@ -604,8 +675,8 @@ BarPill {
 
                     Rectangle {
                         Layout.alignment: Qt.AlignHCenter
-                        width: 212
-                        height: 212
+                        width: 216
+                        height: 216
                         radius: Theme.radiusMd
                         color: "#ffffff"
                         border.color: Theme.outline_variant
@@ -615,6 +686,9 @@ BarPill {
                             id: qrCanvas
                             anchors.fill: parent
                             anchors.margins: 12
+                            onVisibleChanged: if (visible) requestPaint()
+                            onWidthChanged: if (visible && width > 0) requestPaint()
+                            onHeightChanged: if (visible && height > 0) requestPaint()
                             onPaint: {
                                 let ctx = getContext("2d");
                                 if (!ctx) return;
@@ -622,8 +696,8 @@ BarPill {
                                 ctx.fillRect(0, 0, width, height);
                                 let rows = root.qrRows || [];
                                 let n = rows.length;
-                                if (n <= 0) return;
-                                let cell = Math.floor(Math.min(width, height) / n);
+                                if (n <= 0 || width <= 0 || height <= 0) return;
+                                let cell = Math.max(1, Math.floor(Math.min(width, height) / n));
                                 let offX = Math.floor((width - cell * n) / 2);
                                 let offY = Math.floor((height - cell * n) / 2);
                                 ctx.fillStyle = "#090a10";
@@ -654,7 +728,9 @@ BarPill {
                             Text {
                                 anchors.centerIn: parent
                                 width: parent.width - 14
-                                text: root.qrPassword !== "" ? ("pass: " + root.qrPassword) : "open network (no password)"
+                                text: root.qrPassword !== ""
+                                    ? ("pass: " + (root.qrRevealPass ? root.qrPassword : "•".repeat(Math.min(root.qrPassword.length, 14))))
+                                    : "open network (no password)"
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: 10
@@ -662,6 +738,14 @@ BarPill {
                                 elide: Text.ElideMiddle
                                 horizontalAlignment: Text.AlignHCenter
                             }
+                        }
+
+                        IconButton {
+                            visible: root.qrPassword !== ""
+                            icon: root.qrRevealPass ? Theme.iconEyeOff : Theme.iconEye
+                            iconSize: Theme.fontSizeXs
+                            tooltip: root.qrRevealPass ? "hide password" : "reveal password"
+                            onClicked: root.qrRevealPass = !root.qrRevealPass
                         }
 
                         Rectangle {
@@ -688,7 +772,8 @@ BarPill {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    Quickshell.execDetached(["wl-copy", root.qrPassword]);
+                                    // '--' keeps passwords starting with '-' from looking like wl-copy flags
+                                    Quickshell.execDetached(["wl-copy", "--", root.qrPassword]);
                                     root.qrCopied = true;
                                     qrCopyTimer.restart();
                                 }
@@ -698,18 +783,20 @@ BarPill {
                 }
             }
 
-            // ================= TAB 1: WI-FI =================
+            // wi-fi tab
             ColumnLayout {
                 visible: root.activeTab === "wifi" && !root.showQrSheet
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 8
 
-                // active connection card + ip/speed telemetry
+                // active connection card + ip/dns/speed telemetry
                 Rectangle {
                     id: activeCard
                     Layout.fillWidth: true
-                    implicitHeight: isRenamingActive ? 64 : (activeTelemetryRow.visible ? 78 : 58)
+                    implicitHeight: isRenamingActive
+                        ? 64
+                        : (activeTelemetryRow.visible ? (activeDnsRow.visible ? 92 : 78) : 58)
                     color: NetworkService.isConnected ? Theme.primary_overlay : Theme.cardBg
                     radius: Theme.radiusMd
                     border.color: NetworkService.isConnected ? Theme.primary : Theme.cardBorder
@@ -724,7 +811,7 @@ BarPill {
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.margins: 10
-                        spacing: 5
+                        spacing: 4
                         visible: !activeCard.isRenamingActive
 
                         RowLayout {
@@ -778,7 +865,7 @@ BarPill {
                                         iconSize: Theme.fontSizeXs
                                         tooltip: "rename display alias"
                                         onClicked: {
-                                            aliasEditInput.text = Settings.getNetworkAlias(NetworkService.rawActiveSsid);
+                                            aliasEditInput.text = Settings?.getNetworkAlias(NetworkService.rawActiveSsid) || "";
                                             activeCard.isRenamingActive = true;
                                             aliasEditInput.forceActiveFocus();
                                         }
@@ -789,7 +876,7 @@ BarPill {
                                     text: !NetworkService.isConnected
                                         ? "no active network interface"
                                         : (NetworkService.isWiredConnected
-                                            ? "wired interface active"
+                                            ? ("wired interface active" + (root.ifaceName ? (" • " + root.ifaceName) : ""))
                                             : ("signal " + root.activeSignalPct + "%" + (root.ifaceName ? (" • " + root.ifaceName) : "")))
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
@@ -841,7 +928,7 @@ BarPill {
                             }
                         }
 
-                        // live IPv4 / Gateway / Speed strip
+                        // live ipv4 / gateway / speed strip
                         RowLayout {
                             id: activeTelemetryRow
                             visible: NetworkService.isConnected && root.ip4Addr !== ""
@@ -865,6 +952,22 @@ BarPill {
                                 font.pixelSize: 9
                                 font.weight: Theme.monoWeightBold
                                 color: Theme.primary
+                            }
+                        }
+
+                        RowLayout {
+                            id: activeDnsRow
+                            visible: activeTelemetryRow.visible && root.dnsAddr !== ""
+                            Layout.fillWidth: true
+
+                            Text {
+                                text: "dns " + root.dnsAddr
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: 9
+                                color: Theme.on_surface_variant
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
                         }
                     }
@@ -896,7 +999,7 @@ BarPill {
                                 color: Theme.on_surface
                                 selectByMouse: true
                                 onAccepted: {
-                                    Settings.setNetworkAlias(NetworkService.rawActiveSsid, text);
+                                    Settings?.setNetworkAlias(NetworkService.rawActiveSsid, text);
                                     activeCard.isRenamingActive = false;
                                 }
                             }
@@ -907,7 +1010,7 @@ BarPill {
                             iconSize: Theme.fontSizeXs
                             tooltip: "save alias"
                             onClicked: {
-                                Settings.setNetworkAlias(NetworkService.rawActiveSsid, aliasEditInput.text);
+                                Settings?.setNetworkAlias(NetworkService.rawActiveSsid, aliasEditInput.text);
                                 activeCard.isRenamingActive = false;
                             }
                         }
@@ -916,7 +1019,7 @@ BarPill {
                             iconSize: Theme.fontSizeXs
                             tooltip: "reset"
                             onClicked: {
-                                Settings.setNetworkAlias(NetworkService.rawActiveSsid, "");
+                                Settings?.setNetworkAlias(NetworkService.rawActiveSsid, "");
                                 activeCard.isRenamingActive = false;
                             }
                         }
@@ -1009,6 +1112,7 @@ BarPill {
 
                         // saved profiles manager list
                         ListView {
+                            id: savedList
                             visible: root.showSavedManager
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -1020,7 +1124,7 @@ BarPill {
                             delegate: Rectangle {
                                 required property var modelData
                                 readonly property bool isAct: modelData.active === "true"
-                                width: parent ? parent.width : 360
+                                width: savedList.width
                                 height: 42
                                 radius: Theme.radiusSm
                                 color: isAct ? Theme.primary_overlay : Theme.widgetBg
@@ -1034,7 +1138,7 @@ BarPill {
                                     spacing: 8
 
                                     Text {
-                                        text: modelData.name.toLowerCase()
+                                        text: (modelData.name || "").toLowerCase()
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
@@ -1048,12 +1152,14 @@ BarPill {
                                         icon: Theme.iconGrid
                                         iconSize: 11
                                         tooltip: "qr code"
-                                        onClicked: root.fetchWifiQr(modelData.name)
+                                        onClicked: root.fetchWifiQr(modelData.uuid || modelData.name)
                                     }
 
                                     IconButton {
                                         icon: Theme.iconTrash
                                         iconSize: 11
+                                        enabled: !root.busyAction
+                                        opacity: root.busyAction ? 0.5 : 1.0
                                         tooltip: "forget network"
                                         onClicked: root.runNetCmd(["forget", modelData.uuid || modelData.name])
                                     }
@@ -1079,7 +1185,7 @@ BarPill {
                                 readonly property string networkName: modelData.name || ""
                                 readonly property int sigPct: root.toSignalPct(modelData.signalStrength)
                                 readonly property bool isSecured: (modelData.security !== undefined && modelData.security !== 0) || (modelData.flags !== undefined && modelData.flags > 0)
-                                readonly property string aliasName: Settings.getNetworkAlias(networkName)
+                                readonly property string aliasName: Settings?.getNetworkAlias(networkName) || ""
                                 readonly property string displayName: (aliasName !== "" ? aliasName : (networkName !== "" ? networkName : "hidden network")).toLowerCase()
 
                                 property bool isExpanded: false
@@ -1226,6 +1332,7 @@ BarPill {
                                             height: 30
                                             implicitWidth: connTxt.implicitWidth + 16
                                             radius: Theme.radiusPill
+                                            opacity: root.busyAction ? 0.55 : 1.0
                                             color: connectBtnMouse.containsMouse ? Theme.primary_overlay : Theme.primary
                                             border.color: Theme.primary
                                             border.width: 1
@@ -1233,7 +1340,7 @@ BarPill {
                                             Text {
                                                 id: connTxt
                                                 anchors.centerIn: parent
-                                                text: "connect"
+                                                text: root.busyAction ? "..." : "connect"
                                                 font.family: Theme.fontFamily
                                                 font.variableAxes: Theme.sansAxes
                                                 font.pixelSize: Theme.fontSizeXs
@@ -1245,15 +1352,13 @@ BarPill {
                                                 id: connectBtnMouse
                                                 anchors.fill: parent
                                                 hoverEnabled: true
+                                                enabled: !root.busyAction
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: {
                                                     const target = netItem.networkName;
                                                     if (!target) return;
-                                                    if (pwdInput.text.trim() !== "") {
-                                                        Quickshell.execDetached(["nmcli", "dev", "wifi", "connect", target, "password", pwdInput.text.trim()]);
-                                                    } else {
-                                                        Quickshell.execDetached(["nmcli", "dev", "wifi", "connect", target]);
-                                                    }
+                                                    root.connectWifi(target, pwdInput.text);
+                                                    pwdInput.text = "";
                                                     netItem.isExpanded = false;
                                                 }
                                             }
@@ -1298,7 +1403,7 @@ BarPill {
                 }
             }
 
-            // ================= TAB 2: VPN =================
+            // vpn tab
             Rectangle {
                 visible: root.activeTab === "vpn" && !root.showQrSheet
                 Layout.fillWidth: true
@@ -1339,6 +1444,7 @@ BarPill {
                     }
 
                     ListView {
+                        id: vpnList
                         visible: root.vpnProfiles.length > 0
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -1350,7 +1456,7 @@ BarPill {
                         delegate: Rectangle {
                             required property var modelData
                             readonly property bool isAct: modelData.active === "true"
-                            width: parent ? parent.width : 360
+                            width: vpnList.width
                             height: 52
                             radius: Theme.radiusMd
                             color: isAct ? Theme.primary_overlay : Theme.widgetBg
@@ -1376,7 +1482,7 @@ BarPill {
                                     spacing: 1
 
                                     Text {
-                                        text: modelData.name.toLowerCase()
+                                        text: (modelData.name || "").toLowerCase()
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeSm
@@ -1396,8 +1502,10 @@ BarPill {
                                 }
 
                                 ToggleSwitch {
+                                    enabled: !root.busyAction
+                                    opacity: root.busyAction ? 0.55 : 1.0
                                     checked: isAct
-                                    onToggled: root.runNetCmd(["vpn", isAct ? "down" : "up", modelData.name])
+                                    onToggled: root.runNetCmd(["vpn", isAct ? "down" : "up", modelData.uuid || modelData.name])
                                 }
                             }
                         }
@@ -1447,8 +1555,9 @@ BarPill {
                 }
             }
 
-            // ================= TAB 3: HOTSPOT =================
+            // hotspot tab
             Rectangle {
+                id: hotspotTab
                 visible: root.activeTab === "hotspot" && !root.showQrSheet
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -1456,6 +1565,11 @@ BarPill {
                 color: Theme.cardBg
                 border.color: root.hotspotActive ? Theme.warn : Theme.cardBorder
                 border.width: 1
+
+                readonly property bool hsPassValid: {
+                    let len = hsPassIn.text.trim().length;
+                    return len >= 8 && len <= 63;
+                }
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -1488,11 +1602,15 @@ BarPill {
                             }
 
                             Text {
-                                text: root.hotspotActive ? "sharing network over wpa2 ap" : "configure ssid and passphrase"
+                                text: root.hotspotActive
+                                    ? ("broadcasting " + (root.hotspotName || hsSsidIn.text.trim() || "hotspot").toLowerCase())
+                                    : "configure ssid and passphrase"
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: 10
                                 color: Theme.on_surface_variant
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
                         }
 
@@ -1500,12 +1618,15 @@ BarPill {
                             height: 30
                             implicitWidth: hsBtnTxt.implicitWidth + 18
                             radius: Theme.radiusPill
+                            opacity: (root.busyAction || (!root.hotspotActive && !hotspotTab.hsPassValid)) ? 0.55 : 1.0
                             color: root.hotspotActive ? Theme.error : Theme.primary
 
                             Text {
                                 id: hsBtnTxt
                                 anchors.centerIn: parent
-                                text: root.hotspotActive ? "stop" : "start ap"
+                                text: root.busyAction
+                                    ? (root.hotspotActive ? "stopping..." : "starting...")
+                                    : (root.hotspotActive ? "stop" : "start ap")
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
@@ -1515,18 +1636,16 @@ BarPill {
 
                             MouseArea {
                                 anchors.fill: parent
+                                enabled: !root.busyAction && (root.hotspotActive || hotspotTab.hsPassValid)
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
+                                    let s = hsSsidIn.text.trim() || "quickshell-ap";
+                                    let p = hsPassIn.text.trim() || "nixoshotspot";
                                     if (Settings) {
-                                        Settings.hotspotSsid = hsSsidIn.text.trim() || "quickshell-ap";
-                                        Settings.hotspotPassword = hsPassIn.text.trim() || "nixoshotspot";
+                                        Settings.hotspotSsid = s;
+                                        Settings.hotspotPassword = p;
                                     }
-                                    root.runNetCmd([
-                                        "hotspot",
-                                        root.hotspotActive ? "off" : "on",
-                                        hsSsidIn.text.trim() || "quickshell-ap",
-                                        hsPassIn.text.trim() || "nixoshotspot"
-                                    ]);
+                                    root.runNetCmd(["hotspot", root.hotspotActive ? "off" : "on", s, p]);
                                 }
                             }
                         }
@@ -1563,32 +1682,52 @@ BarPill {
                     }
 
                     Text {
-                        text: "wpa2 passphrase (min 8 chars)"
+                        text: {
+                            let len = hsPassIn.text.trim().length;
+                            if (len < 8) return "wpa2 passphrase (need " + (8 - len) + " more chars)";
+                            if (len > 63) return "wpa2 passphrase (max 63 chars)";
+                            return "wpa2 passphrase (" + len + " chars)";
+                        }
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.pixelSize: 10
-                        color: Theme.on_surface_variant
+                        color: hotspotTab.hsPassValid ? Theme.on_surface_variant : Theme.error
                     }
 
-                    Rectangle {
+                    RowLayout {
                         Layout.fillWidth: true
-                        height: 32
-                        radius: Theme.radiusSm
-                        color: Theme.widgetBg
-                        border.color: hsPassIn.activeFocus ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
+                        spacing: 6
 
-                        TextInput {
-                            id: hsPassIn
-                            anchors.fill: parent
-                            anchors.margins: 8
-                            verticalAlignment: TextInput.AlignVCenter
-                            text: Settings?.hotspotPassword || "nixoshotspot"
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            color: Theme.on_surface
-                            selectByMouse: true
+                        Rectangle {
+                            Layout.fillWidth: true
+                            height: 32
+                            radius: Theme.radiusSm
+                            color: Theme.widgetBg
+                            border.color: hsPassIn.activeFocus ? Theme.primary : Theme.widgetBorder
+                            border.width: 1
+
+                            TextInput {
+                                id: hsPassIn
+                                anchors.fill: parent
+                                anchors.margins: 8
+                                verticalAlignment: TextInput.AlignVCenter
+                                echoMode: hsShowPassBtn.reveal ? TextInput.Normal : TextInput.Password
+                                text: Settings?.hotspotPassword || "nixoshotspot"
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                color: Theme.on_surface
+                                selectByMouse: true
+                            }
+                        }
+
+                        IconButton {
+                            id: hsShowPassBtn
+                            property bool reveal: false
+                            icon: reveal ? Theme.iconEyeOff : Theme.iconEye
+                            iconSize: Theme.fontSizeXs
+                            tooltip: reveal ? "hide passphrase" : "reveal passphrase"
+                            onClicked: reveal = !reveal
                         }
                     }
 

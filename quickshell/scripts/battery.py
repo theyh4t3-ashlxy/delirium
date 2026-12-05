@@ -127,7 +127,7 @@ def _detect_power_state() -> dict:
             else:
                 info["profile"] = "balanced"
             avail_epp = _read_text("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_available_preferences")
-            if "performance" in avail_epp:
+            if "performance" in avail_epp.split():
                 info["choices"] = "power-saver balanced performance"
             else:
                 info["choices"] = "power-saver balanced"
@@ -158,8 +158,8 @@ def _detect_ac_online() -> bool | None:
         if not online_raw:
             continue
         is_on = online_raw == "1"
-        if os.path.basename(ps_dir).startswith(("AC", "ADP")):
-            return is_on
+        if is_on:
+            return True
         mains.append(is_on)
     return any(mains) if mains else None
 
@@ -210,12 +210,12 @@ def _detect_fan_telemetry() -> dict:
             raw = subprocess.check_output(["fanctl", "json"], text=True, timeout=2).strip()
             data = json.loads(raw)
             out["fan_available"] = "1"
-            out["cpu_temp"] = str(round(float(data.get("temp", 0.0)), 1))
-            out["fan_rpm"] = str(int(data.get("speed_rpm", 0)))
+            out["cpu_temp"] = str(round(float(data.get("temp") if data.get("temp") is not None else 0.0), 1))
+            out["fan_rpm"] = str(int(data.get("speed_rpm") if data.get("speed_rpm") is not None else 0))
             out["fan_level"] = str(data.get("level", "auto"))
             out["fan_mode"] = str(data.get("mode", "auto"))
             out["curve_profile"] = str(data.get("curve_profile", "balanced"))
-            out["cpu_mhz"] = str(int(data.get("cpu_mhz", 0)))
+            out["cpu_mhz"] = str(int(data.get("cpu_mhz") if data.get("cpu_mhz") is not None else 0))
             out["cpu_locked"] = "1" if data.get("is_locked") else "0"
             out["auto_unstick"] = "1" if data.get("auto_unstick", True) else "0"
             out["is_shocking"] = "1" if data.get("is_shocking") else "0"
@@ -226,7 +226,8 @@ def _detect_fan_telemetry() -> dict:
             nvmes = data.get("nvme_temps") or []
             if nvmes:
                 comp = next((n for n in nvmes if "composite" in str(n.get("label", "")).lower()), nvmes[0])
-                out["nvme_temp"] = str(round(float(comp.get("temp", 0.0)), 1))
+                nvme_t = comp.get("temp")
+                out["nvme_temp"] = str(round(float(nvme_t if nvme_t is not None else 0.0), 1))
             return out
         except Exception:
             pass
@@ -237,7 +238,7 @@ def _detect_fan_telemetry() -> dict:
         for line in _read_text("/proc/acpi/ibm/fan").splitlines():
             if ":" in line:
                 k, v = [p.strip() for p in line.split(":", 1)]
-                if k == "speed":
+                if k == "speed" and v.split():
                     out["fan_rpm"] = v.split()[0]
                 elif k == "level":
                     out["fan_level"] = v
@@ -379,8 +380,8 @@ def set_epp(epp: str) -> None:
         print(f"ok=false\nerror=invalid epp {epp}")
         return
     cmd = (
-        f"for p in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do "
-        f"[ -w \"$p\" ] && printf '%s\\n' '{val}' > \"$p\" || true; done"
+        f"wrote=0; for p in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do "
+        f"[ -w \"$p\" ] && printf '%s\\n' '{val}' > \"$p\" && wrote=1; done; [ \"$wrote\" -eq 1 ]"
     )
     ok, err = _run_root(cmd)
     print(f"ok={'true' if ok else 'false'}")
@@ -391,7 +392,14 @@ def set_epp(epp: str) -> None:
 
 
 def set_turbo(state: str) -> None:
-    enable = (state or "").strip().lower() in ("1", "on", "true", "enable")
+    s = (state or "").strip().lower()
+    if s in ("1", "on", "true", "enable", "enabled"):
+        enable = True
+    elif s in ("0", "off", "false", "disable", "disabled"):
+        enable = False
+    else:
+        print(f"ok=false\nerror=invalid turbo state {state}")
+        return
     no_turbo = "0" if enable else "1"
     path = "/sys/devices/system/cpu/intel_pstate/no_turbo"
     if not os.path.exists(path):

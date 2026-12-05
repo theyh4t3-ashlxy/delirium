@@ -90,7 +90,8 @@ def is_session_locked() -> bool:
                 return True
         except Exception:
             pass
-    runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
+    runtime_env = (os.environ.get("XDG_RUNTIME_DIR") or "").strip()
+    runtime_dir = Path(runtime_env) if runtime_env else (Path.home() / ".local" / "state" / "quickshell" / "runtime")
     user = os.environ.get("USER") or os.environ.get("LOGNAME") or "user"
     for token_path in (
         runtime_dir / f"qs_session_locked_{user}.token",
@@ -98,7 +99,7 @@ def is_session_locked() -> bool:
     ):
         if token_path.is_file():
             try:
-                if token_path.read_text().strip() == "locked":
+                if token_path.read_text(encoding="utf-8", errors="ignore").strip() == "locked":
                     return True
             except OSError:
                 pass
@@ -111,8 +112,8 @@ def lock_session() -> bool:
 
     # 1. Primary on Hyprland: Quickshell IPC lock
     if not in_gnome_session():
-        ok, _ = run_qs_ipc("lock", "lock")
-        if ok:
+        ok, out = run_qs_ipc("lock", "lock")
+        if ok and out.strip().lower() != "false":
             return True
 
     # 2. Logind lock-session (works cleanly on both GNOME and Hyprland)
@@ -231,7 +232,7 @@ def logout_session() -> bool:
         return True
 
     # 4. Logind session termination fallback
-    session_id = os.environ.get("XDG_SESSION_ID", "self")
+    session_id = os.environ.get("XDG_SESSION_ID", "").strip() or "self"
     if run(["loginctl", "terminate-session", session_id], timeout=5):
         return True
 
