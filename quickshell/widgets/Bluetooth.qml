@@ -134,8 +134,8 @@ BarPill {
 
     implicitWidth: {
         if (Theme.isVertical) return pillSize;
-        if (btMouse.containsMouse || popup.open || root.hasConnectedDevice) return btRow.implicitWidth + 20;
-        return pillSize;
+        if (btMouse.containsMouse || popup.open || root.hasConnectedDevice) return Math.max(pillSize, btRow.implicitWidth + 20);
+        return Math.max(pillSize, btRow.implicitWidth + 16);
     }
 
     Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
@@ -192,6 +192,8 @@ BarPill {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.isPowered ? (root.hasConnectedDevice ? Theme.iconBluetoothConnected : Theme.iconBluetooth) : Theme.iconBluetoothOff
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes

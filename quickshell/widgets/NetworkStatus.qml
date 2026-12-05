@@ -258,8 +258,8 @@ BarPill {
 
     implicitWidth: {
         if (Theme.isVertical) return pillSize;
-        if (netMouse.containsMouse || popup.open || root.anyVpnActive || root.hotspotActive) return netRow.implicitWidth + 20;
-        return pillSize;
+        if (netMouse.containsMouse || popup.open || root.anyVpnActive || root.hotspotActive) return Math.max(pillSize, netRow.implicitWidth + 20);
+        return Math.max(pillSize, netRow.implicitWidth + 16);
     }
 
     Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
@@ -326,6 +326,8 @@ BarPill {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.hotspotActive ? Theme.iconRadio : root.netIcon
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes

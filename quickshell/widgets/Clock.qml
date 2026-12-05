@@ -15,14 +15,13 @@ BarPill {
     hovered: clkMouse.containsMouse
     pressed: clkMouse.pressed
 
-    implicitWidth: (Theme?.isVertical ?? false) ? pillSize : (clockRow.implicitWidth + 24)
-    implicitHeight: (Theme?.isVertical ?? false) ? 42 : pillSize
-    width: implicitWidth
-    height: implicitHeight
+    implicitWidth: (Theme?.isVertical ?? false) ? pillSize : Math.max(pillSize, clockRow.implicitWidth + 24)
+    implicitHeight: (Theme?.isVertical ?? false) ? Math.max(pillSize, clockRow.implicitHeight + 12) : pillSize
     visible: Settings?.showClock ?? true
-    clip: false
+    clip: true
 
-    Behavior on width { NumberAnimation { duration: Theme?.animFast ?? 150; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
+    Behavior on implicitWidth { NumberAnimation { duration: Theme?.animFast ?? 150; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
+    Behavior on implicitHeight { NumberAnimation { duration: Theme?.animFast ?? 150; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
 
     property date now: new Date()
     readonly property int todayYear: now.getFullYear()
@@ -160,15 +159,13 @@ BarPill {
 
     Row {
         id: clockRow
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.left: (Theme?.isVertical ?? false) ? undefined : parent.left
-        anchors.leftMargin: (Theme?.isVertical ?? false) ? 0 : 12
-        anchors.horizontalCenter: (Theme?.isVertical ?? false) ? parent.horizontalCenter : undefined
+        anchors.centerIn: parent
         spacing: 6
 
         Text {
             id: clockMoodText
             anchors.verticalCenter: parent.verticalCenter
+            verticalAlignment: Text.AlignVCenter
             text: {
                 if (Theme?.isVertical ?? false) return "";
                 return clockRoot.getClockMoodIcon(clockRoot.now.getHours());
@@ -184,6 +181,7 @@ BarPill {
             id: timeText
             anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             lineHeight: (Theme?.isVertical ?? false) ? 0.9 : 1.0
             text: {
                 let military = (Settings?.clock24h !== undefined ? Settings.clock24h : (Settings?.clockMilitary ?? true));

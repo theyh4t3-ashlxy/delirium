@@ -147,6 +147,7 @@ def vis_len(text: str) -> int:
 
 
 def clip_ansi(text: str, max_width: int, ellipsis: str = "…", style: Optional[Style] = None) -> str:
+    text = text.replace("\r", "").replace("\t", "  ")
     if max_width <= 0 or not text:
         return ""
     if vis_len(text) <= max_width:
@@ -211,20 +212,28 @@ def render_box(
     style: Optional[Style] = None,
     border_color: Optional[str] = None,
     scroll_info: Optional[Tuple[int, int, int]] = None,
+    title_align: str = "left",
 ) -> List[str]:
     st = style or get_style()
     bc = border_color if border_color is not None else st.cyan
     cols, _ = term_size()
     if width is None:
-        max_line = max((vis_len(l) for l in lines), default=24)
-        width = min(cols, max(min(44, cols), max_line + 4, vis_len(title) + 6))
+        max_line = max((vis_len(l.replace("\t", "  ")) for l in lines), default=24)
+        width = min(cols, max(min(44, cols), max_line + 4, vis_len(title) + 6, vis_len(footer) + 6))
     width = max(12, width)
     inner = width - 2
 
     if title:
         t_txt = clip_ansi(f" {title} ", max(1, inner - 2), style=st)
-        rem = max(0, inner - 1 - vis_len(t_txt))
-        top = f"{bc}╭─{st.reset}{t_txt}{bc}{'─' * rem}╮{st.reset}"
+        t_w = vis_len(t_txt)
+        if title_align == "center":
+            rem_total = max(0, inner - t_w)
+            rem_l = rem_total // 2
+            rem_r = rem_total - rem_l
+            top = f"{bc}╭{'─' * rem_l}{st.reset}{t_txt}{bc}{'─' * rem_r}╮{st.reset}"
+        else:
+            rem = max(0, inner - 1 - t_w)
+            top = f"{bc}╭─{st.reset}{t_txt}{bc}{'─' * rem}╮{st.reset}"
     else:
         top = f"{bc}╭{'─' * inner}╮{st.reset}"
 
@@ -255,8 +264,148 @@ def render_box(
     return [top, *body, bot]
 
 
+def render_meter(
+    pct: Optional[float],
+    width: int = 10,
+    style: Optional[Style] = None,
+    warn_low: bool = True,
+) -> str:
+    st = style or get_style()
+    w = max(4, width)
+    if pct is None:
+        return f"{st.dim}{'─' * w}{st.reset} --"
+    val = max(0, min(100, round(float(pct))))
+    filled = round((val / 100.0) * w)
+    if warn_low:
+        col = st.green if val >= 50 else (st.yellow if val >= 20 else st.red)
+    else:
+        col = st.green if val < 70 else (st.yellow if val < 85 else st.red)
+    bar = f"{col}{'█' * filled}{st.dim}{'░' * (w - filled)}{st.reset}"
+    return f"{bar} {col}{val}%{st.reset}"
+
+
+def render_kv_tree(
+    rows: Sequence[Tuple[str, str]],
+    key_width: Optional[int] = None,
+    style: Optional[Style] = None,
+    indent: int = 1,
+) -> List[str]:
+    st = style or get_style()
+    if not rows:
+        return []
+    kw = key_width or max((len(k) for k, _ in rows if k), default=10) + 1
+    pad = " " * max(0, indent)
+    last_key_idx = max((i for i, (k, _) in enumerate(rows) if k), default=len(rows) - 1)
+    out: List[str] = []
+    for i, (key, val) in enumerate(rows):
+        if not key:
+            rail = "  " if i > last_key_idx else "│ "
+            out.append(f"{pad}{st.dim}{rail}{st.reset} {' ' * kw} {val}")
+            continue
+        branch = "└─" if i == last_key_idx else "├─"
+        lbl = f"{key}:"
+        out.append(f"{pad}{st.dim}{branch}{st.reset} {st.bold}{lbl:<{kw}}{st.reset} {val}")
+    return out
+
+
+def render_help_box(
+    prog: str,
+    tagline: str,
+    sections: Sequence[Tuple[str, Sequence[Tuple[str, str]]]],
+    icon: str = "",
+    footer: str = "",
+    header_lines: Sequence[str] = (),
+    max_width: int = 96,
+    border_color: Optional[str] = None,
+    style: Optional[Style] = None,
+) -> List[str]:
+    st = style or get_style()
+    bc = border_color if border_color is not None else st.cyan
+    cols, _ = term_size()
+    w = min(cols, max_width)
+    inner = max(24, w - 2)
+    lines: List[str] = list(header_lines)
+
+    all_cmds = [cmd for _, rows in sections for cmd, _ in rows]
+    max_cmd = max((vis_len(c) for c in all_cmds), default=18)
+    cmd_col = min(max(16, max_cmd + 2), max(18, inner - 24))
+    compact = inner < 56
+
+    for sec_idx, (sec_title, rows) in enumerate(sections):
+        if lines:
+            lines.append("")
+        if sec_title:
+            lines.append(f" {st.bold}{st.magenta}{sec_title}{st.reset}")
+        for cmd, desc in rows:
+            if compact:
+                lines.append(f"  {st.cyan}{cmd}{st.reset}")
+                if desc:
+                    lines.append(f"    {st.dim}{desc}{st.reset}")
+            else:
+                padded_cmd = pad_ansi(cmd, cmd_col, style=st)
+                avail_desc = max(8, inner - cmd_col - 3)
+                clipped_desc = clip_ansi(desc, avail_desc, style=st)
+                lines.append(f"  {st.cyan}{padded_cmd}{st.reset}{st.dim}{clipped_desc}{st.reset}")
+
+    lead = f"{icon} " if icon else ""
+    title = f"{bc}{st.bold}{lead}{prog}{st.reset} {st.dim}· {tagline}{st.reset}"
+    return render_box(lines, width=w, title=title, footer=footer, style=st, border_color=bc)
+
+
+def flatpak_info() -> dict:
+    info: dict[str, str] = {}
+    fp_file = Path("/.flatpak-info")
+    if fp_file.exists():
+        section = ""
+        try:
+            for raw in fp_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                ln = raw.strip()
+                if not ln or ln.startswith("#"):
+                    continue
+                if ln.startswith("[") and ln.endswith("]"):
+                    section = ln[1:-1].strip().lower()
+                    continue
+                if "=" in ln:
+                    k, v = ln.split("=", 1)
+                    k = k.strip().lower()
+                    v = v.strip()
+                    if section == "application" and k == "name":
+                        info["id"] = v
+                    elif section == "application" and k == "runtime":
+                        info["runtime"] = v
+                    elif section == "instance" and k == "flatpak-version":
+                        info["version"] = v
+                    elif section == "context" and k == "shared":
+                        info["shared"] = v
+        except OSError:
+            pass
+    env_id = os.environ.get("FLATPAK_ID", "").strip()
+    if env_id and "id" not in info:
+        info["id"] = env_id
+    return info
+
+
+def in_flatpak() -> bool:
+    return (
+        Path("/.flatpak-info").exists()
+        or bool(os.environ.get("FLATPAK_ID", "").strip())
+        or os.environ.get("container", "").strip().lower() == "flatpak"
+    )
+
+
+def flatpak_app_id() -> str:
+    return flatpak_info().get("id") or "flatpak sandbox"
+
+
+def flatpak_block_message(action: str, hint: str = "use your native terminal (kitty)") -> str:
+    app_id = flatpak_app_id()
+    act = (action or "this action").strip()
+    ctx = f" ({app_id})" if app_id and app_id != "flatpak sandbox" else ""
+    return f"you can't use '{act}' because you're on a flatpak{ctx}. you need to {hint}."
+
+
 def sanitize_host_dbus() -> None:
-    if Path("/.flatpak-info").exists():
+    if in_flatpak():
         return
     addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
     if not addr or "/run/flatpak/bus" in addr:

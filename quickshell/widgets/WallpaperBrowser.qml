@@ -24,8 +24,8 @@ BarPill {
 
     implicitWidth: {
         if (Theme.isVertical) return root.pillSize;
-        if (Theme.isTextIconSet) return wpRow.implicitWidth + 20;
-        return root.pillSize;
+        if (Theme.isTextIconSet) return Math.max(root.pillSize, wpRow.implicitWidth + 20);
+        return Math.max(root.pillSize, wpRow.implicitWidth + 16);
     }
     visible: Settings?.showWallpaper ?? true
 

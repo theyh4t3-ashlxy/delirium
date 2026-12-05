@@ -602,7 +602,7 @@ Rectangle {
                 font.family: Theme?.fontMono ?? "monospace"
                 font.variableAxes: Theme?.monoAxes ?? ({})
                 font.pixelSize: Theme?.fontSizeXs ?? 11
-                font.weight: Theme?.monoWeightBold ?? Theme?.monoWeightBold ?? Font.Bold ?? Theme?.monoWeightBold ?? Font.Bold
+                font.weight: Theme?.monoWeightBold ?? Font.Bold
                 color: root.accentColor
                 Layout.fillWidth: true
                 elide: Text.ElideRight

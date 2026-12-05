@@ -15,60 +15,60 @@ Item {
     implicitHeight: 520
 
     readonly property var allBinds: [
-        // Shell & Desktop (cli)
-        { keys: ["WIN", "D"], desc: "Toggle App Launcher", category: "shell", action: "cli launcher" },
-        { keys: ["WIN", "E"], desc: "Open File Manager (yazi / dolphin)", category: "shell", action: "cli files" },
-        { keys: ["WIN", "S"], desc: "Toggle Shell Dashboard", category: "shell", action: "cli dashboard" },
-        { keys: ["WIN", "Z"], desc: "Toggle Quick Notes & Tasks", category: "shell", action: "cli notes" },
-        { keys: ["WIN", "N"], desc: "Toggle Notification Center", category: "shell", action: "cli notifs" },
-        { keys: ["WIN", "V"], desc: "Toggle Clipboard History", category: "shell", action: "cli clipboard" },
-        { keys: ["WIN", "W"], desc: "Toggle Wallpaper Browser", category: "shell", action: "cli wallpaper" },
-        { keys: ["WIN", "A"], desc: "Toggle Volume & Audio Menu", category: "shell", action: "cli audio" },
-        { keys: ["WIN", "M"], desc: "Open Audio Mixer", category: "shell", action: "cli mixer" },
-        { keys: ["WIN", "B"], desc: "Toggle Do Not Disturb / Focus", category: "shell", action: "cli focus" },
-        { keys: ["WIN", "C"], desc: "Open Shell Settings", category: "shell", action: "cli config" },
-        { keys: ["WIN", "ESCAPE"], desc: "Toggle Power Menu", category: "shell", action: "cli powermenu" },
-        { keys: ["WIN", "END"], desc: "Lock Session", category: "shell", action: "cli lock" },
-        { keys: ["WIN", "X"], desc: "Lock Session (Quick Key)", category: "shell", action: "cli lock" },
-        { keys: ["WIN", "SHIFT", "END"], desc: "Log Out / Stop Session", category: "shell", action: "uwsm stop" },
-        { keys: ["Print"], desc: "Capture Screenshot (Interactive)", category: "shell", action: "cli screenshot" },
-        { keys: ["ALT", "F9"], desc: "Toggle Screen Recorder", category: "shell", action: "cli record" },
-        { keys: ["CTRL", "SHIFT", "ESCAPE"], desc: "Toggle System Stats", category: "shell", action: "cli stats" },
-        { keys: ["WIN", "ALT", "W"], desc: "Toggle Wi-Fi Drawer", category: "shell", action: "cli wifi" },
-        { keys: ["WIN", "ALT", "B"], desc: "Toggle Bluetooth Drawer", category: "shell", action: "cli bluetooth" },
-        { keys: ["WIN", "ALT", "G"], desc: "Toggle VPN Menu", category: "shell", action: "cli vpn" },
-        { keys: ["WIN", "ALT", "H"], desc: "Toggle Hotspot Menu", category: "shell", action: "cli hotspot" },
-        { keys: ["WIN", "ALT", "I"], desc: "Toggle Audio Input Devices", category: "shell", action: "cli audioin" },
+        // shell & desktop (cli)
+        { keys: ["WIN", "D"], desc: "toggle app launcher", category: "shell", action: "cli launcher" },
+        { keys: ["WIN", "E"], desc: "open file manager (yazi / dolphin)", category: "shell", action: "cli files" },
+        { keys: ["WIN", "S"], desc: "toggle shell dashboard", category: "shell", action: "cli dashboard" },
+        { keys: ["WIN", "Z"], desc: "toggle quick notes & tasks", category: "shell", action: "cli notes" },
+        { keys: ["WIN", "N"], desc: "toggle notification center", category: "shell", action: "cli notifs" },
+        { keys: ["WIN", "V"], desc: "toggle clipboard history", category: "shell", action: "cli clipboard" },
+        { keys: ["WIN", "W"], desc: "toggle wallpaper browser", category: "shell", action: "cli wallpaper" },
+        { keys: ["WIN", "A"], desc: "toggle volume & audio menu", category: "shell", action: "cli audio" },
+        { keys: ["WIN", "M"], desc: "open audio mixer", category: "shell", action: "cli mixer" },
+        { keys: ["WIN", "B"], desc: "toggle do not disturb / focus", category: "shell", action: "cli focus" },
+        { keys: ["WIN", "C"], desc: "open shell settings", category: "shell", action: "cli config" },
+        { keys: ["WIN", "ESCAPE"], desc: "toggle power menu", category: "shell", action: "cli powermenu" },
+        { keys: ["WIN", "END"], desc: "lock session", category: "shell", action: "cli lock" },
+        { keys: ["WIN", "X"], desc: "lock session (quick key)", category: "shell", action: "cli lock" },
+        { keys: ["WIN", "SHIFT", "END"], desc: "log out / stop session", category: "shell", action: "uwsm stop" },
+        { keys: ["Print"], desc: "capture screenshot (interactive)", category: "shell", action: "cli screenshot" },
+        { keys: ["ALT", "F9"], desc: "toggle screen recorder", category: "shell", action: "cli record" },
+        { keys: ["CTRL", "SHIFT", "ESCAPE"], desc: "toggle system stats", category: "shell", action: "cli stats" },
+        { keys: ["WIN", "ALT", "W"], desc: "toggle wi-fi drawer", category: "shell", action: "cli wifi" },
+        { keys: ["WIN", "ALT", "B"], desc: "toggle bluetooth drawer", category: "shell", action: "cli bluetooth" },
+        { keys: ["WIN", "ALT", "G"], desc: "toggle vpn menu", category: "shell", action: "cli vpn" },
+        { keys: ["WIN", "ALT", "H"], desc: "toggle hotspot menu", category: "shell", action: "cli hotspot" },
+        { keys: ["WIN", "ALT", "I"], desc: "toggle audio input devices", category: "shell", action: "cli mic" },
 
-        // Window Management
-        { keys: ["WIN", "Q"], desc: "Close Active Window", category: "windows", action: "hl.dsp.window.close()" },
-        { keys: ["WIN", "T"], desc: "Launch Terminal (Kitty)", category: "windows", action: "uwsm app -- kitty" },
-        { keys: ["WIN", "F"], desc: "Toggle Fullscreen", category: "windows", action: "hl.dsp.window.fullscreen()" },
-        { keys: ["WIN", "SPACE"], desc: "Toggle Floating Window", category: "windows", action: "hl.dsp.window.float()" },
-        { keys: ["WIN", "SHIFT", "SPACE"], desc: "Sticky PIP Mode (Float + Pin)", category: "windows", action: "synchronized float+pin" },
+        // window management
+        { keys: ["WIN", "Q"], desc: "close active window", category: "windows", action: "hl.dsp.window.close()" },
+        { keys: ["WIN", "T"], desc: "launch terminal (kitty)", category: "windows", action: "uwsm app -- kitty" },
+        { keys: ["WIN", "F"], desc: "toggle fullscreen", category: "windows", action: "hl.dsp.window.fullscreen()" },
+        { keys: ["WIN", "SPACE"], desc: "toggle floating window", category: "windows", action: "hl.dsp.window.float()" },
+        { keys: ["WIN", "SHIFT", "SPACE"], desc: "sticky pip mode (float + pin)", category: "windows", action: "synchronized float+pin" },
 
-        // Navigation (IJKL)
-        { keys: ["WIN", "I"], desc: "Focus Window Up", category: "navigation", action: "focus up" },
-        { keys: ["WIN", "K"], desc: "Focus Window Down", category: "navigation", action: "focus down" },
-        { keys: ["WIN", "J"], desc: "Focus Window Left", category: "navigation", action: "focus left" },
-        { keys: ["WIN", "L"], desc: "Focus Window Right", category: "navigation", action: "focus right" },
-        { keys: ["WIN", "SHIFT", "I"], desc: "Swap Window Up", category: "navigation", action: "swap up" },
-        { keys: ["WIN", "SHIFT", "K"], desc: "Swap Window Down", category: "navigation", action: "swap down" },
-        { keys: ["WIN", "SHIFT", "J"], desc: "Swap Window Left", category: "navigation", action: "swap left" },
-        { keys: ["WIN", "SHIFT", "L"], desc: "Swap Window Right", category: "navigation", action: "swap right" },
-        { keys: ["WIN", "L-Click"], desc: "Drag / Move Window", category: "navigation", action: "mouse:272" },
-        { keys: ["WIN", "R-Click"], desc: "Resize Window", category: "navigation", action: "mouse:273" },
+        // navigation (ijkl)
+        { keys: ["WIN", "I"], desc: "focus window up", category: "navigation", action: "focus up" },
+        { keys: ["WIN", "K"], desc: "focus window down", category: "navigation", action: "focus down" },
+        { keys: ["WIN", "J"], desc: "focus window left", category: "navigation", action: "focus left" },
+        { keys: ["WIN", "L"], desc: "focus window right", category: "navigation", action: "focus right" },
+        { keys: ["WIN", "SHIFT", "I"], desc: "swap window up", category: "navigation", action: "swap up" },
+        { keys: ["WIN", "SHIFT", "K"], desc: "swap window down", category: "navigation", action: "swap down" },
+        { keys: ["WIN", "SHIFT", "J"], desc: "swap window left", category: "navigation", action: "swap left" },
+        { keys: ["WIN", "SHIFT", "L"], desc: "swap window right", category: "navigation", action: "swap right" },
+        { keys: ["WIN", "L-Click"], desc: "drag / move window", category: "navigation", action: "mouse:272" },
+        { keys: ["WIN", "R-Click"], desc: "resize window", category: "navigation", action: "mouse:273" },
 
-        // Workspaces
-        { keys: ["WIN", "1..0"], desc: "Switch to Workspace 1-10", category: "workspaces", action: "focus workspace" },
-        { keys: ["WIN", "SHIFT", "1..0"], desc: "Move Window to Workspace 1-10", category: "workspaces", action: "movetoworkspace" },
+        // workspaces
+        { keys: ["WIN", "1..0"], desc: "switch to workspace 1-10", category: "workspaces", action: "focus workspace" },
+        { keys: ["WIN", "SHIFT", "1..0"], desc: "move window to workspace 1-10", category: "workspaces", action: "movetoworkspace" },
 
-        // Hardware Controls
-        { keys: ["Vol Up / Down"], desc: "Adjust System Volume (5%)", category: "hardware", action: "wpctl set-volume" },
-        { keys: ["Brightness ±"], desc: "Adjust Display Backlight (5%)", category: "hardware", action: "brightnessctl" },
-        { keys: ["Mute / MicMute"], desc: "Toggle Output / Input Mute", category: "hardware", action: "wpctl set-mute" },
-        { keys: ["WLAN"], desc: "Toggle Wi-Fi Radio", category: "hardware", action: "nmcli radio wifi" },
-        { keys: ["Media Play"], desc: "Play / Pause Active Player", category: "hardware", action: "playerctl play-pause" }
+        // hardware controls
+        { keys: ["Vol Up / Down"], desc: "adjust system volume (5%)", category: "hardware", action: "wpctl set-volume" },
+        { keys: ["Brightness ±"], desc: "adjust display backlight (5%)", category: "hardware", action: "brightnessctl" },
+        { keys: ["Mute / MicMute"], desc: "toggle output / input mute", category: "hardware", action: "wpctl set-mute" },
+        { keys: ["WLAN"], desc: "toggle wi-fi radio", category: "hardware", action: "nmcli radio wifi" },
+        { keys: ["Media Play"], desc: "play / pause active player", category: "hardware", action: "playerctl play-pause" }
     ]
 
     readonly property var filteredBinds: {
@@ -133,7 +133,7 @@ Item {
 
                         Text {
                             visible: parent.text === "" && !parent.activeFocus
-                            text: "Search keybinds, actions, or keys..."
+                            text: "search keybinds, actions, or keys..."
                             font.family: Theme.fontSans
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular
@@ -166,6 +166,8 @@ Item {
                 Text {
                     id: countText
                     anchors.centerIn: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     text: root.filteredBinds.length + " binds"
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
@@ -199,12 +201,12 @@ Item {
 
                 Repeater {
                     model: [
-                        { id: "all", label: "All" },
-                        { id: "shell", label: "Shell & Desktop" },
-                        { id: "windows", label: "Windows" },
-                        { id: "navigation", label: "IJKL Nav" },
-                        { id: "workspaces", label: "Workspaces" },
-                        { id: "hardware", label: "Hardware" }
+                        { id: "all", label: "all" },
+                        { id: "shell", label: "shell & desktop" },
+                        { id: "windows", label: "windows" },
+                        { id: "navigation", label: "ijkl nav" },
+                        { id: "workspaces", label: "workspaces" },
+                        { id: "hardware", label: "hardware" }
                     ]
 
                     delegate: Rectangle {
@@ -223,6 +225,8 @@ Item {
                         Text {
                             id: catLabel
                             anchors.centerIn: parent
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                             text: modelData.label
                             font.family: Theme.fontSans
                             font.variableAxes: Theme.sansAxes
@@ -293,6 +297,7 @@ Item {
                             // Action & Description
                             ColumnLayout {
                                 Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
                                 spacing: 2
 
                                 Text {
@@ -320,6 +325,7 @@ Item {
 
                             // Keycap Badges (<kbd> style)
                             Row {
+                                Layout.alignment: Qt.AlignVCenter
                                 spacing: 4
 
                                 Repeater {
@@ -337,6 +343,8 @@ Item {
                                         Text {
                                             id: kbdText
                                             anchors.centerIn: parent
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
                                             text: modelData
                                             font.family: Theme.fontMono
                                             font.variableAxes: Theme.monoAxes
@@ -380,7 +388,9 @@ Item {
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "No keybinds match \"" + root.searchQuery + "\""
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: "no keybinds match \"" + root.searchQuery + "\""
                             font.family: Theme.fontSans
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular

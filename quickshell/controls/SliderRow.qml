@@ -16,7 +16,6 @@ ColumnLayout {
     signal moved(real val)
 
     width: parent ? parent.width : 0
-    implicitWidth: width
     Layout.fillWidth: true
     spacing: 5
 

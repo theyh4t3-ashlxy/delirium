@@ -34,8 +34,21 @@ def _copy_clipboard(txt: str) -> None:
 
 def pick_color():
     if any(a in ("-h", "--help", "help") for a in sys.argv[1:]):
-        print("pick · cross-desktop color eyedropper (hyprland & gnome)\n\nusage:\n  pick [--copy|-c]")
+        from _cli_ui import get_style, render_help_box
+        st = get_style()
+        sections = [
+            ("usage", [
+                ("pick [--copy|-c]", "sample any pixel on screen (copies hex to clipboard)"),
+            ]),
+        ]
+        print("\n".join(render_help_box("pick", "cross-desktop color eyedropper (hyprland + gnome)", sections, icon="󰈊", max_width=76, border_color=st.cyan, style=st)))
         return
+
+    from _cli_ui import flatpak_block_message, get_style, in_flatpak
+    if in_flatpak():
+        st = get_style()
+        print(f"{st.red}󰅚 {flatpak_block_message('pick')}{st.reset}", file=sys.stderr)
+        sys.exit(1)
 
     do_copy = ("--copy" in sys.argv or "-c" in sys.argv or os.path.basename(sys.argv[0]) == "pick")
     hx = ""
@@ -74,10 +87,12 @@ def pick_color():
     if do_copy:
         _copy_clipboard(hx)
     if sys.stdout.isatty() and os.path.basename(sys.argv[0]) == "pick":
-        from _cli_ui import get_style
         st = get_style()
-        swatch = f"{st.bg_hex(hx)}  {st.reset} " if st.enabled else ""
-        print(f"{swatch}{hx}")
+        swatch = f"{st.bg_hex(hx)}    {st.reset} " if st.enabled else ""
+        h = hx.lstrip("#")
+        rgb_str = f" {st.dim}rgb({int(h[0:2], 16)}, {int(h[2:4], 16)}, {int(h[4:6], 16)}){st.reset}" if len(h) == 6 else ""
+        copied = f" {st.green}copied{st.reset}" if do_copy else ""
+        print(f"{swatch}{st.bold}{hx}{st.reset}{rgb_str}{copied}")
     else:
         print(hx)
 

@@ -28,11 +28,18 @@ if _SCRIPT_DIR not in sys.path:
 from _cli_ui import (
     Style,
     clip_ansi as _ui_clip_ansi,
+    flatpak_app_id,
+    flatpak_block_message,
+    flatpak_info,
+    in_flatpak,
     in_gnome_session,
     in_kitty as _ui_in_kitty,
     pad_ansi as _ui_pad_ansi,
     render_box as _ui_render_box,
+    render_help_box as _ui_render_help_box,
     render_kitty_image as _ui_render_kitty_image,
+    render_kv_tree as _ui_render_kv_tree,
+    render_meter as _ui_render_meter,
     sanitize_host_dbus,
     should_color as _ui_should_color,
     term_size,
@@ -82,6 +89,7 @@ def render_box(
     footer: str = "",
     border_color: Optional[str] = None,
     scroll_info: Optional[Tuple[int, int, int]] = None,
+    title_align: str = "left",
 ) -> List[str]:
     return _ui_render_box(
         lines,
@@ -91,6 +99,7 @@ def render_box(
         style=S,
         border_color=border_color if border_color is not None else S.dim,
         scroll_info=scroll_info,
+        title_align=title_align,
     )
 
 
@@ -643,6 +652,12 @@ def kill_running_shell(graceful_timeout: float = 1.5, quiet: bool = False) -> in
 
 
 def launch_shell(shell_name: str, force: bool = False, quiet: bool = False) -> Tuple[bool, str, List[int]]:
+    if in_flatpak():
+        msg = flatpak_block_message(f"launch {shell_name}")
+        if not quiet:
+            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
+        return False, msg, []
+
     if has_no_new_privs() and not force:
         msg = (
             f"refusing to launch {shell_name} under nonewprivs=1: "
@@ -737,6 +752,14 @@ def launch_shell(shell_name: str, force: bool = False, quiet: bool = False) -> T
 
 
 def switch_shell(target_arg: str, force: bool = False, quiet: bool = False) -> Tuple[bool, str]:
+    if in_flatpak():
+        t = target_arg.strip().lower()
+        act_lbl = "reload" if t in ("restart", "reload", "r") else f"switch shell ({target_arg})"
+        msg = flatpak_block_message(act_lbl)
+        if not quiet:
+            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
+        return False, msg
+
     if in_gnome_session():
         t = target_arg.strip().lower()
         if t in ("restart", "reload", "r"):
@@ -975,9 +998,13 @@ def collect_status() -> dict:
     ptyxis_pal = _get_ptyxis_palette()
     gnome_theme = _dconf_read("/org/gnome/shell/extensions/user-theme/name")
     gnome_accent = _dconf_read("/org/gnome/desktop/interface/accent-color")
+    fp_active = in_flatpak()
+    fp_id = flatpak_app_id() if fp_active else ""
 
     return {
         "desktop": desktop_env_name(),
+        "flatpak": fp_active,
+        "flatpak_id": fp_id,
         "gnome": in_gnome,
         "gnome_theme": gnome_theme,
         "gnome_accent": gnome_accent,
@@ -1002,6 +1029,57 @@ def collect_status() -> dict:
         "uwsm_active": is_uwsm_active(),
         "no_new_privs": has_no_new_privs(),
         "stale_runtime_dirs": len(find_stale_runtime_entries()),
+    }
+
+
+def collect_flatpak() -> dict:
+    fp_active = in_flatpak()
+    info = flatpak_info() if fp_active else {}
+    app_id = info.get("id", "") or ("flatpak sandbox" if fp_active else "")
+    fp_bin = shutil.which("flatpak")
+    host_apps: List[dict] = []
+    fp_ver = info.get("version", "")
+
+    if fp_bin and not fp_active:
+        try:
+            rv = subprocess.run(["flatpak", "--version"], capture_output=True, text=True, timeout=2)
+            if rv.returncode == 0 and rv.stdout.strip():
+                fp_ver = rv.stdout.strip()
+        except Exception:
+            pass
+        try:
+            rl = subprocess.run(
+                ["flatpak", "list", "--app", "--columns=name,application,version"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if rl.returncode == 0:
+                for raw in rl.stdout.splitlines():
+                    parts = raw.split("\t")
+                    if parts and parts[0].strip():
+                        host_apps.append({
+                            "name": parts[0].strip(),
+                            "id": parts[1].strip() if len(parts) > 1 else "",
+                            "version": parts[2].strip() if len(parts) > 2 else "",
+                        })
+        except Exception:
+            pass
+
+    gtk3_sync = (CONFIG_DIR / "gtk-3.0" / "matugen.css").exists()
+    gtk4_sync = (CONFIG_DIR / "gtk-4.0" / "matugen.css").exists()
+    dbus_addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+    return {
+        "sandboxed": fp_active,
+        "app_id": app_id,
+        "runtime": info.get("runtime", ""),
+        "flatpak_version": fp_ver,
+        "no_new_privs": has_no_new_privs(),
+        "dbus_bus": dbus_addr,
+        "flatpak_cli": bool(fp_bin),
+        "gtk3_matugen": gtk3_sync,
+        "gtk4_matugen": gtk4_sync,
+        "apps": host_apps,
     }
 
 
@@ -1055,6 +1133,22 @@ def collect_doctor() -> List[CheckResult]:
     checks: List[CheckResult] = []
     st = collect_status()
     in_gnome = bool(st.get("gnome"))
+    fp_active = bool(st.get("flatpak"))
+
+    if fp_active:
+        fp_id = st.get("flatpak_id") or "flatpak sandbox"
+        checks.append(CheckResult(
+            "warn",
+            "flatpak",
+            f"running inside {fp_id}: inspection works, but host/ipc/shell actions require your native terminal",
+        ))
+    else:
+        fp_installed = bool(shutil.which("flatpak"))
+        checks.append(CheckResult(
+            "ok",
+            "flatpak",
+            "native host session (flatpak runtime available)" if fp_installed else "native host session",
+        ))
 
     if in_gnome:
         ok_gs, gs_out, _ = _gdbus_call(
@@ -1089,7 +1183,9 @@ def collect_doctor() -> List[CheckResult]:
             "gtk-3.0 & gtk-4.0 matugen.css present" if (gtk4_ok and gtk3_ok) else f"gtk3={gtk3_ok} gtk4={gtk4_ok}",
         ))
     else:
-        if not shutil.which("qs"):
+        if fp_active:
+            checks.append(CheckResult("warn", "qs-binary", "hidden inside flatpak sandbox (use your native terminal)"))
+        elif not shutil.which("qs"):
             checks.append(CheckResult("fail", "qs-binary", "'qs' not found on path"))
         elif st["pids"]:
             pid_str = ", ".join(map(str, st["pids"]))
@@ -1108,7 +1204,7 @@ def collect_doctor() -> List[CheckResult]:
         else:
             checks.append(CheckResult("fail", "shell", f"{st['configured_shell']} is not running (run 'cli reload')"))
 
-        if st["pids"] and shutil.which("qs"):
+        if not fp_active and st["pids"] and shutil.which("qs"):
             prof = str(get_brain_shell_dir()) if (st["running_shell"] == "brain_shell" and st["brain_exists"]) else None
             cmd = ["qs", "ipc"] + (["-p", prof] if prof else []) + ["show"]
             try:
@@ -1125,7 +1221,9 @@ def collect_doctor() -> List[CheckResult]:
             except Exception as e:
                 checks.append(CheckResult("warn", "ipc", str(e)))
 
-        if st["no_new_privs"]:
+        if fp_active:
+            checks.append(CheckResult("warn", "privileges", "flatpak sandbox sets nonewprivs=1 (switch/reload blocked here)"))
+        elif st["no_new_privs"]:
             checks.append(CheckResult("warn", "privileges", "nonewprivs=1 active (reloads blocked to protect lockscreen auth)"))
         else:
             checks.append(CheckResult("ok", "privileges", "nonewprivs=0 (setuid lockscreen unlock ok)"))
@@ -1148,11 +1246,14 @@ def collect_doctor() -> List[CheckResult]:
                 fixable=True,
             ))
 
-        try:
-            r = subprocess.run(["hyprctl", "version"], capture_output=True, text=True, timeout=2)
-            checks.append(CheckResult("ok" if r.returncode == 0 else "warn", "hyprland", "socket active" if r.returncode == 0 else "hyprctl returned non-zero"))
-        except Exception:
-            checks.append(CheckResult("warn", "hyprland", "hyprctl unavailable or outside session"))
+        if fp_active:
+            checks.append(CheckResult("warn", "hyprland", "socket & hyprctl unreachable inside flatpak sandbox"))
+        else:
+            try:
+                r = subprocess.run(["hyprctl", "version"], capture_output=True, text=True, timeout=2)
+                checks.append(CheckResult("ok" if r.returncode == 0 else "warn", "hyprland", "socket active" if r.returncode == 0 else "hyprctl returned non-zero"))
+            except Exception:
+                checks.append(CheckResult("warn", "hyprland", "hyprctl unavailable or outside session"))
 
     ptyxis_bin = shutil.which("ptyxis")
     ptyxis_pal_file = HOME / ".local" / "share" / "org.gnome.Ptyxis" / "palettes" / "matugen.palette"
@@ -1166,14 +1267,17 @@ def collect_doctor() -> List[CheckResult]:
             f"native binary ok · palette={ptyxis_pal} · file={'yes' if ptyxis_pal_file.exists() else 'no'}",
             fixable=ptyxis_pal_file.exists() and ptyxis_pal != "matugen",
         ))
-    elif in_gnome:
+    elif in_gnome and not fp_active:
         checks.append(CheckResult("warn", "ptyxis", "native ptyxis not on path yet (run 'rebuild')"))
 
-    try:
-        r = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True, timeout=2)
-        checks.append(CheckResult("ok" if r.returncode == 0 else "warn", "pipewire", r.stdout.strip() if r.returncode == 0 else "no default audio sink"))
-    except Exception:
-        checks.append(CheckResult("warn", "pipewire", "wpctl missing"))
+    if fp_active:
+        checks.append(CheckResult("warn", "pipewire", "wpctl masked by flatpak container (check from native terminal)"))
+    else:
+        try:
+            r = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True, timeout=2)
+            checks.append(CheckResult("ok" if r.returncode == 0 else "warn", "pipewire", r.stdout.strip() if r.returncode == 0 else "no default audio sink"))
+        except Exception:
+            checks.append(CheckResult("warn", "pipewire", "wpctl missing"))
 
     curr_wall = HOME / ".curr_wall"
     if curr_wall.is_symlink() and not curr_wall.exists():
@@ -1258,6 +1362,8 @@ ACTIONS: List[ActionSpec] = [
                ("info", "current"), cli_hint="cli status", kind="modal"),
     ActionSpec("doctor", "system", "󰚰", "run diagnostics", "health check for shell, ipc, hyprland, pipewire, and theme",
                ("health", "check"), cli_hint="cli doctor [--fix]", kind="modal"),
+    ActionSpec("flatpak", "system", "󰏖", "flatpak & sandbox", "inspect flatpak sandbox state, gtk sync & installed apps",
+               ("fp",), cli_hint="cli flatpak [--json]", kind="modal"),
     ActionSpec("theme", "system", "󰏘", "inspect theme & palette", "view wallpaper, matugen tokens, and ansi 0..15 blocks",
                ("palette", "colors"), cli_hint="cli theme", kind="modal"),
     ActionSpec("logs", "system", "󰍉", "runtime shell logs", "inspect or live-follow active quickshell runtime log",
@@ -1481,6 +1587,25 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
     return None
 
 
+FLATPAK_SAFE_ACTIONS = frozenset({
+    "status", "info", "current",
+    "theme", "palette", "colors",
+    "doctor", "health", "check",
+    "logs", "log",
+    "help", "version",
+    "ui", "tui", "menu", "hub",
+    "flatpak", "fp",
+    "wx", "weather",
+})
+
+
+def is_flatpak_action_allowed(action_name: str) -> bool:
+    if not in_flatpak():
+        return True
+    act = (action_name or "").strip().lower()
+    return act in FLATPAK_SAFE_ACTIONS
+
+
 def dispatch_action(
     action_name: str,
     args: Optional[Sequence[str]] = None,
@@ -1488,6 +1613,14 @@ def dispatch_action(
 ) -> Tuple[bool, str]:
     args = list(args or [])
     act = action_name.lower()
+
+    if act == "wx":
+        return _run_helper_passthrough("weather.py", args or ["status"], interactive_passthrough=interactive_passthrough)
+
+    if in_flatpak() and not is_flatpak_action_allowed(act):
+        spec = ACTION_BY_KEY.get(act)
+        lbl = spec.id if spec else act
+        return False, flatpak_block_message(lbl)
 
     # compute shell flags upfront so `cli net` doesn't explode with unboundlocalerror
     in_gnome = in_gnome_session()
@@ -1654,17 +1787,26 @@ def format_log_line(ln: str) -> str:
 
 
 def build_status_lines(st: dict) -> List[str]:
+    rows: List[Tuple[str, str]] = []
+    if st.get("flatpak"):
+        fp_id = st.get("flatpak_id") or "flatpak sandbox"
+        rows.append((
+            "sandbox",
+            f"{S.yellow}󰏖 flatpak ({fp_id}){S.reset} {S.dim}· read-only; host actions need native terminal{S.reset}",
+        ))
+
     if st.get("gnome"):
         shell_theme = st.get("gnome_theme") or "default"
         accent = st.get("gnome_accent") or "default"
         ptyxis_pal = st.get("ptyxis_palette") or "unset"
-        return [
-            f" {S.dim}├─{S.reset} {S.bold}{'desktop:':<16}{S.reset} {S.green}{S.bold}gnome{S.reset} {S.dim}(wayland){S.reset}",
-            f" {S.dim}├─{S.reset} {S.bold}{'gnome shell:':<16}{S.reset} user-theme={S.cyan}{shell_theme}{S.reset} {S.dim}·{S.reset} accent={S.magenta}{accent}{S.reset}",
-            f" {S.dim}├─{S.reset} {S.bold}{'ptyxis palette:':<16}{S.reset} {S.green if ptyxis_pal == 'matugen' else S.yellow}{ptyxis_pal}{S.reset}",
-            f" {S.dim}├─{S.reset} {S.bold}{'theme:':<16}{S.reset} {S.blue}{st['mode']}{S.reset} {S.dim}·{S.reset} {S.magenta}{st['scheme']}{S.reset}",
-            f" {S.dim}└─{S.reset} {S.bold}{'wallpaper:':<16}{S.reset} {st['wallpaper']}",
-        ]
+        rows.extend([
+            ("desktop", f"{S.green}{S.bold}gnome{S.reset} {S.dim}(wayland){S.reset}"),
+            ("gnome shell", f"user-theme={S.cyan}{shell_theme}{S.reset} {S.dim}·{S.reset} accent={S.magenta}{accent}{S.reset}"),
+            ("ptyxis palette", f"{S.green if ptyxis_pal == 'matugen' else S.yellow}{ptyxis_pal}{S.reset}"),
+            ("theme", f"{S.blue}{st['mode']}{S.reset} {S.dim}·{S.reset} {S.magenta}{st['scheme']}{S.reset}"),
+            ("wallpaper", str(st["wallpaper"])),
+        ])
+        return _ui_render_kv_tree(rows, key_width=16, style=S)
 
     pids = st["pids"]
     if pids:
@@ -1682,21 +1824,68 @@ def build_status_lines(st: dict) -> List[str]:
     if st["mismatch"]:
         shell_val += f" {S.red}(running: {st['running_shell']}){S.reset}"
 
-    lines = [
-        f" {S.dim}├─{S.reset} {S.bold}{'active shell:':<16}{S.reset} {shell_val}",
-        f" {S.dim}├─{S.reset} {S.bold}{'runtime:':<16}{S.reset} {runtime_val}",
-        f" {S.dim}├─{S.reset} {S.bold}{'theme:':<16}{S.reset} {S.blue}{st['mode']}{S.reset} {S.dim}·{S.reset} {S.magenta}{st['scheme']}{S.reset}",
-        f" {S.dim}├─{S.reset} {S.bold}{'wallpaper:':<16}{S.reset} {st['wallpaper']}",
-        f" {S.dim}├─{S.reset} {S.bold}{'session wrap:':<16}{S.reset} {'uwsm active' if st['uwsm_active'] else 'direct'}",
-        f" {S.dim}├─{S.reset} {S.bold}{'brain path:':<16}{S.reset} {S.dim}{st['brain_dir']}{S.reset}"
-        + ("" if st["brain_exists"] else f" {S.yellow}(missing){S.reset}"),
-        f" {S.dim}└─{S.reset} {S.bold}{'quickshell:':<16}{S.reset} {S.dim}{st['qs_dir']}{S.reset}",
-    ]
-    if st["no_new_privs"]:
+    rows.extend([
+        ("active shell", shell_val),
+        ("runtime", runtime_val),
+        ("theme", f"{S.blue}{st['mode']}{S.reset} {S.dim}·{S.reset} {S.magenta}{st['scheme']}{S.reset}"),
+        ("wallpaper", str(st["wallpaper"])),
+        ("session wrap", "uwsm active" if st["uwsm_active"] else "direct"),
+        ("brain path", f"{S.dim}{st['brain_dir']}{S.reset}" + ("" if st["brain_exists"] else f" {S.yellow}(missing){S.reset}")),
+        ("quickshell", f"{S.dim}{st['qs_dir']}{S.reset}"),
+    ])
+    lines = _ui_render_kv_tree(rows, key_width=15, style=S)
+    if st["no_new_privs"] and not st.get("flatpak"):
         lines.append(f" {S.yellow}󰀦 nonewprivs=1 detected: reloads guarded to protect lockscreen auth.{S.reset}")
     if st["stale_runtime_dirs"]:
         lines.append(f" {S.yellow}󰀦 {st['stale_runtime_dirs']} stale runtime pid dir(s) — run 'cli clean'.{S.reset}")
     return lines
+
+
+def build_flatpak_lines(fp: dict) -> List[str]:
+    sandbox_badge = (
+        f"{S.yellow}󰏖 sandboxed ({fp['app_id']}){S.reset}"
+        if fp.get("sandboxed")
+        else f"{S.green}● native host environment{S.reset}"
+    )
+    rows: List[Tuple[str, str]] = [
+        ("environment", sandbox_badge),
+        ("flatpak ver", fp.get("flatpak_version") or (S.dim + "unknown" + S.reset)),
+    ]
+    if fp.get("runtime"):
+        rows.append(("runtime", fp["runtime"]))
+    rows.append(("privileges", f"{S.yellow}nonewprivs=1{S.reset}" if fp.get("no_new_privs") else f"{S.green}nonewprivs=0{S.reset}"))
+    bus = fp.get("dbus_bus") or "unset"
+    bus_col = S.yellow if "/run/flatpak/bus" in bus else S.dim
+    rows.append(("session bus", f"{bus_col}{bus}{S.reset}"))
+    gtk3 = f"{S.green}synced{S.reset}" if fp.get("gtk3_matugen") else f"{S.yellow}missing{S.reset}"
+    gtk4 = f"{S.green}synced{S.reset}" if fp.get("gtk4_matugen") else f"{S.yellow}missing{S.reset}"
+    rows.append(("gtk themes", f"gtk3={gtk3} {S.dim}·{S.reset} gtk4={gtk4}"))
+    apps = fp.get("apps") or []
+    if fp.get("sandboxed"):
+        rows.append(("allowed cmds", "status, theme, doctor, logs, flatpak, wx, ui, help"))
+        rows.append(("blocked cmds", f"{S.yellow}shell/ipc/audio/capture/pwr/net (use native terminal){S.reset}"))
+    elif fp.get("flatpak_cli"):
+        rows.append(("installed apps", f"{len(apps)} app(s)"))
+        for idx, app in enumerate(apps[:8]):
+            ver = f" {S.dim}({app['version']}){S.reset}" if app.get("version") else ""
+            rows.append(("" if idx > 0 else "apps", f"{S.cyan}{app['name']}{S.reset} {S.dim}{app['id']}{S.reset}{ver}"))
+        if len(apps) > 8:
+            rows.append(("", f"{S.dim}... +{len(apps) - 8} more{S.reset}"))
+    else:
+        rows.append(("flatpak cli", f"{S.dim}not on path{S.reset}"))
+    return _ui_render_kv_tree(rows, key_width=15, style=S)
+
+
+def show_flatpak(as_json: bool = False):
+    fp = collect_flatpak()
+    if as_json:
+        print(json.dumps(fp, indent=2))
+        return
+    cols, _ = term_size()
+    w = min(cols, 92)
+    title = f"{S.cyan}{S.bold}󰏖 flatpak · sandbox & integration{S.reset}"
+    border = S.yellow if fp.get("sandboxed") else S.cyan
+    print("\n".join(render_box(build_flatpak_lines(fp), width=w, title=title, border_color=border)))
 
 
 def build_theme_lines(th: dict, compact: bool = False) -> List[str]:
@@ -1928,52 +2117,65 @@ def show_logs(args: Sequence[str]):
 
 def print_help():
     current = "gnome" if in_gnome_session() else get_current_shell()
-    cols, _ = term_size()
-    w = min(cols, 96)
-
-    def row(cmd: str, desc: str) -> str:
-        return f"  {S.cyan}{cmd:<34}{S.reset} {S.dim}{desc}{S.reset}"
-
-    lines = [
+    fp_active = in_flatpak()
+    header_lines = [
         f" {S.bold}active session:{S.reset} {S.yellow}{current}{S.reset}   {S.dim}usage: cli [flags] [command] [args...]{S.reset}",
         f" {S.dim}global flags: --force  --json  --no-img  --no-color  --color{S.reset}",
-        "",
-        f" {S.bold}{S.magenta}interactive & diagnostics{S.reset}",
-        row("cli | cli ui", "open pure-python tui control hub"),
-        row("cli status [--json]", "active shell, pids, ram, uptime & theme"),
-        row("cli version [--json]", "active desktop, shell runtime & theme summary"),
-        row("cli doctor [--fix] [--json]", "full desktop, ipc, matugen & symlink health check"),
-        row("cli theme [--json] [--no-img]", "wallpaper, matugen tokens & ansi 0..15 palette"),
-        row("cli logs [n] [-f] [-e]", "inspect or colored-follow active runtime log"),
-        row("cli clean", "remove stale dead quickshell runtime pid dirs"),
-        "",
-        f" {S.bold}{S.magenta}shell lifecycle{S.reset}",
-        row("cli shell [qs|bs|toggle|restart]", "switch or toggle active shell"),
-        row("cli qs | cli bs", "jump directly to quickshell or brain_shell"),
-        row("cli reload | restart | r", "gracefully restart active shell & verify load"),
-        row("cli kill | stop | k", "terminate running shell daemons cleanly"),
-        "",
-        f" {S.bold}{S.magenta}desktop actions (native ipc){S.reset}",
-        row("cli launcher | d", "toggle app launcher"),
-        row("cli dashboard | quicksettings", "toggle dashboard / quicksettings"),
-        row("cli notifs | n | dnd | focus", "notification center or do-not-disturb"),
-        row("cli clip | v | notes", "clipboard history or quick notes / kanban"),
-        row("cli files | fm | e [dir]", "open preferred file manager (yazi / dolphin)"),
-        row("cli wp [subcmd...] | wall", "roll wallpaper or forward args to wallpaper.py"),
-        row("cli audio | mixer | mic | media", "volume, mixer, mic, or media popups"),
-        row("cli vol [status|up|down|mute|sink|source|app]", "pipewire volume, default devices & per-app routing"),
-        row("cli wifi | bt | vpn | hotspot", "network, bluetooth, vpn, or hotspot toggles"),
-        row("cli capture | record [sub]", "screen capture panel or recording controls"),
-        row("cli ss | cli pick | cli ocr | cli qr", "screenshot studio, eyedropper, ocr, or qr decode"),
-        row("cli clip [sub...] | pwr | net | wx", "forward args to clipboard/power/network/weather clis"),
-        row("cli studio [tab] | motion", "bar studio tabs or motion sandbox"),
-        row("cli lock | power | caffeine", "lock session, power menu, or idle inhibit"),
-        row("cli keybinds | welcome | stats", "shortcuts overlay, welcome wizard, or btop"),
-        row("cli fan [subcmd...]", "open fan-control gui or forward args to fanctl"),
-        row("cli act <name> [args] | ipc ...", "dispatch custom shell action or raw qs ipc"),
     ]
-    title = f"{S.cyan}{S.bold}󰄛 cli · keyboard-driven desktop controller{S.reset}"
-    print("\n".join(render_box(lines, width=w, title=title, border_color=S.cyan)))
+    if fp_active:
+        header_lines.append(
+            f" {S.yellow}󰏖 flatpak sandbox ({flatpak_app_id()}):{S.reset} "
+            f"{S.dim}read-only commands ok · shell/ipc/system need native terminal{S.reset}"
+        )
+
+    sections = [
+        ("interactive & diagnostics", [
+            ("cli | cli ui", "open pure-python tui control hub"),
+            ("cli status [--json]", "active shell, pids, ram, uptime & theme"),
+            ("cli version [--json]", "active desktop, shell runtime & theme summary"),
+            ("cli doctor [--fix] [--json]", "full desktop, ipc, matugen & symlink health check"),
+            ("cli flatpak [--json]", "inspect flatpak sandbox, theme sync & installed apps"),
+            ("cli theme [--json] [--no-img]", "wallpaper, matugen tokens & ansi 0..15 palette"),
+            ("cli logs [n] [-f] [-e]", "inspect or colored-follow active runtime log"),
+            ("cli clean", "remove stale dead quickshell runtime pid dirs"),
+        ]),
+        ("shell lifecycle", [
+            ("cli shell [qs|bs|toggle|restart]", "switch or toggle active shell"),
+            ("cli qs | cli bs", "jump directly to quickshell or brain_shell"),
+            ("cli reload | restart | r", "gracefully restart active shell & verify load"),
+            ("cli kill | stop | k", "terminate running shell daemons cleanly"),
+        ]),
+        ("desktop actions (native ipc)", [
+            ("cli launcher | d", "toggle app launcher"),
+            ("cli dashboard | quicksettings", "toggle dashboard / quicksettings"),
+            ("cli notifs | n | dnd | focus", "notification center or do-not-disturb"),
+            ("cli clip | v | notes", "clipboard history or quick notes / kanban"),
+            ("cli files | fm | e [dir]", "open preferred file manager (yazi / dolphin)"),
+            ("cli wp [subcmd...] | wall", "roll wallpaper or forward args to wallpaper.py"),
+            ("cli audio | mixer | mic | media", "volume, mixer, mic, or media popups"),
+            ("cli vol [status|up|down|mute|sink|app]", "pipewire volume, default devices & per-app routing"),
+            ("cli wifi | bt | vpn | hotspot", "network, bluetooth, vpn, or hotspot toggles"),
+            ("cli capture | record [sub]", "screen capture panel or recording controls"),
+            ("cli ss | cli pick | cli ocr | cli qr", "screenshot studio, eyedropper, ocr, or qr decode"),
+            ("cli clip [sub] | pwr | net | wx", "forward args to clipboard/power/network/weather clis"),
+            ("cli studio [tab] | motion", "bar studio tabs or motion sandbox"),
+            ("cli lock | power | caffeine", "lock session, power menu, or idle inhibit"),
+            ("cli keybinds | welcome | stats", "shortcuts overlay, welcome wizard, or btop"),
+            ("cli fan [subcmd...]", "open fan-control gui or forward args to fanctl"),
+            ("cli act <name> [args] | ipc ...", "dispatch custom shell action or raw qs ipc"),
+        ]),
+    ]
+    border = S.yellow if fp_active else S.cyan
+    print("\n".join(_ui_render_help_box(
+        "cli",
+        "keyboard-driven desktop controller",
+        sections,
+        icon="󰄛",
+        header_lines=header_lines,
+        max_width=96,
+        border_color=border,
+        style=S,
+    )))
 
 
 class ControlHubTUI:
@@ -1998,6 +2200,7 @@ class ControlHubTUI:
 
         self.status_data: dict = {}
         self.theme_data: dict = {}
+        self.flatpak_data: dict = {}
         self.doctor_data: List[CheckResult] = []
         self.log_preview: List[str] = []
         self.last_refresh = 0.0
@@ -2191,6 +2394,8 @@ class ControlHubTUI:
         self.modal_scroll = 0
         if kind == "doctor":
             self.doctor_data = collect_doctor()
+        elif kind == "flatpak":
+            self.flatpak_data = collect_flatpak()
         else:
             self.refresh_telemetry(include_doctor=False)
         self._rebuild_modal()
@@ -2208,6 +2413,9 @@ class ControlHubTUI:
             self.modal_title = f"{S.magenta}{S.bold}󰏘 active palette & matugen state{S.reset}"
             cols, _ = term_size()
             self.modal_lines = build_theme_lines(self.theme_data, compact=cols < 80)
+        elif kind == "flatpak":
+            self.modal_title = f"{S.cyan}{S.bold}󰏖 flatpak & sandbox integration{S.reset}"
+            self.modal_lines = build_flatpak_lines(self.flatpak_data or collect_flatpak())
         elif kind == "doctor":
             lines, ok_c, warn_c, fail_c = build_doctor_lines(self.doctor_data)
             self.modal_title = (
@@ -2229,6 +2437,10 @@ class ControlHubTUI:
     def _execute_action(self, spec: ActionSpec):
         if spec.kind == "modal":
             self._open_modal(spec.id)
+            return
+
+        if in_flatpak() and not is_flatpak_action_allowed(spec.id):
+            self.set_toast(flatpak_block_message(spec.id), ok=False, duration=6.0)
             return
 
         if spec.id == "switch":
@@ -2299,6 +2511,10 @@ class ControlHubTUI:
             lines.extend(build_status_lines(st))
         elif spec.id == "theme":
             lines.extend(build_theme_lines(th, compact=True))
+        elif spec.id == "flatpak":
+            if not self.flatpak_data:
+                self.flatpak_data = collect_flatpak()
+            lines.extend(build_flatpak_lines(self.flatpak_data))
         elif spec.id == "doctor":
             ok_c = sum(1 for c in self.doctor_data if c.status == "ok")
             warn_c = sum(1 for c in self.doctor_data if c.status == "warn")
@@ -2329,6 +2545,12 @@ class ControlHubTUI:
                 lines.append(f" {format_log_line(ln)}")
         else:
             lines.append(f" {S.bold}active profile:{S.reset} {S.yellow}{cur}{S.reset}")
+            if st.get("flatpak") and not is_flatpak_action_allowed(spec.id):
+                lines.append(f" {S.bold}sandbox:{S.reset}        {S.yellow}󰏖 flatpak ({st.get('flatpak_id') or 'container'}){S.reset}")
+                lines.append(f" {S.bold}theme:{S.reset}          {S.blue}{th.get('mode', '?')}{S.reset} · {S.magenta}{th.get('scheme', '?')}{S.reset}")
+                lines.append("")
+                lines.append(f" {S.yellow}󰀦 {flatpak_block_message(spec.id)}{S.reset}")
+                return lines[:height]
             if st.get("gnome"):
                 lines.append(f" {S.bold}session:{S.reset}        {S.green}gnome wayland{S.reset} ({(st.get('gnome_theme') or 'default').lower()})")
                 lines.append(f" {S.bold}ptyxis:{S.reset}         {st.get('ptyxis_palette') or 'unset'}")
@@ -2349,6 +2571,7 @@ class ControlHubTUI:
 
         cur = st.get("configured_shell", "quickshell")
         pids = st.get("pids", [])
+        fp_active = bool(st.get("flatpak"))
         if st.get("gnome"):
             pill = f"{S.green}● gnome{S.reset}"
             gt = (st.get("gnome_theme") or "default").lower()
@@ -2365,8 +2588,9 @@ class ControlHubTUI:
             pill = f"{S.red}○ {cur} (stopped){S.reset}"
             meta = "no daemon"
 
+        fp_badge = f"  {S.yellow}󰏖 flatpak{S.reset}" if fp_active else ""
         err_badge = f"  {S.red}󰅚 {st['log_errors']} err{S.reset}" if st.get("log_errors") else ""
-        left_hdr = f" {S.cyan}{S.bold}󰄛 cli{S.reset} {S.dim}control hub{S.reset}   {pill} {S.dim}({meta}){S.reset}{err_badge}"
+        left_hdr = f" {S.cyan}{S.bold}󰄛 cli{S.reset} {S.dim}control hub{S.reset}   {pill} {S.dim}({meta}){S.reset}{fp_badge}{err_badge}"
         right_hdr = f"{S.blue}{th.get('mode', 'dark')}{S.reset} {S.dim}·{S.reset} {S.magenta}{th.get('scheme', '')}{S.reset} "
         gap = max(1, cols - 2 - vis_len(left_hdr) - vis_len(right_hdr))
         hdr_line = left_hdr + (" " * gap) + right_hdr if cols >= 66 else left_hdr
@@ -2443,18 +2667,22 @@ class ControlHubTUI:
                     elif a.id == "reload":
                         label = "reload gnome themes" if st.get("gnome") else f"reload {cur}"
 
+                    blocked = fp_active and not is_flatpak_action_allowed(a.id)
                     if is_sel:
-                        tag_plain = f"[{a.category.lower()}] "
+                        tag_plain = "[flatpak] " if blocked else f"[{a.category.lower()}] "
                         max_left = max(4, left_inner - len(tag_plain) - 1)
                         left_clipped = clip_ansi(f" ❯ {a.icon}  {label}", max_left)
                         space = max(1, left_inner - vis_len(left_clipped) - len(tag_plain))
                         line = f"{S.bg_sel}{S.bold}{left_clipped}{' ' * space}{tag_plain}{S.reset}"
                     else:
-                        tag_plain = f"{a.category.lower()} "
+                        tag_plain = "flatpak " if blocked else f"{a.category.lower()} "
                         max_left = max(4, left_inner - len(tag_plain) - 1)
-                        left_clipped = clip_ansi(f"   {S.cyan}{a.icon}{S.reset}  {label}", max_left)
+                        ico_col = S.dim if blocked else S.cyan
+                        lbl_txt = f"{S.dim}{label}{S.reset}" if blocked else label
+                        left_clipped = clip_ansi(f"   {ico_col}{a.icon}{S.reset}  {lbl_txt}", max_left)
                         space = max(1, left_inner - vis_len(left_clipped) - len(tag_plain))
-                        line = f"{left_clipped}{' ' * space}{S.dim}{tag_plain}{S.reset}"
+                        tag_col = S.yellow if blocked else S.dim
+                        line = f"{left_clipped}{' ' * space}{tag_col}{tag_plain}{S.reset}"
                     list_lines.append(line)
 
             while len(list_lines) < inner_h:
@@ -2828,31 +3056,38 @@ def _print_audio_status(snap: dict, as_json: bool = False) -> None:
     ds = snap.get("default_sink")
     dm = snap.get("default_source")
     w = min(max(44, term_size()[0] - 4), 104)
-    lines: List[str] = []
+    summary_rows: List[Tuple[str, str]] = []
     if ds:
         m = f" {S.red}[muted]{S.reset}" if ds.get("muted") else ""
-        lines.append(f" {S.bold}output:{S.reset} {S.cyan}{ds['volume']}%{S.reset}{m} · {ds['description']} {S.dim}(id={ds['id']}){S.reset}")
+        bar = _ui_render_meter(ds.get("volume"), width=10, style=S)
+        summary_rows.append(("output", f"{bar}{m} · {ds['description']} {S.dim}(id={ds['id']}){S.reset}"))
     if dm:
         m = f" {S.red}[muted]{S.reset}" if dm.get("muted") else ""
-        lines.append(f" {S.bold}input :{S.reset} {S.magenta}{dm['volume']}%{S.reset}{m} · {dm['description']} {S.dim}(id={dm['id']}){S.reset}")
+        bar = _ui_render_meter(dm.get("volume"), width=10, style=S)
+        summary_rows.append(("input", f"{bar}{m} · {dm['description']} {S.dim}(id={dm['id']}){S.reset}"))
+
+    lines: List[str] = _ui_render_kv_tree(summary_rows, key_width=8, style=S)
+    if lines:
+        lines.append("")
+
+    lines.append(f" {S.bold}{S.magenta}outputs{S.reset}")
+    for s in snap.get("sinks", []):
+        mark = f"{S.green}●{S.reset}" if s["default"] else f"{S.dim}○{S.reset}"
+        vol = f"{s['volume']}%" if s["volume"] is not None else "--"
+        mut = f" {S.red}[muted]{S.reset}" if s["muted"] else ""
+        lines.append(f"   {mark} [{s['id']:>3}] {S.cyan}{vol:>4}{S.reset}{mut} · {s['description']}")
 
     lines.append("")
-    lines.append(f" {S.bold}outputs:{S.reset}")
-    for s in snap.get("sinks", []):
-        mark = f"{S.green}*{S.reset}" if s["default"] else " "
-        vol = f"{s['volume']}%" if s["volume"] is not None else "--"
-        mut = " [muted]" if s["muted"] else ""
-        lines.append(f"   {mark} [{s['id']:>3}] {vol:>4}{mut} · {s['description']}")
-
-    lines.append(f" {S.bold}inputs:{S.reset}")
+    lines.append(f" {S.bold}{S.magenta}inputs{S.reset}")
     for s in snap.get("sources", []):
-        mark = f"{S.green}*{S.reset}" if s["default"] else " "
+        mark = f"{S.green}●{S.reset}" if s["default"] else f"{S.dim}○{S.reset}"
         vol = f"{s['volume']}%" if s["volume"] is not None else "--"
-        mut = " [muted]" if s["muted"] else ""
-        lines.append(f"   {mark} [{s['id']:>3}] {vol:>4}{mut} · {s['description']}")
+        mut = f" {S.red}[muted]{S.reset}" if s["muted"] else ""
+        lines.append(f"   {mark} [{s['id']:>3}] {S.magenta}{vol:>4}{S.reset}{mut} · {s['description']}")
 
     streams = snap.get("streams", [])
-    lines.append(f" {S.bold}app streams ({len(streams)}):{S.reset}")
+    lines.append("")
+    lines.append(f" {S.bold}{S.magenta}app streams ({len(streams)}){S.reset}")
     if not streams:
         lines.append(f"   {S.dim}(no active audio streams){S.reset}")
     else:
@@ -3195,6 +3430,8 @@ def main():
         payload = {
             "cli": "dotfiles-cli",
             "desktop": st.get("desktop"),
+            "flatpak": st.get("flatpak"),
+            "flatpak_id": st.get("flatpak_id") or None,
             "shell": st.get("running_shell") or st.get("configured_shell"),
             "mode": st.get("mode"),
             "scheme": st.get("scheme"),
@@ -3202,7 +3439,12 @@ def main():
         if flags["json"]:
             print(json.dumps(payload, indent=2))
         else:
-            print(f"{S.cyan}{S.bold}cli{S.reset} · desktop={payload['desktop']} · shell={payload['shell']} · {payload['mode']} ({payload['scheme']})")
+            fp_tag = f" · flatpak={payload['flatpak_id']}" if payload["flatpak"] else ""
+            print(f"{S.cyan}{S.bold}cli{S.reset} · desktop={payload['desktop']}{fp_tag} · shell={payload['shell']} · {payload['mode']} ({payload['scheme']})")
+        return
+
+    if cmd in ("flatpak", "fp"):
+        show_flatpak(as_json=flags["json"])
         return
 
     if cmd in ("doctor", "health", "check"):
@@ -3210,6 +3452,9 @@ def main():
         return
 
     if cmd in ("clean", "prune"):
+        if in_flatpak():
+            print(f"{S.red}󰅚 {flatpak_block_message('clean')}{S.reset}", file=sys.stderr)
+            sys.exit(1)
         removed = clean_stale_runtime_dirs()
         print(f"{S.green}󰄲 cleaned {removed} stale runtime pid dir(s).{S.reset}")
         return
@@ -3227,6 +3472,9 @@ def main():
         return
 
     if cmd == "vol" or (cmd in ("audio", "volume") and rest and rest[0].lower() not in ("toggle", "open", "close")):
+        if in_flatpak():
+            print(f"{S.red}󰅚 {flatpak_block_message(cmd)}{S.reset}", file=sys.stderr)
+            sys.exit(1)
         if not _handle_audio_cli(rest, as_json=flags["json"]):
             sys.exit(1)
         return
@@ -3257,6 +3505,9 @@ def main():
         return
 
     if cmd in ("kill", "stop", "k"):
+        if in_flatpak():
+            print(f"{S.red}󰅚 {flatpak_block_message('kill')}{S.reset}", file=sys.stderr)
+            sys.exit(1)
         if in_gnome_session():
             print(f"{S.dim}nothing to kill (gnome session active).{S.reset}")
             return
@@ -3265,6 +3516,9 @@ def main():
         return
 
     if cmd == "ipc":
+        if in_flatpak():
+            print(f"{S.red}󰅚 {flatpak_block_message('ipc')}{S.reset}", file=sys.stderr)
+            sys.exit(1)
         if not shutil.which("qs"):
             print(f"{S.red}󰅚 'qs' binary not found in path.{S.reset}", file=sys.stderr)
             sys.exit(1)

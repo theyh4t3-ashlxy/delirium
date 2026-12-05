@@ -26,21 +26,22 @@ BarPill {
     alert: isLow
     hovered: bMouse.containsMouse
     pressed: bMouse.pressed
-    implicitWidth: isVertical ? pillSize : (contentRow.implicitWidth + 16)
+    clip: true
+    implicitWidth: isVertical ? pillSize : Math.max(pillSize, contentRow.implicitWidth + 16)
+    implicitHeight: isVertical ? Math.max(pillSize, contentRow.implicitHeight + 10) : pillSize
 
     Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast ?? 150; easing.type: Theme.animEasing ?? Easing.OutQuad } }
 
     Row {
         id: contentRow
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.left: container.isVertical ? undefined : parent.left
-        anchors.leftMargin: container.isVertical ? 0 : 8
-        anchors.horizontalCenter: container.isVertical ? parent.horizontalCenter : undefined
+        anchors.centerIn: parent
         spacing: 4
 
         Text {
             id: batIcon
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: Theme?.getBatteryIcon ? Theme.getBatteryIcon(container.pct, container.isCharging, batPopup.isSaver, container.isVertical) : (Theme?.iconBatFull ?? "\uE1A5")
             font.family: Theme?.fontIcon ?? "sans-serif"
             font.variableAxes: Theme?.iconAxes ?? ({})
@@ -50,6 +51,7 @@ BarPill {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            verticalAlignment: Text.AlignVCenter
             visible: !container.isVertical
             // killed the duplicate icons here so batIcon is the only glyph on screen
             text: {
@@ -75,7 +77,7 @@ BarPill {
             font.family: Theme?.fontFamily ?? "sans-serif"
             font.variableAxes: Theme?.sansAxes ?? ({})
             font.pixelSize: Theme?.fontSizeXs ?? 10
-            font.weight: Theme?.fontWeightMedium ?? Theme?.fontWeightMedium ?? Font.Medium
+            font.weight: Theme?.fontWeightMedium ?? Font.Medium
             color: container.isLow ? Theme.error : Theme.on_surface
         }
     }

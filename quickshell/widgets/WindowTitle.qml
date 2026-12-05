@@ -44,8 +44,8 @@ BarPill {
         font.pixelSize: Theme?.fontSizeSm ?? 12
     }
 
-    readonly property real iconTotalWidth: showAppIcon ? 22 : 0
-    readonly property real naturalWidth: titleMeasure.implicitWidth + iconTotalWidth + 24
+    readonly property real iconTotalWidth: showAppIcon ? ((hasAppIcon ? 16 : fallbackIcon.implicitWidth) + 6) : 0
+    readonly property real naturalWidth: titleMeasure.implicitWidth + iconTotalWidth + 20
     readonly property real desiredWidth: {
         if (Theme?.isVertical ?? false) return 0;
         let mode = Settings?.windowTitleMode ?? "auto";
@@ -62,7 +62,6 @@ BarPill {
     active: winPopup.open
     implicitWidth: (Theme?.isVertical ?? false) ? 0 : desiredWidth
     implicitHeight: (Theme?.isVertical ?? false) ? 0 : pillSize
-    width: parent ? parent.width : implicitWidth
     clip: true
 
     Behavior on implicitWidth { NumberAnimation { duration: Theme?.animFast ?? 150; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
@@ -92,6 +91,7 @@ BarPill {
         Text {
             id: fallbackIcon
             Layout.alignment: Qt.AlignVCenter
+            verticalAlignment: Text.AlignVCenter
             text: windowTitleRoot.isDesktop ? (Theme.iconDistro ?? Theme.iconArch ?? "") : (Theme.iconTerminal ?? "")
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
@@ -104,6 +104,7 @@ BarPill {
             id: titleText
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
+            verticalAlignment: Text.AlignVCenter
             text: windowTitleRoot.displayTitle
             font.family: Theme?.fontFamily ?? "sans-serif"
             font.variableAxes: Theme?.sansAxes ?? ({})

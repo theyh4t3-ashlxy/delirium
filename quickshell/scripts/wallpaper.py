@@ -1875,29 +1875,42 @@ def print_status(show_img: bool = True) -> bool:
   live_count = sum(1 for w in wps if w.get("isLive"))
   swatches = _read_palette_swatches()
 
-  print(f"{C_MAGENTA}( ⌐■_■ ) {C_BOLD}wallpaper & matugen status{C_RESET}")
-  print(f"  {C_DIM}current:{C_RESET}    {C_CYAN}{cur}{C_RESET}{meta_tag}")
-  print(f"  {C_DIM}theme:{C_RESET}      {C_GREEN}{mode}{C_RESET} {C_MUTED}•{C_RESET} {C_GREEN}{scheme}{C_RESET}")
+  live_note = f" ({live_count} live)" if live_count else ""
+  rows: List[Tuple[str, str]] = [
+      ("current", f"{C_CYAN}{cur}{C_RESET}{meta_tag}"),
+      ("theme", f"{C_GREEN}{mode}{C_RESET} {C_MUTED}·{C_RESET} {C_GREEN}{scheme}{C_RESET}"),
+  ]
   if swatches:
-    print(f"  {C_DIM}palette:{C_RESET}    {swatches}")
+    rows.append(("palette", swatches))
   if in_gnome:
     shell_theme = _read_dconf_str("/org/gnome/shell/extensions/user-theme/name") or "default"
     gnome_scheme = _read_dconf_str("/org/gnome/desktop/interface/color-scheme") or "default"
     accent = _read_dconf_str("/org/gnome/desktop/interface/accent-color") or "default"
     uuid = _read_dconf_str("/org/gnome/Ptyxis/default-profile-uuid")
     ptyxis_pal = _read_dconf_str(f"/org/gnome/Ptyxis/Profiles/{uuid}/palette") if uuid else "default"
-    print(f"  {C_DIM}backend:{C_RESET}    gnome {C_MUTED}({gnome_scheme} • accent={accent}){C_RESET}")
-    print(f"  {C_DIM}themes:{C_RESET}     shell={shell_theme} {C_MUTED}•{C_RESET} ptyxis={ptyxis_pal}")
+    rows.append(("backend", f"gnome {C_MUTED}({gnome_scheme} · accent={accent}){C_RESET}"))
+    rows.append(("themes", f"shell={shell_theme} {C_MUTED}·{C_RESET} ptyxis={ptyxis_pal}"))
   else:
     if _mpvpaper_running():
-      backend_str = f"{C_GREEN}mpvpaper{C_RESET} {C_MUTED}(live video){C_RESET}"
+      backend_str = f"{C_GREEN}● mpvpaper{C_RESET} {C_MUTED}(live video){C_RESET}"
     elif _awww_running():
-      backend_str = f"{C_GREEN}awww-daemon{C_RESET} {C_MUTED}(transition={trans}, resize={cfg.get('awwwResize', 'crop')}){C_RESET}"
+      backend_str = f"{C_GREEN}● awww-daemon{C_RESET} {C_MUTED}(transition={trans}, resize={cfg.get('awwwResize', 'crop')}){C_RESET}"
     else:
-      backend_str = f"{C_YELLOW}awww-daemon idle{C_RESET} {C_MUTED}(transition={trans}){C_RESET}"
-    print(f"  {C_DIM}backend:{C_RESET}    {backend_str}")
-  live_note = f" {C_MUTED}({live_count} live){C_RESET}" if live_count else ""
-  print(f"  {C_DIM}library:{C_RESET}    {len(wps)} wallpapers indexed{live_note}")
+      backend_str = f"{C_YELLOW}○ awww-daemon idle{C_RESET} {C_MUTED}(transition={trans}){C_RESET}"
+    rows.append(("backend", backend_str))
+  rows.append(("library", f"{len(wps)} wallpapers indexed{C_MUTED}{live_note}{C_RESET}"))
+
+  try:
+    from _cli_ui import get_style, render_box, render_kv_tree, term_size
+    st_ui = get_style(USE_COLOR)
+    box_lines = render_kv_tree(rows, key_width=10, style=st_ui)
+    cols, _ = term_size()
+    title = f"{st_ui.magenta}{st_ui.bold}󰄛 wp · wallpaper & matugen status{st_ui.reset}"
+    print("\n".join(render_box(box_lines, width=min(cols, 96), title=title, style=st_ui, border_color=st_ui.magenta)))
+  except Exception:
+    print(f"{C_MAGENTA}( ⌐■_■ ) {C_BOLD}wallpaper & matugen status{C_RESET}")
+    for k, v in rows:
+      print(f"  {C_DIM}{k + ':':<11}{C_RESET} {v}")
   if show_img and sys.stdout.isatty():
     p_img = _active_preview_path(cfg)
     if p_img and (_in_kitty() or shutil.which("chafa")):
@@ -2030,6 +2043,40 @@ def interactive_picker():
 
 
 def print_help():
+  try:
+    from _cli_ui import get_style, render_help_box
+    st_ui = get_style(USE_COLOR)
+    sections = [
+        ("core", [
+            ("wp", "open interactive fzf picker"),
+            ("wp set <file> [options...]", "apply image, gif, or video wallpaper"),
+            ("wp random [cat|online]", "roll random wallpaper (e.g. wp random anime)"),
+            ("wp reload", "re-apply current wallpaper & matugen palette"),
+            ("wp status [--no-img]", "show active wallpaper, palette swatches & backend"),
+            ("wp preview [file]", "preview wallpaper inline in kitty / chafa"),
+            ("wp get", "print current wallpaper path"),
+        ]),
+        ("theming", [
+            ("wp mode [dark|light|toggle]", "switch or toggle dark / light mode"),
+            ("wp toggle | dark | light", "quick dark / light shortcuts"),
+            ("wp scheme [name]", "switch matugen palette algorithm"),
+            ("wp color <#hex>", "apply solid color wallpaper & palette"),
+        ]),
+        ("library & online", [
+            ("wp wh [query]", "roll random online wallpaper from wallhaven"),
+            ("wp download <url>", "download image/video/wallhaven link and apply"),
+            ("wp batch-download <urls...>", "download multiple wallpapers in parallel"),
+            ("wp scan | gnome-sync", "rescan library or sync gnome settings picker"),
+        ]),
+        ("playback & daemons (hyprland)", [
+            ("wp pause | unpause | awww-toggle", "pause/resume gif playback in awww"),
+            ("wp clear-cache | stop", "clear awww cache or stop mpvpaper live video"),
+        ]),
+    ]
+    print("\n".join(render_help_box("wp", "wallpaper & matugen control hub (hyprland + gnome)", sections, icon="󰄛", max_width=92, border_color=st_ui.magenta, style=st_ui)))
+    return
+  except Exception:
+    pass
   print(f"""{C_MAGENTA}( ✧_✧ ) {C_BOLD}wp{C_RESET} {C_MUTED}• wallpaper & matugen control hub (hyprland + gnome){C_RESET}
 
 {C_BOLD}core:{C_RESET}
@@ -2039,26 +2086,7 @@ def print_help():
   {C_CYAN}wp reload{C_RESET}                    re-apply current wallpaper & matugen palette
   {C_CYAN}wp status{C_RESET} [--no-img]         show active wallpaper, palette swatches & backend
   {C_CYAN}wp preview{C_RESET} [file]            preview wallpaper inline in kitty / chafa
-  {C_CYAN}wp get{C_RESET}                       print current wallpaper path
-
-{C_BOLD}theming:{C_RESET}
-  {C_CYAN}wp mode{C_RESET} [dark|light|toggle]  switch or toggle dark / light mode
-  {C_CYAN}wp toggle{C_RESET} | {C_CYAN}dark{C_RESET} | {C_CYAN}light{C_RESET}     quick dark / light shortcuts
-  {C_CYAN}wp scheme{C_RESET} [name]             switch matugen palette algorithm
-  {C_CYAN}wp color{C_RESET} <#hex>              apply solid color wallpaper & palette
-
-{C_BOLD}library & online:{C_RESET}
-  {C_CYAN}wp wh{C_RESET} [query]                roll random online wallpaper from wallhaven
-  {C_CYAN}wp download{C_RESET} <url>            download image/video/wallhaven link and apply
-  {C_CYAN}wp batch-download{C_RESET} <urls...>  download multiple wallpapers in parallel
-  {C_CYAN}wp scan{C_RESET}                      rescan folders & rebuild saved_wp
-  {C_CYAN}wp gnome-sync{C_RESET}                refresh gnome settings wallpaper xml entries
-
-{C_BOLD}playback & daemons (hyprland):{C_RESET}
-  {C_CYAN}wp pause{C_RESET} | {C_CYAN}unpause{C_RESET} | {C_CYAN}awww-toggle{C_RESET}  pause/resume gif playback in awww
-  {C_CYAN}wp clear-cache{C_RESET}                    clear awww daemon image cache
-  {C_CYAN}wp stop{C_RESET}                           stop running live video wallpapers (mpvpaper)
-""")
+  {C_CYAN}wp get{C_RESET}                       print current wallpaper path""")
 
 
 def _gnome_guard_awww(cmd_name: str) -> bool:

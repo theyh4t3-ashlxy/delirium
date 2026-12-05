@@ -216,7 +216,7 @@ BarPill {
         Column {
             id: wsCol
             spacing: Theme.workspaceSpacing
-            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.centerIn: parent
             z: 1
 
             Repeater {

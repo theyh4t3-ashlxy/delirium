@@ -54,12 +54,12 @@ BarPill {
     normalBorder: ((Theme?.isBarPills ?? true) && (Theme?.isOutlined ?? false)) ? (Theme?.primary ?? Theme.barPillBorder) : (Theme?.barPillBorder ?? "transparent")
 
     implicitWidth: {
-        if (Theme?.isVertical ?? false) return (Theme?.barHeight ?? 32) - 8;
+        if (Theme?.isVertical ?? false) return pillSize;
         return (lMouse.containsMouse || popup.open)
-            ? Math.max(38, pillRow.implicitWidth + 20)
-            : Math.max(34, pillRow.implicitWidth + 14);
+            ? Math.max(pillSize, pillRow.implicitWidth + 20)
+            : Math.max(pillSize, pillRow.implicitWidth + 14);
     }
-    implicitHeight: (Theme?.isVertical ?? false) ? Math.max(36, pillCol.implicitHeight + 12) : ((Theme?.barHeight ?? 32) - 8)
+    implicitHeight: (Theme?.isVertical ?? false) ? Math.max(pillSize, pillCol.implicitHeight + 12) : pillSize
     visible: Settings?.showLayoutSwitcher ?? true
 
     Behavior on implicitWidth {
@@ -260,22 +260,25 @@ BarPill {
         Text {
             id: iconText
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.getLayoutIcon(root.currentLayout)
             font.family: Theme?.fontMono ?? "monospace"
             font.variableAxes: Theme?.monoAxes ?? ({})
             font.pixelSize: Theme?.fontSizeMd ?? 13
-            font.weight: Theme?.monoWeightBold ?? Theme?.monoWeightBold ?? Font.Bold ?? Theme?.monoWeightBold ?? Font.Bold
+            font.weight: Theme?.monoWeightBold ?? Font.Bold
             color: popup.open ? Theme.primary : Theme.on_surface
         }
 
         Text {
             id: labelText
             anchors.verticalCenter: parent.verticalCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.getLayoutLabel(root.currentLayout)
             font.family: Theme?.fontFamily ?? "sans-serif"
             font.variableAxes: Theme?.sansAxes ?? ({})
             font.pixelSize: Theme?.fontSizeXs ?? 10
-            font.weight: Theme?.fontWeightMedium ?? Theme?.fontWeightMedium ?? Font.Medium
+            font.weight: Theme?.fontWeightMedium ?? Font.Medium
             color: popup.open ? Theme.primary : Theme.on_surface_variant
         }
 
@@ -283,11 +286,13 @@ BarPill {
             id: countText
             visible: root.numWindows > 0
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.numWindows.toString()
             font.family: Theme?.fontMono ?? "monospace"
             font.variableAxes: Theme?.monoAxes ?? ({})
             font.pixelSize: Theme?.fontSizeXs ?? 9
-            font.weight: Theme?.monoWeightBold ?? Theme?.monoWeightBold ?? Font.DemiBold ?? Theme?.monoWeightBold ?? Font.DemiBold
+            font.weight: Theme?.monoWeightBold ?? Font.DemiBold
             color: Theme?.primary ?? "#00ffff"
             opacity: 0.85
         }
@@ -301,22 +306,26 @@ BarPill {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.getLayoutIcon(root.currentLayout)
             font.family: Theme?.fontMono ?? "monospace"
             font.variableAxes: Theme?.monoAxes ?? ({})
             font.pixelSize: Theme?.fontSizeSm ?? 12
-            font.weight: Theme?.monoWeightBold ?? Theme?.monoWeightBold ?? Font.Bold ?? Theme?.monoWeightBold ?? Font.Bold
+            font.weight: Theme?.monoWeightBold ?? Font.Bold
             color: popup.open ? Theme.primary : Theme.on_surface
         }
 
         Text {
             visible: root.numWindows > 0
             anchors.horizontalCenter: parent.horizontalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.numWindows.toString()
             font.family: Theme?.fontMono ?? "monospace"
             font.variableAxes: Theme?.monoAxes ?? ({})
             font.pixelSize: Theme?.fontSizeXs ?? 9
-            font.weight: Theme?.monoWeightBold ?? Theme?.monoWeightBold ?? Font.DemiBold ?? Theme?.monoWeightBold ?? Font.DemiBold
+            font.weight: Theme?.monoWeightBold ?? Font.DemiBold
             color: Theme?.primary ?? "#00ffff"
         }
     }

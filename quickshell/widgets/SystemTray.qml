@@ -23,13 +23,14 @@ BarPill {
     visible: Settings?.showSystemTray ?? true
     pressScale: false
 
+    readonly property int btnSize: Math.min(24, Math.max(18, pillSize - 8))
     readonly property int activeSlotCount: itemCount === 0
         ? 0
         : (displayedItems.length + (itemCount > collapseThreshold ? 1 : 0))
 
     readonly property real trayExtent: itemCount > 0
-        ? (activeSlotCount * 24 + Math.max(0, activeSlotCount - 1) * 4 + 12)
-        : pillSize
+        ? (activeSlotCount * btnSize + Math.max(0, activeSlotCount - 1) * 4 + 12)
+        : Math.max(pillSize, emptyTrayIcon.implicitWidth + 16)
 
     implicitWidth: Theme.isVertical ? pillSize : trayExtent
     implicitHeight: Theme.isVertical ? trayExtent : pillSize
@@ -50,7 +51,10 @@ BarPill {
     }
 
     Text {
+        id: emptyTrayIcon
         anchors.centerIn: parent
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
         visible: trayRoot.itemCount === 0
         text: Theme.iconTray
         font.family: Theme.isTextIconSet ? Theme.fontFamily : Theme.fontIcon
@@ -73,8 +77,8 @@ BarPill {
             return p || "";
         }
 
-        width: 24
-        height: 24
+        width: trayRoot.btnSize
+        height: trayRoot.btnSize
         radius: Theme.radiusSm
         color: tMouse.pressed
             ? Theme.widgetActive
@@ -103,6 +107,8 @@ BarPill {
 
         Text {
             anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             visible: btnRoot.resolvedIconSource === ""
             text: (btnRoot.modelData?.title || btnRoot.modelData?.id || "?").slice(0, 1).toLowerCase()
             font.family: Theme.fontMono
@@ -151,8 +157,8 @@ BarPill {
     }
 
     component TrayCollapseBtn: Rectangle {
-        width: 24
-        height: 24
+        width: trayRoot.btnSize
+        height: trayRoot.btnSize
         radius: Theme.radiusSm
         visible: trayRoot.itemCount > trayRoot.collapseThreshold
         color: foldMouse.containsMouse
@@ -163,6 +169,8 @@ BarPill {
 
         Text {
             anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: trayRoot.isCollapsedActive
                 ? ("+" + (trayRoot.itemCount - trayRoot.collapsedMax))
                 : (Theme.isVertical ? Theme.iconChevronUp : Theme.iconChevronLeft)

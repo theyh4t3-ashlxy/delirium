@@ -326,35 +326,41 @@ PopupPanel {
                 anchors.margins: 8
                 spacing: 6
 
-                RowLayout {
+                Item {
                     Layout.fillWidth: true
-                    spacing: 6
+                    implicitHeight: timeoutHeaderRow.implicitHeight
 
-                    Text {
-                        text: Theme.iconSliders
-                        font.family: Theme.fontIcon
-                        font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        color: Theme.primary
-                    }
+                    RowLayout {
+                        id: timeoutHeaderRow
+                        anchors.fill: parent
+                        spacing: 6
 
-                    Text {
-                        text: "auto idle schedule"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        font.weight: Theme.fontWeightBold
-                        color: Theme.on_surface
-                        Layout.fillWidth: true
-                    }
+                        Text {
+                            text: Theme.iconSliders
+                            font.family: Theme.fontIcon
+                            font.variableAxes: Theme.iconAxes
+                            font.pixelSize: Theme.fontSizeXs
+                            color: Theme.primary
+                        }
 
-                    Text {
-                        text: root.showTimeouts ? "hide" : "edit"
-                        font.family: Theme.fontMono
-                        font.variableAxes: Theme.monoAxes
-                        font.weight: Theme.monoWeightRegular
-                        font.pixelSize: 10
-                        color: Theme.primary
+                        Text {
+                            text: "auto idle schedule"
+                            font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
+                            font.pixelSize: Theme.fontSizeXs
+                            font.weight: Theme.fontWeightBold
+                            color: Theme.on_surface
+                            Layout.fillWidth: true
+                        }
+
+                        Text {
+                            text: root.showTimeouts ? "hide" : "edit"
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.weight: Theme.monoWeightRegular
+                            font.pixelSize: 10
+                            color: Theme.primary
+                        }
                     }
 
                     MouseArea {

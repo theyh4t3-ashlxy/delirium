@@ -15,7 +15,8 @@ BarPill {
     active: popup.open
     hovered: nMouse.containsMouse
     pressed: nMouse.pressed
-    implicitWidth: Theme.isVertical ? pillSize : (noteRow.implicitWidth + 20)
+    clip: true
+    implicitWidth: Theme.isVertical ? pillSize : Math.max(pillSize, noteRow.implicitWidth + 20)
     visible: Settings.showQuickNotes
     property int activeIndex: 0
     property int lastCursorPos: 0
@@ -545,6 +546,8 @@ BarPill {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.activeTab === "tasks" ? Theme.iconCheck : Theme.iconNote
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
@@ -557,6 +560,7 @@ BarPill {
         Text {
             visible: !Theme.isVertical
             anchors.verticalCenter: parent.verticalCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.pendingTasksCount > 0
                 ? (notesModel.count + "n · " + root.pendingTasksCount + "t")
                 : String(notesModel.count)

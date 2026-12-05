@@ -13,10 +13,11 @@ BarPill {
     active: popup.open
     hovered: vMouse.containsMouse
     pressed: vMouse.pressed
+    clip: true
     normalBg: volRoot.muted ? (Theme.isBarPills ? Theme.widgetBg : Theme.alpha(Theme.on_surface, 0.08)) : Theme.barPillBg
     implicitWidth: Theme.isVertical
         ? pillSize
-        : (volIcon.implicitWidth + 24 + ((vMouse.containsMouse || popup.open) ? (volText.implicitWidth + 6) : 0))
+        : Math.max(pillSize, volIcon.implicitWidth + ((vMouse.containsMouse || popup.open) ? (4 + volText.implicitWidth) : 0) + 20)
 
     Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
@@ -125,15 +126,14 @@ BarPill {
 
     Row {
         id: row
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.left: Theme.isVertical ? undefined : parent.left
-        anchors.leftMargin: Theme.isVertical ? 0 : 12
-        anchors.horizontalCenter: Theme.isVertical ? parent.horizontalCenter : undefined
+        anchors.centerIn: parent
         spacing: 4
 
         Text {
             id: volIcon
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: Theme.getVolumeIcon(volRoot.vol, volRoot.muted)
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
@@ -146,7 +146,8 @@ BarPill {
         Text {
             id: volText
             anchors.verticalCenter: parent.verticalCenter
-            visible: !Theme.isVertical && opacity > 0.01
+            verticalAlignment: Text.AlignVCenter
+            visible: !Theme.isVertical && (vMouse.containsMouse || popup.open || opacity > 0.01)
             opacity: (vMouse.containsMouse || popup.open) ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
             text: {

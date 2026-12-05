@@ -12,7 +12,7 @@ BarPill {
     hovered: cafMouse.containsMouse
     pressed: cafMouse.pressed
     activeBorder: Theme.alpha(Theme.primary, 0.55)
-    implicitWidth: Theme.isVertical ? pillSize : cafRow.implicitWidth + 24
+    implicitWidth: Theme.isVertical ? pillSize : Math.max(pillSize, cafRow.implicitWidth + 16)
 
     function toggleInhibit() {
         IdleService.enabled = !IdleService.enabled;
@@ -25,6 +25,8 @@ BarPill {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: Theme.iconCoffee
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes

@@ -111,9 +111,9 @@ BarPill {
 
     implicitWidth: {
         if (Theme.isVertical) return pillSize;
-        if (root.isRecording || root.isDelayRunning) return recRow.implicitWidth + 20;
-        if (Theme.isTextIconSet) return iconRow.implicitWidth + 20;
-        return pillSize;
+        if (root.isRecording || root.isDelayRunning) return Math.max(pillSize, recRow.implicitWidth + 20);
+        if (Theme.isTextIconSet) return Math.max(pillSize, iconRow.implicitWidth + 20);
+        return Math.max(pillSize, iconRow.implicitWidth + 16);
     }
 
     Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }

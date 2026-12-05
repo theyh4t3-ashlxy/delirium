@@ -814,24 +814,31 @@ def _pretty_status(as_json: bool = False, no_color: bool = False) -> None:
     hs_str = f"{st.green}● on ({d['hotspot_name']}){st.reset}" if d["hotspot_active"] else f"{st.dim}off{st.reset}"
     ip_str = f"{st.cyan}{d['ip4'] or '-'}{st.reset}" + (f" {st.dim}· gw {d['gateway']}{st.reset}" if d["gateway"] else "")
 
-    lines = [
-        f" {st.dim}├─{st.reset} {st.bold}{'connection:':<13}{st.reset} {con_str}",
-        f" {st.dim}├─{st.reset} {st.bold}{'ip / gw:':<13}{st.reset} {ip_str}",
+    rows = [
+        ("connection", con_str),
+        ("ip / gw", ip_str),
     ]
     if d["ip6"]:
-        lines.append(f" {st.dim}├─{st.reset} {st.bold}{'ipv6:':<13}{st.reset} {st.dim}{d['ip6']}{st.reset}")
-    lines.extend([
-        f" {st.dim}├─{st.reset} {st.bold}{'dns:':<13}{st.reset} {d['dns'] or '-'}",
-        f" {st.dim}├─{st.reset} {st.bold}{'traffic:':<13}{st.reset} ↓ {_fmt_bytes(d['rx_bytes'])} · ↑ {_fmt_bytes(d['tx_bytes'])}",
-        f" {st.dim}├─{st.reset} {st.bold}{'hotspot:':<13}{st.reset} {hs_str}",
-        f" {st.dim}├─{st.reset} {st.bold}{'vpn:':<13}{st.reset} {vpn_str}",
-        f" {st.dim}└─{st.reset} {st.bold}{'saved wi-fi:':<13}{st.reset} {len(d['saved_wifi'])} profiles",
+        rows.append(("ipv6", f"{st.dim}{d['ip6']}{st.reset}"))
+    rows.extend([
+        ("dns", d["dns"] or "-"),
+        ("traffic", f"{st.green}↓{_fmt_bytes(d['rx_bytes'])}{st.reset} {st.dim}·{st.reset} {st.cyan}↑{_fmt_bytes(d['tx_bytes'])}{st.reset}"),
+        ("hotspot", hs_str),
+        ("vpn", vpn_str),
+        ("saved wi-fi", f"{len(d['saved_wifi'])} profiles"),
     ])
+    try:
+        from _cli_ui import render_kv_tree
+        lines = render_kv_tree(rows, key_width=12, style=st)
+    except Exception:
+        lines = [f" {st.bold}{k + ':':<12}{st.reset} {v}" for k, v in rows]
+
     cols, _ = term_size()
+    border = st.green if d["active_con"] else st.yellow
     print("\n".join(render_box(
         lines, width=min(cols, 92),
         title=f"{st.cyan}{st.bold}󰤨 net · network status{st.reset}",
-        style=st, border_color=st.cyan,
+        style=st, border_color=border,
     )))
 
 
@@ -843,24 +850,25 @@ def _pretty_list(as_json: bool = False, no_color: bool = False) -> None:
         return
     lines: list[str] = []
     if d["vpns"]:
-        lines.append(f" {st.bold}vpns{st.reset}")
+        lines.append(f" {st.bold}{st.magenta}vpns ({len(d['vpns'])}){st.reset}")
         for v in d["vpns"]:
             dot = f"{st.green}●{st.reset}" if v["active"] else f"{st.dim}○{st.reset}"
             lines.append(f"   {dot} {v['name']} {st.dim}({v['type']}){st.reset}")
     if d["saved_wifi"]:
         if lines:
             lines.append("")
-        lines.append(f" {st.bold}saved wi-fi{st.reset}")
+        lines.append(f" {st.bold}{st.magenta}saved wi-fi ({len(d['saved_wifi'])}){st.reset}")
         for w in d["saved_wifi"]:
             dot = f"{st.green}●{st.reset}" if w["active"] else f"{st.dim}○{st.reset}"
             lines.append(f"   {dot} {w['name']}")
     if not lines:
         lines.append(f" {st.dim}no saved vpn or wi-fi profiles found{st.reset}")
     cols, _ = term_size()
+    footer = f"{st.dim}{len(d['vpns'])} vpn · {len(d['saved_wifi'])} wi-fi{st.reset}"
     print("\n".join(render_box(
         lines, width=min(cols, 84),
         title=f"{st.cyan}{st.bold}󰤨 net · saved profiles{st.reset}",
-        style=st, border_color=st.cyan,
+        footer=footer, style=st, border_color=st.cyan,
     )))
 
 
@@ -929,7 +937,25 @@ def _pretty_action(ok: bool, msg: str, err: str = "", no_color: bool = False) ->
 
 def _print_help(no_color: bool = False) -> None:
     st, _, _ = _get_ui(no_color=no_color)
-    print(f"""{st.cyan}{st.bold}󰤨 net{st.reset} {st.dim}· networkmanager status, wi-fi qr, hotspot & vpn cli{st.reset}
+    try:
+        from _cli_ui import render_help_box
+        sections = [
+            ("commands", [
+                ("net [status] [--json]", "show interface, ip, dns, signal, traffic & vpn"),
+                ("net list [--json]", "list saved vpn & wi-fi profiles"),
+                ("net qr [ssid] [pw] [--show-password]", "render scannable wi-fi qr in terminal"),
+                ("net hotspot <on|off|toggle> [ssid] [pw]", "control wi-fi hotspot"),
+                ("net vpn <up|down|toggle> <name|uuid>", "connect, disconnect, or toggle vpn profile"),
+                ("net forget <name|uuid>", "delete saved networkmanager profile"),
+            ]),
+            ("flags", [
+                ("--json", "output machine-readable json (status / list)"),
+                ("--kv | --pretty | --no-color", "control output formatting"),
+            ]),
+        ]
+        print("\n".join(render_help_box("net", "networkmanager status, wi-fi qr, hotspot & vpn cli", sections, icon="󰤨", max_width=88, border_color=st.cyan, style=st)))
+    except Exception:
+        print(f"""{st.cyan}{st.bold}󰤨 net{st.reset} {st.dim}· networkmanager status, wi-fi qr, hotspot & vpn cli{st.reset}
 
 {st.bold}usage:{st.reset}
   net [status] [--json]                        show interface, ip, dns, signal, traffic & vpn
@@ -937,13 +963,7 @@ def _print_help(no_color: bool = False) -> None:
   net qr [ssid] [password] [--show-password]   render scannable wi-fi qr in terminal
   net hotspot <on|off|toggle> [ssid] [pw]      control wi-fi hotspot
   net vpn <up|down|toggle> <name|uuid>         connect, disconnect, or toggle vpn profile
-  net forget <name|uuid>                       delete saved networkmanager profile
-
-{st.bold}flags:{st.reset}
-  --json     output machine-readable json (status / list)
-  --kv       force key=value output (quickshell mode)
-  --pretty   force pretty terminal output
-  --no-color disable ansi colors""")
+  net forget <name|uuid>                       delete saved networkmanager profile""")
 
 
 def _detect_pretty(argv: list[str], as_json: bool) -> bool:

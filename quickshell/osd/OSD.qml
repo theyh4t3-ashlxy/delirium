@@ -329,6 +329,8 @@ PanelWindow {
                 Text {
                     id: iconText
                     anchors.centerIn: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     text: osdRoot.osdIcon
                     font.family: osdRoot.isKaomoji ? Theme.fontFamily : Theme.fontIcon
                     font.variableAxes: osdRoot.isKaomoji ? (Theme?.sansAxes ?? ({})) : (Theme?.iconAxes ?? ({}))

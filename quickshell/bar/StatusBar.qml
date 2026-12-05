@@ -354,14 +354,14 @@ PanelWindow {
         active: root.launcherPopup.open
         hovered: lMouse.containsMouse
         pressed: lMouse.pressed
-        implicitWidth: root.isVertical ? pillSize : Math.max(36, launcherText.implicitWidth + 16)
-        implicitHeight: root.isVertical ? Math.max(36, launcherText.implicitHeight + 12) : pillSize
-        width: implicitWidth
-        height: implicitHeight
+        implicitWidth: root.isVertical ? pillSize : Math.max(pillSize, launcherText.implicitWidth + 16)
+        implicitHeight: root.isVertical ? Math.max(pillSize, launcherText.implicitHeight + 12) : pillSize
         Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
         Text {
             id: launcherText
             anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: Theme.iconDistro ?? Theme.iconArch
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes

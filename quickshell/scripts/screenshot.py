@@ -862,17 +862,18 @@ def cli_scan_interactive(kind: str, target: str = "", send_notify: bool = True, 
 
 
 def _print_help() -> None:
-    from _cli_ui import get_style
+    from _cli_ui import get_style, render_help_box
     st = get_style()
-    print(f"""{st.cyan}{st.bold}󰄀 shot{st.reset} {st.dim}· screenshot, ocr & qr studio cli (hyprland + gnome){st.reset}
-
-{st.bold}usage:{st.reset}
-  shot [region|window|full|annotate|eyedropper|ocr|qr]
-  shot ocr [file|region|full] [--json|--kv]   extract text via tesseract -> clipboard
-  shot qr  [file|region|full] [--json|--kv]   decode qr / barcode via zbarimg
-  shot pick-color                              sample pixel hex and copy
-  shot export <file>                           composite latest capture
-  shot edit <file>                             open in image editor""")
+    sections = [
+        ("usage", [
+            ("shot [region|window|full|annotate|ocr|qr]", "capture screen or launch studio workflow"),
+            ("shot ocr [file|region|full] [--json|--kv]", "extract text via tesseract -> clipboard"),
+            ("shot qr [file|region|full] [--json|--kv]", "decode qr / barcode via zbarimg"),
+            ("shot pick-color", "sample pixel hex and copy"),
+            ("shot export <file> | edit <file>", "composite or open in image editor"),
+        ]),
+    ]
+    print("\n".join(render_help_box("shot", "screenshot, ocr & qr studio cli (hyprland + gnome)", sections, icon="󰄀", max_width=86, border_color=st.cyan, style=st)))
 
 
 def main():

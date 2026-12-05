@@ -12,8 +12,8 @@ Rectangle {
 
     signal clicked()
 
-    implicitWidth: iconSize + Theme.widgetPaddingH * 2
-    implicitHeight: Theme.barHeight - 8
+    implicitWidth: Math.max(implicitHeight, iconSize + Theme.widgetPaddingH * 2)
+    implicitHeight: Math.max(20, Theme.barHeight - 8)
 
     radius: Theme.widgetRadius
     color: mouseArea.pressed
@@ -33,6 +33,8 @@ Rectangle {
         font.variableAxes: Theme.iconAxes
         color: root.iconColor
         anchors.centerIn: parent
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
     }
 
     MouseArea {

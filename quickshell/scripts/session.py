@@ -280,18 +280,22 @@ def hibernate_system():
     run(["loginctl", "hibernate"], timeout=10)
 
 def print_usage():
-    from _cli_ui import get_style
+    from _cli_ui import get_style, render_help_box
     st = get_style()
-    print(f"""{st.cyan}{st.bold}󰐥 session{st.reset} {st.dim}· desktop power & lock manager (hyprland + gnome){st.reset}
-
-{st.bold}usage:{st.reset}
-  session [status]                   show desktop, lock, and caffeine state
-  session lock | is-locked           lock session or query lock hint
-  session caffeine                   toggle idle monitor / gnome idle-delay
-  session logout | suspend | hibernate | reboot | poweroff""")
+    sections = [
+        ("usage", [
+            ("session [status] [--json]", "show desktop, lock, sandbox & caffeine state"),
+            ("session lock | is-locked", "lock session or query lock hint"),
+            ("session caffeine", "toggle idle monitor / gnome idle-delay"),
+            ("session logout | suspend", "log out or suspend system"),
+            ("session hibernate | reboot", "hibernate or reboot system"),
+            ("session poweroff", "shut down machine cleanly"),
+        ]),
+    ]
+    print("\n".join(render_help_box("session", "desktop power & lock manager (hyprland + gnome)", sections, icon="󰐥", max_width=78, border_color=st.cyan, style=st)))
 
 def cmd_status(as_json: bool = False):
-    from _cli_ui import get_style, render_box, term_size
+    from _cli_ui import flatpak_app_id, get_style, in_flatpak, render_box, render_kv_tree, term_size
     in_gnome = in_gnome_session()
     locked = is_session_locked()
     desktop = "gnome" if in_gnome else ("hyprland" if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else os.environ.get("XDG_CURRENT_DESKTOP", "unknown").lower())
@@ -308,20 +312,24 @@ def cmd_status(as_json: bool = False):
             ok_i, out_i = run_qs_ipc("idle", "status")
             if ok_i and out_i.strip().lower() in ("true", "false"):
                 caffeine = "off" if out_i.strip().lower() == "true" else "on"
+    fp_active = in_flatpak()
     if as_json:
-        print(json.dumps({"desktop": desktop, "locked": locked, "caffeine": caffeine}, indent=2))
+        print(json.dumps({"desktop": desktop, "locked": locked, "caffeine": caffeine, "flatpak": fp_active}, indent=2))
         return
     st = get_style()
-    lines = [
-        f" {st.dim}├─{st.reset} {st.bold}{'desktop:':<12}{st.reset} {st.green}{desktop}{st.reset}",
-        f" {st.dim}├─{st.reset} {st.bold}{'locked:':<12}{st.reset} {st.yellow if locked else st.dim}{'yes' if locked else 'no'}{st.reset}",
-        f" {st.dim}└─{st.reset} {st.bold}{'caffeine:':<12}{st.reset} {caffeine}",
+    rows = [
+        ("desktop", f"{st.green}{desktop}{st.reset}"),
+        ("locked", f"{st.yellow}● yes{st.reset}" if locked else f"{st.dim}○ no{st.reset}"),
+        ("caffeine", f"{st.cyan}{caffeine}{st.reset}" if str(caffeine).startswith("on") else caffeine),
     ]
+    if fp_active:
+        rows.append(("sandbox", f"{st.yellow}󰏖 flatpak ({flatpak_app_id()}){st.reset}"))
+    lines = render_kv_tree(rows, key_width=10, style=st)
     cols, _ = term_size()
-    print("\n".join(render_box(lines, width=min(cols, 68), title=f"{st.cyan}{st.bold}󰐥 session status{st.reset}", style=st, border_color=st.cyan)))
+    print("\n".join(render_box(lines, width=min(cols, 72), title=f"{st.cyan}{st.bold}󰐥 session status{st.reset}", style=st, border_color=st.cyan)))
 
 def main():
-    from _cli_ui import sanitize_host_dbus
+    from _cli_ui import flatpak_block_message, get_style, in_flatpak, sanitize_host_dbus
     sanitize_host_dbus()
     args = sys.argv[1:]
     if any(a in ("-h", "--help", "help") for a in args):
@@ -331,6 +339,11 @@ def main():
     as_json = "--json" in args
     clean = [a for a in args if a not in ("--json", "--pretty", "--no-color")]
     action = clean[0].lower() if clean else "status"
+
+    if in_flatpak() and action not in ("status", "is-locked"):
+        st = get_style()
+        print(f"{st.red}󰅚 {flatpak_block_message(f'session {action}')}{st.reset}", file=sys.stderr)
+        sys.exit(1)
 
     actions = {
         "status": lambda: cmd_status(as_json=as_json),

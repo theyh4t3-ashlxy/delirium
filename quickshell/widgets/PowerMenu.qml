@@ -14,7 +14,7 @@ BarPill {
     pressed: pwrMouse.pressed
     activeBg: Theme.error_overlay
     activeBorder: Theme.error
-    implicitWidth: (Theme?.isVertical ?? false) ? pillSize : (pwrRow.implicitWidth + 24)
+    implicitWidth: (Theme?.isVertical ?? false) ? pillSize : Math.max(pillSize, pwrRow.implicitWidth + 16)
 
     Row {
         id: pwrRow
@@ -23,6 +23,8 @@ BarPill {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: Theme.iconPower ?? "\uF8C7"
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
@@ -331,6 +333,8 @@ BarPill {
                                 font.pixelSize: Theme.fontSizeXl
                                 color: actionCard.isConfirming ? actionCard.confirmFg : actionCard.accentColor
                                 Layout.alignment: Qt.AlignHCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                             }
 
                             Text {
@@ -343,6 +347,8 @@ BarPill {
                                 font.weight: Theme.fontWeightBold
                                 color: actionCard.isConfirming ? actionCard.confirmFg : Theme.on_surface
                                 Layout.alignment: Qt.AlignHCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                             }
                         }
 
@@ -352,6 +358,8 @@ BarPill {
                             spacing: 10
 
                             Text {
+                                Layout.alignment: Qt.AlignVCenter
+                                verticalAlignment: Text.AlignVCenter
                                 text: actionCard.modelData.icon
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
@@ -360,6 +368,7 @@ BarPill {
                             }
 
                             ColumnLayout {
+                                Layout.alignment: Qt.AlignVCenter
                                 spacing: 2
 
                                 Text {

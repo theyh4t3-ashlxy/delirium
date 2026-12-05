@@ -181,30 +181,43 @@ def _wmo_icon(code: int, is_day: bool = True) -> str:
 
 
 def _pretty_weather(w: dict, as_json: bool = False) -> None:
-    from _cli_ui import get_style, render_box, term_size
+    from _cli_ui import get_style, render_box, render_kv_tree, term_size
     if as_json:
         clean = {k: v for k, v in w.items() if not k.startswith("_")}
         print(json.dumps(clean, indent=2))
         return
     st = get_style()
     icon = _wmo_icon(int(w.get("code", 0)), bool(w.get("is_day", True)))
-    lines = [
-        f" {st.dim}├─{st.reset} {st.bold}{'location:':<12}{st.reset} {st.cyan}{str(w['city']).lower()}{st.reset}",
-        f" {st.dim}├─{st.reset} {st.bold}{'now:':<12}{st.reset} {st.green}{w['temp_c']}°c{st.reset} ({w['temp_f']}°f) · feels {w['feels_c']}°c · {st.magenta}{w['cond']}{st.reset}",
-        f" {st.dim}├─{st.reset} {st.bold}{'hi / lo:':<12}{st.reset} {w['high_c']}°c / {w['low_c']}°c",
-        f" {st.dim}└─{st.reset} {st.bold}{'air:':<12}{st.reset} humidity {w['humidity']}% · wind {w['wind_kmh']} km/h",
+    try:
+        tc = float(w.get("temp_c", 0))
+        tcol = st.blue if tc <= 5 else (st.green if tc <= 24 else (st.yellow if tc <= 31 else st.red))
+    except Exception:
+        tcol = st.green
+    rows = [
+        ("location", f"{st.cyan}{str(w['city']).lower()}{st.reset}"),
+        ("now", f"{tcol}{st.bold}{w['temp_c']}°c{st.reset} ({w['temp_f']}°f) · feels {w['feels_c']}°c · {st.magenta}{w['cond']}{st.reset}"),
+        ("hi / lo", f"{st.yellow}{w['high_c']}°c{st.reset} / {st.cyan}{w['low_c']}°c{st.reset}"),
+        ("air", f"humidity {st.cyan}{w['humidity']}%{st.reset} · wind {w['wind_kmh']} km/h"),
     ]
+    lines = render_kv_tree(rows, key_width=10, style=st)
     cols, _ = term_size()
     print("\n".join(render_box(lines, width=min(cols, 76), title=f"{st.blue}{st.bold}{icon} wx · weather{st.reset}", style=st, border_color=st.blue)))
 
 
 def main() -> None:
-    from _cli_ui import get_style, is_pretty_cli
+    from _cli_ui import get_style, is_pretty_cli, render_help_box
 
     args = sys.argv[1:]
     if any(a in ("-h", "--help", "help") for a in args):
         st = get_style()
-        print(f"{st.blue}{st.bold}wx{st.reset} · cached open-meteo forecast\n\nusage:\n  wx [status|city] [-f|--force] [--json]")
+        sections = [
+            ("usage", [
+                ("wx [status|city]", "show cached or queried open-meteo forecast"),
+                ("wx -f | --force", "bypass cache and fetch fresh forecast"),
+                ("wx --json | --kv", "json or key=value telemetry output"),
+            ]),
+        ]
+        print("\n".join(render_help_box("wx", "cached open-meteo forecast", sections, icon="󰖐", max_width=76, border_color=st.blue, style=st)))
         return
 
     as_json = "--json" in args

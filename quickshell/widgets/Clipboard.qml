@@ -36,7 +36,8 @@ BarPill {
     active: popup.open
     hovered: clipMouse.containsMouse
     pressed: clipMouse.pressed
-    implicitWidth: Theme.isVertical ? pillSize : (clipRow.implicitWidth + 20)
+    clip: true
+    implicitWidth: Theme.isVertical ? pillSize : Math.max(pillSize, clipRow.implicitWidth + 20)
 
     readonly property var visibleEntries: {
         let q = root.searchFilter.trim().toLowerCase();
@@ -377,6 +378,8 @@ BarPill {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: Theme.iconClipboard
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
@@ -388,6 +391,7 @@ BarPill {
         Text {
             visible: !Theme.isVertical && root.pinEntries.length > 0
             anchors.verticalCenter: parent.verticalCenter
+            verticalAlignment: Text.AlignVCenter
             text: String(root.pinEntries.length)
             font.family: Theme.fontMono
             font.variableAxes: Theme.monoAxes

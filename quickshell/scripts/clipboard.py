@@ -197,6 +197,7 @@ def emit_records(records: list[dict[str, str]], prefix: str, fields: list[str]) 
 
 class _FallbackStyle:
     def __init__(self, use_color: bool):
+        self.enabled = use_color
         self.reset = "\033[0m" if use_color else ""
         self.bold = "\033[1m" if use_color else ""
         self.dim = "\033[2m" if use_color else ""
@@ -204,13 +205,16 @@ class _FallbackStyle:
         self.green = "\033[38;5;120m" if use_color else ""
         self.yellow = "\033[38;5;221m" if use_color else ""
         self.red = "\033[38;5;203m" if use_color else ""
+        self.magenta = "\033[38;5;141m" if use_color else ""
+        self.blue = "\033[38;5;75m" if use_color else ""
+        self.white = "\033[37m" if use_color else ""
 
 
 def _get_ui(no_color: bool = False):
     use_color = (not no_color) and (os.environ.get("NO_COLOR") is None) and sys.stdout.isatty()
     try:
         from _cli_ui import get_style, render_box, term_size
-        return (get_style() if use_color else _FallbackStyle(False)), render_box, term_size
+        return get_style(force=use_color), render_box, term_size
     except Exception:
         st = _FallbackStyle(use_color)
 
@@ -995,13 +999,18 @@ def _cmd_status(as_json: bool = False, no_color: bool = False) -> None:
 
     w_lbl = f"{st.green}● active{st.reset}" if watching else f"{st.yellow}○ stopped{st.reset}"
     ttl_lbl = f"{ttl}s" if ttl > 0 else "off"
-    zt_lbl = f"{st.green}on{st.reset}" if zt_eff else f"{st.yellow}off (nanny disabled){st.reset}"
-    lines = [
-        f" {st.dim}├─{st.reset} {st.bold}{'watcher:':<12}{st.reset} {w_lbl} {st.dim}(cliphist={'ok' if has_cliphist else 'missing'} · ttl={ttl_lbl}){st.reset}",
-        f" {st.dim}├─{st.reset} {st.bold}{'zero-trust:':<12}{st.reset} {zt_lbl}",
-        f" {st.dim}├─{st.reset} {st.bold}{'history:':<12}{st.reset} {history} entries",
-        f" {st.dim}└─{st.reset} {st.bold}{'pinned:':<12}{st.reset} {pinned} items ({snippets} labeled snippets)",
+    zt_lbl = f"{st.green}● on{st.reset}" if zt_eff else f"{st.yellow}○ off (nanny disabled){st.reset}"
+    rows = [
+        ("watcher", f"{w_lbl} {st.dim}(cliphist={'ok' if has_cliphist else 'missing'} · ttl={ttl_lbl}){st.reset}"),
+        ("zero-trust", zt_lbl),
+        ("history", f"{st.cyan}{history}{st.reset} entries"),
+        ("pinned", f"{st.magenta}{pinned}{st.reset} items {st.dim}({snippets} labeled snippets){st.reset}"),
     ]
+    try:
+        from _cli_ui import render_kv_tree
+        lines = render_kv_tree(rows, key_width=12, style=st)
+    except Exception:
+        lines = [f" {st.bold}{k + ':':<12}{st.reset} {v}" for k, v in rows]
     cols, _ = term_size()
     print("\n".join(render_box(lines, width=min(cols, 78), title=f"{st.cyan}{st.bold}󰅇 clip · status{st.reset}", style=st, border_color=st.cyan)))
 
@@ -1070,25 +1079,46 @@ def _detect_pretty(argv: list[str], as_json: bool) -> bool:
 
 def _print_help(no_color: bool = False) -> None:
     st, _, _ = _get_ui(no_color=no_color)
-    print(
-        f"{st.cyan}{st.bold}󰅇 clip{st.reset} {st.dim}· clipboard history, pins & snippets{st.reset}\n\n"
-        f"{st.bold}usage:{st.reset}\n"
-        "  clip                           interactive fzf picker\n"
-        "  clip status [--json]           show history count, pins, zero-trust & watcher state\n"
-        "  clip guard <on|off|status>     toggle zero-trust confirmation prompts\n"
-        "  clip list [N] [--json]         list entries + pins\n"
-        "  clip copy <id> | decode <id>   copy or dump entry (--yes bypasses escape guard)\n"
-        "  clip thumb <id>                decode & resize thumbnail to cache\n"
-        "  clip open <id> | open-pin <id> inspect url & launch browser (zero-trust gated)\n"
-        "  clip pin <id> [--label L]      pin history item\n"
-        "  clip add-pin <text> [--label]  save new pin / snippet\n"
-        "  clip snippet list|add|edit ... manage labeled snippets\n"
-        "  clip ttl [off|15m|1h|24h|sec]  set auto-expire ttl & sweep\n"
-        "  clip sweep | wipe              prune expired or wipe history cache\n\n"
-        f"{st.bold}safety flags:{st.reset}\n"
-        "  -y, --yes, --force             confirm guarded operations in scripts/quickshell\n"
-        "  CLIP_ZERO_TRUST=0              env override to disable zero-trust guard"
-    )
+    try:
+        from _cli_ui import render_help_box
+        sections = [
+            ("usage", [
+                ("clip", "interactive fzf picker"),
+                ("clip status [--json]", "show history count, pins, zero-trust & watcher state"),
+                ("clip guard <on|off|status>", "toggle zero-trust confirmation prompts"),
+                ("clip list [N] [--json]", "list entries + pins"),
+                ("clip copy <id> | decode <id>", "copy or dump entry (--yes bypasses escape guard)"),
+                ("clip thumb <id>", "decode & resize thumbnail to cache"),
+                ("clip open <id> | open-pin <id>", "inspect url & launch browser (zero-trust gated)"),
+                ("clip pin <id> [--label L]", "pin history item"),
+                ("clip add-pin <text> [--label]", "save new pin / snippet"),
+                ("clip snippet list|add|edit ...", "manage labeled snippets"),
+                ("clip ttl [off|15m|1h|24h|sec]", "set auto-expire ttl & sweep"),
+                ("clip sweep | wipe", "prune expired or wipe history cache"),
+            ]),
+            ("safety flags", [
+                ("-y, --yes, --force", "confirm guarded operations in scripts/quickshell"),
+                ("CLIP_ZERO_TRUST=0", "env override to disable zero-trust guard"),
+            ]),
+        ]
+        print("\n".join(render_help_box("clip", "clipboard history, pins & snippets", sections, icon="󰅇", max_width=88, border_color=st.cyan, style=st)))
+    except Exception:
+        print(
+            f"{st.cyan}{st.bold}󰅇 clip{st.reset} {st.dim}· clipboard history, pins & snippets{st.reset}\n\n"
+            f"{st.bold}usage:{st.reset}\n"
+            "  clip                           interactive fzf picker\n"
+            "  clip status [--json]           show history count, pins, zero-trust & watcher state\n"
+            "  clip guard <on|off|status>     toggle zero-trust confirmation prompts\n"
+            "  clip list [N] [--json]         list entries + pins\n"
+            "  clip copy <id> | decode <id>   copy or dump entry (--yes bypasses escape guard)\n"
+            "  clip thumb <id>                decode & resize thumbnail to cache\n"
+            "  clip open <id> | open-pin <id> inspect url & launch browser (zero-trust gated)\n"
+            "  clip pin <id> [--label L]      pin history item\n"
+            "  clip add-pin <text> [--label]  save new pin / snippet\n"
+            "  clip snippet list|add|edit ... manage labeled snippets\n"
+            "  clip ttl [off|15m|1h|24h|sec]  set auto-expire ttl & sweep\n"
+            "  clip sweep | wipe              prune expired or wipe history cache"
+        )
 
 
 def main() -> None:

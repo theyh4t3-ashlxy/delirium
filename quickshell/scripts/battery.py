@@ -523,7 +523,7 @@ def run_dgpu_action(mode: str = "status", as_json: bool = False) -> None:
 
 
 def _pretty_status(as_json: bool = False) -> None:
-    from _cli_ui import get_style, render_box, term_size
+    from _cli_ui import get_style, render_box, render_kv_tree, render_meter, term_size
 
     bat = _discover_battery()
     data: dict[str, object] = {}
@@ -560,35 +560,65 @@ def _pretty_status(as_json: bool = False) -> None:
     dgpu_state = dgpu.get("state") or ""
     dgpu_ctrl = dgpu.get("control") or ""
     ac_online = data.get("ac_online")
-    src_label = f"{st.green}ac online{st.reset}" if ac_online else (f"{st.yellow}battery{st.reset}" if ac_online is False else f"{st.dim}unknown{st.reset}")
-    turbo = "on" if pinfo.get("turbo", "1") == "1" else "off"
+    src_label = f"{st.green}● ac online{st.reset}" if ac_online else (f"{st.yellow}○ battery{st.reset}" if ac_online is False else f"{st.dim}unknown{st.reset}")
+    turbo = f"{st.green}on{st.reset}" if pinfo.get("turbo", "1") == "1" else f"{st.dim}off{st.reset}"
     pol_str = "on" if finfo.get("auto_power_policy", "1") == "1" else "off"
-    lines = [
-        f" {st.dim}├─{st.reset} {st.bold}{'battery:':<14}{st.reset} {st.green}{binfo.get('capacity', '?')}%{st.reset} ({binfo.get('status', '?')}) · src {src_label} · thresh {binfo.get('start', '?')}-{binfo.get('stop', '?')}% · health {binfo.get('health_pct', '?')}%",
-        f" {st.dim}├─{st.reset} {st.bold}{'power:':<14}{st.reset} {st.cyan}{pinfo.get('profile', '?')}{st.reset} · epp={st.magenta}{pinfo.get('epp', '?')}{st.reset} · gov={pinfo.get('governor', '?')} · turbo={turbo}",
-        f" {st.dim}├─{st.reset} {st.bold}{'thermals:':<14}{st.reset} cpu {finfo.get('cpu_mhz', '?')}mhz @ {finfo.get('cpu_temp', '?')}°c · nvme {finfo.get('nvme_temp', '?')}°c · fan {finfo.get('fan_rpm', '?')} rpm ({finfo.get('curve_profile', '?')} · ac/bat={pol_str})",
-        f" {st.dim}└─{st.reset} {st.bold}{'gpus:':<14}{st.reset} {gpus} detected · dgpu={dgpu_state or 'n/a'} ({dgpu_ctrl or 'n/a'}) · backend={pinfo.get('backend', '?')}",
+
+    cap_raw = binfo.get("capacity")
+    cap_pct = float(cap_raw) if isinstance(cap_raw, (int, float)) or (isinstance(cap_raw, str) and cap_raw.isdigit()) else None
+    bat_meter = render_meter(cap_pct, width=10, style=st, warn_low=True)
+    bstat_str = str(binfo.get("status", "?"))
+    health_val = binfo.get("health_pct")
+    health_str = f"{health_val}%" if health_val is not None else "?"
+
+    try:
+        cpu_temp_f = float(finfo.get("cpu_temp", ""))
+        cpu_t_col = st.green if cpu_temp_f < 70 else (st.yellow if cpu_temp_f < 85 else st.red)
+    except Exception:
+        cpu_t_col = st.white
+    dgpu_col = st.green if dgpu_state in ("suspended", "D3cold") else (st.yellow if dgpu_state else st.dim)
+
+    rows = [
+        ("battery", f"{bat_meter} {st.dim}({bstat_str} · {src_label}{st.dim}){st.reset}"),
+        ("thresholds", f"{binfo.get('start', '?')}% – {binfo.get('stop', '?')}% {st.dim}· health {health_str} · {binfo.get('cycles', '?')} cycles{st.reset}"),
+        ("power", f"{st.cyan}{pinfo.get('profile', '?')}{st.reset} · epp={st.magenta}{pinfo.get('epp', '?')}{st.reset} · gov={pinfo.get('governor', '?')} · turbo={turbo}"),
+        ("thermals", f"cpu {finfo.get('cpu_mhz', '?')}mhz @ {cpu_t_col}{finfo.get('cpu_temp', '?')}°c{st.reset} · nvme {finfo.get('nvme_temp', '?')}°c"),
+        ("fan", f"{st.cyan}{finfo.get('fan_rpm', '?')} rpm{st.reset} ({finfo.get('curve_profile', '?')} · ac/bat={pol_str})"),
+        ("gpus", f"{gpus} detected · dgpu={dgpu_col}{dgpu_state or 'n/a'}{st.reset} ({dgpu_ctrl or 'n/a'}) · {st.dim}{pinfo.get('backend', '?')}{st.reset}"),
     ]
+    lines = render_kv_tree(rows, key_width=13, style=st)
     cols, _ = term_size()
-    print("\n".join(render_box(lines, width=min(cols, 98), title=f"{st.cyan}{st.bold}󰁹 pwr · power & thermals{st.reset}", style=st, border_color=st.cyan)))
+    print("\n".join(render_box(lines, width=min(cols, 96), title=f"{st.cyan}{st.bold}󰁹 pwr · power & thermals{st.reset}", style=st, border_color=st.cyan)))
 
 
 def _print_help() -> None:
-    from _cli_ui import get_style
+    from _cli_ui import get_style, render_help_box
     st = get_style()
-    print(f"""{st.cyan}{st.bold}󰁹 pwr{st.reset} {st.dim}· thinkpad battery, cpu, and fan controller{st.reset}
-
-{st.bold}usage:{st.reset}
-  pwr [status] [--json]            show battery, power profile, clocks, and fan status
-  pwr watch [sec]                  live refreshing thermal/power view
-  pwr ac [--json]                  check ac vs battery online state
-  pwr dgpu [status|auto|on]        inspect or toggle discrete gpu runtime pm
-  pwr profile <performance|balanced|power-saver>
-  pwr epp <default|performance|balance_performance|balance_power|power>
-  pwr turbo <on|off>               toggle intel_pstate turbo boost
-  pwr thresholds <start> <stop>    set thinkpad battery charge thresholds
-  pwr fan <curve|level|unstick|watchdog|policy> ...
-  pwr probe                        raw k=v output (for quickshell)""")
+    sections = [
+        ("inspection & live watch", [
+            ("pwr [status] [--json]", "show battery, power profile, clocks, fan & gpu state"),
+            ("pwr watch [sec]", "live refreshing thermal & power dashboard"),
+            ("pwr ac [--json]", "check ac vs battery online state"),
+            ("pwr probe", "raw k=v telemetry (for quickshell)"),
+        ]),
+        ("tuning & hardware control", [
+            ("pwr profile <perf|bal|saver>", "switch acpi / power-profiles-daemon profile"),
+            ("pwr epp <policy>", "set intel_pstate energy performance preference"),
+            ("pwr turbo <on|off>", "toggle intel_pstate cpu turbo boost"),
+            ("pwr thresholds <start> <stop>", "set thinkpad battery charge thresholds"),
+            ("pwr dgpu [status|auto|on]", "inspect or toggle discrete gpu runtime pm"),
+            ("pwr fan <curve|level|...>", "forward curve/level/watchdog commands to fanctl"),
+        ]),
+    ]
+    print("\n".join(render_help_box(
+        "pwr",
+        "thinkpad battery, cpu & fan controller",
+        sections,
+        icon="󰁹",
+        max_width=92,
+        border_color=st.cyan,
+        style=st,
+    )))
 
 
 def main() -> None:
