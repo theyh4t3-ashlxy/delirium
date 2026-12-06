@@ -1978,7 +1978,7 @@ Scope {
                             if (surface.entered) return surface.stageBurstScale;
                             if (lockRoot.lockTransition === "zoom-snap") return 0.84;
                             if (lockRoot.lockTransition === "curtain-fade") return 0.96;
-                            if (lockRoot.lockTransition === "hyprland") return 0.94;
+                            if (lockRoot.lockTransition === "hyprland") return lockRoot.unlocking ? 0.88 : 0.84;
                             return 0.93;
                         }
                         opacity: surface.entered ? 1.0 : 0.0
@@ -1989,7 +1989,7 @@ Scope {
                                 if (lockRoot.lockTransition === "slide-up") return 56;
                                 if (lockRoot.lockTransition === "editorial-stagger") return 28;
                                 if (lockRoot.lockTransition === "curtain-fade") return -24;
-                                if (lockRoot.lockTransition === "hyprland") return 16;
+                                if (lockRoot.lockTransition === "hyprland") return lockRoot.unlocking ? 10 : 20;
                                 return 12;
                             }
                             Behavior on y {

@@ -17,10 +17,7 @@ export function getSpeedMult(speed) {
 
 /** Resolve entrance Qt Easing enum constant from curve & speed preset. */
 export function getEntranceEasing(animCurve, animSpeed, EasingEnum) {
-    if (animCurve === "hyprland" || animSpeed === "hyprland") {
-        return EasingEnum.BezierSpline;
-    }
-    if (animCurve === "expressive" || animCurve === "back") {
+    if (animCurve === "expressive" || animCurve === "hyprland" || animCurve === "back" || animSpeed === "hyprland") {
         return EasingEnum.OutBack;
     }
     return animCurve === "snappy" ? EasingEnum.OutQuad : EasingEnum.OutCubic;
@@ -28,7 +25,6 @@ export function getEntranceEasing(animCurve, animSpeed, EasingEnum) {
 
 /** Resolve exit Qt Easing enum constant from active curve preset. */
 export function getExitEasing(animCurve, EasingEnum) {
-    if (animCurve === "hyprland") return EasingEnum.BezierSpline;
     return animCurve === "snappy" ? EasingEnum.InQuad : EasingEnum.InCubic;
 }
 
@@ -116,7 +112,7 @@ export function getEasing(curve, type, EasingEnum) {
     const t = (type ?? "out").toLowerCase();
 
     if (c === "linear") return EasingEnum.Linear;
-    if (c === "bezier" || c === "spline" || c === "bezierspline" || c === "hyprland") return EasingEnum.BezierSpline;
+    if (c === "bezier" || c === "spline" || c === "bezierspline") return EasingEnum.BezierSpline;
 
     const family = EASING_FAMILY[c] ?? "Cubic";
     const dir = EASING_DIR[t] ?? "Out";
