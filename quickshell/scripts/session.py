@@ -60,7 +60,10 @@ def run_qs_ipc(target: str, method: str, *args: str) -> tuple[bool, str]:
         return False, str(e)
 
 def in_gnome_session() -> bool:
-    return "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    return any(
+        "gnome" in os.environ.get(k, "").lower()
+        for k in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION")
+    )
 
 
 def run_hyprctl(args: list[str]) -> bool:

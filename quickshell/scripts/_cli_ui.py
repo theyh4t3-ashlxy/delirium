@@ -5,14 +5,35 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import unicodedata
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
-ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+ANSI_RE = re.compile(
+    r"\x1b(?:"
+    r"\[[0-9;?]*[ -/]*[@-~]"
+    r"|\][^\x07\x1b]*(?:\x07|\x1b\\|(?=\x1b)|$)"
+    r"|[PX^_][^\x1b]*(?:\x1b\\|(?=\x1b)|$)"
+    r"|[ -/]*[@-~]"
+    r"|.?"
+    r")"
+)
+_SGR_RE = re.compile(r"\x1b\[[0-9;?]*m")
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp", ".ico", ".tiff"}
+
+
+def _flag_slice(argv: Sequence[str]) -> Sequence[str]:
+    if "--" in argv:
+        idx = list(argv).index("--")
+        return argv[:idx]
+    return argv
+
+
+def _normalize_cell_text(text: str) -> str:
+    return str(text).replace("\r\n", " ").replace("\r", "").replace("\n", " ").replace("\t", "  ")
 
 
 class Style:
@@ -109,11 +130,12 @@ class Style:
 def should_color(force: Optional[bool] = None) -> bool:
     if force is not None:
         return force
-    if "--no-color" in sys.argv:
+    flags = _flag_slice(sys.argv)
+    if "--no-color" in flags:
         return False
-    if "--color" in sys.argv:
+    if "--color" in flags:
         return True
-    if os.environ.get("NO_COLOR") is not None:
+    if os.environ.get("NO_COLOR", "") != "":
         return False
     if os.environ.get("TERM") == "dumb":
         return False
@@ -126,6 +148,11 @@ def get_style(force: Optional[bool] = None) -> Style:
 
 def strip_ansi(text: str) -> str:
     return ANSI_RE.sub("", text)
+
+
+def _strip_unsafe_ansi(text: str) -> str:
+    # keep only complete CSI SGR color/style sequences; drop cursor/OSC/unterminated escapes
+    return ANSI_RE.sub(lambda m: m.group(0) if _SGR_RE.fullmatch(m.group(0)) else "", text)
 
 
 def char_width(ch: str) -> int:
@@ -143,19 +170,30 @@ def char_width(ch: str) -> int:
 
 
 def vis_len(text: str) -> int:
-    return sum(char_width(ch) for ch in strip_ansi(text))
+    return sum(char_width(ch) for ch in strip_ansi(_normalize_cell_text(text)))
 
 
 def clip_ansi(text: str, max_width: int, ellipsis: str = "…", style: Optional[Style] = None) -> str:
-    text = text.replace("\r", "").replace("\t", "  ")
+    st = style or get_style()
+    text = _normalize_cell_text(text)
+    ell = _normalize_cell_text(ellipsis) if ellipsis else ""
+    if not st.enabled:
+        text = strip_ansi(text)
+        ell = strip_ansi(ell)
+    else:
+        text = _strip_unsafe_ansi(text)
+        ell = _strip_unsafe_ansi(ell)
+
     if max_width <= 0 or not text:
         return ""
     if vis_len(text) <= max_width:
+        if st.enabled and st.reset and _SGR_RE.search(text) and not text.endswith(st.reset):
+            return text + st.reset
         return text
 
-    st = style or get_style()
-    ell_w = vis_len(ellipsis) if ellipsis else 0
-    target = max(0, max_width - ell_w)
+    ell_w = vis_len(ell) if ell else 0
+    use_ell = ell if (ell and max_width >= ell_w) else ""
+    target = max(0, max_width - (ell_w if use_ell else 0))
     out: List[str] = []
     width = 0
     has_ansi = False
@@ -178,9 +216,9 @@ def clip_ansi(text: str, max_width: int, ellipsis: str = "…", style: Optional[
         width += cw
         i += 1
 
-    if ellipsis and max_width >= ell_w:
-        out.append(ellipsis)
-    if has_ansi and st.enabled:
+    if use_ell:
+        out.append(use_ell)
+    if has_ansi and st.enabled and st.reset:
         out.append(st.reset)
     return "".join(out)
 
@@ -230,17 +268,17 @@ def render_box(
             rem_total = max(0, inner - t_w)
             rem_l = rem_total // 2
             rem_r = rem_total - rem_l
-            top = f"{bc}╭{'─' * rem_l}{st.reset}{t_txt}{bc}{'─' * rem_r}╮{st.reset}"
+            top = f"{bc}╭{'─' * rem_l}{st.reset}{t_txt}{st.reset}{bc}{'─' * rem_r}╮{st.reset}"
         else:
             rem = max(0, inner - 1 - t_w)
-            top = f"{bc}╭─{st.reset}{t_txt}{bc}{'─' * rem}╮{st.reset}"
+            top = f"{bc}╭─{st.reset}{t_txt}{st.reset}{bc}{'─' * rem}╮{st.reset}"
     else:
         top = f"{bc}╭{'─' * inner}╮{st.reset}"
 
     if footer:
         f_txt = clip_ansi(f" {footer} ", max(1, inner - 2), style=st)
         rem = max(0, inner - 1 - vis_len(f_txt))
-        bot = f"{bc}╰{'─' * rem}{st.reset}{f_txt}{bc}─╯{st.reset}"
+        bot = f"{bc}╰{'─' * rem}{st.reset}{f_txt}{st.reset}{bc}─╯{st.reset}"
     else:
         bot = f"{bc}╰{'─' * inner}╯{st.reset}"
 
@@ -251,13 +289,15 @@ def render_box(
             h = len(lines)
             thumb_h = max(1, round((visible / total) * h))
             max_off = max(1, total - visible)
-            thumb_start = round((offset / max_off) * (h - thumb_h))
+            clamped_off = max(0, min(offset, max_off))
+            thumb_start = max(0, min(round((clamped_off / max_off) * (h - thumb_h)), h - thumb_h))
             thumb_end = thumb_start + thumb_h
 
+    thumb_col = bc or st.cyan
     body: List[str] = []
     for idx, ln in enumerate(lines):
         if thumb_start <= idx < thumb_end:
-            right_edge = f"{st.cyan}┃{st.reset}"
+            right_edge = f"{thumb_col}┃{st.reset}"
         else:
             right_edge = f"{bc}│{st.reset}"
         body.append(f"{bc}│{st.reset}{pad_ansi(ln, inner, style=st)}{right_edge}")
@@ -322,13 +362,13 @@ def render_help_box(
     st = style or get_style()
     bc = border_color if border_color is not None else st.cyan
     cols, _ = term_size()
-    w = min(cols, max_width)
-    inner = max(24, w - 2)
+    w = max(12, min(cols, max_width))
+    inner = max(10, w - 2)
     lines: List[str] = list(header_lines)
 
     all_cmds = [cmd for _, rows in sections for cmd, _ in rows]
     max_cmd = max((vis_len(c) for c in all_cmds), default=18)
-    cmd_col = min(max(16, max_cmd + 2), max(18, inner - 24))
+    cmd_col = min(max(12, max_cmd + 2), max(12, inner - 24))
     compact = inner < 56
 
     for sec_idx, (sec_title, rows) in enumerate(sections):
@@ -416,7 +456,10 @@ def sanitize_host_dbus() -> None:
 
 
 def in_gnome_session() -> bool:
-    return "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    return any(
+        "gnome" in os.environ.get(k, "").lower()
+        for k in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION")
+    )
 
 
 def in_kitty() -> bool:
@@ -426,30 +469,64 @@ def in_kitty() -> bool:
 
 
 def is_pretty_cli(argv: Sequence[str], binary_names: Sequence[str], raw_cmds: Sequence[str] = ()) -> bool:
-    if "--kv" in argv:
+    flags = _flag_slice(argv)
+    if "--kv" in flags:
         return False
-    if "--pretty" in argv or "--json" in argv or "-h" in argv or "--help" in argv or "help" in argv[:2]:
+    if any(f in flags for f in ("--pretty", "--json", "-h", "--help")) or (len(flags) > 1 and flags[1] == "help"):
         return True
+    if not sys.stdout.isatty():
+        return False
     prog = Path(argv[0]).name if argv else ""
-    first_arg = argv[1].lower() if len(argv) > 1 else ""
+    first_arg = next((a.lower() for a in flags[1:] if not a.startswith("-")), "")
     if raw_cmds and first_arg in raw_cmds and prog.lstrip(".") not in binary_names:
         return False
-    if prog in binary_names:
+    if prog.lstrip(".") in binary_names:
         return True
-    return sys.stdout.isatty() and first_arg not in raw_cmds
+    return first_arg not in raw_cmds
+
+
+def _detect_image_magic(path: Path) -> Optional[str]:
+    try:
+        if not path.is_file():
+            return None
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            head = f.read(64)
+    except OSError:
+        return None
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    if len(head) >= 26 and head.startswith(b"BM") and head[6:10] == b"\x00\x00\x00\x00":
+        bmp_size, = struct.unpack_from("<I", head, 2)
+        dib_size, = struct.unpack_from("<I", head, 14)
+        if bmp_size == st.st_size and dib_size in (12, 40, 52, 56, 64, 108, 124):
+            return "bmp"
+    if head.startswith((b"II*\x00", b"MM\x00*")):
+        return "tiff"
+    if head.startswith(b"\x00\x00\x01\x00"):
+        return "ico"
+    return None
 
 
 def render_kitty_image(img_path: str | Path, max_w: int = 440, max_h: int = 220, align: str = "left") -> bool:
     if not in_kitty() or not sys.stdout.isatty():
         return False
     p = Path(img_path)
-    if not p.is_file():
+    fmt = _detect_image_magic(p)
+    if not fmt:
         return False
+    resolved = str(p.resolve())
 
     if shutil.which("magick"):
         try:
             conv = subprocess.run(
-                ["magick", f"{p}[0]", "-auto-orient", "-thumbnail", f"{max_w}x{max_h}>", "png:-"],
+                ["magick", f"{fmt}:{resolved}[0]", "-auto-orient", "-thumbnail", f"{max_w}x{max_h}>", "png:-"],
                 capture_output=True,
                 timeout=4,
                 check=False,
@@ -468,7 +545,7 @@ def render_kitty_image(img_path: str | Path, max_w: int = 440, max_h: int = 220,
 
     try:
         res = subprocess.run(
-            ["kitten", "icat", f"--align={align}", "--fit=height", "--stdin=no", str(p)],
+            ["kitten", "icat", f"--align={align}", "--fit=height", "--stdin=no", resolved],
             timeout=4,
             check=False,
         )
