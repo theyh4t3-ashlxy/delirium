@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -135,21 +137,24 @@ def _detect_image_magic(data: bytes) -> Optional[str]:
         return "gif"
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "webp"
-    if data.startswith(b"BM"):
-        return "bmp"
+    if len(data) >= 26 and data.startswith(b"BM") and data[6:10] == b"\x00\x00\x00\x00":
+        bmp_size, = struct.unpack_from("<I", data, 2)
+        dib_size, = struct.unpack_from("<I", data, 14)
+        if bmp_size == len(data) and dib_size in (12, 40, 52, 56, 64, 108, 124):
+            return "bmp"
     return None
 
 
 def escape_field(raw: object) -> str:
     s = "" if raw is None else str(raw)
     return (
-        s.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+        s.replace("\\", "\\\\").replace("\x00", "\\0").replace("\r", "\\r").replace("\n", "\\n")
         .replace("=", "\\e").replace(",", "\\c").replace(";", "\\s").replace("|", "\\p")
     )
 
 
 def unescape_field(raw: str) -> str:
-    esc_map = {"n": "\n", "r": "\r", "e": "=", "c": ",", "s": ";", "p": "|"}
+    esc_map = {"0": "\x00", "n": "\n", "r": "\r", "e": "=", "c": ",", "s": ";", "p": "|"}
     out: list[str] = []
     i, n = 0, len(raw)
     while i < n:
@@ -167,8 +172,8 @@ def parse_records(raw: str, prefix: str) -> list[dict[str, str]]:
     by_idx: dict[int, dict[str, str]] = {}
     head = prefix + "."
     for line in raw.splitlines():
-        s = line.strip()
-        if not s or s.startswith("#") or "=" not in s:
+        s = line.rstrip("\r\n")
+        if not s.strip() or s.lstrip().startswith("#") or "=" not in s:
             continue
         key, val = s.split("=", 1)
         key = key.strip()
@@ -179,7 +184,7 @@ def parse_records(raw: str, prefix: str) -> list[dict[str, str]]:
             continue
         idx_str, field = rest.split(".", 1)
         if idx_str.isdigit():
-            by_idx.setdefault(int(idx_str), {})[field] = unescape_field(val.strip())
+            by_idx.setdefault(int(idx_str), {})[field] = unescape_field(val)
     return [by_idx[i] for i in sorted(by_idx)]
 
 
@@ -263,7 +268,7 @@ def _save_meta_unlocked(ttl_seconds: int, seen: dict[str, int], zero_trust: bool
         f"ttl_seconds={max(0, int(ttl_seconds))}",
         f"zero_trust={'1' if zero_trust else '0'}",
     ]
-    for cid in sorted(seen.keys(), key=lambda x: int(x) if x.isdigit() else 0, reverse=True)[:400]:
+    for cid in sorted(seen.keys(), key=lambda x: int(x) if x.isdigit() else 0, reverse=True)[:2000]:
         lines.append(f"ts.{cid}={int(seen[cid])}")
     _atomic_write(META_CONF, "\n".join(lines) + "\n")
 
@@ -531,8 +536,12 @@ def ensure_thumb(cid: str, ext: str) -> str:
         except OSError:
             pass
 
-    _atomic_write_bytes(thumb, data)
-    return str(thumb)
+    if magic_fmt in ("png", "jpeg", "webp") and len(data) <= 4 * 1024 * 1024:
+        fb_ext = "jpg" if magic_fmt == "jpeg" else magic_fmt
+        fb_thumb = CACHE_DIR / f"{cid}.{fb_ext}"
+        _atomic_write_bytes(fb_thumb, data)
+        return str(fb_thumb)
+    return ""
 
 
 def parse_clip_row(cid: str, preview: str, decode_thumb: bool) -> dict[str, str]:
@@ -556,20 +565,21 @@ def cmd_list(limit: int = 80) -> None:
         cmd_sweep(ttl)
     records: list[dict[str, str]] = []
     img_count = 0
-    for line in _cliphist_lines():
-        if "\t" not in line:
-            continue
-        cid, preview = line.split("\t", 1)
-        cid = cid.strip()
-        if not _is_valid_clip_id(cid):
-            continue
-        is_img = bool(BINARY_RE.match(preview.strip()) and IMG_EXT_RE.search(preview))
-        rec = parse_clip_row(cid, preview, decode_thumb=(is_img and img_count < 48))
-        if rec["kind"] == "image":
-            img_count += 1
-        records.append(rec)
-        if len(records) >= limit:
-            break
+    if limit > 0:
+        for line in _cliphist_lines():
+            if "\t" not in line:
+                continue
+            cid, preview = line.split("\t", 1)
+            cid = cid.strip()
+            if not _is_valid_clip_id(cid):
+                continue
+            is_img = bool(BINARY_RE.match(preview.strip()) and IMG_EXT_RE.search(preview))
+            rec = parse_clip_row(cid, preview, decode_thumb=(is_img and img_count < 48))
+            if rec["kind"] == "image":
+                img_count += 1
+            records.append(rec)
+            if len(records) >= limit:
+                break
     emit_records(records, "clip", ["id", "kind", "preview", "meta", "thumb"])
 
 
@@ -587,16 +597,24 @@ def cmd_thumb(cid: str) -> None:
     print(f"id={escape_field(cid)}\nthumb={escape_field(ensure_thumb(cid, ext))}")
 
 
+def _load_pins_unlocked() -> list[dict[str, str]]:
+    if not PINS_CONF.exists():
+        return []
+    return parse_records(PINS_CONF.read_text(encoding="utf-8", errors="ignore"), "pin")
+
+
+def _save_pins_unlocked(pins: list[dict[str, str]]) -> None:
+    _atomic_write(PINS_CONF, serialize_records(pins, "pin", ["id", "kind", "preview", "meta", "thumb", "text", "label"]))
+
+
 def load_pins() -> list[dict[str, str]]:
     with _file_lock(PINS_LOCK_FILE):
-        if not PINS_CONF.exists():
-            return []
-        return parse_records(PINS_CONF.read_text(encoding="utf-8", errors="ignore"), "pin")
+        return _load_pins_unlocked()
 
 
 def save_pins(pins: list[dict[str, str]]) -> None:
     with _file_lock(PINS_LOCK_FILE):
-        _atomic_write(PINS_CONF, serialize_records(pins, "pin", ["id", "kind", "preview", "meta", "thumb", "text", "label"]))
+        _save_pins_unlocked(pins)
 
 
 def cmd_copy(cid: str, force_yes: bool = False) -> bool:
@@ -663,33 +681,34 @@ def cmd_pin(cid: str, label: str = "") -> None:
     data = cliphist_decode(cid)
     if not data:
         return
-    pins = load_pins()
-    pin_id = f"{int(time.time() * 1000)}_{cid}"
+    with _file_lock(PINS_LOCK_FILE):
+        pins = _load_pins_unlocked()
+        pin_id = f"{int(time.time() * 1000)}_{cid}"
 
-    if rec["kind"] == "image":
-        PIN_BLOBS_DIR.mkdir(parents=True, exist_ok=True)
-        magic_fmt = _detect_image_magic(data)
-        ext_m = IMG_EXT_RE.search(rec["meta"])
-        ext = magic_fmt or (ext_m.group(1).lower() if ext_m else "png")
-        blob_path = PIN_BLOBS_DIR / f"{pin_id}.{ext}"
-        _atomic_write_bytes(blob_path, data)
-        pins.insert(0, {
-            "id": pin_id, "kind": "image", "preview": rec["preview"],
-            "meta": rec["meta"], "thumb": str(blob_path), "text": "", "label": label.strip(),
-        })
-    else:
-        txt = data.decode("utf-8", errors="replace")
-        for existing in pins:
-            if existing.get("kind") != "image" and existing.get("text", "") == txt:
-                if label.strip() and not existing.get("label"):
-                    existing["label"] = label.strip()
-                    save_pins(pins)
-                return
-        pins.insert(0, {
-            "id": pin_id, "kind": rec["kind"], "preview": rec["preview"],
-            "meta": rec["meta"], "thumb": "", "text": txt, "label": label.strip(),
-        })
-    save_pins(pins)
+        if rec["kind"] == "image":
+            PIN_BLOBS_DIR.mkdir(parents=True, exist_ok=True)
+            magic_fmt = _detect_image_magic(data)
+            ext_m = IMG_EXT_RE.search(rec["meta"])
+            ext = magic_fmt or (ext_m.group(1).lower() if ext_m else "png")
+            blob_path = PIN_BLOBS_DIR / f"{pin_id}.{ext}"
+            _atomic_write_bytes(blob_path, data)
+            pins.insert(0, {
+                "id": pin_id, "kind": "image", "preview": rec["preview"],
+                "meta": rec["meta"], "thumb": str(blob_path), "text": "", "label": label.strip(),
+            })
+        else:
+            txt = data.decode("utf-8", errors="replace")
+            for existing in pins:
+                if existing.get("kind") != "image" and existing.get("text", "") == txt:
+                    if label.strip() and not existing.get("label"):
+                        existing["label"] = label.strip()
+                        _save_pins_unlocked(pins)
+                    return
+            pins.insert(0, {
+                "id": pin_id, "kind": rec["kind"], "preview": rec["preview"],
+                "meta": rec["meta"], "thumb": "", "text": txt, "label": label.strip(),
+            })
+        _save_pins_unlocked(pins)
 
 
 def _snippet_preview(text: str) -> tuple[str, str, str]:
@@ -703,35 +722,40 @@ def _snippet_preview(text: str) -> tuple[str, str, str]:
 def cmd_add_pin_text(text: str, label: str = "") -> str:
     if not text.strip():
         return ""
-    pins = load_pins()
     lbl = label.strip()
     kind, meta, preview = _snippet_preview(text)
-    for existing in pins:
-        if existing.get("kind") != "image" and existing.get("text", "") == text and existing.get("label", "") == lbl:
-            return existing.get("id", "")
-    pin_id = f"snip_{int(time.time() * 1000)}"
-    pins.insert(0, {"id": pin_id, "kind": kind, "preview": preview, "meta": meta, "thumb": "", "text": text, "label": lbl})
-    save_pins(pins)
+    with _file_lock(PINS_LOCK_FILE):
+        pins = _load_pins_unlocked()
+        for existing in pins:
+            if existing.get("kind") != "image" and existing.get("text", "") == text and existing.get("label", "") == lbl:
+                return existing.get("id", "")
+        pin_id = f"snip_{int(time.time() * 1000)}_{os.urandom(2).hex()}"
+        pins.insert(0, {"id": pin_id, "kind": kind, "preview": preview, "meta": meta, "thumb": "", "text": text, "label": lbl})
+        _save_pins_unlocked(pins)
     return pin_id
 
 
 def cmd_edit_pin(pin_id: str, new_text: str | None, new_label: str | None = None) -> bool:
     if not _is_valid_pin_id(pin_id):
         return False
-    pins = load_pins()
-    found = False
-    for p in pins:
-        if p.get("id") == pin_id:
-            if new_text is not None and p.get("kind") != "image":
-                p["kind"], p["meta"], p["preview"] = _snippet_preview(new_text)
-                p["text"] = new_text
-            if new_label is not None:
-                p["label"] = new_label.strip()
-            found = True
-            break
-    if found:
-        save_pins(pins)
+    with _file_lock(PINS_LOCK_FILE):
+        pins = _load_pins_unlocked()
+        found = False
+        for p in pins:
+            if p.get("id") == pin_id:
+                if new_text is not None and p.get("kind") != "image":
+                    p["kind"], p["meta"], p["preview"] = _snippet_preview(new_text)
+                    p["text"] = new_text
+                if new_label is not None:
+                    p["label"] = new_label.strip()
+                found = True
+                break
+        if found:
+            _save_pins_unlocked(pins)
     return found
+
+
+_BIDI_RE = re.compile(r"[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]")
 
 
 def _inspect_untrusted_url(raw_text: str) -> tuple[Optional[str], list[str]]:
@@ -761,18 +785,28 @@ def _inspect_untrusted_url(raw_text: str) -> tuple[Optional[str], list[str]]:
         warnings.append("unencrypted http://")
     if parsed.username or parsed.password:
         warnings.append("contains embedded user@host credentials (possible phishing redirect)")
+    if _BIDI_RE.search(candidate):
+        warnings.append("contains unicode bidi override/invisible chars (spoofing risk)")
     if "xn--" in host.lower() or any(ord(c) > 127 for c in host):
         warnings.append(f"internationalized / punycode host ({host})")
     if parsed.port and parsed.port not in (80, 443):
         warnings.append(f"non-standard port :{parsed.port}")
 
+    ip_obj: Optional[ipaddress.IPv4Address | ipaddress.IPv6Address] = None
     try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-            warnings.append(f"targets local/private ip ({ip})")
+        ip_obj = ipaddress.ip_address(host)
     except ValueError:
-        if host.lower() in ("localhost", "localhost.localdomain") or host.lower().endswith(".local"):
-            warnings.append(f"targets local hostname ({host})")
+        try:
+            # catch hex (0x7f000001), integer (2130706433), octal (0177.0.0.1), and shorthand (127.1) IPv4
+            ip_obj = ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            pass
+
+    if ip_obj is not None:
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_unspecified:
+            warnings.append(f"targets local/private ip ({ip_obj})")
+    elif host.lower() in ("localhost", "localhost.localdomain") or host.lower().endswith(".local"):
+        warnings.append(f"targets local hostname ({host})")
 
     if parsed.path.lower().endswith(RISKY_DL_EXTS):
         warnings.append(f"points to executable/script path ({Path(parsed.path).suffix})")
@@ -817,22 +851,23 @@ def cmd_open_url(cid: str, is_pin: bool = False, force_yes: bool = False) -> Non
 def cmd_unpin(pin_id: str, force_yes: bool = False) -> bool:
     if not _is_valid_pin_id(pin_id) or not _zero_trust_gate("unpin", f"remove pinned item {pin_id}", force_yes=force_yes):
         return False
-    pins = load_pins()
-    kept: list[dict[str, str]] = []
     blobs_root = PIN_BLOBS_DIR.resolve()
-    for p in pins:
-        if p.get("id") == pin_id:
-            thumb = p.get("thumb", "")
-            if thumb:
-                try:
-                    tp = Path(thumb).resolve()
-                    if tp.is_relative_to(blobs_root):
-                        tp.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            continue
-        kept.append(p)
-    save_pins(kept)
+    with _file_lock(PINS_LOCK_FILE):
+        pins = _load_pins_unlocked()
+        kept: list[dict[str, str]] = []
+        for p in pins:
+            if p.get("id") == pin_id:
+                thumb = p.get("thumb", "")
+                if thumb:
+                    try:
+                        tp = Path(thumb).resolve()
+                        if tp.is_relative_to(blobs_root):
+                            tp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                continue
+            kept.append(p)
+        _save_pins_unlocked(kept)
     return True
 
 
@@ -868,8 +903,12 @@ def _build_pretty_rows(limit: int = 80) -> list[dict[str, str]]:
         "text": p.get("text", ""), "label": _sanitize_display(p.get("label", "")),
     } for p in load_pins()]
 
+    if limit <= 0:
+        return []
     img_count = 0
     for line in _cliphist_lines():
+        if len(rows) >= limit:
+            break
         if "\t" not in line:
             continue
         cid, preview = line.split("\t", 1)
@@ -881,9 +920,7 @@ def _build_pretty_rows(limit: int = 80) -> list[dict[str, str]]:
         if rec["kind"] == "image":
             img_count += 1
         rows.append({"id": rec["id"], "pinned": "0", "kind": rec["kind"], "preview": rec["preview"], "thumb": rec["thumb"], "text": "", "label": ""})
-        if len(rows) >= limit:
-            break
-    return rows
+    return rows[:limit]
 
 
 def _render_fzf_preview(is_pin_flag: str, item_id: str, thumb_arg: str) -> None:
@@ -1134,14 +1171,38 @@ def main() -> None:
     meta_flags = {"--json", "--pretty", "--kv", "--no-color", "-y", "--yes", "--force"}
     clean_args: list[str] = []
     after_ddash = False
+    expect_flag_val = False
     for a in args:
         if after_ddash:
             clean_args.append(a)
+        elif expect_flag_val:
+            clean_args.append(a)
+            expect_flag_val = False
         elif a == "--":
             after_ddash = True
             clean_args.append(a)
+        elif a == "--label":
+            clean_args.append(a)
+            expect_flag_val = True
         elif a not in meta_flags:
             clean_args.append(a)
+        else:
+            pass
+    # Fix force_yes/as_json if they appeared as `--label` value
+    # Re-scan clean_args? Only flags NOT consumed by `--label` count as meta_flags:
+    force_yes = False
+    as_json = False
+    skip_next = False
+    for a in before_ddash:
+        if skip_next:
+            skip_next = False
+            continue
+        if a == "--label":
+            skip_next = True
+        elif a in ("-y", "--yes", "--force"):
+            force_yes = True
+        elif a == "--json":
+            as_json = True
 
     pretty = _detect_pretty(sys.argv, as_json=as_json)
     if not clean_args:
@@ -1227,8 +1288,11 @@ def main() -> None:
                     print(f"{p.get('id', ''):<18} [{lbl}] {_sanitize_display(' '.join(p.get('text', '').splitlines()))[:64]}")
         elif sub == "add" and len(clean_args) >= 3:
             lbl = clean_args[2]
-            if len(clean_args) > 3:
-                txt = " ".join(clean_args[3:])
+            toks = clean_args[3:]
+            if toks and toks[0] == "--":
+                toks = toks[1:]
+            if toks:
+                txt = " ".join(toks)
             elif not sys.stdin.isatty():
                 txt = sys.stdin.read()
             elif shutil.which("wl-paste"):
