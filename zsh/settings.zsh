@@ -57,6 +57,7 @@ _open_file_manager() {
 }
 
 _init_prefs() {
+    mkdir -p -- "${PREFS_FILE:h}" 2>/dev/null || true
     print -rl -- "${DEFAULT_PREFS[@]}" > "$PREFS_FILE"
 }
 
@@ -96,7 +97,7 @@ _reload_prompt() {
 _quote_pref_val() {
     emulate -L zsh
     local val="$1"
-    if [[ -z "$val" || "$val" == *[[:space:]\'\"\\$\`\{\}\(\)\[\]\|\&\;\<\>\?\*#%]* ]]; then
+    if [[ -z "$val" || "$val" == *[[:space:]\'\"\\$\`\{\}\(\)\[\]\|\&\;\<\>\?\*#%~]* ]]; then
         REPLY="${(qqqq)val}"
     else
         REPLY="$val"
@@ -200,7 +201,8 @@ _apply_expressive_preset() {
         SHOW_SESSION_CHECKIN true \
         ENABLE_SYNTAX_CRITIC true \
         SHOW_CMD_TIMER true \
-        SHOW_TIMESTAMP true
+        SHOW_TIMESTAMP true \
+        TRANSIENT_PROMPT false
 }
 
 _prompt_presets_dir() {
@@ -402,8 +404,10 @@ _custom_prompt_builder() {
         print ""
         print -P "%F{4}󰞷 live custom prompt preview:%f"
         _prompt_preview "custom"
-        print -P "%F{8}left:%f  ${d_left}"
-        print -P "%F{8}right:%f ${PROMPT_CUSTOM_RIGHT:-<auto default right prompt>}"
+        print -Pn "%F{8}left:%f  "
+        print -r -- "${d_left}"
+        print -Pn "%F{8}right:%f "
+        print -r -- "${PROMPT_CUSTOM_RIGHT:-<auto default right prompt>}"
 
         choice=$(printf "%s\n" \
             "󰏫 edit left template" \
@@ -564,11 +568,18 @@ _settings_open_module() {
         return 0
     fi
     if [[ -n "$target_file" && -f "$target_file" ]]; then
-        ${EDITOR:-micro} "$target_file"
+        _settings_edit_file "$target_file"
     else
         print -P "%F{red}󰅚 file not found: ${target_file}%f"
     fi
     return 0
+}
+
+_settings_edit_file() {
+    emulate -L zsh
+    local target_file="$1"
+    local -a ed_cmd=(${=${EDITOR:-micro}})
+    "${ed_cmd[@]}" "$target_file"
 }
 
 _pick_file_manager() {
@@ -586,7 +597,14 @@ _pick_file_manager() {
 _settings_bool_cli() {
     local key="$1" label="$2" val="$3"
     if [[ -n "$val" ]]; then
-        _save_pref "$key" "$val"
+        case "${val:l}" in
+            true|on|1|yes)   _save_pref "$key" "true" ;;
+            false|off|0|no)  _save_pref "$key" "false" ;;
+            *)
+                print -P "%F{red}error:%f expected true|false for ${label}, got '${val}'"
+                return 1
+                ;;
+        esac
     else
         _toggle_pref "$key"
     fi
@@ -691,15 +709,15 @@ settings() {
             return 0
             ;;
         micro)
-            ${EDITOR:-nvim} "$HOME/.config/micro/settings.json"
+            _settings_edit_file "$HOME/.config/micro/settings.json"
             return 0
             ;;
         btop)
-            ${EDITOR:-nvim} "$dots_dir/btop/btop.conf"
+            _settings_edit_file "$dots_dir/btop/btop.conf"
             return 0
             ;;
         kitty)
-            ${EDITOR:-nvim} "$dots_dir/kitty/kitty.conf"
+            _settings_edit_file "$dots_dir/kitty/kitty.conf"
             return 0
             ;;
         list|show)
@@ -778,19 +796,19 @@ settings() {
                 return 0
             fi
             ;;
-        blankline|newline)      _settings_bool_cli PROMPT_BLANK_LINE "prompt blank spacer line" "$arg"; return 0 ;;
-        shortpath|pwdonly|pwd-only) _settings_bool_cli SHOW_PWD_ONLY "short folder-only path" "$arg"; return 0 ;;
-        shlvl)                  _settings_bool_cli SHOW_SHLVL "nested shell badge ([lvl:N])" "$arg"; return 0 ;;
-        vicursor|vi-cursor)     _settings_bool_cli VI_CURSOR_SHAPE "vi cursor shape (bar/block)" "$arg"; return 0 ;;
-        git)                    _settings_bool_cli SHOW_GIT_PROMPT "git prompt details" "$arg"; return 0 ;;
-        timer)                  _settings_bool_cli SHOW_CMD_TIMER "execution timer" "$arg"; return 0 ;;
-        critic|roasts|roast)    _settings_bool_cli ENABLE_SYNTAX_CRITIC "syntax critic" "$arg"; return 0 ;;
-        checkin|greeting)       _settings_bool_cli SHOW_SESSION_CHECKIN "session check-in on open" "$arg"; return 0 ;;
-        transient)              _settings_bool_cli TRANSIENT_PROMPT "transient prompt collapse" "$arg"; return 0 ;;
-        fastfetch)              _settings_bool_cli SHOW_FASTFETCH "fastfetch on open" "$arg"; return 0 ;;
-        autols|auto-ls)         _settings_bool_cli AUTO_LS "auto-ls on cd" "$arg"; return 0 ;;
-        banter)                 _settings_bool_cli SHOW_PROMPT_BANTER "prompt banter" "$arg"; return 0 ;;
-        clock|time)             _settings_bool_cli SHOW_TIMESTAMP "right prompt clock" "$arg"; return 0 ;;
+        blankline|newline)      _settings_bool_cli PROMPT_BLANK_LINE "prompt blank spacer line" "$arg"; return ;;
+        shortpath|pwdonly|pwd-only) _settings_bool_cli SHOW_PWD_ONLY "short folder-only path" "$arg"; return ;;
+        shlvl)                  _settings_bool_cli SHOW_SHLVL "nested shell badge ([lvl:N])" "$arg"; return ;;
+        vicursor|vi-cursor)     _settings_bool_cli VI_CURSOR_SHAPE "vi cursor shape (bar/block)" "$arg"; return ;;
+        git)                    _settings_bool_cli SHOW_GIT_PROMPT "git prompt details" "$arg"; return ;;
+        timer)                  _settings_bool_cli SHOW_CMD_TIMER "execution timer" "$arg"; return ;;
+        critic|roasts|roast)    _settings_bool_cli ENABLE_SYNTAX_CRITIC "syntax critic" "$arg"; return ;;
+        checkin|greeting)       _settings_bool_cli SHOW_SESSION_CHECKIN "session check-in on open" "$arg"; return ;;
+        transient)              _settings_bool_cli TRANSIENT_PROMPT "transient prompt collapse" "$arg"; return ;;
+        fastfetch)              _settings_bool_cli SHOW_FASTFETCH "fastfetch on open" "$arg"; return ;;
+        autols|auto-ls)         _settings_bool_cli AUTO_LS "auto-ls on cd" "$arg"; return ;;
+        banter)                 _settings_bool_cli SHOW_PROMPT_BANTER "prompt banter" "$arg"; return ;;
+        clock|time)             _settings_bool_cli SHOW_TIMESTAMP "right prompt clock" "$arg"; return ;;
         focus)
             _apply_focus_preset
             print -P "%F{green}󰄲 focus mode enabled (zero distractions, transient prompt)%f"
@@ -877,7 +895,7 @@ settings() {
                     *"kitty"*)      settings kitty ;;
                     *"matugen"*)    settings matugen ;;
                     *"nixos"*)      settings nixos ;;
-                    *"micro"*)      ${EDITOR:-nvim} "$HOME/.config/micro/settings.json" ;;
+                    *"micro"*)      _settings_edit_file "$HOME/.config/micro/settings.json" ;;
                     *"dotfiles"*)   _open_file_manager "$dots_dir" ;;
                 esac
                 ;;
