@@ -60,11 +60,17 @@ _init_prefs() {
     print -rl -- "${DEFAULT_PREFS[@]}" > "$PREFS_FILE"
 }
 
-# initialize if missing
-[[ ! -f "$PREFS_FILE" ]] && _init_prefs
+# initialize if missing; skip double-sourcing user_prefs.conf when sources.zsh already loaded it
+local -i _prefs_created=0
+if [[ ! -f "$PREFS_FILE" ]]; then
+    _init_prefs
+    _prefs_created=1
+fi
+if (( _prefs_created )) || [[ "${PREFS_FILE:A}" != "${0:A:h}/user_prefs.conf" ]]; then
+    source "$PREFS_FILE" 2>/dev/null || true
+fi
+unset _prefs_created
 
-# load preferences into shell scope & migrate legacy variable names cleanly
-source "$PREFS_FILE" 2>/dev/null || true
 if [[ -n "${SHOW_GREETING_ROAST:-}" && -z "${SHOW_SESSION_CHECKIN:-}" ]]; then
     SHOW_SESSION_CHECKIN="$SHOW_GREETING_ROAST"
     sed -i 's|^SHOW_GREETING_ROAST=|SHOW_SESSION_CHECKIN=|' "$PREFS_FILE" 2>/dev/null || true
@@ -97,39 +103,73 @@ _quote_pref_val() {
     fi
 }
 
-_save_pref() {
+# batch-update key/value pairs in $PREFS_FILE in a single pass and reload prompt once
+_save_prefs() {
     emulate -L zsh
-    local key="$1"
-    local val="$2"
-    local REPLY line updated=0
+    local -A updates=()
+    local -a order=()
+    local k val line entry REPLY
+    while (( $# >= 2 )); do
+        k="$1"; val="$2"; shift 2
+        if (( ! ${+updates[$k]} )); then
+            order+=("$k")
+        fi
+        updates[$k]="$val"
+    done
+    (( ${#order} )) || return 0
+
     local -a lines=()
-
-    _quote_pref_val "$val"
-    local entry="${key}=${REPLY}"
-
+    local -A seen=()
     if [[ -f "$PREFS_FILE" ]]; then
         while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ "$line" == "${key}="* ]]; then
-                (( ! updated )) && lines+=("$entry")
-                updated=1
+            k="${line%%=*}"
+            if [[ "$line" == *=* && ${+updates[$k]} -eq 1 ]]; then
+                if (( ! ${+seen[$k]} )); then
+                    _quote_pref_val "${updates[$k]}"
+                    lines+=("${k}=${REPLY}")
+                    seen[$k]=1
+                fi
             else
                 lines+=("$line")
             fi
         done < "$PREFS_FILE"
     fi
-    (( ! updated )) && lines+=("$entry")
+    for k in "${order[@]}"; do
+        if (( ! ${+seen[$k]} )); then
+            _quote_pref_val "${updates[$k]}"
+            lines+=("${k}=${REPLY}")
+        fi
+    done
 
-    print -r -- "${(F)lines}" > "$PREFS_FILE"
-
-    # assign to global shell scope without polluting subprocess environment tables
-    typeset -g "${key}=${val}"
-
-    if [[ "$key" == "PREFERRED_EDITOR" ]]; then
-        export EDITOR="$val"
-        export VISUAL="$val"
+    mkdir -p -- "${PREFS_FILE:h}" 2>/dev/null || true
+    local tmpfile
+    tmpfile=$(mktemp -- "${PREFS_FILE:h}/.prefs.XXXXXX") || {
+        print -r -- "${(F)lines}" >| "$PREFS_FILE"
+        tmpfile=""
+    }
+    if [[ -n "$tmpfile" ]]; then
+        if print -r -- "${(F)lines}" >| "$tmpfile"; then
+            mv -f -- "$tmpfile" "$PREFS_FILE"
+        else
+            rm -f -- "$tmpfile" 2>/dev/null || true
+            return 1
+        fi
     fi
 
+    for k in "${order[@]}"; do
+        val="${updates[$k]}"
+        typeset -g "${k}=${val}"
+        if [[ "$k" == "PREFERRED_EDITOR" ]]; then
+            export EDITOR="$val"
+            export VISUAL="$val"
+        fi
+    done
+
     _reload_prompt
+}
+
+_save_pref() {
+    _save_prefs "$1" "$2"
 }
 
 # generic boolean toggle using zsh indirect parameter expansion
@@ -138,7 +178,29 @@ _toggle_pref() {
     local cur="${(P)key}"
     local next="true"
     [[ "$cur" == "true" ]] && next="false"
-    _save_pref "$key" "$next"
+    _save_prefs "$key" "$next"
+}
+
+_apply_focus_preset() {
+    _save_prefs \
+        KAOMOJI_SET none \
+        SHOW_PROMPT_BANTER false \
+        SHOW_SESSION_CHECKIN false \
+        ENABLE_SYNTAX_CRITIC false \
+        SHOW_FASTFETCH false \
+        SHOW_CMD_TIMER false \
+        SHOW_TIMESTAMP false \
+        TRANSIENT_PROMPT true
+}
+
+_apply_expressive_preset() {
+    _save_prefs \
+        KAOMOJI_SET reactive \
+        SHOW_PROMPT_BANTER true \
+        SHOW_SESSION_CHECKIN true \
+        ENABLE_SYNTAX_CRITIC true \
+        SHOW_CMD_TIMER true \
+        SHOW_TIMESTAMP true
 }
 
 _prompt_presets_dir() {
@@ -205,7 +267,7 @@ _prompt_load_preset() {
     if [[ -z "$name" ]]; then
         local -a files=("$dir"/*.prompt(N:t:r))
         (( ${#files} )) || { print -P "%F{yellow}󰀦 no saved prompt presets yet%f"; return 0; }
-        name=$(FZF_PDIR="$dir" printf "%s\n" "${files[@]}" | FZF_PDIR="$dir" fzf \
+        name=$(printf "%s\n" "${files[@]}" | FZF_PDIR="$dir" fzf \
             --header="[saved prompt presets - select to load]" \
             --preview='cat "$FZF_PDIR"/{}.prompt' \
             --preview-window=right:55%:wrap \
@@ -236,15 +298,17 @@ _prompt_load_preset() {
     ) || { print -P "%F{red}󰅚 failed to read preset: ${target}%f"; return 1; }
 
     local -a kv=("${(@0)raw_data}")
+    local -a batch=()
     local -i idx=1 loaded_name=0
     while (( idx + 1 <= ${#kv} )); do
         k="${kv[$idx]}"
         v="${kv[$((idx + 1))]}"
         [[ "$k" == "PROMPT_CUSTOM_NAME" ]] && loaded_name=1
-        _save_pref "$k" "$v"
+        batch+=("$k" "$v")
         (( idx += 2 ))
     done
-    (( ! loaded_name )) && _save_pref "PROMPT_CUSTOM_NAME" "${name%.prompt}"
+    (( ! loaded_name )) && batch+=("PROMPT_CUSTOM_NAME" "${name%.prompt}")
+    (( ${#batch} )) && _save_prefs "${batch[@]}"
 
     print -P "%F{green}󰄲 loaded prompt preset -> %B${name%.prompt}%b%f"
     _prompt_preview "${PROMPT_STYLE:-two-line}"
@@ -426,347 +490,204 @@ _custom_prompt_builder() {
     done
 }
 
+_settings_resolve_spec_path() {
+    local base_dir="$1" p="$2"
+    if [[ "$p" == dir:* ]]; then
+        local sub="${p#dir:}"
+        [[ "$sub" == /* ]] && REPLY="dir:$sub" || REPLY="dir:${base_dir}/${sub}"
+    elif [[ "$p" == /* ]]; then
+        REPLY="$p"
+    else
+        REPLY="${base_dir}/${p}"
+    fi
+}
+
+_settings_open_module() {
+    emulate -L zsh
+    local header="$1" base_dir="$2" arg="$3" subdirs="$4" ext="$5"
+    shift 5
+    local -a specs=("$@")
+    local target_file="" spec s_id s_al s_path s_desc al REPLY
+
+    if [[ -n "$arg" ]]; then
+        for spec in "${specs[@]}"; do
+            IFS='|' read -r s_id s_al s_path s_desc <<< "$spec"
+            for al in ${=s_al}; do
+                if [[ "$arg" == "$al" ]]; then
+                    _settings_resolve_spec_path "$base_dir" "$s_path"
+                    target_file="$REPLY"
+                    break 2
+                fi
+            done
+        done
+        if [[ -z "$target_file" ]]; then
+            local -a probes=("$base_dir/$arg")
+            [[ -n "$ext" ]] && probes+=("$base_dir/${arg}.${ext}")
+            local sd
+            for sd in ${(s.:.)subdirs}; do
+                [[ -z "$sd" ]] && continue
+                probes+=("$base_dir/$sd/$arg")
+                [[ -n "$ext" ]] && probes+=("$base_dir/$sd/${arg}.${ext}")
+            done
+            local cand
+            for cand in "${probes[@]}"; do
+                if [[ -f "$cand" ]]; then
+                    target_file="$cand"
+                    break
+                fi
+            done
+        fi
+    fi
+
+    if [[ -z "$target_file" ]]; then
+        local -a menu_rows=()
+        for spec in "${specs[@]}"; do
+            IFS='|' read -r s_id s_al s_path s_desc <<< "$spec"
+            menu_rows+=("$(printf '%-12s(%s)' "$s_id" "$s_desc")")
+        done
+        local pick
+        pick=$(printf "%s\n" "${menu_rows[@]}" | fzf --header="$header" --reverse --height=50%)
+        [[ -z "$pick" ]] && return 0
+        local sel="${pick%% *}"
+        for spec in "${specs[@]}"; do
+            IFS='|' read -r s_id s_al s_path s_desc <<< "$spec"
+            if [[ "$s_id" == "$sel" ]]; then
+                _settings_resolve_spec_path "$base_dir" "$s_path"
+                target_file="$REPLY"
+                break
+            fi
+        done
+    fi
+
+    if [[ "$target_file" == dir:* ]]; then
+        _open_file_manager "${target_file#dir:}"
+        return 0
+    fi
+    if [[ -n "$target_file" && -f "$target_file" ]]; then
+        ${EDITOR:-micro} "$target_file"
+    else
+        print -P "%F{red}󰅚 file not found: ${target_file}%f"
+    fi
+    return 0
+}
+
+_pick_file_manager() {
+    emulate -L zsh
+    local fm_pick
+    fm_pick=$(printf "%s\n" \
+        "yazi      (terminal file manager with image previews & vim keybinds)" \
+        "dolphin   (kde plasma powerhouse gui)" \
+        "nautilus  (gnome modern minimal gui)" \
+        "thunar    (xfce classic lightweight gui)" \
+        | fzf --header="[choose your preferred file manager]" --reverse --height=35%)
+    [[ -n "$fm_pick" ]] && _save_pref "PREFERRED_FILE_MANAGER" "${fm_pick%% *}"
+}
+
+_settings_bool_cli() {
+    local key="$1" label="$2" val="$3"
+    if [[ -n "$val" ]]; then
+        _save_pref "$key" "$val"
+    else
+        _toggle_pref "$key"
+    fi
+    print -P "%F{green}󰄲 ${label} -> %B${(P)key}%b%f"
+}
+
 settings() {
     local cmd="${1:-}"
     local arg="${2:-}"
+    local dots_dir="$HOME/.local/share/dotfiles"
     local choice="" f_choice="" ed_choice="" s_choice="" k_choice="" sym_choice="" acc_choice=""
     local -a items
 
     case "$cmd" in
-        # fast config file launching
         dots)
-            builtin cd "$HOME/.local/share/dotfiles" && ls
+            builtin cd "$dots_dir" && ls
             return 0
             ;;
         nvim|neovim)
-            local nvim_dir="$HOME/.local/share/dotfiles/nvim"
-            local -a nvim_modules=(
-                "init        (init.lua root entrypoint)"
-                "keybinds    (custom IJKL home row binds, insert mode, shortcuts)"
-                "options     (tabs, line numbers, smoothscroll, split settings)"
-                "roast       (neovim home-row critic)"
-                "cheatsheet  (interactive floating cheatsheet)"
-                "theme       (ANSI highlight overrides)"
-                "colors      (matugen generated truecolor palette)"
-                "lazy        (lazy.lua package manager bootstrap)"
-                "lsp         (language server configurations)"
-                "treesitter  (syntax treesitter parsers & indent)"
-                "telescope   (fuzzy finder & fzf native mappings)"
-                "markdown    (render-markdown & live preview)"
-                "gitsigns    (git diff hunks, blame, signs)"
-                "directory   (browse ~/.local/share/dotfiles/nvim in file manager)"
-            )
-            local target_file=""
-
-            if [[ -n "$arg" ]]; then
-                case "$arg" in
-                    init|root|main)             target_file="$nvim_dir/init.lua" ;;
-                    keys|keybinds|binds|bind)   target_file="$nvim_dir/lua/config/keybinds.lua" ;;
-                    opt|options|settings)       target_file="$nvim_dir/lua/config/options.lua" ;;
-                    roast|roasts)               target_file="$nvim_dir/lua/config/roast.lua" ;;
-                    cheat|cheatsheet|help)      target_file="$nvim_dir/lua/config/cheatsheet.lua" ;;
-                    theme)                      target_file="$nvim_dir/lua/config/theme.lua" ;;
-                    color|colors)               target_file="$nvim_dir/lua/config/colors.lua" ;;
-                    color-plugin|lualine)       target_file="$nvim_dir/lua/plugins/color.lua" ;;
-                    lazy|plugins|pkg)           target_file="$nvim_dir/lua/config/lazy.lua" ;;
-                    lsp)                        target_file="$nvim_dir/lua/plugins/lsp/lsp.lua" ;;
-                    treesitter|ts|tree)         target_file="$nvim_dir/lua/plugins/treesitter.lua" ;;
-                    telescope|tele|find)        target_file="$nvim_dir/lua/plugins/telescope.lua" ;;
-                    markdown|render|md)         target_file="$nvim_dir/lua/plugins/render-markdown.lua" ;;
-                    preview|mp)                 target_file="$nvim_dir/lua/plugins/markdown-preview.lua" ;;
-                    git|gitsigns|diff)          target_file="$nvim_dir/lua/plugins/gitsigns.lua" ;;
-                    dir|directory|all)
-                        _open_file_manager "$nvim_dir"
-                        return 0
-                        ;;
-                    *)
-                        if [[ -f "$nvim_dir/$arg" ]]; then
-                            target_file="$nvim_dir/$arg"
-                        elif [[ -f "$nvim_dir/lua/config/$arg" ]]; then
-                            target_file="$nvim_dir/lua/config/$arg"
-                        elif [[ -f "$nvim_dir/lua/config/${arg}.lua" ]]; then
-                            target_file="$nvim_dir/lua/config/${arg}.lua"
-                        elif [[ -f "$nvim_dir/lua/plugins/$arg" ]]; then
-                            target_file="$nvim_dir/lua/plugins/$arg"
-                        elif [[ -f "$nvim_dir/lua/plugins/${arg}.lua" ]]; then
-                            target_file="$nvim_dir/lua/plugins/${arg}.lua"
-                        fi
-                        ;;
-                esac
-            fi
-
-            if [[ -z "$target_file" ]]; then
-                local n_choice
-                n_choice=$(printf "%s\n" "${nvim_modules[@]}" | fzf --header="[neovim lua configs - choose module to edit]" --reverse --height=50%)
-                [[ -z "$n_choice" ]] && return 0
-                local sel="${n_choice%% *}"
-                case "$sel" in
-                    init)        target_file="$nvim_dir/init.lua" ;;
-                    keybinds)    target_file="$nvim_dir/lua/config/keybinds.lua" ;;
-                    options)     target_file="$nvim_dir/lua/config/options.lua" ;;
-                    roast)       target_file="$nvim_dir/lua/config/roast.lua" ;;
-                    cheatsheet)  target_file="$nvim_dir/lua/config/cheatsheet.lua" ;;
-                    colors)      target_file="$nvim_dir/lua/config/colors.lua" ;;
-                    lazy)        target_file="$nvim_dir/lua/config/lazy.lua" ;;
-                    lsp)         target_file="$nvim_dir/lua/plugins/lsp/lsp.lua" ;;
-                    treesitter)  target_file="$nvim_dir/lua/plugins/treesitter.lua" ;;
-                    telescope)   target_file="$nvim_dir/lua/plugins/telescope.lua" ;;
-                    markdown)    target_file="$nvim_dir/lua/plugins/render-markdown.lua" ;;
-                    gitsigns)    target_file="$nvim_dir/lua/plugins/gitsigns.lua" ;;
-                    directory)
-                        _open_file_manager "$nvim_dir"
-                        return 0
-                        ;;
-                esac
-            fi
-
-            if [[ -n "$target_file" && -f "$target_file" ]]; then
-                ${EDITOR:-micro} "$target_file"
-            else
-                print -P "%F{red}󰅚 file not found: ${target_file}%f"
-            fi
+            _settings_open_module "[neovim lua configs - choose module to edit]" "$dots_dir/nvim" "$arg" "lua/config:lua/plugins:lua/plugins/lsp" "lua" \
+                "init|init root main|init.lua|init.lua root entrypoint" \
+                "keybinds|keybinds keys bind binds|lua/config/keybinds.lua|custom IJKL home row binds, insert mode, shortcuts" \
+                "options|options opt settings|lua/config/options.lua|tabs, line numbers, smoothscroll, split settings" \
+                "roast|roast roasts|lua/config/roast.lua|neovim home-row critic" \
+                "cheatsheet|cheatsheet cheat help|lua/config/cheatsheet.lua|interactive floating cheatsheet" \
+                "theme|theme|lua/config/theme.lua|ANSI highlight overrides" \
+                "colors|colors color|lua/config/colors.lua|matugen generated truecolor palette" \
+                "color-plugin|color-plugin lualine|lua/plugins/color.lua|plugin color integration" \
+                "lazy|lazy plugins pkg|lua/config/lazy.lua|lazy.lua package manager bootstrap" \
+                "lsp|lsp|lua/plugins/lsp/lsp.lua|language server configurations" \
+                "treesitter|treesitter ts tree|lua/plugins/treesitter.lua|syntax treesitter parsers & indent" \
+                "telescope|telescope tele find|lua/plugins/telescope.lua|fuzzy finder & fzf native mappings" \
+                "markdown|markdown render md|lua/plugins/render-markdown.lua|render-markdown & live preview" \
+                "preview|preview mp|lua/plugins/markdown-preview.lua|markdown-preview plugin" \
+                "gitsigns|gitsigns git diff|lua/plugins/gitsigns.lua|git diff hunks, blame, signs" \
+                "directory|directory dir all|dir:$dots_dir/nvim|browse ~/.local/share/dotfiles/nvim in file manager"
             return 0
             ;;
         zsh)
-            local zsh_dir="$HOME/.local/share/dotfiles/zsh"
-            local -a zsh_modules=(
-                "aliases     (cli aliases, shorthand commands)"
-                "prompt      (two-line reactive kaomoji prompt engine)"
-                "settings    (interactive configuration hub & user preferences)"
-                "tools       (modern cli tool enhancements - bat, eza, fzf)"
-                "exports     (environment variables, path, default pager)"
-                "core        (history, completion, directory options)"
-                "functions   (custom utility functions & git helpers)"
-                "critic      (command typo syntax critic & session check-in)"
-                "help        (quick cheatsheet & reference guide)"
-                "prefs       (raw user_prefs.conf key-value pairs)"
-                "directory   (browse ~/.local/share/dotfiles/zsh in file manager)"
-            )
-            local target_file=""
-
-            if [[ -n "$arg" ]]; then
-                case "$arg" in
-                    aliases|alias)          target_file="$zsh_dir/aliases.zsh" ;;
-                    prompt|theme)           target_file="$zsh_dir/prompt.zsh" ;;
-                    settings|config)        target_file="$zsh_dir/settings.zsh" ;;
-                    tools|tool)             target_file="$zsh_dir/tools.zsh" ;;
-                    exports|export|env)     target_file="$zsh_dir/exports.zsh" ;;
-                    core)                   target_file="$zsh_dir/core.zsh" ;;
-                    functions|func)         target_file="$zsh_dir/functions.zsh" ;;
-                    critic|roast|roasts)    target_file="$zsh_dir/roast.zsh" ;;
-                    help)                   target_file="$zsh_dir/help.zsh" ;;
-                    prefs|user)             target_file="$PREFS_FILE" ;;
-                    dir|directory|all)
-                        _open_file_manager "$zsh_dir"
-                        return 0
-                        ;;
-                    *)
-                        if [[ -f "$zsh_dir/$arg" ]]; then
-                            target_file="$zsh_dir/$arg"
-                        elif [[ -f "$zsh_dir/${arg}.zsh" ]]; then
-                            target_file="$zsh_dir/${arg}.zsh"
-                        fi
-                        ;;
-                esac
-            fi
-
-            if [[ -z "$target_file" ]]; then
-                local z_choice
-                z_choice=$(printf "%s\n" "${zsh_modules[@]}" | fzf --header="[zsh configs - choose module to edit]" --reverse --height=45%)
-                [[ -z "$z_choice" ]] && return 0
-                local sel="${z_choice%% *}"
-                case "$sel" in
-                    aliases)    target_file="$zsh_dir/aliases.zsh" ;;
-                    prompt)     target_file="$zsh_dir/prompt.zsh" ;;
-                    settings)   target_file="$zsh_dir/settings.zsh" ;;
-                    tools)      target_file="$zsh_dir/tools.zsh" ;;
-                    exports)    target_file="$zsh_dir/exports.zsh" ;;
-                    core)       target_file="$zsh_dir/core.zsh" ;;
-                    functions)  target_file="$zsh_dir/functions.zsh" ;;
-                    critic)     target_file="$zsh_dir/roast.zsh" ;;
-                    help)       target_file="$zsh_dir/help.zsh" ;;
-                    prefs)      target_file="$PREFS_FILE" ;;
-                    directory)
-                        _open_file_manager "$zsh_dir"
-                        return 0
-                        ;;
-                esac
-            fi
-
-            if [[ -n "$target_file" && -f "$target_file" ]]; then
-                ${EDITOR:-micro} "$target_file"
-            else
-                print -P "%F{red}󰅚 file not found: ${target_file}%f"
-            fi
+            _settings_open_module "[zsh configs - choose module to edit]" "$dots_dir/zsh" "$arg" "" "zsh" \
+                "aliases|aliases alias|aliases.zsh|cli aliases, shorthand commands" \
+                "prompt|prompt theme|prompt.zsh|two-line reactive kaomoji prompt engine" \
+                "settings|settings config|settings.zsh|interactive configuration hub & user preferences" \
+                "tools|tools tool|tools.zsh|modern cli tool enhancements - bat, eza, fzf" \
+                "exports|exports export env|exports.zsh|environment variables, path, default pager" \
+                "core|core|core.zsh|history, completion, directory options" \
+                "functions|functions func|functions.zsh|custom utility functions & git helpers" \
+                "critic|critic roast roasts|roast.zsh|command typo syntax critic & session check-in" \
+                "help|help|help.zsh|quick cheatsheet & reference guide" \
+                "prefs|prefs user|$PREFS_FILE|raw user_prefs.conf key-value pairs" \
+                "directory|directory dir all|dir:$dots_dir/zsh|browse ~/.local/share/dotfiles/zsh in file manager"
             return 0
             ;;
         hypr|hyprland)
-            local hypr_dir="$HOME/.local/share/dotfiles/hypr"
-            local -a hypr_modules=(
-                "binds      (keybindings, mouse binds, hardware toggles)"
-                "anims      (window animations & bezier curves)"
-                "config     (general gaps, borders, layout, decoration)"
-                "monitors   (display resolution, refresh rate, position)"
-                "rules      (window rules, float rules, layer rules)"
-                "startup    (autostart daemons, wallpaper, polkit)"
-                "colors     (matugen theme color mappings)"
-                "gestures   (touchpad workspace swipes)"
-                "main       (hyprland.lua root loader)"
-                "directory  (browse ~/.local/share/dotfiles/hypr in file manager)"
-            )
-            local target_file=""
-
-            if [[ -n "$arg" ]]; then
-                case "$arg" in
-                    binds|bind|keys)        target_file="$hypr_dir/binds.lua" ;;
-                    anims|anim|animations)  target_file="$hypr_dir/anims.lua" ;;
-                    config|conf|general)    target_file="$hypr_dir/config.lua" ;;
-                    monitors|monitor|mon)   target_file="$hypr_dir/monitors.lua" ;;
-                    rules|rule)             target_file="$hypr_dir/rules.lua" ;;
-                    startup|start|exec)     target_file="$hypr_dir/startup.lua" ;;
-                    colors|color|theme)     target_file="$hypr_dir/colors.lua" ;;
-                    gestures|gesture|swipe) target_file="$hypr_dir/gestures.lua" ;;
-                    main|init|root)         target_file="$hypr_dir/hyprland.lua" ;;
-                    dir|directory|all)
-                        _open_file_manager "$hypr_dir"
-                        return 0
-                        ;;
-                    *)
-                        if [[ -f "$hypr_dir/$arg" ]]; then
-                            target_file="$hypr_dir/$arg"
-                        elif [[ -f "$hypr_dir/${arg}.lua" ]]; then
-                            target_file="$hypr_dir/${arg}.lua"
-                        fi
-                        ;;
-                esac
-            fi
-
-            if [[ -z "$target_file" ]]; then
-                local h_choice
-                h_choice=$(printf "%s\n" "${hypr_modules[@]}" | fzf --header="[hyprland lua configs - choose module to edit]" --reverse --height=45%)
-                [[ -z "$h_choice" ]] && return 0
-                local sel="${h_choice%% *}"
-                case "$sel" in
-                    binds)     target_file="$hypr_dir/binds.lua" ;;
-                    anims)     target_file="$hypr_dir/anims.lua" ;;
-                    config)    target_file="$hypr_dir/config.lua" ;;
-                    monitors)  target_file="$hypr_dir/monitors.lua" ;;
-                    rules)     target_file="$hypr_dir/rules.lua" ;;
-                    startup)   target_file="$hypr_dir/startup.lua" ;;
-                    colors)    target_file="$hypr_dir/colors.lua" ;;
-                    gestures)  target_file="$hypr_dir/gestures.lua" ;;
-                    main)      target_file="$hypr_dir/hyprland.lua" ;;
-                    directory)
-                        _open_file_manager "$hypr_dir"
-                        return 0
-                        ;;
-                esac
-            fi
-
-            if [[ -n "$target_file" && -f "$target_file" ]]; then
-                ${EDITOR:-micro} "$target_file"
-            else
-                print -P "%F{red}󰅚 file not found: ${target_file}%f"
-            fi
+            _settings_open_module "[hyprland lua configs - choose module to edit]" "$dots_dir/hypr" "$arg" "" "lua" \
+                "binds|binds bind keys|binds.lua|keybindings, mouse binds, hardware toggles" \
+                "anims|anims anim animations|anims.lua|window animations & bezier curves" \
+                "config|config conf general|config.lua|general gaps, borders, layout, decoration" \
+                "monitors|monitors monitor mon|monitors.lua|display resolution, refresh rate, position" \
+                "rules|rules rule|rules.lua|window rules, float rules, layer rules" \
+                "startup|startup start exec|startup.lua|autostart daemons, wallpaper, polkit" \
+                "colors|colors color theme|colors.lua|matugen theme color mappings" \
+                "gestures|gestures gesture swipe|gestures.lua|touchpad workspace swipes" \
+                "main|main init root|hyprland.lua|hyprland.lua root loader" \
+                "directory|directory dir all|dir:$dots_dir/hypr|browse ~/.local/share/dotfiles/hypr in file manager"
             return 0
             ;;
         qs|quickshell)
-            local qs_dir="$HOME/.local/share/dotfiles/quickshell"
-            local -a qs_modules=(
-                "shell       (shell.qml root desktop composition)"
-                "theme       (Theme.qml matugen tokens & dimensions)"
-                "settings    (settings.conf quickshell runtime state)"
-                "widgets     (browse widgets folder)"
-                "scripts     (cli.py, wallpaper.py, etc.)"
-                "bar         (status bar components)"
-                "directory   (browse ~/.local/share/dotfiles/quickshell in file manager)"
-            )
-            local target_file=""
-
-            if [[ -n "$arg" ]]; then
-                case "$arg" in
-                    shell|main|root)        target_file="$qs_dir/shell.qml" ;;
-                    theme|colors)           target_file="$qs_dir/Theme.qml" ;;
-                    settings|conf)          target_file="$qs_dir/settings.conf" ;;
-                    widgets|widget)         _open_file_manager "$qs_dir/widgets"; return 0 ;;
-                    scripts|script)         _open_file_manager "$qs_dir/scripts"; return 0 ;;
-                    bar)                    _open_file_manager "$qs_dir/bar"; return 0 ;;
-                    dir|directory|all)
-                        _open_file_manager "$qs_dir"
-                        return 0
-                        ;;
-                    *)
-                        if [[ -f "$qs_dir/$arg" ]]; then
-                            target_file="$qs_dir/$arg"
-                        elif [[ -f "$qs_dir/widgets/$arg" ]]; then
-                            target_file="$qs_dir/widgets/$arg"
-                        fi
-                        ;;
-                esac
-            fi
-
-            if [[ -z "$target_file" ]]; then
-                local q_choice
-                q_choice=$(printf "%s\n" "${qs_modules[@]}" | fzf --header="[quickshell configs - choose module to edit]" --reverse --height=40%)
-                [[ -z "$q_choice" ]] && return 0
-                local sel="${q_choice%% *}"
-                case "$sel" in
-                    shell)      target_file="$qs_dir/shell.qml" ;;
-                    theme)      target_file="$qs_dir/Theme.qml" ;;
-                    settings)   target_file="$qs_dir/settings.conf" ;;
-                    widgets)    _open_file_manager "$qs_dir/widgets"; return 0 ;;
-                    scripts)    _open_file_manager "$qs_dir/scripts"; return 0 ;;
-                    bar)        _open_file_manager "$qs_dir/bar"; return 0 ;;
-                    directory)  _open_file_manager "$qs_dir"; return 0 ;;
-                esac
-            fi
-
-            if [[ -n "$target_file" && -f "$target_file" ]]; then
-                ${EDITOR:-micro} "$target_file"
-            fi
+            _settings_open_module "[quickshell configs - choose module to edit]" "$dots_dir/quickshell" "$arg" "widgets" "" \
+                "shell|shell main root|shell.qml|shell.qml root desktop composition" \
+                "theme|theme colors|Theme.qml|Theme.qml matugen tokens & dimensions" \
+                "settings|settings conf|settings.conf|settings.conf quickshell runtime state" \
+                "widgets|widgets widget|dir:widgets|browse widgets folder" \
+                "scripts|scripts script|dir:scripts|cli.py, wallpaper.py, etc." \
+                "bar|bar|dir:bar|status bar components" \
+                "directory|directory dir all|dir:$dots_dir/quickshell|browse ~/.local/share/dotfiles/quickshell in file manager"
             return 0
             ;;
         nix|nixos)
-            local nix_dir="$HOME/.local/share/dotfiles/nixos"
-            local -a nix_modules=(
-                "config      (configuration.nix - system packages, tlp, fan daemon)"
-                "hardware    (hardware-configuration.nix - mount points & cpu drivers)"
-                "flake       (flake.nix - inputs & system outputs)"
-                "fan         (pkgs/fan-control/default.nix - fan control derivation)"
-                "directory   (browse ~/.local/share/dotfiles/nixos in file manager)"
-            )
-            local target_file=""
-
-            if [[ -n "$arg" ]]; then
-                case "$arg" in
-                    config|configuration|conf)  target_file="$nix_dir/configuration.nix" ;;
-                    hardware|hw)                target_file="$nix_dir/hardware-configuration.nix" ;;
-                    flake)                      target_file="$HOME/.local/share/dotfiles/flake.nix" ;;
-                    fan|fancontrol)             target_file="$HOME/.local/share/dotfiles/pkgs/fan-control/default.nix" ;;
-                    dir|directory|all)
-                        _open_file_manager "$nix_dir"
-                        return 0
-                        ;;
-                esac
-            fi
-
-            if [[ -z "$target_file" ]]; then
-                local nx_choice
-                nx_choice=$(printf "%s\n" "${nix_modules[@]}" | fzf --header="[nixos configs - choose file to edit]" --reverse --height=40%)
-                [[ -z "$nx_choice" ]] && return 0
-                local sel="${nx_choice%% *}"
-                case "$sel" in
-                    config)    target_file="$nix_dir/configuration.nix" ;;
-                    hardware)  target_file="$nix_dir/hardware-configuration.nix" ;;
-                    flake)     target_file="$HOME/.local/share/dotfiles/flake.nix" ;;
-                    fan)       target_file="$HOME/.local/share/dotfiles/pkgs/fan-control/default.nix" ;;
-                    directory) _open_file_manager "$nix_dir"; return 0 ;;
-                esac
-            fi
-
-            if [[ -n "$target_file" && -f "$target_file" ]]; then
-                ${EDITOR:-micro} "$target_file"
-            fi
+            _settings_open_module "[nixos configs - choose file to edit]" "$dots_dir/nixos" "$arg" "" "" \
+                "config|config configuration conf|configuration.nix|configuration.nix - system packages, tlp, fan daemon" \
+                "hardware|hardware hw|hardware-configuration.nix|hardware-configuration.nix - mount points & cpu drivers" \
+                "flake|flake|$dots_dir/flake.nix|flake.nix - inputs & system outputs" \
+                "fan|fan fancontrol|$dots_dir/pkgs/fan-control/default.nix|pkgs/fan-control/default.nix - fan control derivation" \
+                "directory|directory dir all|dir:$dots_dir/nixos|browse ~/.local/share/dotfiles/nixos in file manager"
+            return 0
+            ;;
+        matugen)
+            _settings_open_module "[matugen configs & templates]" "$dots_dir/matugen" "$arg" "templates" "" \
+                "config|config conf toml|config.toml|config.toml matugen targets & hooks" \
+                "ptyxis|ptyxis|templates/ptyxis-colors.palette|templates/ptyxis-colors.palette" \
+                "gnome-shell|gnome-shell gnome|templates/gnome-shell.css|templates/gnome-shell.css" \
+                "gtk4|gtk4|templates/gtk4.css|templates/gtk4.css" \
+                "gtk3|gtk3|templates/gtk3.css|templates/gtk3.css" \
+                "kitty|kitty|templates/kitty-colors.conf|templates/kitty-colors.conf" \
+                "zsh|zsh|templates/zsh-colors.zsh|templates/zsh-colors.zsh" \
+                "nvim|nvim|templates/nvim-colors.lua|templates/nvim-colors.lua" \
+                "hypr|hypr hyprland|templates/hyprland-colors.lua|templates/hyprland-colors.lua" \
+                "palette|palette qs|templates/palette.css|templates/palette.css" \
+                "hooks|hooks scripts|dir:post-hook-scripts|browse post-hook-scripts/ folder" \
+                "directory|directory dir all|dir:$dots_dir/matugen|browse ~/.local/share/dotfiles/matugen"
             return 0
             ;;
         micro)
@@ -774,76 +695,11 @@ settings() {
             return 0
             ;;
         btop)
-            ${EDITOR:-nvim} "$HOME/.local/share/dotfiles/btop/btop.conf"
+            ${EDITOR:-nvim} "$dots_dir/btop/btop.conf"
             return 0
             ;;
         kitty)
-            ${EDITOR:-nvim} "$HOME/.local/share/dotfiles/kitty/kitty.conf"
-            return 0
-            ;;
-        matugen)
-            local mat_dir="$HOME/.local/share/dotfiles/matugen"
-            local -a mat_modules=(
-                "config      (config.toml matugen targets & hooks)"
-                "ptyxis      (templates/ptyxis-colors.palette)"
-                "gnome-shell (templates/gnome-shell.css)"
-                "gtk4        (templates/gtk4.css)"
-                "gtk3        (templates/gtk3.css)"
-                "kitty       (templates/kitty-colors.conf)"
-                "zsh         (templates/zsh-colors.zsh)"
-                "nvim        (templates/nvim-colors.lua)"
-                "hypr        (templates/hyprland-colors.lua)"
-                "palette     (templates/palette.css)"
-                "hooks       (browse post-hook-scripts/ folder)"
-                "directory   (browse ~/.local/share/dotfiles/matugen)"
-            )
-            local target_file=""
-
-            if [[ -n "$arg" ]]; then
-                case "$arg" in
-                    config|conf|toml)  target_file="$mat_dir/config.toml" ;;
-                    ptyxis)            target_file="$mat_dir/templates/ptyxis-colors.palette" ;;
-                    gnome|gnome-shell) target_file="$mat_dir/templates/gnome-shell.css" ;;
-                    gtk4)              target_file="$mat_dir/templates/gtk4.css" ;;
-                    gtk3)              target_file="$mat_dir/templates/gtk3.css" ;;
-                    kitty)             target_file="$mat_dir/templates/kitty-colors.conf" ;;
-                    zsh)               target_file="$mat_dir/templates/zsh-colors.zsh" ;;
-                    nvim)              target_file="$mat_dir/templates/nvim-colors.lua" ;;
-                    hypr|hyprland)     target_file="$mat_dir/templates/hyprland-colors.lua" ;;
-                    palette|qs)        target_file="$mat_dir/templates/palette.css" ;;
-                    hooks|scripts)     _open_file_manager "$mat_dir/post-hook-scripts"; return 0 ;;
-                    dir|directory|all) _open_file_manager "$mat_dir"; return 0 ;;
-                    *)
-                        [[ -f "$mat_dir/$arg" ]] && target_file="$mat_dir/$arg"
-                        [[ -z "$target_file" && -f "$mat_dir/templates/$arg" ]] && target_file="$mat_dir/templates/$arg"
-                        ;;
-                esac
-            fi
-
-            if [[ -z "$target_file" ]]; then
-                local m_choice
-                m_choice=$(printf "%s\n" "${mat_modules[@]}" | fzf --header="[matugen configs & templates]" --reverse --height=50%)
-                [[ -z "$m_choice" ]] && return 0
-                local sel="${m_choice%% *}"
-                case "$sel" in
-                    config)      target_file="$mat_dir/config.toml" ;;
-                    ptyxis)      target_file="$mat_dir/templates/ptyxis-colors.palette" ;;
-                    gnome-shell) target_file="$mat_dir/templates/gnome-shell.css" ;;
-                    gtk4)        target_file="$mat_dir/templates/gtk4.css" ;;
-                    gtk3)        target_file="$mat_dir/templates/gtk3.css" ;;
-                    kitty)       target_file="$mat_dir/templates/kitty-colors.conf" ;;
-                    zsh)         target_file="$mat_dir/templates/zsh-colors.zsh" ;;
-                    nvim)        target_file="$mat_dir/templates/nvim-colors.lua" ;;
-                    hypr)        target_file="$mat_dir/templates/hyprland-colors.lua" ;;
-                    palette)     target_file="$mat_dir/templates/palette.css" ;;
-                    hooks)       _open_file_manager "$mat_dir/post-hook-scripts"; return 0 ;;
-                    directory)   _open_file_manager "$mat_dir"; return 0 ;;
-                esac
-            fi
-
-            if [[ -n "$target_file" && -f "$target_file" ]]; then
-                ${EDITOR:-micro} "$target_file"
-            fi
+            ${EDITOR:-nvim} "$dots_dir/kitty/kitty.conf"
             return 0
             ;;
         list|show)
@@ -865,26 +721,15 @@ settings() {
         fm|files|filemanager)
             if [[ -n "$arg" ]]; then
                 _save_pref "PREFERRED_FILE_MANAGER" "$arg"
-                print -P "%F{green}󰄲 preferred file manager set -> %B$arg%b%f"
             else
-                local fm_pick
-                fm_pick=$(printf "%s\n" \
-                    "yazi      (terminal file manager with image previews & vim keybinds)" \
-                    "dolphin   (kde plasma powerhouse gui)" \
-                    "nautilus  (gnome modern minimal gui)" \
-                    "thunar    (xfce classic lightweight gui)" \
-                    | fzf --header="[choose your preferred file manager]" --reverse --height=35%)
-                if [[ -n "$fm_pick" ]]; then
-                    _save_pref "PREFERRED_FILE_MANAGER" "${fm_pick%% *}"
-                    print -P "%F{green}󰄲 preferred file manager set -> %B${PREFERRED_FILE_MANAGER}%b%f"
-                fi
+                _pick_file_manager || return 0
             fi
+            print -P "%F{green}󰄲 preferred file manager set -> %B${PREFERRED_FILE_MANAGER}%b%f"
             return 0
             ;;
         prompt|style)
             if [[ -n "$arg" ]]; then
-                _save_pref "PROMPT_STYLE" "$arg"
-                _save_pref "PROMPT_CUSTOM_NAME" ""
+                _save_prefs "PROMPT_STYLE" "$arg" "PROMPT_CUSTOM_NAME" ""
                 print -P "%F{green}󰄲 prompt style set -> %B$arg%b%f"
                 return 0
             fi
@@ -919,67 +764,12 @@ settings() {
                 return 0
             fi
             ;;
-        blankline|newline)
-            [[ -n "$arg" ]] && _save_pref "PROMPT_BLANK_LINE" "$arg" || _toggle_pref "PROMPT_BLANK_LINE"
-            print -P "%F{green}󰄲 prompt blank spacer line -> %B${PROMPT_BLANK_LINE}%b%f"
-            return 0
-            ;;
-        shortpath|pwdonly|pwd-only)
-            [[ -n "$arg" ]] && _save_pref "SHOW_PWD_ONLY" "$arg" || _toggle_pref "SHOW_PWD_ONLY"
-            print -P "%F{green}󰄲 short folder-only path -> %B${SHOW_PWD_ONLY}%b%f"
-            return 0
-            ;;
-        shlvl)
-            [[ -n "$arg" ]] && _save_pref "SHOW_SHLVL" "$arg" || _toggle_pref "SHOW_SHLVL"
-            print -P "%F{green}󰄲 nested shell badge ([lvl:N]) -> %B${SHOW_SHLVL}%b%f"
-            return 0
-            ;;
         timermin|timer-min)
             if [[ -n "$arg" ]]; then
                 _save_pref "CMD_TIMER_MIN" "$arg"
                 print -P "%F{green}󰄲 command timer threshold -> %B${CMD_TIMER_MIN}s%b%f"
                 return 0
             fi
-            ;;
-        vicursor|vi-cursor)
-            [[ -n "$arg" ]] && _save_pref "VI_CURSOR_SHAPE" "$arg" || _toggle_pref "VI_CURSOR_SHAPE"
-            print -P "%F{green}󰄲 vi cursor shape (bar/block) -> %B${VI_CURSOR_SHAPE}%b%f"
-            return 0
-            ;;
-        git)
-            [[ -n "$arg" ]] && _save_pref "SHOW_GIT_PROMPT" "$arg" || _toggle_pref "SHOW_GIT_PROMPT"
-            print -P "%F{green}󰄲 git prompt details -> %B${SHOW_GIT_PROMPT}%b%f"
-            return 0
-            ;;
-        timer)
-            [[ -n "$arg" ]] && _save_pref "SHOW_CMD_TIMER" "$arg" || _toggle_pref "SHOW_CMD_TIMER"
-            print -P "%F{green}󰄲 execution timer -> %B${SHOW_CMD_TIMER}%b%f"
-            return 0
-            ;;
-        critic|roasts|roast)
-            [[ -n "$arg" ]] && _save_pref "ENABLE_SYNTAX_CRITIC" "$arg" || _toggle_pref "ENABLE_SYNTAX_CRITIC"
-            print -P "%F{green}󰄲 syntax critic -> %B${ENABLE_SYNTAX_CRITIC}%b%f"
-            return 0
-            ;;
-        checkin|greeting)
-            [[ -n "$arg" ]] && _save_pref "SHOW_SESSION_CHECKIN" "$arg" || _toggle_pref "SHOW_SESSION_CHECKIN"
-            print -P "%F{green}󰄲 session check-in on open -> %B${SHOW_SESSION_CHECKIN}%b%f"
-            return 0
-            ;;
-        transient)
-            [[ -n "$arg" ]] && _save_pref "TRANSIENT_PROMPT" "$arg" || _toggle_pref "TRANSIENT_PROMPT"
-            print -P "%F{green}󰄲 transient prompt collapse -> %B${TRANSIENT_PROMPT}%b%f"
-            return 0
-            ;;
-        fastfetch)
-            [[ -n "$arg" ]] && _save_pref "SHOW_FASTFETCH" "$arg" || _toggle_pref "SHOW_FASTFETCH"
-            print -P "%F{green}󰄲 fastfetch on open -> %B${SHOW_FASTFETCH}%b%f"
-            return 0
-            ;;
-        autols|auto-ls)
-            [[ -n "$arg" ]] && _save_pref "AUTO_LS" "$arg" || _toggle_pref "AUTO_LS"
-            print -P "%F{green}󰄲 auto-ls on cd -> %B${AUTO_LS}%b%f"
-            return 0
             ;;
         kaomoji|mood)
             if [[ -n "$arg" ]]; then
@@ -988,35 +778,26 @@ settings() {
                 return 0
             fi
             ;;
-        banter)
-            [[ -n "$arg" ]] && _save_pref "SHOW_PROMPT_BANTER" "$arg" || _toggle_pref "SHOW_PROMPT_BANTER"
-            print -P "%F{green}󰄲 prompt banter -> %B${SHOW_PROMPT_BANTER}%b%f"
-            return 0
-            ;;
-        clock|time)
-            [[ -n "$arg" ]] && _save_pref "SHOW_TIMESTAMP" "$arg" || _toggle_pref "SHOW_TIMESTAMP"
-            print -P "%F{green}󰄲 right prompt clock -> %B${SHOW_TIMESTAMP}%b%f"
-            return 0
-            ;;
+        blankline|newline)      _settings_bool_cli PROMPT_BLANK_LINE "prompt blank spacer line" "$arg"; return 0 ;;
+        shortpath|pwdonly|pwd-only) _settings_bool_cli SHOW_PWD_ONLY "short folder-only path" "$arg"; return 0 ;;
+        shlvl)                  _settings_bool_cli SHOW_SHLVL "nested shell badge ([lvl:N])" "$arg"; return 0 ;;
+        vicursor|vi-cursor)     _settings_bool_cli VI_CURSOR_SHAPE "vi cursor shape (bar/block)" "$arg"; return 0 ;;
+        git)                    _settings_bool_cli SHOW_GIT_PROMPT "git prompt details" "$arg"; return 0 ;;
+        timer)                  _settings_bool_cli SHOW_CMD_TIMER "execution timer" "$arg"; return 0 ;;
+        critic|roasts|roast)    _settings_bool_cli ENABLE_SYNTAX_CRITIC "syntax critic" "$arg"; return 0 ;;
+        checkin|greeting)       _settings_bool_cli SHOW_SESSION_CHECKIN "session check-in on open" "$arg"; return 0 ;;
+        transient)              _settings_bool_cli TRANSIENT_PROMPT "transient prompt collapse" "$arg"; return 0 ;;
+        fastfetch)              _settings_bool_cli SHOW_FASTFETCH "fastfetch on open" "$arg"; return 0 ;;
+        autols|auto-ls)         _settings_bool_cli AUTO_LS "auto-ls on cd" "$arg"; return 0 ;;
+        banter)                 _settings_bool_cli SHOW_PROMPT_BANTER "prompt banter" "$arg"; return 0 ;;
+        clock|time)             _settings_bool_cli SHOW_TIMESTAMP "right prompt clock" "$arg"; return 0 ;;
         focus)
-            _save_pref "KAOMOJI_SET" "none"
-            _save_pref "SHOW_PROMPT_BANTER" "false"
-            _save_pref "SHOW_SESSION_CHECKIN" "false"
-            _save_pref "ENABLE_SYNTAX_CRITIC" "false"
-            _save_pref "SHOW_FASTFETCH" "false"
-            _save_pref "SHOW_CMD_TIMER" "false"
-            _save_pref "SHOW_TIMESTAMP" "false"
-            _save_pref "TRANSIENT_PROMPT" "true"
+            _apply_focus_preset
             print -P "%F{green}󰄲 focus mode enabled (zero distractions, transient prompt)%f"
             return 0
             ;;
         aesthetic|rice|expressive)
-            _save_pref "KAOMOJI_SET" "reactive"
-            _save_pref "SHOW_PROMPT_BANTER" "true"
-            _save_pref "SHOW_SESSION_CHECKIN" "true"
-            _save_pref "ENABLE_SYNTAX_CRITIC" "true"
-            _save_pref "SHOW_CMD_TIMER" "true"
-            _save_pref "SHOW_TIMESTAMP" "true"
+            _apply_expressive_preset
             print -P "%F{magenta}󰄛 expressive preset enabled (reactive kaomoji, banter, and timer)%f"
             return 0
             ;;
@@ -1097,7 +878,7 @@ settings() {
                     *"matugen"*)    settings matugen ;;
                     *"nixos"*)      settings nixos ;;
                     *"micro"*)      ${EDITOR:-nvim} "$HOME/.config/micro/settings.json" ;;
-                    *"dotfiles"*)   _open_file_manager "$HOME/.local/share/dotfiles" ;;
+                    *"dotfiles"*)   _open_file_manager "$dots_dir" ;;
                 esac
                 ;;
             *"default editor"*)
@@ -1105,14 +886,7 @@ settings() {
                 [[ -n "$ed_choice" ]] && _save_pref "PREFERRED_EDITOR" "${ed_choice%% *}"
                 ;;
             *"preferred file manager"*)
-                local fm_choice
-                fm_choice=$(printf "%s\n" \
-                    "yazi      (terminal file manager with image previews & vim keybinds)" \
-                    "dolphin   (kde plasma powerhouse gui)" \
-                    "nautilus  (gnome modern minimal gui)" \
-                    "thunar    (xfce classic lightweight gui)" \
-                    | fzf --header="[choose default file manager]" --reverse --height=35%)
-                [[ -n "$fm_choice" ]] && _save_pref "PREFERRED_FILE_MANAGER" "${fm_choice%% *}"
+                _pick_file_manager
                 ;;
             *"prompt style"*)
                 s_choice=$(printf "%s\n" \
@@ -1132,8 +906,11 @@ settings() {
                     "custom         (use your custom {token} template)" \
                     | fzf --header="[choose your prompt layout style]" --reverse --height=55%)
                 if [[ -n "$s_choice" ]]; then
-                    _save_pref "PROMPT_STYLE" "${s_choice%% *}"
-                    [[ "${s_choice%% *}" == "custom" ]] || _save_pref "PROMPT_CUSTOM_NAME" ""
+                    if [[ "${s_choice%% *}" == "custom" ]]; then
+                        _save_pref "PROMPT_STYLE" "custom"
+                    else
+                        _save_prefs "PROMPT_STYLE" "${s_choice%% *}" "PROMPT_CUSTOM_NAME" ""
+                    fi
                 fi
                 ;;
             *"custom prompt builder"*)
@@ -1210,24 +987,12 @@ settings() {
                 (( $+functions[_vi_cursor_update] )) && _vi_cursor_update
                 ;;
             *"focus mode"*)
-                _save_pref "KAOMOJI_SET" "none"
-                _save_pref "SHOW_PROMPT_BANTER" "false"
-                _save_pref "SHOW_SESSION_CHECKIN" "false"
-                _save_pref "ENABLE_SYNTAX_CRITIC" "false"
-                _save_pref "SHOW_FASTFETCH" "false"
-                _save_pref "SHOW_CMD_TIMER" "false"
-                _save_pref "SHOW_TIMESTAMP" "false"
-                _save_pref "TRANSIENT_PROMPT" "true"
+                _apply_focus_preset
                 print -Pn "\n%F{green}󰄲 focus mode enabled (zero distractions, transient prompt). press enter...%f"
                 read -r </dev/tty 2>/dev/null || true
                 ;;
             *"expressive preset"*)
-                _save_pref "KAOMOJI_SET" "reactive"
-                _save_pref "SHOW_PROMPT_BANTER" "true"
-                _save_pref "SHOW_SESSION_CHECKIN" "true"
-                _save_pref "ENABLE_SYNTAX_CRITIC" "true"
-                _save_pref "SHOW_CMD_TIMER" "true"
-                _save_pref "SHOW_TIMESTAMP" "true"
+                _apply_expressive_preset
                 print -Pn "\n%F{magenta}󰄛 expressive preset enabled. press enter...%f"
                 read -r </dev/tty 2>/dev/null || true
                 ;;
