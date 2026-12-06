@@ -823,15 +823,38 @@ def _awww_running() -> bool:
     return False
 
 
-def _mpvpaper_running() -> bool:
-  if not shutil.which("pgrep"):
-    return False
+def _find_mpvpaper_pids() -> list[int]:
+  pids: list[int] = []
+  self_pid = os.getpid()
   try:
-    return subprocess.run(
-        ["pgrep", "-x", "mpvpaper"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5
-    ).returncode == 0
-  except Exception:
-    return False
+    entries = os.listdir("/proc")
+  except OSError:
+    return pids
+
+  for entry in entries:
+    if not entry.isdigit():
+      continue
+    pid = int(entry)
+    if pid == self_pid:
+      continue
+    proc_dir = Path("/proc") / entry
+    try:
+      comm = (proc_dir / "comm").read_text(encoding="utf-8", errors="replace").strip()
+      if comm == "mpvpaper" or comm.startswith(".mpvpaper-"):
+        pids.append(pid)
+        continue
+      cmdline = (proc_dir / "cmdline").read_bytes()
+      if cmdline:
+        argv0 = cmdline.split(b"\0", 1)[0].decode("utf-8", errors="replace")
+        if Path(argv0).name in {"mpvpaper", ".mpvpaper-wrapped"}:
+          pids.append(pid)
+    except OSError:
+      continue
+  return pids
+
+
+def _mpvpaper_running() -> bool:
+  return bool(_find_mpvpaper_pids())
 
 
 def ensure_awww_daemon() -> bool:
@@ -866,20 +889,45 @@ def ensure_awww_daemon() -> bool:
 
 
 def kill_mpvpaper() -> bool:
-  if not shutil.which("pkill"):
-    return False
-  try:
-    # ask nicely first so layer-shell tears down cleanly, then bring the hammer if it stalls
-    res = subprocess.run(["pkill", "-TERM", "-x", "mpvpaper"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-    if res.returncode == 0:
-      for _ in range(6):
-        time.sleep(0.05)
-        if not _mpvpaper_running():
-          return True
-      subprocess.run(["pkill", "-KILL", "-x", "mpvpaper"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+  pids = _find_mpvpaper_pids()
+  if not pids:
     return True
-  except Exception:
-    return False
+  import signal
+  ok = True
+  for pid in pids:
+    try:
+      os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+      pass
+    except OSError:
+      ok = False
+
+  for _ in range(10):
+    time.sleep(0.05)
+    if not _find_mpvpaper_pids():
+      return True
+
+  for pid in _find_mpvpaper_pids():
+    try:
+      os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+      pass
+    except OSError:
+      ok = False
+
+  time.sleep(0.05)
+  return ok and not _find_mpvpaper_pids()
+
+
+def stop_live_wallpapers() -> bool:
+  if not _mpvpaper_running():
+    log_ok("no live video wallpaper running")
+    return True
+  if kill_mpvpaper():
+    log_ok("stopped live wallpapers")
+    return True
+  log_err("failed to stop mpvpaper")
+  return False
 
 
 def _stable_wallpaper_path(p: Path) -> str:
@@ -2296,8 +2344,8 @@ def main():
       "unpause": lambda: _run_awww_control("unpause", "unpause", "resumed awww animation"),
       "awww-toggle": lambda: _run_awww_control("awww-toggle", "toggle", "toggled awww playback"),
       "clear-cache": lambda: _run_awww_control("clear-cache", "clear-cache", "cleared awww cache", need_daemon=False),
-      "stop": lambda: (kill_mpvpaper(), log_ok("stopped live wallpapers"), True)[2],
-      "kill": lambda: (kill_mpvpaper(), log_ok("stopped live wallpapers"), True)[2],
+      "stop": stop_live_wallpapers,
+      "kill": stop_live_wallpapers,
       "get": lambda: (print(resolve_wallpaper_path(None, allow_fallback=True) or "none"), True)[1],
       "current": lambda: (print(resolve_wallpaper_path(None, allow_fallback=True) or "none"), True)[1],
   }

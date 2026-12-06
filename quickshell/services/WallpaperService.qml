@@ -102,7 +102,7 @@ QtObject {
     }
 
     property Process mpvCheckProc: Process {
-        command: ["pgrep", "-x", "mpvpaper"]
+        command: ["pgrep", "-x", "^\\.?mpvpaper(-wrapp.*)?$"]
         running: false
         onExited: (exitCode) => {
             service.mpvActive = (exitCode === 0);
