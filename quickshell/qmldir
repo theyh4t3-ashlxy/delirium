@@ -71,6 +71,7 @@ LockStatusBar            lockscreen/LockStatusBar.qml
 LockClockCard            lockscreen/LockClockCard.qml
 LockMediaCard            lockscreen/LockMediaCard.qml
 LockAuthCard             lockscreen/LockAuthCard.qml
+LockStudioField          lockscreen/LockStudioField.qml
 ScreenshotOverlay        widgets/ScreenshotOverlay.qml
 ScreenshotHud            widgets/ScreenshotHud.qml
 ScreenshotPinLayer       widgets/ScreenshotPinLayer.qml

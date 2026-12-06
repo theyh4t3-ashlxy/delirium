@@ -37,6 +37,8 @@ Scope {
     property bool revealPassword: false
     property int manualPlayerIndex: -1
     property bool zenMode: false
+    property double _zenEnteredMs: 0
+    onZenModeChanged: if (zenMode) _zenEnteredMs = Date.now()
 
     property bool capsLockActive: false
     property string kbLayoutShort: ""
@@ -101,6 +103,11 @@ Scope {
     property string quoteMode: "smart"         // "smart" | "hyprland" | "delirium" | "quotes" | "actions" | "custom" | "off"
     onQuoteModeChanged: refreshQuotes()
     property string customQuoteText: "welcome back"
+    property string wrongPasswordText: "incorrect password, try again"
+    property string unlockedText: "welcome back..."
+    property string checkingText: "authenticating..."
+    property string passwordPlaceholder: "enter password to unlock..."
+    property bool showAttemptBadge: false
     property string backdropMode: "auto"       // "auto" | "dark" | "light"
     property string pamService: "login"
     property real scrimDim: 0.58
@@ -124,8 +131,8 @@ Scope {
     property string localWallpaperOverride: ""
 
     // visual redesign, transitions, typography & independent lockscreen matugen palette
-    property string lockTransition: "blur-dissolve"     // "blur-dissolve" | "slide-up" | "zoom-snap" | "curtain-fade" | "editorial-stagger"
-    property string lockAnimSpeed: "smooth"             // "snappy" | "smooth" | "cinematic"
+    property string lockTransition: "blur-dissolve"     // "blur-dissolve" | "slide-up" | "zoom-snap" | "curtain-fade" | "editorial-stagger" | "hyprland"
+    property string lockAnimSpeed: "smooth"             // "snappy" | "hyprland" | "smooth" | "cinematic"
     property string clockFont: "display"                // "display" | "sans" | "mono" | "serif"
     property string clockWeight: "bold"                 // "light" | "bold" | "black"
     property string backdropTexture: "none"             // "none" | "dots" | "grid"
@@ -145,7 +152,7 @@ Scope {
     readonly property string spectrumScriptPath: decodeURIComponent(Qt.resolvedUrl("../scripts/spectrum.py").toString().replace(/^file:\/\//, ""))
     property var spectrumBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-    readonly property real lockAnimFactor: lockAnimSpeed === "snappy" ? 0.65 : (lockAnimSpeed === "cinematic" ? 1.45 : 1.0)
+    readonly property real lockAnimFactor: lockAnimSpeed === "snappy" ? 0.65 : (lockAnimSpeed === "hyprland" ? 0.81 : (lockAnimSpeed === "cinematic" ? 1.45 : 1.0))
     readonly property int unlockDurationMs: Math.round(240 * lockAnimFactor)
 
     readonly property string resolvedClockFontFamily: {
@@ -598,6 +605,11 @@ Scope {
                     if (["smart", "hyprland", "delirium", "quotes", "actions", "custom", "off"].includes(v)) lockRoot.quoteMode = v;
                     break;
                 case "customQuoteText": lockRoot.customQuoteText = v; break;
+                case "wrongPasswordText": lockRoot.wrongPasswordText = v; break;
+                case "unlockedText": lockRoot.unlockedText = v; break;
+                case "checkingText": lockRoot.checkingText = v; break;
+                case "passwordPlaceholder": lockRoot.passwordPlaceholder = v; break;
+                case "showAttemptBadge": lockRoot.showAttemptBadge = parseBool(v, lockRoot.showAttemptBadge); break;
                 case "backdropMode":
                     if (["auto", "dark", "light"].includes(v)) lockRoot.backdropMode = v;
                     break;
@@ -605,10 +617,10 @@ Scope {
                     if (["none", "dots", "grid"].includes(v)) lockRoot.backdropTexture = v;
                     break;
                 case "lockTransition":
-                    if (["blur-dissolve", "slide-up", "zoom-snap", "curtain-fade", "editorial-stagger"].includes(v)) lockRoot.lockTransition = v;
+                    if (["blur-dissolve", "slide-up", "zoom-snap", "curtain-fade", "editorial-stagger", "hyprland"].includes(v)) lockRoot.lockTransition = v;
                     break;
                 case "lockAnimSpeed":
-                    if (["snappy", "smooth", "cinematic"].includes(v)) lockRoot.lockAnimSpeed = v;
+                    if (["snappy", "hyprland", "smooth", "cinematic"].includes(v)) lockRoot.lockAnimSpeed = v;
                     break;
                 case "pamService": if (v !== "") lockRoot.pamService = v; break;
                 case "scrimDim": lockRoot.scrimDim = parseClamped(v, 0.05, 0.98, 0.58); break;
@@ -789,6 +801,12 @@ Scope {
         lockRoot.vignetteStrength = 0.35;
         lockRoot.focusZoom = 1.05;
         lockRoot.quoteMode = "smart";
+        lockRoot.customQuoteText = "welcome back";
+        lockRoot.wrongPasswordText = "incorrect password, try again";
+        lockRoot.unlockedText = "welcome back...";
+        lockRoot.checkingText = "authenticating...";
+        lockRoot.passwordPlaceholder = "enter password to unlock...";
+        lockRoot.showAttemptBadge = false;
         lockRoot.showMediaCard = true;
         lockRoot.showMediaVisualizer = true;
         lockRoot.showUserPill = true;
@@ -816,7 +834,7 @@ Scope {
         const sStyles = ["badge", "supersub", "tower", "inline"];
         const positions = ["center", "top", "bottom", "left", "right"];
         const shapes = ["theme", "pill", "squircle", "sharp"];
-        const transitions = ["blur-dissolve", "slide-up", "zoom-snap", "curtain-fade", "editorial-stagger"];
+        const transitions = ["blur-dissolve", "slide-up", "zoom-snap", "curtain-fade", "editorial-stagger", "hyprland"];
         const textures = ["none", "none", "dots", "grid"];
         const orders = [
             "clock,media,password",
@@ -899,6 +917,11 @@ Scope {
             "clockScale=" + Number(lockRoot.clockScale).toFixed(2),
             "quoteMode=" + ConfFmt.escapeField(lockRoot.quoteMode),
             "customQuoteText=" + ConfFmt.escapeField(lockRoot.customQuoteText),
+            "wrongPasswordText=" + ConfFmt.escapeField(lockRoot.wrongPasswordText),
+            "unlockedText=" + ConfFmt.escapeField(lockRoot.unlockedText),
+            "checkingText=" + ConfFmt.escapeField(lockRoot.checkingText),
+            "passwordPlaceholder=" + ConfFmt.escapeField(lockRoot.passwordPlaceholder),
+            "showAttemptBadge=" + (lockRoot.showAttemptBadge ? "1" : "0"),
             "backdropMode=" + ConfFmt.escapeField(lockRoot.backdropMode),
             "backdropTexture=" + ConfFmt.escapeField(lockRoot.backdropTexture),
             "lockTransition=" + ConfFmt.escapeField(lockRoot.lockTransition),
@@ -1356,7 +1379,8 @@ Scope {
                     if (result === PamResult.MaxTries || lockRoot.faillockTripped) {
                         lockRoot.pamFeedback = "account locked by pam_faillock (run 'faillock --reset' in tty)";
                     } else if (!lockRoot.pamHasModuleMessage) {
-                        lockRoot.pamFeedback = "incorrect password, try again";
+                        let baseMsg = lockRoot.wrongPasswordText.trim() !== "" ? lockRoot.wrongPasswordText : "incorrect password, try again";
+                        lockRoot.pamFeedback = baseMsg + (lockRoot.showAttemptBadge && lockRoot.failedAttempts > 0 ? (" (#" + lockRoot.failedAttempts + ")") : "");
                     }
                     lockRoot.triggerShake();
                     shakeTimer.restart();
@@ -1621,14 +1645,39 @@ Scope {
                     Behavior on opacity { NumberAnimation { duration: Math.max(90, screenCanvas.transMs); easing.type: Theme.animEasing } }
 
                     MouseArea {
+                        id: bgMouseArea
                         anchors.fill: parent
                         z: -1
                         hoverEnabled: true
-                        onEntered: {
-                            surface.claimSurfaceFocus();
+                        property real zenAnchorX: -1
+                        property real zenAnchorY: -1
+
+                        Connections {
+                            target: lockRoot
+                            function onZenModeChanged() {
+                                bgMouseArea.zenAnchorX = -1;
+                                bgMouseArea.zenAnchorY = -1;
+                            }
                         }
-                        onPositionChanged: {
-                            surface.wakeFromZen();
+
+                        onEntered: {
+                            if (!lockRoot.zenMode) surface.claimSurfaceFocus();
+                        }
+                        onPositionChanged: mouse => {
+                            if (!lockRoot.zenMode) {
+                                if (lockRoot.autoZenIdle) autoZenTimer.restart();
+                                return;
+                            }
+                            // Ignore synthetic hover-leave/enter events right after hiding UI under the pointer
+                            if (Date.now() - lockRoot._zenEnteredMs < 550) return;
+                            if (zenAnchorX < 0 || zenAnchorY < 0) {
+                                zenAnchorX = mouse.x;
+                                zenAnchorY = mouse.y;
+                                return;
+                            }
+                            if (Math.hypot(mouse.x - zenAnchorX, mouse.y - zenAnchorY) >= 18) {
+                                surface.wakeFromZen();
+                            }
                         }
                         onClicked: {
                             surface.wakeFromZen();
@@ -1929,6 +1978,7 @@ Scope {
                             if (surface.entered) return surface.stageBurstScale;
                             if (lockRoot.lockTransition === "zoom-snap") return 0.84;
                             if (lockRoot.lockTransition === "curtain-fade") return 0.96;
+                            if (lockRoot.lockTransition === "hyprland") return 0.94;
                             return 0.93;
                         }
                         opacity: surface.entered ? 1.0 : 0.0
@@ -1939,23 +1989,48 @@ Scope {
                                 if (lockRoot.lockTransition === "slide-up") return 56;
                                 if (lockRoot.lockTransition === "editorial-stagger") return 28;
                                 if (lockRoot.lockTransition === "curtain-fade") return -24;
+                                if (lockRoot.lockTransition === "hyprland") return 16;
                                 return 12;
                             }
                             Behavior on y {
                                 NumberAnimation {
-                                    duration: Math.max(100, screenCanvas.transMs)
-                                    easing.type: lockRoot.lockTransition === "slide-up" ? Easing.OutBack : Theme.animEasingEntrance
+                                    duration: lockRoot.lockTransition === "hyprland"
+                                        ? Math.round((surface.entered ? 260 : 190) * (lockRoot.lockAnimSpeed === "hyprland" ? 1.0 : lockRoot.lockAnimFactor))
+                                        : Math.max(100, screenCanvas.transMs)
+                                    easing.type: lockRoot.lockTransition === "hyprland"
+                                        ? Easing.BezierSpline
+                                        : (lockRoot.lockTransition === "slide-up" ? Easing.OutBack : Theme.animEasingEntrance)
+                                    easing.bezierCurve: surface.entered
+                                        ? (Theme?.motionHyprlandIn ?? [0.18, 0.00, 0.36, 0.99, 1.0, 1.0])
+                                        : (Theme?.motionHyprlandOut ?? [0.23, 0.83, 0.70, 0.99, 1.0, 1.0])
                                 }
                             }
                         }
 
                         Behavior on scale {
                             NumberAnimation {
-                                duration: Math.max(100, screenCanvas.transMs)
-                                easing.type: lockRoot.lockTransition === "zoom-snap" ? Easing.OutBack : Theme.animEasingEntrance
+                                duration: lockRoot.lockTransition === "hyprland"
+                                    ? Math.round((surface.entered ? 260 : 190) * (lockRoot.lockAnimSpeed === "hyprland" ? 1.0 : lockRoot.lockAnimFactor))
+                                    : Math.max(100, screenCanvas.transMs)
+                                easing.type: lockRoot.lockTransition === "hyprland"
+                                    ? Easing.BezierSpline
+                                    : (lockRoot.lockTransition === "zoom-snap" ? Easing.OutBack : Theme.animEasingEntrance)
+                                easing.bezierCurve: surface.entered
+                                    ? (Theme?.motionHyprlandIn ?? [0.18, 0.00, 0.36, 0.99, 1.0, 1.0])
+                                    : (Theme?.motionHyprlandOut ?? [0.23, 0.83, 0.70, 0.99, 1.0, 1.0])
                             }
                         }
-                        Behavior on opacity { NumberAnimation { duration: Math.max(90, Math.round(screenCanvas.transMs * 0.8)) } }
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: lockRoot.lockTransition === "hyprland"
+                                    ? Math.round((surface.entered ? 260 : 190) * (lockRoot.lockAnimSpeed === "hyprland" ? 1.0 : lockRoot.lockAnimFactor))
+                                    : Math.max(90, Math.round(screenCanvas.transMs * 0.8))
+                                easing.type: lockRoot.lockTransition === "hyprland" ? Easing.BezierSpline : Easing.OutCubic
+                                easing.bezierCurve: surface.entered
+                                    ? (Theme?.motionHyprlandIn ?? [0.18, 0.00, 0.36, 0.99, 1.0, 1.0])
+                                    : (Theme?.motionHyprlandOut ?? [0.23, 0.83, 0.70, 0.99, 1.0, 1.0])
+                            }
+                        }
 
 
 

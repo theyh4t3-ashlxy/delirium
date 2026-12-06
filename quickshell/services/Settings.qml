@@ -279,6 +279,11 @@ QtObject {
 
     property bool hyprlandLua: true
 
+    property string polkitTitleText: ""
+    property string polkitWrongPasswordText: ""
+    property string polkitPromptPlaceholder: ""
+    property string polkitButtonText: ""
+
     property string paddingScale: "cozy"
     property int widgetPaddingV: 4
     property string animCurve: "cubic"
@@ -586,6 +591,10 @@ QtObject {
     onScreenshotPrettifyStyleChanged: queueSave()
     onScreenshotFilenamePatternChanged: queueSave()
     onPaddingScaleChanged: queueSave()
+    onPolkitTitleTextChanged: queueSave()
+    onPolkitWrongPasswordTextChanged: queueSave()
+    onPolkitPromptPlaceholderChanged: queueSave()
+    onPolkitButtonTextChanged: queueSave()
     onWidgetPaddingVChanged: queueSave()
     onAnimCurveChanged: queueSave()
     onAnimEasingTypeChanged: queueSave()
@@ -783,6 +792,10 @@ QtObject {
         { key: "paddingScale", type: "string", def: "cozy" },
         { key: "widgetPaddingV", type: "int", def: 4 },
         { key: "animCurve", type: "string", def: "cubic" },
+        { key: "polkitTitleText", type: "string", def: "" },
+        { key: "polkitWrongPasswordText", type: "string", def: "" },
+        { key: "polkitPromptPlaceholder", type: "string", def: "" },
+        { key: "polkitButtonText", type: "string", def: "" },
         { key: "animEasingType", type: "string", def: "out" },
         { key: "animDurationFast", type: "int", def: 120 },
         { key: "animDurationNormal", type: "int", def: 200 },

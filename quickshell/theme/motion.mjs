@@ -17,7 +17,10 @@ export function getSpeedMult(speed) {
 
 /** Resolve entrance Qt Easing enum constant from curve & speed preset. */
 export function getEntranceEasing(animCurve, animSpeed, EasingEnum) {
-    if (animCurve === "expressive" || animCurve === "hyprland" || animCurve === "back" || animSpeed === "hyprland") {
+    if (animCurve === "hyprland" || animSpeed === "hyprland") {
+        return EasingEnum.BezierSpline;
+    }
+    if (animCurve === "expressive" || animCurve === "back") {
         return EasingEnum.OutBack;
     }
     return animCurve === "snappy" ? EasingEnum.OutQuad : EasingEnum.OutCubic;
@@ -25,12 +28,17 @@ export function getEntranceEasing(animCurve, animSpeed, EasingEnum) {
 
 /** Resolve exit Qt Easing enum constant from active curve preset. */
 export function getExitEasing(animCurve, EasingEnum) {
+    if (animCurve === "hyprland") return EasingEnum.BezierSpline;
     return animCurve === "snappy" ? EasingEnum.InQuad : EasingEnum.InCubic;
 }
 
 export const BEZIERS = Object.freeze({
-    hyprland:          [0.05, 0.9, 0.1, 1.05, 1.0, 1.0],
-    hyprlandExit:      [0.3, 0.0, 0.8, 0.15, 1.0, 1.0],
+    // synced with hypr/anims.lua delirium motion profile (lucidIn, silkOut, focusGlide)
+    hyprland:          [0.18, 0.00, 0.36, 0.99, 1.0, 1.0],
+    hyprlandExit:      [0.23, 0.83, 0.70, 0.99, 1.0, 1.0],
+    lucidIn:           [0.18, 0.00, 0.36, 0.99, 1.0, 1.0],
+    silkOut:           [0.23, 0.83, 0.70, 0.99, 1.0, 1.0],
+    focusGlide:        [0.24, 0.19, 0.19, 0.99, 1.0, 1.0],
     smooth:            [0.16, 1.0, 0.3, 1.0, 1.0, 1.0],
     snappy:            [0.2, 0.0, 0.0, 1.0, 1.0, 1.0],
     expressive:        [0.1, 1.15, 0.2, 1.0, 1.0, 1.0],
@@ -108,7 +116,7 @@ export function getEasing(curve, type, EasingEnum) {
     const t = (type ?? "out").toLowerCase();
 
     if (c === "linear") return EasingEnum.Linear;
-    if (c === "bezier" || c === "spline" || c === "bezierspline") return EasingEnum.BezierSpline;
+    if (c === "bezier" || c === "spline" || c === "bezierspline" || c === "hyprland") return EasingEnum.BezierSpline;
 
     const family = EASING_FAMILY[c] ?? "Cubic";
     const dir = EASING_DIR[t] ?? "Out";

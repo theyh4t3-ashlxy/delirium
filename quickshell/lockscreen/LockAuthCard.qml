@@ -149,7 +149,7 @@ ColumnLayout {
                                                     ? "verifying..."
                                                     : (root.pwMaskChar === "none" && root.sharedPassword.length > 0
                                                         ? (root.sharedPassword.length + " chars typed (stealth)...")
-                                                        : "enter password to unlock...")
+                                                        : (root.passwordPlaceholder.trim() !== "" ? root.passwordPlaceholder : "enter password to unlock..."))
                                             )
                                             font.family: Theme.fontFamily
                                             font.variableAxes: Theme.sansAxes
@@ -351,17 +351,18 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     text: root.fmtText(
                                         root.unlocking
-                                            ? "welcome back..."
+                                            ? (root.unlockedText.trim() !== "" ? root.unlockedText : "welcome back...")
                                             : (root.noNewPrivsActive
                                                 ? "NoNewPrivs=1 active: unix_chkpwd blocked — run 'cli reload' in a normal terminal"
                                                 : (root.pamFeedback !== ""
                                                     ? root.pamFeedback
                                                     : (root.isChecking
-                                                        ? "authenticating..."
+                                                        ? (root.checkingText.trim() !== "" ? root.checkingText : "authenticating...")
                                                         : (root.authFailed
                                                             ? (root.faillockTripped
                                                                 ? "account locked by pam_faillock (run 'faillock --reset' in tty)"
-                                                                : "incorrect password, try again")
+                                                                : ((root.wrongPasswordText.trim() !== "" ? root.wrongPasswordText : "incorrect password, try again")
+                                                                    + (root.showAttemptBadge && root.failedAttempts > 0 ? (" (#" + root.failedAttempts + ")") : "")))
                                                             : (root.capsLockActive ? "caps lock is on" : "")))))
                                     )
                                     opacity: text !== "" ? 1.0 : 0.0

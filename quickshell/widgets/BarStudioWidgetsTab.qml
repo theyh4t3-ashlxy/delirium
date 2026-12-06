@@ -220,6 +220,96 @@ Item {
                         }
                     }
                 }
+                CategoryHeader {
+                    title: "polkit auth dialog"
+                    subtitle: "customize sudo/privilege prompt error & labels"
+                    icon: Theme.iconShield
+                }
+
+                SettingCard {
+                    ChoiceRow {
+                        title: "wrong password preset"
+                        model: [
+                            { label: "default", value: "" },
+                            { label: "???", value: "???" },
+                            { label: "nice try", value: "nice try" },
+                            { label: "nope", value: "nope" }
+                        ]
+                        currentValue: Settings.polkitWrongPasswordText
+                        onSelected: value => {
+                            Settings.polkitWrongPasswordText = value;
+                            if (Settings?.save) Settings.save();
+                        }
+                    }
+
+                    RowDivider {}
+
+                    Repeater {
+                        model: [
+                            { key: "polkitWrongPasswordText", label: "custom wrong password error", placeholder: "authentication failed (leave blank for default)" },
+                            { key: "polkitTitleText", label: "dialog title", placeholder: "authentication required" },
+                            { key: "polkitPromptPlaceholder", label: "prompt placeholder", placeholder: "enter password..." },
+                            { key: "polkitButtonText", label: "authenticate button text", placeholder: "authenticate" }
+                        ]
+                        delegate: Column {
+                            id: pmDelegate
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            Text {
+                                width: parent.width
+                                text: pmDelegate.modelData.label
+                                font.family: Theme.fontFamily
+                                font.variableAxes: Theme.sansAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                color: Theme.on_surface_variant
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 34
+                                radius: Theme.radiusMd
+                                color: Theme.alpha(Theme.surface_container_highest, 0.72)
+                                border.color: fieldInput.activeFocus ? Theme.primary : Theme.outline_variant
+                                border.width: 1
+
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: pmDelegate.modelData.placeholder
+                                    font.family: Theme.fontFamily
+                                    font.variableAxes: Theme.sansAxes
+                                    font.pixelSize: Theme.fontSizeXs
+                                    color: Theme.on_surface_disabled
+                                    visible: fieldInput.text.length === 0
+                                    elide: Text.ElideRight
+                                }
+
+                                TextInput {
+                                    id: fieldInput
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    text: Settings[pmDelegate.modelData.key] ?? ""
+                                    font.family: Theme.fontFamily
+                                    font.variableAxes: Theme.sansAxes
+                                    font.pixelSize: Theme.fontSizeXs
+                                    color: Theme.on_surface
+                                    selectByMouse: true
+                                    clip: true
+                                    onTextEdited: {
+                                        Settings[pmDelegate.modelData.key] = text;
+                                        if (Settings?.save) Settings.save();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

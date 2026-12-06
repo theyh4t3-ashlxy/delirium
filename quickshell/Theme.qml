@@ -472,6 +472,9 @@ Singleton {
     readonly property int    workspaceTrailDuration:Math.round(260 * animSpeedMult)
     readonly property bool   workspaceActiveTrail:  cfg?.workspaceActiveTrail ?? true
     readonly property var    motionExpressiveDefault: Motion.BEZIERS.expressiveDefault
+    readonly property var    motionHyprlandIn:       Motion.BEZIERS.hyprland
+    readonly property var    motionHyprlandOut:      Motion.BEZIERS.hyprlandExit
+    readonly property var    motionFocusGlide:       Motion.BEZIERS.focusGlide
 
     function getBezierPoints(curve: var): var {
         return Motion.getBezierPoints(curve);

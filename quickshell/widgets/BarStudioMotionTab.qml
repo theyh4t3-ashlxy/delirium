@@ -855,6 +855,63 @@ Item {
                             formatter: (v) => Math.round(v) + "ms → " + Theme.animSlow + "ms"
                             onMoved: (val) => Settings.animDurationSlow = val
                         }
+
+                        RowDivider {}
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 34
+                            radius: Theme.radiusMd
+                            readonly property bool isHyprSynced: Settings.animSpeed === "hyprland" && Settings.animCurve === "hyprland"
+                            color: isHyprSynced
+                                ? Theme.primary_overlay
+                                : (hyprSyncMouse.pressed ? Theme.widgetActive : (hyprSyncMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg))
+                            border.color: isHyprSynced ? Theme.alpha(Theme.primary, 0.65) : (hyprSyncMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
+                            border.width: 1
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 8
+
+                                Text {
+                                    text: Theme.iconWorkspaces
+                                    font.family: Theme.fontIcon
+                                    font.variableAxes: Theme.iconAxes
+                                    font.pixelSize: Theme.fontSizeSm
+                                    color: parent.parent.isHyprSynced ? Theme.primary : Theme.textSecondary
+                                }
+
+                                Text {
+                                    text: parent.parent.isHyprSynced ? "matched to hypr/anims.lua (lucidIn / silkOut)" : "match hyprland animations (anims.lua curves)"
+                                    font.family: Theme.fontFamily
+                                    font.variableAxes: Theme.sansAxes
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Theme.fontWeightDemiBold
+                                    color: parent.parent.isHyprSynced ? Theme.primary : Theme.textPrimary
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            MouseArea {
+                                id: hyprSyncMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    Settings.animSpeed = "hyprland";
+                                    Settings.animCurve = "hyprland";
+                                    Settings.animEasingType = "out";
+                                    Settings.animDurationFast = 190;
+                                    Settings.animDurationNormal = 260;
+                                    Settings.animDurationSlow = 300;
+                                    Settings.workspaceTrailDuration = 290;
+                                    if (Settings.save) Settings.save();
+                                }
+                            }
+                        }
                     }
 
                     CategoryHeader {

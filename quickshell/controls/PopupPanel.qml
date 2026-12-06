@@ -156,6 +156,9 @@ PanelWindow {
             property: "morphProgress"
             duration: root.open ? (Theme?.expressiveDefault ?? 260) : (Theme?.expressiveFast ?? 160)
             easing.type: {
+                if (Theme?.animCurve === "hyprland") {
+                    return Easing.BezierSpline;
+                }
                 if (root.open) {
                     if (Theme?.animCurve === "expressive" || Theme?.animCurve === "spline" || Theme?.animCurve === "bezier") {
                         return Easing.BezierSpline;
@@ -164,9 +167,11 @@ PanelWindow {
                 }
                 return Theme?.animEasingExit ?? Easing.InCubic;
             }
-            easing.bezierCurve: (Theme?.animCurve === "expressive" || Theme?.animCurve === "spline" || Theme?.animCurve === "bezier")
-                ? (Theme?.motionExpressiveDefault ?? [0.34, 1.45, 0.22, 1.0, 1.0, 1.0])
-                : (Theme?.animBezierPoints ?? [0.25, 0.1, 0.25, 1.0, 1.0, 1.0])
+            easing.bezierCurve: Theme?.animCurve === "hyprland"
+                ? (root.open ? (Theme?.motionHyprlandIn ?? [0.18, 0.00, 0.36, 0.99, 1.0, 1.0]) : (Theme?.motionHyprlandOut ?? [0.23, 0.83, 0.70, 0.99, 1.0, 1.0]))
+                : ((Theme?.animCurve === "expressive" || Theme?.animCurve === "spline" || Theme?.animCurve === "bezier")
+                    ? (Theme?.motionExpressiveDefault ?? [0.34, 1.45, 0.22, 1.0, 1.0, 1.0])
+                    : (Theme?.animBezierPoints ?? [0.25, 0.1, 0.25, 1.0, 1.0, 1.0]))
         }
     }
 

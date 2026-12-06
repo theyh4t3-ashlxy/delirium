@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import ".."
 import "../controls"
+import "../services"
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -253,7 +254,13 @@ Scope {
 
             property real animProgress: shouldShow ? 1.0 : 0.0
             Behavior on animProgress {
-                NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animEasing }
+                NumberAnimation {
+                    duration: Theme.animCurve === "hyprland"
+                        ? (win.shouldShow ? 260 : 190)
+                        : Theme.expressiveFast
+                    easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
+                    easing.bezierCurve: win.shouldShow ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
+                }
             }
 
             Timer {
@@ -419,7 +426,9 @@ Scope {
                                 spacing: 4
 
                                 Text {
-                                    text: "authentication required"
+                                    text: (Settings.polkitTitleText ?? "").trim() !== ""
+                                        ? Settings.polkitTitleText.trim()
+                                        : "authentication required"
                                     font.family: Theme.fontDisplay
                                     font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeMd
@@ -897,6 +906,8 @@ Scope {
                                     verticalAlignment: Text.AlignVCenter
                                     text: {
                                         if (dialogState.isSubmitting) return "verifying credentials...";
+                                        let customPrompt = (Settings.polkitPromptPlaceholder ?? "").trim();
+                                        if (customPrompt !== "") return customPrompt;
                                         let prompt = (dialogState.flow?.inputPrompt ?? "").trim().replace(/[:\s]+$/, "").toLowerCase();
                                         return prompt !== "" ? (prompt + "...") : "enter password...";
                                     }
@@ -980,9 +991,15 @@ Scope {
                     Text {
                         Layout.fillWidth: true
                         visible: !dialogState.waitingForBiometric && (dialogState.feedbackMessage !== "" || dialogState.isError)
-                        text: dialogState.feedbackMessage !== ""
-                            ? dialogState.feedbackMessage.toLowerCase()
-                            : ("authentication failed" + (dialogState.attemptCount > 1 ? (" (" + dialogState.attemptCount + " tries)") : " — try again"))
+                        text: {
+                            let fb = dialogState.feedbackMessage.trim();
+                            let customWrong = (Settings.polkitWrongPasswordText ?? "").trim();
+                            if (dialogState.isError && customWrong !== "" && (fb === "" || /^(authentication fail(?:ed|ure)|incorrect password(?:, try again)?|sorry, try again)\.?$/i.test(fb))) {
+                                return customWrong;
+                            }
+                            if (fb !== "") return fb.toLowerCase();
+                            return "authentication failed" + (dialogState.attemptCount > 1 ? (" (" + dialogState.attemptCount + " tries)") : " — try again");
+                        }
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.pixelSize: Theme.fontSizeXs
@@ -1071,7 +1088,11 @@ Scope {
                                 }
 
                                 Text {
-                                    text: dialogState.isSubmitting ? "verifying..." : "authenticate"
+                                    text: dialogState.isSubmitting
+                                        ? "verifying..."
+                                        : ((Settings.polkitButtonText ?? "").trim() !== ""
+                                            ? Settings.polkitButtonText.trim()
+                                            : "authenticate")
                                     font.family: Theme.fontDisplay
                                     font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeXs

@@ -22,7 +22,16 @@ Rectangle {
         return rem === 0 ? (m + "m") : (m + "m " + rem + "s");
     }
 
-    readonly property bool hasInputFocus: customQuoteInput.activeFocus || lockPresetStrip.inputFocused
+    readonly property bool hasInputFocus: customQuoteInput.inputActiveFocus
+        || lockPresetStrip.inputFocused
+        || wrongPwField.inputActiveFocus
+        || placeholderField.inputActiveFocus
+        || unlockedField.inputActiveFocus
+        || checkingField.inputActiveFocus
+        || polkitWrongField.inputActiveFocus
+        || polkitTitleField.inputActiveFocus
+        || polkitPromptField.inputActiveFocus
+        || polkitBtnField.inputActiveFocus
 
                 component OptChip: Rectangle {
                     id: cRoot
@@ -459,7 +468,7 @@ Rectangle {
                                             { id: "clock",   label: "clock",   icon: Theme.iconClock },
                                             { id: "vibe",    label: "vibe",    icon: Theme.iconPalette },
                                             { id: "widgets", label: "cards",   icon: Theme.iconSettings },
-                                            { id: "idle",    label: "idle",    icon: Theme.iconCoffee }
+                                            { id: "idle",    label: "auth",    icon: Theme.iconShield }
                                         ]
                                         delegate: OptChip {
                                             required property var modelData
@@ -653,13 +662,20 @@ Rectangle {
                                         columnSpacing: 4
                                         rowSpacing: 4
 
+                                    GridLayout {
+                                        Layout.fillWidth: true
+                                        columns: 3
+                                        columnSpacing: 4
+                                        rowSpacing: 4
+
                                         Repeater {
                                             model: [
-                                                { id: "blur-dissolve", lbl: "dissolve" },
-                                                { id: "slide-up",      lbl: "slide up" },
-                                                { id: "zoom-snap",     lbl: "zoom snap" },
-                                                { id: "curtain-fade",  lbl: "curtain" },
-                                                { id: "editorial-stagger", lbl: "stagger" }
+                                                { id: "blur-dissolve",     lbl: "dissolve" },
+                                                { id: "slide-up",          lbl: "slide up" },
+                                                { id: "zoom-snap",         lbl: "zoom snap" },
+                                                { id: "curtain-fade",      lbl: "curtain" },
+                                                { id: "editorial-stagger", lbl: "stagger" },
+                                                { id: "hyprland",          lbl: "hyprland" }
                                             ]
                                             delegate: OptChip {
                                                 required property var modelData
@@ -680,6 +696,7 @@ Rectangle {
                                         Repeater {
                                             model: [
                                                 { id: "snappy",    lbl: "fast" },
+                                                { id: "hyprland",  lbl: "hyprland" },
                                                 { id: "smooth",    lbl: "smooth" },
                                                 { id: "cinematic", lbl: "cinematic" }
                                             ]
@@ -691,6 +708,26 @@ Rectangle {
                                                     root.lockAnimSpeed = modelData.id;
                                                     root.saveSandbox();
                                                 }
+                                            }
+                                        }
+                                    }
+
+                                    OptChip {
+                                        label: "match hyprland curves (anims.lua)"
+                                        icon: Theme.iconSparkles
+                                        selected: root.lockTransition === "hyprland" && root.lockAnimSpeed === "hyprland"
+                                        onClicked: {
+                                            root.lockTransition = "hyprland";
+                                            root.lockAnimSpeed = "hyprland";
+                                            root.saveSandbox();
+                                            if (!root.locked && Settings) {
+                                                Settings.animCurve = "hyprland";
+                                                Settings.animEasingType = "out";
+                                                Settings.animDurationFast = 190;
+                                                Settings.animDurationNormal = 260;
+                                                Settings.animDurationSlow = 300;
+                                                Settings.workspaceTrailDuration = 290;
+                                                if (Settings.save) Settings.save();
                                             }
                                         }
                                     }
@@ -1311,37 +1348,17 @@ Rectangle {
                                     }
 
                                     // custom quote input box when quoteMode === "custom"
-                                    Rectangle {
+                                    LockStudioField {
+                                        id: customQuoteInput
+                                        lockRoot: optionsCard.root
+                                        lockSurface: optionsCard.lockSurface
                                         visible: root.quoteMode === "custom"
-                                        Layout.fillWidth: true
                                         Layout.preferredHeight: 34
-                                        radius: root.uiRadiusMd
-                                        color: root.uiWidgetBg
-                                        border.color: customQuoteInput.activeFocus ? root.uiAccent : root.uiWidgetBorder
-                                        border.width: 1
-
-                                        TextInput {
-                                            id: customQuoteInput
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 10
-                                            anchors.rightMargin: 10
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            text: root.customQuoteText
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.weight: Theme.fontWeightRegular
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: root.uiTextPrimary
-                                            clip: true
-                                            onTextEdited: {
-                                                root.customQuoteText = text;
-                                                root.saveSandbox();
-                                            }
-                                            onAccepted: if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
-                                            Keys.onEscapePressed: {
-                                                lockSurface.optionsOpen = false;
-                                                if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
-                                            }
+                                        text: root.customQuoteText
+                                        placeholder: "custom status quote..."
+                                        onEdited: newText => {
+                                            root.customQuoteText = newText;
+                                            root.saveSandbox();
                                         }
                                     }
 
@@ -1517,16 +1534,289 @@ Rectangle {
                                     }
                                 }
 
-                                // tab 5: idle timers & security pam controls (read-only while screen is locked)
+                                // tab 5: auth messages, polkit feedback, idle timers & pam service
                                 ColumnLayout {
                                     visible: root.studioTab === "idle"
-                                    enabled: !root.locked
-                                    opacity: root.locked ? 0.55 : 1.0
                                     Layout.fillWidth: true
                                     spacing: 8
 
                                     Text {
-                                        text: root.fmtText("automatic idle timeouts")
+                                        text: root.fmtText("lockscreen auth messages")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    Text {
+                                        text: root.fmtText("wrong password message")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    GridLayout {
+                                        Layout.fillWidth: true
+                                        columns: 3
+                                        columnSpacing: 4
+                                        rowSpacing: 4
+
+                                        Repeater {
+                                            model: [
+                                                { lbl: "default",       val: "incorrect password, try again" },
+                                                { lbl: "???",           val: "???" },
+                                                { lbl: "nice try",      val: "nice try" },
+                                                { lbl: "access denied", val: "access denied" },
+                                                { lbl: "nope",          val: "nope" }
+                                            ]
+                                            delegate: OptChip {
+                                                required property var modelData
+                                                label: modelData.lbl
+                                                selected: root.wrongPasswordText === modelData.val
+                                                onClicked: {
+                                                    root.wrongPasswordText = modelData.val;
+                                                    root.saveSandbox();
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    LockStudioField {
+                                        id: wrongPwField
+                                        lockRoot: optionsCard.root
+                                        lockSurface: optionsCard.lockSurface
+                                        text: root.wrongPasswordText
+                                        placeholder: "incorrect password, try again"
+                                        onEdited: newText => {
+                                            root.wrongPasswordText = newText;
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Text {
+                                                text: root.fmtText("prompt placeholder")
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: root.uiTextSecondary
+                                            }
+                                            LockStudioField {
+                                                id: placeholderField
+                                                lockRoot: optionsCard.root
+                                                lockSurface: optionsCard.lockSurface
+                                                text: root.passwordPlaceholder
+                                                placeholder: "enter password to unlock..."
+                                                onEdited: newText => {
+                                                    root.passwordPlaceholder = newText;
+                                                    root.saveSandbox();
+                                                }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Text {
+                                                text: root.fmtText("unlocked message")
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: root.uiTextSecondary
+                                            }
+                                            LockStudioField {
+                                                id: unlockedField
+                                                lockRoot: optionsCard.root
+                                                lockSurface: optionsCard.lockSurface
+                                                text: root.unlockedText
+                                                placeholder: "welcome back..."
+                                                onEdited: newText => {
+                                                    root.unlockedText = newText;
+                                                    root.saveSandbox();
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.fmtText("checking message")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    LockStudioField {
+                                        id: checkingField
+                                        lockRoot: optionsCard.root
+                                        lockSurface: optionsCard.lockSurface
+                                        text: root.checkingText
+                                        placeholder: "authenticating..."
+                                        onEdited: newText => {
+                                            root.checkingText = newText;
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    SandboxToggleRow {
+                                        icon: Theme.iconShield
+                                        label: "show failed attempt count (#1, #2...)"
+                                        checked: root.showAttemptBadge
+                                        onToggled: { root.showAttemptBadge = !root.showAttemptBadge; root.saveSandbox(); }
+                                    }
+
+                                    ColumnLayout {
+                                        enabled: !root.locked
+                                        opacity: root.locked ? 0.55 : 1.0
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Text {
+                                            text: root.fmtText("polkit dialog messages")
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: Theme.fontWeightDemiBold
+                                            color: root.uiTextSecondary
+                                        }
+
+                                        Text {
+                                            text: root.fmtText("polkit wrong password text")
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: root.uiTextSecondary
+                                        }
+
+                                        GridLayout {
+                                            Layout.fillWidth: true
+                                            columns: 3
+                                            columnSpacing: 4
+                                            rowSpacing: 4
+
+                                            Repeater {
+                                                model: [
+                                                    { lbl: "default",       val: "" },
+                                                    { lbl: "???",           val: "???" },
+                                                    { lbl: "nice try",      val: "nice try" },
+                                                    { lbl: "access denied", val: "access denied" },
+                                                    { lbl: "nope",          val: "nope" }
+                                                ]
+                                                delegate: OptChip {
+                                                    required property var modelData
+                                                    label: modelData.lbl
+                                                    selected: (Settings?.polkitWrongPasswordText ?? "") === modelData.val
+                                                    onClicked: {
+                                                        if (Settings) {
+                                                            Settings.polkitWrongPasswordText = modelData.val;
+                                                            if (Settings.save) Settings.save();
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        LockStudioField {
+                                            id: polkitWrongField
+                                            lockRoot: optionsCard.root
+                                            lockSurface: optionsCard.lockSurface
+                                            text: Settings?.polkitWrongPasswordText ?? ""
+                                            placeholder: "authentication failed (leave blank for default)"
+                                            onEdited: newText => {
+                                                if (Settings) {
+                                                    Settings.polkitWrongPasswordText = newText;
+                                                    if (Settings.save) Settings.save();
+                                                }
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                Text {
+                                                    text: root.fmtText("polkit title")
+                                                    font.family: Theme.fontFamily
+                                                    font.variableAxes: Theme.sansAxes
+                                                    font.pixelSize: Theme.fontSizeXs
+                                                    color: root.uiTextSecondary
+                                                }
+                                                LockStudioField {
+                                                    id: polkitTitleField
+                                                    lockRoot: optionsCard.root
+                                                    lockSurface: optionsCard.lockSurface
+                                                    text: Settings?.polkitTitleText ?? ""
+                                                    placeholder: "authentication required"
+                                                    onEdited: newText => {
+                                                        if (Settings) {
+                                                            Settings.polkitTitleText = newText;
+                                                            if (Settings.save) Settings.save();
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                Text {
+                                                    text: root.fmtText("polkit button")
+                                                    font.family: Theme.fontFamily
+                                                    font.variableAxes: Theme.sansAxes
+                                                    font.pixelSize: Theme.fontSizeXs
+                                                    color: root.uiTextSecondary
+                                                }
+                                                LockStudioField {
+                                                    id: polkitBtnField
+                                                    lockRoot: optionsCard.root
+                                                    lockSurface: optionsCard.lockSurface
+                                                    text: Settings?.polkitButtonText ?? ""
+                                                    placeholder: "authenticate"
+                                                    onEdited: newText => {
+                                                        if (Settings) {
+                                                            Settings.polkitButtonText = newText;
+                                                            if (Settings.save) Settings.save();
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.fmtText("polkit prompt placeholder")
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: root.uiTextSecondary
+                                        }
+
+                                        LockStudioField {
+                                            id: polkitPromptField
+                                            lockRoot: optionsCard.root
+                                            lockSurface: optionsCard.lockSurface
+                                            text: Settings?.polkitPromptPlaceholder ?? ""
+                                            placeholder: "enter password... (leave blank for polkit prompt)"
+                                            onEdited: newText => {
+                                                if (Settings) {
+                                                    Settings.polkitPromptPlaceholder = newText;
+                                                    if (Settings.save) Settings.save();
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.fmtText("automatic idle timeouts")
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
@@ -1663,15 +1953,16 @@ Rectangle {
                                         Layout.fillWidth: true
                                         spacing: 4
 
-                                        Repeater {
-                                            model: ["login", "swaylock"]
-                                            delegate: OptChip {
-                                                required property string modelData
-                                                label: modelData
-                                                selected: root.pamService === modelData
-                                                onClicked: {
-                                                    root.pamService = modelData;
-                                                    root.saveSandbox();
+                                            Repeater {
+                                                model: ["login", "swaylock"]
+                                                delegate: OptChip {
+                                                    required property string modelData
+                                                    label: modelData
+                                                    selected: root.pamService === modelData
+                                                    onClicked: {
+                                                        root.pamService = modelData;
+                                                        root.saveSandbox();
+                                                    }
                                                 }
                                             }
                                         }
@@ -1680,3 +1971,4 @@ Rectangle {
                             }
                         }
                     }
+                }
