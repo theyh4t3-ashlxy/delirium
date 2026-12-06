@@ -662,12 +662,6 @@ Rectangle {
                                         columnSpacing: 4
                                         rowSpacing: 4
 
-                                    GridLayout {
-                                        Layout.fillWidth: true
-                                        columns: 3
-                                        columnSpacing: 4
-                                        rowSpacing: 4
-
                                         Repeater {
                                             model: [
                                                 { id: "blur-dissolve",     lbl: "dissolve" },
@@ -721,6 +715,7 @@ Rectangle {
                                             root.lockAnimSpeed = "hyprland";
                                             root.saveSandbox();
                                             if (!root.locked && Settings) {
+                                                Settings.animSpeed = "hyprland";
                                                 Settings.animCurve = "hyprland";
                                                 Settings.animEasingType = "out";
                                                 Settings.animDurationFast = 190;
@@ -1953,22 +1948,21 @@ Rectangle {
                                         Layout.fillWidth: true
                                         spacing: 4
 
-                                            Repeater {
-                                                model: ["login", "swaylock"]
-                                                delegate: OptChip {
-                                                    required property string modelData
-                                                    label: modelData
-                                                    selected: root.pamService === modelData
-                                                    onClicked: {
-                                                        root.pamService = modelData;
-                                                        root.saveSandbox();
-                                                    }
+                                        Repeater {
+                                            model: ["login", "swaylock"]
+                                            delegate: OptChip {
+                                                required property string modelData
+                                                label: modelData
+                                                selected: root.pamService === modelData
+                                                onClicked: {
+                                                    root.pamService = modelData;
+                                                    root.saveSandbox();
                                                 }
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }
                         }
                     }
-                }
