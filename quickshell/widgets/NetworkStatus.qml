@@ -82,6 +82,10 @@ BarPill {
         return false;
     }
 
+    function sanitizeDisplay(text) {
+        return String(text ?? "").replace(/\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g, "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+    }
+
     function parseKv(text) {
         let raw = ConfFmt.parseFlatConf(text || "");
         let out = {};
@@ -118,12 +122,12 @@ BarPill {
                     root._lastIface = nextIface;
                 }
 
-                root.ifaceName = nextIface;
-                root.ip4Addr = kv.ip4 || "";
-                root.gatewayAddr = kv.gateway || "";
-                root.dnsAddr = kv.dns || "";
+                root.ifaceName = root.sanitizeDisplay(nextIface);
+                root.ip4Addr = root.sanitizeDisplay(kv.ip4 || "");
+                root.gatewayAddr = root.sanitizeDisplay(kv.gateway || "");
+                root.dnsAddr = root.sanitizeDisplay(kv.dns || "");
                 root.hotspotActive = (kv.hotspot_active === "true");
-                root.hotspotName = kv.hotspot_name || "";
+                root.hotspotName = root.sanitizeDisplay(kv.hotspot_name || "");
                 root.vpnProfiles = ConfFmt.parseRecords(text || "", "vpn") || [];
                 root.savedProfiles = ConfFmt.parseRecords(text || "", "saved") || [];
 
@@ -186,7 +190,7 @@ BarPill {
             onStreamFinished: {
                 let kv = root.parseKv(text);
                 if (kv.ok === "true" && kv.rows) {
-                    root.qrSsid = kv.ssid || "";
+                    root.qrSsid = root.sanitizeDisplay(kv.ssid || "");
                     root.qrPassword = kv.password || "";
                     root.qrRevealPass = false;
                     root.qrRows = kv.rows.split("|").filter(Boolean);
@@ -223,7 +227,13 @@ BarPill {
         if (root.busyAction) return;
         root.busyAction = true;
         root.statusError = "";
-        netActProc.command = ["python3", root.netScript, "--kv"].concat(args);
+        let list = args || [];
+        let cmd = ["python3", root.netScript, "--kv"];
+        if (list.length > 0) {
+            cmd.push(list[0], "--");
+            for (let i = 1; i < list.length; i++) cmd.push(list[i]);
+        }
+        netActProc.command = cmd;
         netActProc.running = true;
     }
 
@@ -231,7 +241,7 @@ BarPill {
         if (!ssid || root.busyAction) return;
         root.busyAction = true;
         root.statusError = "";
-        let cmd = ["nmcli", "dev", "wifi", "connect", ssid];
+        let cmd = ["nmcli", "dev", "wifi", "connect", "--", ssid];
         // don't .trim() passwords — leading/trailing spaces can be intentional
         if (rawPassword && rawPassword.length > 0) {
             cmd.push("password", rawPassword);
@@ -241,10 +251,10 @@ BarPill {
     }
 
     function fetchWifiQr(targetOverride, passOverride) {
-        let cmd = ["python3", root.netScript, "--kv", "qr"];
+        let cmd = ["python3", root.netScript, "--kv", "qr", "--"];
         if (targetOverride) {
             cmd.push(targetOverride);
-            if (passOverride) cmd.push(passOverride);
+            if (passOverride !== undefined && passOverride !== "") cmd.push(passOverride);
         }
         if (qrProc.running) qrProc.running = false;
         qrProc.command = cmd;
@@ -1569,7 +1579,7 @@ BarPill {
                 border.width: 1
 
                 readonly property bool hsPassValid: {
-                    let len = hsPassIn.text.trim().length;
+                    let len = hsPassIn.text.length;
                     return len >= 8 && len <= 63;
                 }
 
@@ -1641,8 +1651,8 @@ BarPill {
                                 enabled: !root.busyAction && (root.hotspotActive || hotspotTab.hsPassValid)
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    let s = hsSsidIn.text.trim() || "quickshell-ap";
-                                    let p = hsPassIn.text.trim() || "nixoshotspot";
+                                    let s = hsSsidIn.text || "quickshell-ap";
+                                    let p = hsPassIn.text || "nixoshotspot";
                                     if (Settings) {
                                         Settings.hotspotSsid = s;
                                         Settings.hotspotPassword = p;
@@ -1685,7 +1695,7 @@ BarPill {
 
                     Text {
                         text: {
-                            let len = hsPassIn.text.trim().length;
+                            let len = hsPassIn.text.length;
                             if (len < 8) return "wpa2 passphrase (need " + (8 - len) + " more chars)";
                             if (len > 63) return "wpa2 passphrase (max 63 chars)";
                             return "wpa2 passphrase (" + len + " chars)";
@@ -1768,7 +1778,7 @@ BarPill {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.fetchWifiQr(hsSsidIn.text.trim() || "quickshell-ap", hsPassIn.text.trim() || "nixoshotspot")
+                            onClicked: root.fetchWifiQr(hsSsidIn.text || "quickshell-ap", hsPassIn.text || "nixoshotspot")
                         }
                     }
 

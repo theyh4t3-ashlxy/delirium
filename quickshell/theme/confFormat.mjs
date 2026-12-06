@@ -4,6 +4,7 @@
 export function escapeField(raw) {
     return String(raw ?? "")
         .replace(/\\/g, "\\\\")
+        .replace(/\0/g, "\\0")
         .replace(/\r/g, "\\r")
         .replace(/\n/g, "\\n")
         .replace(/=/g, "\\e")
@@ -21,7 +22,8 @@ export function unescapeField(raw) {
         if (ch === "\\" && i + 1 < s.length) {
             const nxt = s[i + 1];
             i++;
-            if (nxt === "n") out += "\n";
+            if (nxt === "0") out += "\0";
+            else if (nxt === "n") out += "\n";
             else if (nxt === "r") out += "\r";
             else if (nxt === "e") out += "=";
             else if (nxt === "c") out += ",";
@@ -36,11 +38,12 @@ export function unescapeField(raw) {
 }
 
 function unquote(v) {
-    let s = String(v ?? "").trim();
-    if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
-        return s.slice(1, -1);
+    const raw = String(v ?? "");
+    const t = raw.trim();
+    if (t.length >= 2 && ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")))) {
+        return t.slice(1, -1);
     }
-    return s;
+    return raw;
 }
 
 /** Split an unescaped legacy JSON-like flat bracket array ['a','b'] without calling JSON.parse. */
@@ -231,8 +234,9 @@ export function parseFlatConf(str) {
     if (!str || !String(str).trim()) return data;
     const lines = String(str).split("\n");
     for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line || line.startsWith("#")) continue;
+        const line = lines[i].replace(/\r$/, "");
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
         const eqIdx = line.indexOf("=");
         if (eqIdx === -1) continue;
         const key = line.slice(0, eqIdx).trim();

@@ -705,8 +705,8 @@ def _do_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "nixos
     if radio_out.strip().lower() == "disabled":
         return {"ok": False, "active": False, "error": "wi-fi radio is disabled (turn wi-fi on first)"}
 
-    s = ssid.strip() or "quickshell-ap"
-    p = password.strip() or "nixoshotspot"
+    s = ssid or "quickshell-ap"
+    p = password or "nixoshotspot"
     if len(s.encode("utf-8")) > 32:
         return {"ok": False, "active": False, "error": "hotspot ssid must be 32 bytes or shorter"}
     if not (8 <= len(p) <= 63):
