@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Scan, list, and delete Bar Studio .conf presets cleanly without JSON."""
+import re
 import sys
 from pathlib import Path
+
+MAX_CONF_BYTES = 256 * 1024
 
 BUILTIN_ORDER = [
     "solid",
@@ -20,6 +23,7 @@ def escape_field(raw: str) -> str:
     return (
         str(raw)
         .replace("\\", "\\\\")
+        .replace("\x00", "\\0")
         .replace("\r", "\\r")
         .replace("\n", "\\n")
         .replace("=", "\\e")
@@ -29,12 +33,21 @@ def escape_field(raw: str) -> str:
     )
 
 
-def parse_conf(path: Path) -> dict[str, str]:
-    data: dict[str, str] = {}
+def _read_conf_safe(path: Path) -> str | None:
+    if path.name.startswith("."):
+        return None
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        if not path.is_file():
+            return None
+        if path.stat().st_size > MAX_CONF_BYTES:
+            return None
+        return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return data
+        return None
+
+
+def parse_conf_text(text: str) -> dict[str, str]:
+    data: dict[str, str] = {}
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -48,6 +61,11 @@ def parse_conf(path: Path) -> dict[str, str]:
             val = val[1:-1]
         data[key] = val
     return data
+
+
+def parse_conf(path: Path) -> dict[str, str]:
+    raw = _read_conf_safe(path)
+    return parse_conf_text(raw) if raw is not None else {}
 
 
 def _emit_records(records: list[dict[str, str]], fields: list[str], prefix: str) -> None:
@@ -66,18 +84,17 @@ def cmd_list(builtin_dir: Path, user_dir: Path) -> int:
         all_builtin = {
             p.stem: p
             for p in builtin_dir.glob("*.conf")
-            if p.name != "catalog.conf"
+            if p.name != "catalog.conf" and not p.name.startswith(".")
         }
         ordered_keys = [k for k in BUILTIN_ORDER if k in all_builtin] + sorted(
             k for k in all_builtin if k not in BUILTIN_ORDER
         )
         for pid in ordered_keys:
             path = all_builtin[pid]
-            try:
-                raw_text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            raw_text = _read_conf_safe(path)
+            if raw_text is None:
                 continue
-            data = parse_conf(path)
+            data = parse_conf_text(raw_text)
             seen.add(pid)
             records.append(
                 {
@@ -99,11 +116,10 @@ def cmd_list(builtin_dir: Path, user_dir: Path) -> int:
             pid = path.stem
             if pid in seen:
                 continue
-            try:
-                raw_text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            raw_text = _read_conf_safe(path)
+            if raw_text is None:
                 continue
-            data = parse_conf(path)
+            data = parse_conf_text(raw_text)
             records.append(
                 {
                     "id": pid,
@@ -139,12 +155,11 @@ def cmd_list_dir(user_dir: Path, prefix: str, default_desc: str) -> int:
     records: list[dict[str, str]] = []
     if user_dir.is_dir():
         for path in sorted(user_dir.glob("*.conf"), key=lambda p: p.name.lower()):
-            pid = path.stem
-            data = parse_conf(path)
-            try:
-                raw_text = path.read_text(encoding="utf-8")
-            except OSError:
+            raw_text = _read_conf_safe(path)
+            if raw_text is None:
                 continue
+            pid = path.stem
+            data = parse_conf_text(raw_text)
             records.append(
                 {
                     "id": pid,
@@ -160,14 +175,19 @@ def cmd_list_dir(user_dir: Path, prefix: str, default_desc: str) -> int:
 
 
 def cmd_delete(user_dir: Path, pid: str) -> int:
-    clean = "".join(c for c in pid.strip() if c.isalnum() or c in "-_")
-    if not clean:
+    clean = pid.strip()
+    if not clean or clean.startswith(".") or ".." in clean or not re.fullmatch(r"[A-Za-z0-9_.-]+", clean):
+        return 1
+    if not user_dir.is_dir():
         return 1
     base = user_dir.resolve()
-    target = (base / f"{clean}.conf").resolve()
+    cand = user_dir / f"{clean}.conf"
+    if cand.is_symlink():
+        return 1
+    target = cand.resolve()
     if target.parent != base or not target.is_file():
         return 1
-    target.unlink()
+    cand.unlink()
     return 0
 
 

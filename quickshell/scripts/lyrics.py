@@ -157,23 +157,14 @@ def read_text_safe(p: Path) -> str:
 
     # check 4-byte utf-32 boms before 2-byte utf-16 because ff fe 00 00 collides
     if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
-        try:
-            text = raw.decode("utf-32")
-            decoded = True
-        except UnicodeDecodeError:
-            pass
+        text = raw.decode("utf-32", errors="replace")
+        decoded = True
     elif raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        try:
-            text = raw.decode("utf-16")
-            decoded = True
-        except UnicodeDecodeError:
-            pass
+        text = raw.decode("utf-16", errors="replace")
+        decoded = True
     elif raw.startswith(b"\xef\xbb\xbf"):
-        try:
-            text = raw.decode("utf-8-sig")
-            decoded = True
-        except UnicodeDecodeError:
-            pass
+        text = raw.decode("utf-8-sig", errors="replace")
+        decoded = True
 
     if not decoded:
         # latin-1 never fails, so keep it strictly last unless you love utf-16 mojibake
@@ -261,9 +252,9 @@ def _read_flac_embedded_lyrics(audio_path: Path) -> str:
                 is_last = (hdr[0] & 0x80) != 0
                 btype = hdr[0] & 0x7F
                 blen = int.from_bytes(hdr[1:4], "big")
-                if blen > 2 * 1024 * 1024:
-                    break
                 if btype == 4:
+                    if blen > 2 * 1024 * 1024:
+                        break
                     data = f.read(blen)
                     if len(data) < 8:
                         return ""
@@ -303,12 +294,10 @@ def _read_flac_embedded_lyrics(audio_path: Path) -> str:
 
 
 def _fmt_lrc_ms(ms: int) -> str:
-    sec = max(0, ms) / 1000.0
-    mins = int(sec // 60)
-    rem = sec - (mins * 60)
-    whole = int(rem)
-    centis = int((rem - whole) * 100)
-    return f"[{mins:02d}:{whole:02d}.{centis:02d}]"
+    total_cs = (max(0, int(ms)) + 5) // 10
+    total_s, centis = divmod(total_cs, 100)
+    mins, secs = divmod(total_s, 60)
+    return f"[{mins:02d}:{secs:02d}.{centis:02d}]"
 
 
 def find_embedded_lyrics(track_url: str) -> tuple[Path | None, str]:
@@ -548,8 +537,8 @@ def fetch_lrclib(artist: str, title: str, duration_sec: float = 0.0, album: str 
         if txt and not fallback_plain:
             fallback_plain = txt
 
-        # lrclib /api/get rejects duration off by >2s, so retry once without duration
-        if status == "not_found" and duration_sec > 0 and rem_timeout() > 0.4:
+        # lrclib /api/get rejects duration off by >2s or deluxe album mismatches, so retry without them
+        if status == "not_found" and ("duration" in params or "album_name" in params) and rem_timeout() > 0.4:
             params.pop("duration", None)
             params.pop("album_name", None)
             url2 = f"https://lrclib.net/api/get?{urllib.parse.urlencode(params)}"

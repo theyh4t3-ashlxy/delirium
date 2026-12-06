@@ -5,7 +5,9 @@ for Quickshell's Clock & Calendar widget (zero API keys required).
 """
 import json
 import os
+import re
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -23,11 +25,28 @@ def _cache_path() -> Path:
 CACHE_PATH = _cache_path()
 CACHE_TTL = 900  # 15 minutes
 
+_US_STATES = {
+    "al": "alabama", "ak": "alaska", "az": "arizona", "ar": "arkansas",
+    "ca": "california", "co": "colorado", "ct": "connecticut", "de": "delaware",
+    "fl": "florida", "ga": "georgia", "hi": "hawaii", "id": "idaho",
+    "il": "illinois", "in": "indiana", "ia": "iowa", "ks": "kansas",
+    "ky": "kentucky", "la": "louisiana", "me": "maine", "md": "maryland",
+    "ma": "massachusetts", "mi": "michigan", "mn": "minnesota", "ms": "mississippi",
+    "mo": "missouri", "mt": "montana", "ne": "nebraska", "nv": "nevada",
+    "nh": "new hampshire", "nj": "new jersey", "nm": "new mexico", "ny": "new york",
+    "nc": "north carolina", "nd": "north dakota", "oh": "ohio", "ok": "oklahoma",
+    "or": "oregon", "pa": "pennsylvania", "ri": "rhode island", "sc": "south carolina",
+    "sd": "south dakota", "tn": "tennessee", "tx": "texas", "ut": "utah",
+    "vt": "vermont", "va": "virginia", "wa": "washington", "wv": "west virginia",
+    "wi": "wisconsin", "wy": "wyoming", "dc": "district of columbia",
+}
+
 
 def _esc(val: str) -> str:
     return (
         str(val or "")
         .replace("\\", "\\\\")
+        .replace("\x00", "\\0")
         .replace("\r", "\\r")
         .replace("\n", "\\n")
         .replace("=", "\\e")
@@ -35,6 +54,16 @@ def _esc(val: str) -> str:
         .replace(";", "\\s")
         .replace("|", "\\p")
     )
+
+
+def _sanitize_display(val: str) -> str:
+    cleaned = re.sub(
+        r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\|(?=\x1b)|$)|[ -/]*[@-~]|.?)",
+        "",
+        str(val or ""),
+    )
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", cleaned)
+    return " ".join(cleaned.split())
 
 
 def _fetch_json(url: str, timeout: int = 6) -> dict:
@@ -63,18 +92,41 @@ def _wmo_condition(code: int) -> str:
     return "cloudy"
 
 
+def _pick_geocode_match(results: list[dict], region_hint: str = "") -> dict:
+    hint = region_hint.strip().lower()
+    if not hint:
+        return results[0]
+    state_full = _US_STATES.get(hint, hint)
+    for r in results:
+        admin = str(r.get("admin1") or "").strip().lower()
+        cc = str(r.get("country_code") or "").strip().lower()
+        if admin == state_full or (len(hint) >= 3 and admin.startswith(hint)) or cc == hint:
+            return r
+    return results[0]
+
+
 def _resolve_coords(query: str) -> tuple[float, float, str]:
     q = (query or "").strip()
     if q:
-        url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=" + urllib.parse.quote(q)
+        url = "https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=" + urllib.parse.quote(q)
         data = _fetch_json(url)
         results = data.get("results") or []
-        if results:
-            r = results[0]
-            name = r.get("name", q)
-            admin = r.get("admin1", "")
+        chosen: dict | None = results[0] if results else None
+
+        if not results and "," in q:
+            city_part, region_part = [p.strip() for p in q.split(",", 1)]
+            if city_part:
+                url2 = "https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&format=json&name=" + urllib.parse.quote(city_part)
+                data2 = _fetch_json(url2)
+                results2 = data2.get("results") or []
+                if results2:
+                    chosen = _pick_geocode_match(results2, region_part)
+
+        if chosen is not None:
+            name = chosen.get("name", q)
+            admin = chosen.get("admin1", "")
             label = f"{name}, {admin}" if admin else name
-            return float(r["latitude"]), float(r["longitude"]), label
+            return float(chosen["latitude"]), float(chosen["longitude"]), label
         raise RuntimeError(f"location not found: {q}")
 
     # Fallback: IP geolocation (tries ipwho.is then ipapi.co)
@@ -149,14 +201,20 @@ def get_weather(location: str = "", force: bool = False) -> dict:
         "is_day": bool(cur.get("is_day") if cur.get("is_day") is not None else 1),
     }
 
+    tmp = ""
     try:
-        import tempfile
+        CACHE_PATH.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd, tmp = tempfile.mkstemp(prefix=".wx_", dir=str(CACHE_PATH.parent))
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(res))
         os.replace(tmp, CACHE_PATH)
+        tmp = ""
     except OSError:
-        pass
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
     return res
 
 
@@ -180,8 +238,47 @@ def _wmo_icon(code: int, is_day: bool = True) -> str:
     return "󰖐"
 
 
+class _FallbackStyle:
+    reset = bold = dim = cyan = blue = green = yellow = red = magenta = ""
+
+
+def _get_ui():
+    try:
+        from _cli_ui import get_style, is_pretty_cli, render_box, render_help_box, render_kv_tree, term_size
+        return get_style, is_pretty_cli, render_box, render_help_box, render_kv_tree, term_size
+    except ImportError:
+        def _fb_style(force=None):
+            return _FallbackStyle()
+
+        def _fb_is_pretty(argv, binary_names, raw_cmds=()):
+            flags = argv[:argv.index("--")] if "--" in argv else argv
+            if "--kv" in flags:
+                return False
+            if any(f in flags for f in ("--pretty", "--json", "-h", "--help")):
+                return True
+            return False
+
+        def _fb_box(lines, width=76, title="", style=None, border_color=""):
+            return ([title] if title else []) + list(lines)
+
+        def _fb_help(prog, tagline, sections, icon="", max_width=76, border_color="", style=None):
+            out = [f"{prog} - {tagline}"]
+            for _t, rows in sections:
+                for c, d in rows:
+                    out.append(f"  {c:<24} {d}")
+            return out
+
+        def _fb_kv(rows, key_width=10, style=None):
+            return [f"{k}: {v}" for k, v in rows]
+
+        def _fb_term():
+            return (80, 24)
+
+        return _fb_style, _fb_is_pretty, _fb_box, _fb_help, _fb_kv, _fb_term
+
+
 def _pretty_weather(w: dict, as_json: bool = False) -> None:
-    from _cli_ui import get_style, render_box, render_kv_tree, term_size
+    get_style, _, render_box, _, render_kv_tree, term_size = _get_ui()
     if as_json:
         clean = {k: v for k, v in w.items() if not k.startswith("_")}
         print(json.dumps(clean, indent=2))
@@ -193,9 +290,11 @@ def _pretty_weather(w: dict, as_json: bool = False) -> None:
         tcol = st.blue if tc <= 5 else (st.green if tc <= 24 else (st.yellow if tc <= 31 else st.red))
     except Exception:
         tcol = st.green
+    city_disp = _sanitize_display(w.get("city", "local")).lower()
+    cond_disp = _sanitize_display(w.get("cond", ""))
     rows = [
-        ("location", f"{st.cyan}{str(w['city']).lower()}{st.reset}"),
-        ("now", f"{tcol}{st.bold}{w['temp_c']}°c{st.reset} ({w['temp_f']}°f) · feels {w['feels_c']}°c · {st.magenta}{w['cond']}{st.reset}"),
+        ("location", f"{st.cyan}{city_disp}{st.reset}"),
+        ("now", f"{tcol}{st.bold}{w['temp_c']}°c{st.reset} ({w['temp_f']}°f) · feels {w['feels_c']}°c · {st.magenta}{cond_disp}{st.reset}"),
         ("hi / lo", f"{st.yellow}{w['high_c']}°c{st.reset} / {st.cyan}{w['low_c']}°c{st.reset}"),
         ("air", f"humidity {st.cyan}{w['humidity']}%{st.reset} · wind {w['wind_kmh']} km/h"),
     ]
@@ -205,10 +304,15 @@ def _pretty_weather(w: dict, as_json: bool = False) -> None:
 
 
 def main() -> None:
-    from _cli_ui import get_style, is_pretty_cli, render_help_box
-
+    get_style, is_pretty_cli, _, render_help_box, _, _ = _get_ui()
     args = sys.argv[1:]
-    if any(a in ("-h", "--help", "help") for a in args):
+    if "--" in args:
+        dash = args.index("--")
+        flag_part, tail_part = args[:dash], args[dash + 1:]
+    else:
+        flag_part, tail_part = args, []
+
+    if any(a in ("-h", "--help") for a in flag_part) or (flag_part and flag_part[0] == "help"):
         st = get_style()
         sections = [
             ("usage", [
@@ -220,14 +324,19 @@ def main() -> None:
         print("\n".join(render_help_box("wx", "cached open-meteo forecast", sections, icon="󰖐", max_width=76, border_color=st.blue, style=st)))
         return
 
-    as_json = "--json" in args
+    known_flags = {"--force", "-f", "--json", "--pretty", "--kv", "--no-color", "--color"}
+    for tok in flag_part:
+        if tok.startswith("-") and tok not in known_flags:
+            print(f"error: unknown flag '{tok}' (run 'wx --help')", file=sys.stderr)
+            sys.exit(2)
+
+    as_json = "--json" in flag_part
     pretty = is_pretty_cli(sys.argv, ("wx", "weather"), raw_cmds=("fetch",))
-    force = "--force" in args or "-f" in args
-    loc_args = [
-        a for a in args
-        if a.lower() not in ("--force", "-f", "fetch", "status", "show", "--json", "--pretty", "--kv", "--no-color", "--color")
-    ]
-    loc = " ".join(loc_args).strip()
+    force = "--force" in flag_part or "-f" in flag_part
+    pos_args = [a for a in flag_part if a not in known_flags] + tail_part
+    if pos_args and not tail_part and pos_args[0].lower() in ("fetch", "status", "show"):
+        pos_args = pos_args[1:]
+    loc = " ".join(pos_args).strip()
 
     try:
         w = get_weather(loc, force=force)
@@ -244,7 +353,7 @@ def main() -> None:
     except Exception as exc:
         if pretty:
             st = get_style()
-            print(f"{st.red}󰅚 {str(exc).lower()}{st.reset}", file=sys.stderr)
+            print(f"{st.red}󰅚 {_sanitize_display(str(exc)).lower()}{st.reset}", file=sys.stderr)
             sys.exit(1)
         print("ok=false")
         print(f"error={_esc(str(exc))}")
