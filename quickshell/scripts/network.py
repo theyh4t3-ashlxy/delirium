@@ -12,16 +12,35 @@ UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 VIRTUAL_IFACE_PREFIXES = ("lo", "docker", "veth", "virbr", "br-", "cni", "podman", "tailscale", "wg")
 
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
+
+
 def _esc(val: str) -> str:
     return (
         str(val or "")
         .replace("\\", "\\\\")
+        .replace("\x00", "\\0")
+        .replace("\r", "\\r")
         .replace("\n", "\\n")
         .replace("=", "\\e")
         .replace(",", "\\c")
         .replace(";", "\\s")
         .replace("|", "\\p")
     )
+
+
+def _sanitize_display(text: str) -> str:
+    cleaned = _ANSI_ESCAPE_RE.sub("", text or "")
+    out: list[str] = []
+    for ch in cleaned:
+        code = ord(ch)
+        if ch in ("\n", "\t"):
+            out.append(" ")
+        elif code < 32 or code == 127 or (0x80 <= code <= 0x9F):
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _split_nmcli_terse(line: str) -> list[str]:
@@ -261,6 +280,8 @@ def generate_qr_matrix(text: str) -> list[str]:
             else:
                 grid[8][size - 15 + i] = bit
 
+    _P3_A = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0]
+    _P3_B = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1]
     best_grid: list[list[int]] = []
     best_pen = 10**9
     for m, mfn in enumerate(masks):
@@ -268,6 +289,7 @@ def generate_qr_matrix(text: str) -> list[str]:
         apply_format(g, m)
 
         pen = 0
+        # Rule 1: runs of 5+ same-color modules
         for r in range(size):
             run = 1
             for c in range(1, size):
@@ -284,10 +306,24 @@ def generate_qr_matrix(text: str) -> list[str]:
                     pen += 3 if run == 5 else (1 if run > 5 else 0)
                 else:
                     run = 1
+        # Rule 2: 2x2 same-color blocks
         for r in range(size - 1):
             for c in range(size - 1):
                 if g[r][c] == g[r][c + 1] == g[r + 1][c] == g[r + 1][c + 1]:
                     pen += 3
+        # Rule 3: 1:1:3:1:1 finder-like patterns with 4-module quiet border
+        for r in range(size):
+            row = g[r]
+            for c in range(size - 10):
+                seg = row[c : c + 11]
+                if seg == _P3_A or seg == _P3_B:
+                    pen += 40
+        for c in range(size):
+            for r in range(size - 10):
+                seg = [g[r + k][c] for k in range(11)]
+                if seg == _P3_A or seg == _P3_B:
+                    pen += 40
+        # Rule 4: dark/light balance deviation from 50%
         dark = sum(sum(row) for row in g)
         pen += (abs((dark * 100) // (size * size) - 50) // 5) * 10
         if pen < best_pen:
@@ -456,10 +492,10 @@ def _collect_status_dict(include_extra: bool = True) -> dict[str, Any]:
 
     for w in wifi_entries:
         mode = modes.get(w["uuid"], "")
-        if not mode and (w["active"] or w["name"] == "Hotspot"):
+        if not mode and w["active"]:
             _, m_out, _ = _run(["nmcli", "-g", "802-11-wireless.mode", "con", "show", "uuid", w["uuid"]], timeout=2)
             mode = m_out.strip()
-        if mode == "ap" or w["name"] == "Hotspot":
+        if mode == "ap":
             if w["active"]:
                 hotspot_active = True
                 hotspot_name = w["name"]
@@ -537,17 +573,18 @@ def _inspect_wifi_profile(selector: list[str]) -> dict[str, Any]:
         cols = _split_nmcli_terse(line)
         if len(cols) < 2:
             continue
-        k, v = cols[0], _clean_nm(":".join(cols[1:]))
+        k = cols[0]
+        raw_v = ":".join(cols[1:])
         if k == "802-11-wireless.ssid":
-            info["ssid"] = v
+            info["ssid"] = raw_v
         elif k == "802-11-wireless.hidden":
-            info["hidden"] = v.lower() in ("yes", "true", "1")
+            info["hidden"] = _clean_nm(raw_v).lower() in ("yes", "true", "1")
         elif k == "802-11-wireless-security.key-mgmt":
-            info["key_mgmt"] = v.lower()
+            info["key_mgmt"] = _clean_nm(raw_v).lower()
         elif k == "802-11-wireless-security.psk":
-            info["psk"] = v
+            info["psk"] = raw_v
         elif k == "802-11-wireless-security.wep-key0":
-            info["wep"] = v
+            info["wep"] = raw_v
     return info
 
 
@@ -582,6 +619,17 @@ def _resolve_wifi_creds(ssid: str = "", password: str = "") -> dict[str, Any]:
                 break
     elif not target_pass:
         info = _inspect_wifi_profile(_con_selector(target_ssid))
+        if not info["ok"]:
+            # Fall back to matching 802-11-wireless.ssid in case NM auto-suffixed the connection ID (e.g. "CafeWiFi 1")
+            rc_c, out_c, _ = _run(["nmcli", "-t", "-f", "UUID,TYPE", "con", "show"], timeout=4)
+            if rc_c == 0 and out_c:
+                for line in out_c.splitlines():
+                    cols = _split_nmcli_terse(line)
+                    if len(cols) >= 2 and cols[1] == "802-11-wireless":
+                        cand = _inspect_wifi_profile(["uuid", cols[0]])
+                        if cand["ok"] and cand["ssid"] == target_ssid:
+                            info = cand
+                            break
         if info["ok"]:
             target_ssid = info["ssid"] or target_ssid
             hidden = info["hidden"]
@@ -635,7 +683,7 @@ def _do_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "nixos
                 wifi_dev = dev
             if state.startswith("connected") and con:
                 _, mode_out, _ = _run(["nmcli", "-g", "802-11-wireless.mode", "con", "show", *_con_selector(con)], timeout=2)
-                if mode_out.strip() == "ap" or con == "Hotspot":
+                if mode_out.strip() == "ap":
                     active_ap = con
 
     if action not in ("on", "off", "toggle"):
@@ -781,6 +829,21 @@ def _signal_bars(pct: Optional[int], st: Any) -> str:
     return f"{col}{bars[:filled]}{st.dim}{bars[filled:]}{st.reset} {pct}%"
 
 
+def cmd_list() -> None:
+    d = _collect_status_dict(include_extra=False)
+    print(f"vpn_count={len(d['vpns'])}")
+    for i, v in enumerate(d["vpns"]):
+        print(f"vpn.{i}.name={_esc(v['name'])}")
+        print(f"vpn.{i}.uuid={_esc(v['uuid'])}")
+        print(f"vpn.{i}.type={_esc(v['type'])}")
+        print(f"vpn.{i}.active={'true' if v['active'] else 'false'}")
+    print(f"saved_count={len(d['saved_wifi'])}")
+    for i, s in enumerate(d["saved_wifi"]):
+        print(f"saved.{i}.name={_esc(s['name'])}")
+        print(f"saved.{i}.uuid={_esc(s['uuid'])}")
+        print(f"saved.{i}.active={'true' if s['active'] else 'false'}")
+
+
 def _pretty_status(as_json: bool = False, no_color: bool = False) -> None:
     st, render_box, term_size = _get_ui(no_color=no_color)
     d = _collect_status_dict(include_extra=True)
@@ -788,7 +851,7 @@ def _pretty_status(as_json: bool = False, no_color: bool = False) -> None:
         print(json.dumps(d, indent=2))
         return
     if d.get("error"):
-        print(f"{getattr(st, 'red', st.yellow)}󰀦 {d['error']}{st.reset}", file=sys.stderr)
+        print(f"{getattr(st, 'red', st.yellow)}󰀦 {_sanitize_display(str(d['error']))}{st.reset}", file=sys.stderr)
         sys.exit(1)
 
     if d["active_con"]:
@@ -800,28 +863,30 @@ def _pretty_status(as_json: bool = False, no_color: bool = False) -> None:
         elif d["active_type"] == "ethernet" and d["link_speed"]:
             spd = f"{d['link_speed'] // 1000} Gbps" if d["link_speed"] >= 1000 else f"{d['link_speed']} Mbps"
             extra = f" · {spd}"
-        con_str = f"{st.green}● {d['active_con']}{st.reset} {st.dim}({d['active_type']} · {d['iface']}){st.reset}{extra}"
+        con_name = _sanitize_display(d["active_con"])
+        iface_s = _sanitize_display(d["iface"])
+        con_str = f"{st.green}● {con_name}{st.reset} {st.dim}({d['active_type']} · {iface_s}){st.reset}{extra}"
     else:
         radio_note = " · wi-fi off" if not d["wifi_enabled"] else ""
         con_str = f"{st.yellow}○ disconnected{st.reset}{st.dim}{radio_note}{st.reset}"
 
-    active_vpns = [v["name"] for v in d["vpns"] if v["active"]]
+    active_vpns = [_sanitize_display(v["name"]) for v in d["vpns"] if v["active"]]
     vpn_str = (
         f"{st.green}● {', '.join(active_vpns)}{st.reset}"
         if active_vpns
         else f"{st.dim}none active ({len(d['vpns'])} saved){st.reset}"
     )
-    hs_str = f"{st.green}● on ({d['hotspot_name']}){st.reset}" if d["hotspot_active"] else f"{st.dim}off{st.reset}"
-    ip_str = f"{st.cyan}{d['ip4'] or '-'}{st.reset}" + (f" {st.dim}· gw {d['gateway']}{st.reset}" if d["gateway"] else "")
+    hs_str = f"{st.green}● on ({_sanitize_display(d['hotspot_name'])}){st.reset}" if d["hotspot_active"] else f"{st.dim}off{st.reset}"
+    ip_str = f"{st.cyan}{_sanitize_display(d['ip4']) or '-'}{st.reset}" + (f" {st.dim}· gw {_sanitize_display(d['gateway'])}{st.reset}" if d["gateway"] else "")
 
     rows = [
         ("connection", con_str),
         ("ip / gw", ip_str),
     ]
     if d["ip6"]:
-        rows.append(("ipv6", f"{st.dim}{d['ip6']}{st.reset}"))
+        rows.append(("ipv6", f"{st.dim}{_sanitize_display(d['ip6'])}{st.reset}"))
     rows.extend([
-        ("dns", d["dns"] or "-"),
+        ("dns", _sanitize_display(d["dns"]) or "-"),
         ("traffic", f"{st.green}↓{_fmt_bytes(d['rx_bytes'])}{st.reset} {st.dim}·{st.reset} {st.cyan}↑{_fmt_bytes(d['tx_bytes'])}{st.reset}"),
         ("hotspot", hs_str),
         ("vpn", vpn_str),
@@ -853,14 +918,14 @@ def _pretty_list(as_json: bool = False, no_color: bool = False) -> None:
         lines.append(f" {st.bold}{st.magenta}vpns ({len(d['vpns'])}){st.reset}")
         for v in d["vpns"]:
             dot = f"{st.green}●{st.reset}" if v["active"] else f"{st.dim}○{st.reset}"
-            lines.append(f"   {dot} {v['name']} {st.dim}({v['type']}){st.reset}")
+            lines.append(f"   {dot} {_sanitize_display(v['name'])} {st.dim}({_sanitize_display(v['type'])}){st.reset}")
     if d["saved_wifi"]:
         if lines:
             lines.append("")
         lines.append(f" {st.bold}{st.magenta}saved wi-fi ({len(d['saved_wifi'])}){st.reset}")
         for w in d["saved_wifi"]:
             dot = f"{st.green}●{st.reset}" if w["active"] else f"{st.dim}○{st.reset}"
-            lines.append(f"   {dot} {w['name']}")
+            lines.append(f"   {dot} {_sanitize_display(w['name'])}")
     if not lines:
         lines.append(f" {st.dim}no saved vpn or wi-fi profiles found{st.reset}")
     cols, _ = term_size()
@@ -876,7 +941,7 @@ def _pretty_qr(ssid: str = "", password: str = "", show_password: bool = False, 
     st, _, _ = _get_ui(no_color=no_color)
     res = _resolve_wifi_creds(ssid, password)
     if not res["ok"]:
-        print(f"{st.yellow}󰀦 {res['error']}{st.reset}", file=sys.stderr)
+        print(f"{st.yellow}󰀦 {_sanitize_display(str(res['error']))}{st.reset}", file=sys.stderr)
         sys.exit(1)
 
     rows = generate_qr_matrix(_wifi_qr_payload(res["ssid"], res["password"], sec=res["sec"], hidden=res["hidden"]))
@@ -894,9 +959,9 @@ def _pretty_qr(ssid: str = "", password: str = "", show_password: bool = False, 
     badges = [res["sec"].lower()]
     if res["hidden"]:
         badges.append("hidden")
-    print(f"{st.cyan}{st.bold}󰤨 wi-fi qr:{st.reset} {res['ssid']} {st.dim}({' · '.join(badges)}){st.reset}")
+    print(f"{st.cyan}{st.bold}󰤨 wi-fi qr:{st.reset} {_sanitize_display(res['ssid'])} {st.dim}({' · '.join(badges)}){st.reset}")
     if res["password"]:
-        pw_disp = res["password"] if show_password else f"{'•' * min(len(res['password']), 12)} {st.dim}(--show-password to reveal){st.reset}"
+        pw_disp = _sanitize_display(res["password"]) if show_password else f"{'•' * min(len(res['password']), 12)} {st.dim}(--show-password to reveal){st.reset}"
         print(f"  {st.dim}password:{st.reset} {pw_disp}")
     print("")
 
@@ -929,9 +994,9 @@ def _pretty_qr(ssid: str = "", password: str = "", show_password: bool = False, 
 def _pretty_action(ok: bool, msg: str, err: str = "", no_color: bool = False) -> None:
     st, _, _ = _get_ui(no_color=no_color)
     if ok:
-        print(f"{st.green}✓{st.reset} {msg}")
+        print(f"{st.green}✓{st.reset} {_sanitize_display(msg)}")
     else:
-        print(f"{getattr(st, 'red', st.yellow)}✗ {err or msg}{st.reset}", file=sys.stderr)
+        print(f"{getattr(st, 'red', st.yellow)}✗ {_sanitize_display(err or msg)}{st.reset}", file=sys.stderr)
         sys.exit(1)
 
 
@@ -979,15 +1044,24 @@ def _detect_pretty(argv: list[str], as_json: bool) -> bool:
 
 def main() -> None:
     args = sys.argv[1:]
-    no_color = "--no-color" in args
-    if any(a in ("-h", "--help", "help") for a in args):
+    before_ddash = args[:args.index("--")] if "--" in args else args
+    no_color = "--no-color" in before_ddash
+    if any(a in ("-h", "--help", "help") for a in before_ddash):
         _print_help(no_color=no_color)
         return
 
-    as_json = "--json" in args
-    show_pw = "--show-password" in args
+    as_json = "--json" in before_ddash
+    show_pw = "--show-password" in before_ddash
     flags = {"--json", "--pretty", "--kv", "--no-color", "--show-password"}
-    clean_args = [a for a in args if a not in flags]
+    clean_args: list[str] = []
+    after_ddash = False
+    for a in args:
+        if after_ddash:
+            clean_args.append(a)
+        elif a == "--":
+            after_ddash = True
+        elif a not in flags:
+            clean_args.append(a)
     pretty = _detect_pretty(sys.argv, as_json=as_json)
 
     if not clean_args or clean_args[0].lower() == "status":
@@ -999,7 +1073,10 @@ def main() -> None:
 
     cmd = clean_args[0].lower()
     if cmd == "list":
-        _pretty_list(as_json=as_json, no_color=no_color)
+        if pretty:
+            _pretty_list(as_json=as_json, no_color=no_color)
+        else:
+            cmd_list()
     elif cmd == "qr":
         ssid = clean_args[1] if len(clean_args) > 1 else ""
         pw = clean_args[2] if len(clean_args) > 2 else ""
