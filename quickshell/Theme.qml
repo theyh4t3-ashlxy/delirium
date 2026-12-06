@@ -81,6 +81,10 @@ Singleton {
         precision: SystemClock.Minutes
     }
 
+    function isSafeRemoteArtUrl(url: string): bool {
+        return StyleEngine.isSafeRemoteArtUrl(url);
+    }
+
     readonly property string resolvedWpFileUrl: StyleEngine.resolveLocalFileUrl(cfg?.currentWallpaper, Quickshell.env("HOME"))
 
     // guarded inside a Loader so empty paths don't spam QFSFileEngine warnings

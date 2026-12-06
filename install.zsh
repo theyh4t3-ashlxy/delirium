@@ -707,7 +707,7 @@ install_cli_bins() {
             cat > "$tmp_qs" <<EOF
 #!/usr/bin/env bash
 export TZDIR="\${TZDIR:-/etc/zoneinfo}"
-_qs_rules="quickshell.dbus.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false"
+_qs_rules="quickshell.dbus.warning=false;quickshell.dbus.properties.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false"
 if [ -z "\${QT_LOGGING_RULES:-}" ]; then
     export QT_LOGGING_RULES="\$_qs_rules"
 elif [[ "\$QT_LOGGING_RULES" != *"qt.qpa.wayland.textinput.warning=false"* ]]; then

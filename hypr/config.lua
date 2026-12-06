@@ -33,7 +33,7 @@ hl.env("HYPRCURSOR_THEME", "Windows-Aero")
 hl.env("XCURSOR_SIZE", "24")
 hl.env("TZDIR", "/etc/zoneinfo")
 hl.env("TZ", "America/Chicago")
-hl.env("QT_LOGGING_RULES", "quickshell.dbus.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false")
+hl.env("QT_LOGGING_RULES", "quickshell.dbus.warning=false;quickshell.dbus.properties.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false")
 hl.env("QT_QPA_PLATFORMTHEME", "kde")
 hl.env("QT_STYLE_OVERRIDE", "Breeze")
 

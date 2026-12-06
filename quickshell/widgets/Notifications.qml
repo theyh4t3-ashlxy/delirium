@@ -592,8 +592,8 @@ BarPill {
                                 if (mouse.button === Qt.MiddleButton) {
                                     if (NotificationService?.dismiss && notifCard.modelData?.id !== undefined) {
                                         NotificationService.dismiss(notifCard.modelData.id);
-                                    } else if (notifCard.modelData?.dismiss) {
-                                        notifCard.modelData.dismiss();
+                                    } else if (NotificationService?._closeRawNotification) {
+                                        NotificationService._closeRawNotification(notifCard.modelData);
                                     }
                                 }
                             }
@@ -695,8 +695,8 @@ BarPill {
                                     onClicked: {
                                         if (NotificationService?.dismiss && notifCard.modelData?.id !== undefined) {
                                             NotificationService.dismiss(notifCard.modelData.id);
-                                        } else if (notifCard.modelData?.dismiss) {
-                                            notifCard.modelData.dismiss();
+                                        } else if (NotificationService?._closeRawNotification) {
+                                            NotificationService._closeRawNotification(notifCard.modelData);
                                         }
                                     }
                                 }

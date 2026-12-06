@@ -56,16 +56,7 @@ Scope {
     readonly property string remoteArtCachePath: runtimeDir + "/qs_lock_art_" + currentUser + ".img"
 
     function isSafeRemoteArtUrl(rawUrl: string): bool {
-        let u = String(rawUrl || "").trim();
-        let m = u.match(/^https?:\/\/([^\/:?#]+)/i);
-        if (!m) return false;
-        let host = m[1].toLowerCase().replace(/^\[|\]$/g, "");
-        if (!host || host === "localhost" || host.endsWith(".localhost") || host === "::1") return false;
-        if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(host)) return false;
-        if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)) return false;
-        if (/^(fe80:|fc|fd|::ffff:127\.|::ffff:10\.|::ffff:192\.168\.)/.test(host)) return false;
-        if (/^(\d+|0x[0-9a-f]+)$/i.test(host)) return false;
-        return true;
+        return (typeof Theme !== "undefined" && Theme?.isSafeRemoteArtUrl) ? Theme.isSafeRemoteArtUrl(rawUrl) : false;
     }
 
     PersistentProperties {
@@ -367,7 +358,7 @@ Scope {
         }
     }
 
-    onCoverArtUrlChanged: {
+    function syncQuantizerArt() {
         if (!coverArtUrl || coverArtUrl === "") {
             localQuantizerArtUrl = "";
             return;
@@ -389,6 +380,8 @@ Scope {
             localQuantizerArtUrl = "";
         }
     }
+
+    onCoverArtUrlChanged: syncQuantizerArt()
 
     Loader {
         id: artQuantizerLoader
@@ -1102,6 +1095,7 @@ Scope {
     Component.onCompleted: {
         mkdirProc.running = true;
         refreshQuotes();
+        syncQuantizerArt();
         if (typeof PresetService !== "undefined" && PresetService?.registerLockHandlers) {
             PresetService.registerLockHandlers(
                 () => lockRoot.serializeStateLines(),

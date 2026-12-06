@@ -12,6 +12,20 @@ export function parsePaletteCss(raw) {
     return Object.keys(next).length > 0 ? next : null;
 }
 
+/** Validate remote HTTP(S) artwork URLs while blocking localhost and private network ranges. */
+export function isSafeRemoteArtUrl(rawUrl) {
+    const u = String(rawUrl ?? "").trim();
+    const m = u.match(/^https?:\/\/([^/:?#]+)/i);
+    if (!m) return false;
+    const host = m[1].toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host || host === "localhost" || host.endsWith(".localhost") || host === "::1") return false;
+    if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(host)) return false;
+    if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)) return false;
+    if (/^(fe80:|fc|fd|::ffff:127\.|::ffff:10\.|::ffff:192\.168\.)/.test(host)) return false;
+    if (/^(\d+|0x[0-9a-f]+)$/i.test(host)) return false;
+    return true;
+}
+
 /** Resolve a local filesystem path or `~/...` path to a `file://` URL (empty for HTTP/invalid). */
 export function resolveLocalFileUrl(wp, homeDir) {
     const raw = (wp ?? "").trim();

@@ -92,12 +92,70 @@ BarPill {
   readonly property bool canChangeRate: canControl && ((player?.maxRate ?? 1.0) > (player?.minRate ?? 1.0))
   readonly property bool canRaisePlayer: player !== null && (player.canRaise ?? false)
   readonly property string coverArtUrl: fixCoverUrl(player?.trackArtUrl)
+  readonly property string _runtimeArtDir: {
+    let xdg = (Quickshell.env("XDG_RUNTIME_DIR") || "").trim();
+    if (xdg !== "") return xdg;
+    let home = Quickshell.env("HOME") || "";
+    return home !== "" ? (home + "/.local/state/quickshell/runtime") : "/tmp";
+  }
+  readonly property string _currentUser: Quickshell.env("USER") || Quickshell.env("LOGNAME") || "user"
+  readonly property string remoteArtCachePath: _runtimeArtDir + "/qs_np_art_" + _currentUser + ".img"
+  property string lastFetchedRemoteArtUrl: ""
+  property string localQuantizerArtUrl: ""
+  property string pendingCurlUrl: ""
 
-  // extract accent color from album art so the card adapts to the cover
-  ColorQuantizer {
-    id: artQuantizer
-    depth: 2
-    source: root.coverArtUrl
+  Process {
+    id: artFetchProc
+    command: ["curl", "-fsSL", "--proto", "=https,http", "--max-filesize", "5242880", "--max-time", "4", "-o", root.remoteArtCachePath, "--", root.pendingCurlUrl]
+    onExited: (code) => {
+      if (code === 0 && root.coverArtUrl === root.pendingCurlUrl) {
+        root.lastFetchedRemoteArtUrl = root.pendingCurlUrl;
+        root.localQuantizerArtUrl = "";
+        root.localQuantizerArtUrl = "file://" + root.remoteArtCachePath;
+      }
+    }
+  }
+
+  function syncQuantizerArt() {
+    if (!coverArtUrl || coverArtUrl === "") {
+      localQuantizerArtUrl = "";
+      return;
+    }
+    if (coverArtUrl.startsWith("file://")) {
+      localQuantizerArtUrl = coverArtUrl;
+      return;
+    }
+    if (coverArtUrl.startsWith("/")) {
+      localQuantizerArtUrl = "file://" + coverArtUrl;
+      return;
+    }
+    if ((coverArtUrl.startsWith("http://") || coverArtUrl.startsWith("https://"))
+        && (typeof Theme !== "undefined" && Theme?.isSafeRemoteArtUrl && Theme.isSafeRemoteArtUrl(coverArtUrl))) {
+      if (coverArtUrl === lastFetchedRemoteArtUrl) {
+        localQuantizerArtUrl = "file://" + remoteArtCachePath;
+      } else {
+        localQuantizerArtUrl = "";
+        pendingCurlUrl = coverArtUrl;
+        if (artFetchProc.running) artFetchProc.running = false;
+        artFetchProc.running = true;
+      }
+    } else {
+      localQuantizerArtUrl = "";
+    }
+  }
+
+  onCoverArtUrlChanged: syncQuantizerArt()
+  Component.onCompleted: syncQuantizerArt()
+
+  // extract accent color from album art via local file Loader so remote/empty URLs never trigger QFSFileEngine warnings
+  Loader {
+    id: artQuantizerLoader
+    active: root.localQuantizerArtUrl !== ""
+    sourceComponent: ColorQuantizer {
+      depth: 2
+      rescaleSize: 64
+      source: root.localQuantizerArtUrl
+    }
   }
 
   function colorLuma(c) {
@@ -107,9 +165,10 @@ BarPill {
 
   readonly property color artAccent: {
     if (Theme.isMonochrome) return Theme.primary;
-    if (root.coverArtUrl !== "" && artQuantizer.colors && artQuantizer.colors.length > 0) {
-      for (let i = 0; i < artQuantizer.colors.length; i++) {
-        let c = artQuantizer.colors[i];
+    let qColors = artQuantizerLoader.item?.colors;
+    if (root.localQuantizerArtUrl !== "" && qColors && qColors.length > 0) {
+      for (let i = 0; i < qColors.length; i++) {
+        let c = qColors[i];
         if (!c) continue;
         let mx = Math.max(c.r, c.g, c.b);
         let mn = Math.min(c.r, c.g, c.b);
@@ -163,7 +222,11 @@ BarPill {
     && ((popup.open && root.activeTab === "player") || (!Theme.isVertical && !root.isCollapsed))
 
   function syncTrackPosition() {
-    root.trackPosition = Math.max(0, root.player?.position ?? 0);
+    if (!root.player || !(root.player.positionSupported ?? true)) {
+      root.trackPosition = 0;
+      return;
+    }
+    root.trackPosition = Math.max(0, root.player.position ?? 0);
   }
 
   onPlayerChanged: syncTrackPosition()

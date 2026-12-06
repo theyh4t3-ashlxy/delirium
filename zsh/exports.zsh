@@ -5,7 +5,7 @@ export PAGER="less"
 export LANG="en_US.UTF-8"
 export TZDIR="/etc/zoneinfo"
 export TZ="America/Chicago"
-export QT_LOGGING_RULES="quickshell.dbus.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false"
+export QT_LOGGING_RULES="quickshell.dbus.warning=false;quickshell.dbus.properties.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false"
 
 # less clean display
 export LESS="-R -F -X -i"
