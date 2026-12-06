@@ -184,8 +184,15 @@ https_fetch_to() {
             --max-filesize 52428800 \
             "$url" -o "$dest_tmp" 2>/dev/null
     elif (( $+commands[wget] )); then
-        wget -q --https-only --timeout="$max_time" --tries=2 \
-            -O "$dest_tmp" "$url" 2>/dev/null
+        local -a wget_cmd=( wget -q --https-only --read-timeout="$max_time" --tries=2 -O "$dest_tmp" "$url" )
+        (( $+commands[timeout] )) && wget_cmd=( timeout "$max_time" "${wget_cmd[@]}" )
+        "${wget_cmd[@]}" 2>/dev/null || return 1
+        local dl_sz=0
+        dl_sz=$(wc -c < "$dest_tmp" 2>/dev/null || print 0)
+        if (( dl_sz > 52428800 )); then
+            rm -f -- "$dest_tmp"
+            return 1
+        fi
     else
         return 1
     fi
@@ -385,6 +392,47 @@ select_multi() {
     if (( ${#chosen} > 0 )); then
         print -rl -- "${chosen[@]}"
     fi
+}
+
+select_one() {
+    local header="$1"
+    shift
+    local -a items=( "$@" )
+    (( ${#items} == 0 )) && return 1
+
+    if (( $+commands[fzf] )) && has_tty; then
+        local picked="" rc=0
+        if [[ -t 0 ]]; then
+            picked=$(printf '%s\n' "${items[@]}" | fzf --no-multi --header="[${header} | enter to select]" --reverse --height=40%) || rc=$?
+        else
+            picked=$(printf '%s\n' "${items[@]}" | fzf --no-multi --header="[${header} | enter to select]" --reverse --height=40% </dev/tty) || rc=$?
+        fi
+        (( rc != 0 )) && return 130
+        [[ -n "$picked" ]] && { print -r -- "$picked"; return 0; }
+        return 1
+    elif has_tty; then
+        print -rP -- "%F{141}󰄛%f %B${header//\%/%%}%b:" >&2
+        local i=1 it
+        for it in "${items[@]}"; do
+            print -r -- "  $i) $it" >&2
+            (( ++i ))
+        done
+        print -rnP -- "%F{244}select a number (or 'q' to cancel) [1]:%f " >&2
+        local inp=""
+        if [[ -t 0 ]]; then
+            read -r inp || return 130
+        else
+            read -r inp </dev/tty || return 130
+        fi
+        inp="${inp:-1}"
+        [[ "${(L)inp}" == (q|quit|n|none) ]] && return 130
+        if [[ "$inp" == [0-9]## ]] && (( inp >= 1 && inp <= ${#items} )); then
+            print -r -- "${items[$inp]}"
+            return 0
+        fi
+        return 1
+    fi
+    return 1
 }
 
 # Stop `--dots=..` from backing up and relocating someone's entire $HOME.
@@ -881,7 +929,24 @@ run_gnome_apply() {
     log_ok "gnome dconf profile applied."
 }
 
+_read_setting_str() {
+    local conf="$1" key="$2" fallback="$3"
+    [[ -f "$conf" ]] || { print -r -- "$fallback"; return 0; }
+    local line="" k="" v=""
+    while IFS= read -r line; do
+        line="${line//[[:space:]]/}"
+        [[ "$line" == (\#*|"") ]] && continue
+        if [[ "$line" == "$key="* ]]; then
+            v="${line#*=}"
+            v="${v#\"}"; v="${v%\"}"
+            [[ -n "$v" ]] && { print -r -- "$v"; return 0; }
+        fi
+    done < "$conf"
+    print -r -- "$fallback"
+}
+
 initial_theming() {
+    local preserve_existing="${1:-false}"
     log_step "initializing wallpaper and color scheme..."
 
     if [[ -d "$DOTS_DIR/wallpapers" ]]; then
@@ -893,6 +958,13 @@ initial_theming() {
                 execute cp --no-preserve=mode -- "$wp" "$WALLPAPER_DIR/${wp:t}"
             fi
         done
+    fi
+
+    local settings_conf="$HOME/.local/state/quickshell/settings.conf"
+    local cur_mode="dark" cur_scheme="scheme-smart"
+    if [[ "$preserve_existing" == "true" ]]; then
+        cur_mode="$(_read_setting_str "$settings_conf" "matugenMode" "dark")"
+        cur_scheme="$(_read_setting_str "$settings_conf" "matugenScheme" "scheme-smart")"
     fi
 
     local target_wp=""
@@ -911,6 +983,19 @@ initial_theming() {
         fi
     fi
 
+    if [[ "$preserve_existing" == "true" && "$FETCH_WP" != "true" ]] && [[ -f "$DOTS_DIR/quickshell/scripts/wallpaper.py" ]] && (( $+commands[python3] && $+commands[matugen] )) && [[ -f "$settings_conf" || -e "$HOME/.curr_wall" ]]; then
+        log_info "preserving existing theme ($cur_mode • ${cur_scheme#scheme-})..."
+        execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" scan >/dev/null 2>&1 || true
+        if execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" reload >/dev/null 2>&1; then
+            log_ok "re-applied existing wallpaper & matugen palette."
+            if [[ -x "$HOME/.local/bin/sync-gnome-wallpapers" ]]; then
+                execute "$HOME/.local/bin/sync-gnome-wallpapers" >/dev/null 2>&1 || true
+            fi
+            [[ "$APPLY_GNOME" == "true" ]] && run_gnome_apply
+            return 0
+        fi
+    fi
+
     if [[ -z "$target_wp" ]] || [[ "$DRY_RUN" != "true" && ! -f "$target_wp" ]]; then
         log_warn "no local wallpaper found in $WALLPAPER_DIR (pass --fetch-wp if you want one from wallhaven). skipping theme."
         return 0
@@ -922,7 +1007,7 @@ initial_theming() {
     if [[ -f "$DOTS_DIR/quickshell/scripts/wallpaper.py" ]] && (( $+commands[python3] && $+commands[matugen] )); then
         log_info "scanning wallpapers & generating unified matugen palette..."
         execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" scan >/dev/null 2>&1 || true
-        if execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" set "$target_wp" --mode dark --scheme scheme-smart >/dev/null 2>&1; then
+        if execute python3 "$DOTS_DIR/quickshell/scripts/wallpaper.py" set "$target_wp" --mode "$cur_mode" --scheme "$cur_scheme" >/dev/null 2>&1; then
             applied_via_wp=true
             log_ok "unified wallpaper & matugen palette applied."
         fi
@@ -940,15 +1025,42 @@ initial_theming() {
         fi
 
         if [[ "$DRY_RUN" == "true" ]]; then
-            log_dry "update currentWallpaper in $HOME/.local/state/quickshell/settings.conf"
+            log_dry "update currentWallpaper in $settings_conf"
         else
-            update_settings_wallpaper "$HOME/.local/state/quickshell/settings.conf" "$target_wp" || true
+            update_settings_wallpaper "$settings_conf" "$target_wp" || true
         fi
 
-        if (( $+commands[matugen] )); then
+        # In pure TTY fallback, resolve a static frame before invoking matugen on video/gif/svg
+        local matugen_wp="$target_wp" tmp_frame=""
+        if [[ "${(L)target_wp}" == *.(mp4|webm|mkv|mov|gif|svg) ]]; then
+            local static_link="$HOME/.curr_wall_static.jpg"
+            if [[ -s "$static_link" ]]; then
+                matugen_wp="$(readlink -f "$static_link" 2>/dev/null || print -r -- "$static_link")"
+            elif [[ "$DRY_RUN" == "true" ]]; then
+                log_dry "extract static frame with ffmpeg from $target_wp"
+                matugen_wp=""
+            elif (( $+commands[ffmpeg] )) && [[ "${(L)target_wp}" != *.svg ]]; then
+                mkdir -p "$CACHE_DIR/quickshell" 2>/dev/null || true
+                tmp_frame="$(mktemp "$CACHE_DIR/quickshell/.tty_matugen_XXXXXX.jpg" 2>/dev/null || true)"
+                [[ -n "$tmp_frame" ]] && _TMP_PATHS+=( "$tmp_frame" )
+                if [[ -n "$tmp_frame" ]] && ffmpeg -y -i "$target_wp" -vframes 1 -q:v 2 "$tmp_frame" >/dev/null 2>&1 && [[ -s "$tmp_frame" ]]; then
+                    matugen_wp="$tmp_frame"
+                else
+                    [[ -n "$tmp_frame" ]] && rm -f -- "$tmp_frame"
+                    matugen_wp=""
+                fi
+            else
+                matugen_wp=""
+            fi
+        fi
+
+        if (( $+commands[matugen] )) && [[ -n "$matugen_wp" ]]; then
             log_info "cooking material palette via matugen..."
-            execute matugen image "$target_wp" -m "dark" -t "scheme-smart" --source-color-index 0 || log_warn "matugen grumbled with a non-zero exit."
+            execute matugen image "$matugen_wp" -m "$cur_mode" -t "$cur_scheme" --source-color-index 0 || log_warn "matugen grumbled with a non-zero exit."
+            [[ -n "$tmp_frame" ]] && rm -f -- "$tmp_frame"
             log_ok "matugen dynamic scheme applied."
+        elif (( $+commands[matugen] )); then
+            log_warn "active wallpaper is animated/vector and no static thumbnail or ffmpeg was found; skipping tty matugen."
         else
             log_warn "matugen missing. skipping palette generation."
         fi
@@ -1092,9 +1204,9 @@ except Exception:
 
         if has_tty && ask_yn "pick a host from $DOTS_DIR/flake.nix anyway?" "N"; then
             local picked=""
-            picked=$(select_multi "pick flake host" "${flake_hosts[@]}" || true)
+            picked=$(select_one "pick flake host" "${flake_hosts[@]}" || true)
             if [[ -n "$picked" ]]; then
-                REPLY="${${(f)picked}[1]}"
+                REPLY="$picked"
                 return 0
             fi
         fi
@@ -1565,7 +1677,7 @@ main() {
             (( ${#opt_dots} > 0 )) && update_targets=( "${opt_dots[@]}" )
             setup_directories_and_permissions
             link_selected_configurations "${update_targets[@]}"
-            [[ "$opt_theme" == "true" ]] && initial_theming
+            [[ "$opt_theme" == "true" ]] && initial_theming true
             [[ "$opt_reload" == "true" ]] && reload_shell
             log_ok "update finished."
             ;;
@@ -1603,6 +1715,9 @@ main() {
                     do_links=false
                 elif [[ -n "$chosen_raw" ]]; then
                     opt_dots=( ${(f)chosen_raw} )
+                else
+                    log_info "nothing picked; skipping symlinks and backup."
+                    do_links=false
                 fi
             fi
 
@@ -1635,7 +1750,7 @@ main() {
             if [[ "$do_rebuild" == "true" ]]; then
                 rebuild_nixos || log_warn "rebuild skipped or stumbled, pushing forward anyway."
             fi
-            if [[ "$opt_backup" == "true" ]]; then
+            if [[ "$opt_backup" == "true" && "$do_links" == "true" ]] && (( ${#opt_dots} > 0 )); then
                 backup_selected "${opt_dots[@]}"
             fi
             if [[ "$do_links" == "true" ]] && (( ${#opt_dots} > 0 )); then
