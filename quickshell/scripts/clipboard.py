@@ -171,7 +171,7 @@ def unescape_field(raw: str) -> str:
 def parse_records(raw: str, prefix: str) -> list[dict[str, str]]:
     by_idx: dict[int, dict[str, str]] = {}
     head = prefix + "."
-    for line in raw.splitlines():
+    for line in raw.split("\n"):
         s = line.rstrip("\r\n")
         if not s.strip() or s.lstrip().startswith("#") or "=" not in s:
             continue
