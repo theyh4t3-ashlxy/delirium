@@ -117,6 +117,7 @@ SYSTEM_HYPR_SHARE_DIRS = [
 
 DEFAULT_SETTINGS = {
     "currentWallpaper": str(FALLBACK_WALLPAPER),
+    "currentColor": "",
     "matugenMode": "dark",
     "matugenScheme": "scheme-tonal-spot",
     "awwwTransitionType": "wipe",
@@ -177,25 +178,41 @@ FZF_COLORS = (
 )
 
 
+_LOCK_TLS = threading.local()
+_LOCK_MUTEX = threading.RLock()
+
+
 @contextmanager
 def state_lock():
-  # serialize state writes so spamming the random keybind can't shred settings.conf or saved_wp
-  fd = None
-  try:
-    STATE_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(STATE_LOCK_FILE), os.O_CREAT | os.O_RDWR, 0o600)
-    fcntl.flock(fd, fcntl.LOCK_EX)
-  except OSError:
-    pass
-  try:
-    yield
-  finally:
-    if fd is not None:
-      for fn in (lambda: fcntl.flock(fd, fcntl.LOCK_UN), lambda: os.close(fd)):
-        try:
-          fn()
-        except OSError:
-          pass
+  # serialize state & desktop updates without self-deadlocking on nested calls in the same process
+  with _LOCK_MUTEX:
+    depth = getattr(_LOCK_TLS, "depth", 0)
+    if depth > 0:
+      _LOCK_TLS.depth = depth + 1
+      try:
+        yield
+      finally:
+        _LOCK_TLS.depth = depth
+      return
+
+    fd = None
+    try:
+      STATE_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+      fd = os.open(str(STATE_LOCK_FILE), os.O_CREAT | os.O_RDWR, 0o600)
+      fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+      pass
+    _LOCK_TLS.depth = 1
+    try:
+      yield
+    finally:
+      _LOCK_TLS.depth = 0
+      if fd is not None:
+        for fn in (lambda: fcntl.flock(fd, fcntl.LOCK_UN), lambda: os.close(fd)):
+          try:
+            fn()
+          except OSError:
+            pass
 
 
 def _is_nonempty_file(p: Path) -> bool:
@@ -600,75 +617,92 @@ def _thumb_is_fresh(src_path: str, target_thumb: Path) -> bool:
 
 
 def make_static_thumb(src_path: str, target_thumb: Path) -> bool:
-  """Render a static jpg frame from video, gif, or svg into target_thumb."""
+  """Atomically render a static jpg frame from video, gif, or svg into target_thumb."""
   if _thumb_is_fresh(src_path, target_thumb):
     return True
   target_thumb.parent.mkdir(parents=True, exist_ok=True)
   ext = Path(src_path).suffix.lower()
+  uniq = f".tmp_{os.getpid()}_{threading.get_ident()}"
+  tmp_jpg = target_thumb.with_name(f"{uniq}_{target_thumb.name}")
 
-  if ext == ".svg":
-    if shutil.which("rsvg-convert"):
-      tmp_png = target_thumb.with_suffix(".tmp.png")
-      try:
-        subprocess.run(
-            ["rsvg-convert", "-w", "1920", "-o", str(tmp_png), src_path],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
-        )
-        if _is_nonempty_file(tmp_png):
-          if shutil.which("magick"):
-            subprocess.run(
-                ["magick", str(tmp_png), str(target_thumb)],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=True,
-            )
-            tmp_png.unlink(missing_ok=True)
-            if _is_nonempty_file(target_thumb):
-              return True
-          else:
-            os.replace(tmp_png, target_thumb)
+  try:
+    if ext == ".svg":
+      if shutil.which("rsvg-convert"):
+        tmp_png = target_thumb.with_name(f"{uniq}_svg.png")
+        try:
+          subprocess.run(
+              ["rsvg-convert", "-w", "1920", "-o", str(tmp_png), src_path],
+              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
+          )
+          if _is_nonempty_file(tmp_png):
+            if shutil.which("magick"):
+              subprocess.run(
+                  ["magick", str(tmp_png), str(tmp_jpg)],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=True,
+              )
+              if _is_nonempty_file(tmp_jpg):
+                os.replace(tmp_jpg, target_thumb)
+                return True
+            elif shutil.which("ffmpeg"):
+              subprocess.run(
+                  ["ffmpeg", "-y", "-i", str(tmp_png), "-vframes", "1", "-q:v", "2", str(tmp_jpg)],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=True,
+              )
+              if _is_nonempty_file(tmp_jpg):
+                os.replace(tmp_jpg, target_thumb)
+                return True
+        except Exception:
+          pass
+        finally:
+          tmp_png.unlink(missing_ok=True)
+      if shutil.which("magick"):
+        try:
+          subprocess.run(
+              ["magick", src_path, str(tmp_jpg)],
+              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
+          )
+          if _is_nonempty_file(tmp_jpg):
+            os.replace(tmp_jpg, target_thumb)
             return True
-      except Exception:
-        tmp_png.unlink(missing_ok=True)
+        except Exception:
+          pass
+      return False
+
+    if shutil.which("ffmpeg"):
+      # skip the 0.5s seek on gifs so short loops don't pay for two ffmpeg spawns
+      attempts = (
+          [["ffmpeg", "-y", "-i", src_path, "-vframes", "1", "-q:v", "2", str(tmp_jpg)]]
+          if ext in ANIM_EXTS
+          else [
+              ["ffmpeg", "-y", "-ss", "00:00:00.5", "-i", src_path, "-vframes", "1", "-q:v", "2", str(tmp_jpg)],
+              ["ffmpeg", "-y", "-i", src_path, "-vframes", "1", "-q:v", "2", str(tmp_jpg)],
+          ]
+      )
+      for args in attempts:
+        try:
+          tmp_jpg.unlink(missing_ok=True)
+          subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True)
+          if _is_nonempty_file(tmp_jpg):
+            os.replace(tmp_jpg, target_thumb)
+            return True
+        except Exception:
+          pass
+
     if shutil.which("magick"):
       try:
+        tmp_jpg.unlink(missing_ok=True)
         subprocess.run(
-            ["magick", src_path, str(target_thumb)],
+            ["magick", f"{src_path}[0]", str(tmp_jpg)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
         )
-        if _is_nonempty_file(target_thumb):
+        if _is_nonempty_file(tmp_jpg):
+          os.replace(tmp_jpg, target_thumb)
           return True
       except Exception:
         pass
     return False
-
-  if shutil.which("ffmpeg"):
-    # skip the 0.5s seek on gifs so short loops don't pay for two ffmpeg spawns
-    attempts = (
-        [["ffmpeg", "-y", "-i", src_path, "-vframes", "1", "-q:v", "2", str(target_thumb)]]
-        if ext in ANIM_EXTS
-        else [
-            ["ffmpeg", "-y", "-ss", "00:00:00.5", "-i", src_path, "-vframes", "1", "-q:v", "2", str(target_thumb)],
-            ["ffmpeg", "-y", "-i", src_path, "-vframes", "1", "-q:v", "2", str(target_thumb)],
-        ]
-    )
-    for args in attempts:
-      try:
-        subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True)
-        if _is_nonempty_file(target_thumb):
-          return True
-      except Exception:
-        pass
-
-  if shutil.which("magick"):
-    try:
-      subprocess.run(
-          ["magick", f"{src_path}[0]", str(target_thumb)],
-          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
-      )
-      if _is_nonempty_file(target_thumb):
-        return True
-    except Exception:
-      pass
-  return False
+  finally:
+    tmp_jpg.unlink(missing_ok=True)
 
 
 make_video_thumb = make_static_thumb
@@ -701,24 +735,52 @@ def extract_filename(url: str, is_live: bool, content_type: str = "") -> str:
   return f"{stem}{suffix}"
 
 
-def stream_download(url: str, dest_path: Path, timeout: int = 30) -> Optional[Path]:
-  """Download url atomically; infers missing extension from Content-Type and rejects HTML error pages."""
+MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
+
+
+def _find_cached_download(dest_path: Path) -> Optional[Path]:
+  if _is_nonempty_file(dest_path):
+    return dest_path
+  if dest_path.parent.is_dir():
+    for cand in dest_path.parent.glob(f"{dest_path.stem}.*"):
+      if cand.suffix.lower() in ALL_EXTS and _is_nonempty_file(cand):
+        return cand
+  return None
+
+
+def stream_download(url: str, dest_path: Path, timeout: int = 30, max_bytes: int = MAX_DOWNLOAD_BYTES) -> Optional[Path]:
+  """Download url atomically with byte/deadline limits and strict media Content-Type checks."""
   dest_path.parent.mkdir(parents=True, exist_ok=True)
   uniq = f"{os.getpid()}_{threading.get_ident()}"
   temp_dest = dest_path.with_name(f".part_{uniq}_{dest_path.name}")
   req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) quickshell/1.0"})
+  deadline = time.monotonic() + max(90, timeout * 4)
   try:
     with urllib.request.urlopen(req, timeout=timeout) as resp:
       ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-      if ct.startswith("text/html") or ct.startswith("application/json"):
-        log_err(f"server returned {ct} instead of media for {url}")
+      if ct and not (ct.startswith(("image/", "video/")) or ct == "application/octet-stream"):
+        log_err(f"server returned non-media Content-Type '{ct}' for {url}")
+        return None
+      cl_raw = resp.headers.get("Content-Length")
+      if cl_raw and cl_raw.isdigit() and int(cl_raw) > max_bytes:
+        log_err(f"remote file exceeds {max_bytes // (1024 * 1024)} MiB limit: {url}")
         return None
 
       url_ext = Path(urllib.parse.unquote(urllib.parse.urlsplit(url).path)).suffix.lower()
       final_dest = dest_path.with_suffix(MIME_TO_EXT[ct]) if (url_ext not in ALL_EXTS and ct in MIME_TO_EXT) else dest_path
 
+      total = 0
       with open(temp_dest, "wb") as out_file:
-        shutil.copyfileobj(resp, out_file)
+        while True:
+          if time.monotonic() > deadline:
+            raise TimeoutError("download exceeded total deadline")
+          chunk = resp.read(65536)
+          if not chunk:
+            break
+          total += len(chunk)
+          if total > max_bytes:
+            raise ValueError(f"download exceeded {max_bytes // (1024 * 1024)} MiB limit")
+          out_file.write(chunk)
 
     if not _is_nonempty_file(temp_dest):
       temp_dest.unlink(missing_ok=True)
@@ -918,7 +980,11 @@ def scan() -> list:
 
   if videos_to_thumb:
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as executor:
-      list(executor.map(lambda item: make_static_thumb(item[0], item[1]), videos_to_thumb))
+      results = list(executor.map(lambda item: make_static_thumb(item[0], item[1]), videos_to_thumb))
+    ok_thumbs = {str(t.resolve()) for (_, t), ok in zip(videos_to_thumb, results) if ok and _is_nonempty_file(t)}
+    for w in wallpapers:
+      if w["thumb"] != w["path"] and w["thumb"] not in ok_thumbs and not _is_nonempty_file(Path(w["thumb"])):
+        w["thumb"] = w["path"]
 
   wallpapers.sort(key=lambda w: (w["parentCategory"], w["subCategory"], w["name"].lower()))
   write_saved_wp(wallpapers=wallpapers)
@@ -1022,17 +1088,19 @@ def resolve_wallpaper_path(path_str: Optional[str] = None, allow_fallback: bool 
   return None
 
 
-def update_wallpaper_symlinks(img_path: str) -> bool:
+def update_wallpaper_symlinks(img_path: str) -> Tuple[bool, bool]:
+  """Return (symlinks_updated, static_raster_ready)."""
   target = Path(img_path)
   if not _is_nonempty_file(target):
     fallback = resolve_wallpaper_path(None, allow_fallback=True)
     if not fallback:
-      return False
+      return False, False
     target = Path(fallback)
 
   stored_target = _stable_wallpaper_path(target)
   atomic_symlink(Path(stored_target), CURR_WALL_SYMLINK)
 
+  static_ready = True
   if target.suffix.lower() in RASTERIZE_FOR_STATIC_EXTS:
     v_hash = hashlib.md5(stored_target.encode("utf-8")).hexdigest()
     v_thumb = THUMB_DIR / f"{v_hash}.jpg"
@@ -1041,6 +1109,8 @@ def update_wallpaper_symlinks(img_path: str) -> bool:
     if _is_nonempty_file(v_thumb):
       atomic_symlink(v_thumb, CURR_WALL_STATIC)
     else:
+      static_ready = False
+      log_warn(f"could not rasterize {target.name} (missing ffmpeg/rsvg-convert/magick); keeping fallback static thumb")
       fb = ensure_fallback_wallpaper()
       if fb and _is_nonempty_file(fb):
         atomic_symlink(fb, CURR_WALL_STATIC)
@@ -1053,7 +1123,7 @@ def update_wallpaper_symlinks(img_path: str) -> bool:
       cp.write_text(stored_target + "\n", encoding="utf-8")
     except Exception:
       pass
-  return True
+  return True, static_ready
 
 
 def ensure_symlinks_valid():
@@ -1210,7 +1280,7 @@ def parse_wallpaper_args(raw_args: list) -> dict:
       opts[key] = val
       explicit_flags.add(key)
       idx += 1
-    elif literal_mode or not arg.startswith("-"):
+    elif literal_mode or not arg.startswith("-") or re.fullmatch(r"-\d+(?:\.\d+)?", arg):
       while pos_idx < len(pos_keys) and pos_keys[pos_idx] in explicit_flags:
         pos_idx += 1
       if pos_idx < len(pos_keys):
@@ -1230,6 +1300,11 @@ def _last_stderr_line(err_text: str) -> str:
 
 
 def set_wallpaper(raw_args) -> bool:
+  with state_lock():
+    return _set_wallpaper_locked(raw_args)
+
+
+def _set_wallpaper_locked(raw_args) -> bool:
   if not raw_args:
     log_err("usage: wp set <file> [options...]")
     return False
@@ -1297,7 +1372,7 @@ def set_wallpaper(raw_args) -> bool:
       return False
 
     update_wallpaper_symlinks(img_path)
-    update_settings({"currentWallpaper": img_path, "matugenMode": mode, "matugenScheme": scheme})
+    update_settings({"currentWallpaper": img_path, "currentColor": "", "matugenMode": mode, "matugenScheme": scheme})
     write_saved_wp(current_wp=img_path, mode=mode, scheme=scheme)
 
     if thumb_ok and has_matugen:
@@ -1328,31 +1403,43 @@ def set_wallpaper(raw_args) -> bool:
     mpv_out = "*" if opts["target_mon"] in {"all", "*", ""} else opts["target_mon"]
     mpv_opts = f"loop-file=inf loop-playlist=inf panscan={panscan} {audio_flag} hwdec=auto-safe keep-open=yes"
     try:
-      subprocess.Popen(
+      mpv_proc = subprocess.Popen(
           ["mpvpaper", "-f", "-o", mpv_opts, mpv_out, img_path],
-          start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+          start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
       )
+      time.sleep(0.15)
+      if mpv_proc.poll() is not None:
+        _, mpv_err = mpv_proc.communicate(timeout=1)
+        detail = _last_stderr_line(mpv_err)
+        log_err(f"mpvpaper exited immediately ({mpv_proc.returncode}){': ' + detail if detail else ''}")
+        return False
       log_ok("live video wallpaper applied:", f"{Path(img_path).name} ({mode} • {scheme_short})")
       return True
     except Exception as e:
       log_err(f"failed to spawn mpvpaper: {e}")
       return False
 
-  update_wallpaper_symlinks(img_path)
-  update_settings({"currentWallpaper": img_path, "matugenMode": mode, "matugenScheme": scheme})
+  _, static_ok = update_wallpaper_symlinks(img_path)
+  update_settings({"currentWallpaper": img_path, "currentColor": "", "matugenMode": mode, "matugenScheme": scheme})
   write_saved_wp(current_wp=img_path, mode=mode, scheme=scheme)
 
   if not in_gnome:
     kill_mpvpaper()
 
-  matugen_target = (
-      str(CURR_WALL_STATIC.resolve())
-      if CURR_WALL_STATIC.is_symlink() and _is_nonempty_file(CURR_WALL_STATIC)
-      else img_path
-  )
+  if ext_lower in RASTERIZE_FOR_STATIC_EXTS and not static_ok:
+    matugen_target = img_path
+  else:
+    matugen_target = (
+        str(CURR_WALL_STATIC.resolve())
+        if CURR_WALL_STATIC.is_symlink() and _is_nonempty_file(CURR_WALL_STATIC)
+        else img_path
+    )
   matugen_cmd = ["matugen", "image", matugen_target, "-m", mode, "-t", scheme, "--source-color-index", "0"]
 
   if in_gnome:
+    if ext_lower in RASTERIZE_FOR_STATIC_EXTS and not static_ok:
+      log_err(f"cannot apply {ext_lower} wallpaper in GNOME without rasterized static preview (install ffmpeg/rsvg-convert/magick)")
+      return False
     # enforce dconf/gsettings directly and also run matugen so shell/ptyxis hooks fire
     _gnome_apply_picture(matugen_target, mode=mode, resize=resize)
     if has_matugen:
@@ -1410,17 +1497,31 @@ def set_wallpaper(raw_args) -> bool:
     except Exception:
       pass
 
-  _, awww_err = awww_proc.communicate()
-  success = awww_proc.returncode == 0
-  if not success:
+  timed_out = False
+  awww_err = ""
+  try:
+    _, awww_err = awww_proc.communicate(timeout=15)
+    success = awww_proc.returncode == 0
+  except subprocess.TimeoutExpired:
+    timed_out = True
+    awww_proc.kill()
+    awww_proc.communicate()
+    log_err("awww img timed out after 15s")
+    success = False
+  if not success and not timed_out:
     detail = _last_stderr_line(awww_err)
     log_err(f"awww img failed{': ' + detail if detail else ''}")
 
   if matugen_proc is not None:
-    _, mat_err = matugen_proc.communicate()
-    if matugen_proc.returncode != 0:
-      detail = _last_stderr_line(mat_err)
-      log_warn(f"matugen exited {matugen_proc.returncode}{': ' + detail if detail else ''}")
+    try:
+      _, mat_err = matugen_proc.communicate(timeout=25)
+      if matugen_proc.returncode != 0:
+        detail = _last_stderr_line(mat_err)
+        log_warn(f"matugen exited {matugen_proc.returncode}{': ' + detail if detail else ''}")
+    except subprocess.TimeoutExpired:
+      matugen_proc.kill()
+      matugen_proc.communicate()
+      log_warn("matugen timed out after 25s")
 
   if success:
     log_ok("wallpaper & palette synced:", f"{Path(img_path).name} ({mode} • {scheme_short})")
@@ -1536,8 +1637,13 @@ def fetch_wallhaven_wallpaper(query: str = "", category: str = "all", sorting: s
 
 
 def random_wallhaven(args) -> bool:
-  query = args[0].strip() if (args and not args[0].startswith("-")) else ""
-  rest = args[1:] if query else args
+  q_parts = []
+  idx = 0
+  while idx < len(args) and not str(args[idx]).startswith("-"):
+    q_parts.append(str(args[idx]).strip())
+    idx += 1
+  query = " ".join(p for p in q_parts if p)
+  rest = list(args[idx:])
   log_info("fetching random wallpaper from wallhaven", query or "random")
   img_url = fetch_wallhaven_wallpaper(query=query)
   if not img_url:
@@ -1545,8 +1651,9 @@ def random_wallhaven(args) -> bool:
     return False
 
   dest = WALLPAPERS_DIR / "wallhaven" / extract_filename(img_url, is_live=False)
-  if _is_nonempty_file(dest):
-    return set_wallpaper([str(dest)] + rest)
+  cached = _find_cached_download(dest)
+  if cached:
+    return set_wallpaper([str(cached)] + rest)
 
   saved = stream_download(img_url, dest)
   if saved:
@@ -1558,6 +1665,11 @@ def random_wallhaven(args) -> bool:
 
 
 def set_color(args) -> bool:
+  with state_lock():
+    return _set_color_locked(args)
+
+
+def _set_color_locked(args) -> bool:
   cfg = load_settings()
   raw_input = args[0] if len(args) > 0 and args[0] else "#787756"
   raw_hex = _normalize_hex_color(raw_input)
@@ -1588,28 +1700,28 @@ def set_color(args) -> bool:
     except Exception:
       pass
 
-  update_settings({"matugenMode": mode, "matugenScheme": scheme})
+  update_settings({"matugenMode": mode, "matugenScheme": scheme, "currentColor": hex_color})
   write_saved_wp(mode=mode, scheme=scheme)
   swatch = _ansi_swatch(hex_color)
   log_ok("applied solid color palette:", f"{swatch} {hex_color} ({mode} • {scheme.replace('scheme-', '')})")
   return True
 
 
-def reapply(args) -> bool:
+def reapply(args, mode_override: str = "", scheme_override: str = "") -> bool:
   log_info("re-applying current wallpaper & matugen palette...")
   cfg = load_settings()
-  mode_val = ""
-  scheme_val = ""
+  mode_val = mode_override
+  scheme_val = scheme_override
   extra_flags = []
   i = 0
   while i < len(args):
-    a = args[i]
+    a = str(args[i])
     if a in ("--mode", "-m") and i + 1 < len(args):
-      mode_val = args[i + 1]
+      mode_val = str(args[i + 1])
       i += 2
       continue
-    if a in ("--scheme", "-s") and i + 1 < len(args):
-      scheme_val = args[i + 1]
+    if a == "--scheme" and i + 1 < len(args):
+      scheme_val = str(args[i + 1])
       i += 2
       continue
     if not a.startswith("-"):
@@ -1617,11 +1729,26 @@ def reapply(args) -> bool:
         mode_val = a
       elif not scheme_val:
         scheme_val = a
-    else:
-      extra_flags.append(a)
+      else:
+        extra_flags.append(a)
+      i += 1
+      continue
+    extra_flags.append(a)
+    # Forward `--flag value` pairs cleanly without eating `value` as positional mode/scheme
+    if "=" not in a and i + 1 < len(args) and not str(args[i + 1]).startswith("-"):
+      # Only known bool flags take no value
+      if a not in ("--audio", "--no-audio", "--no-resize", "--invert-y", "--no-invert-y"):
+        extra_flags.append(str(args[i + 1]))
+        i += 2
+        continue
     i += 1
   mode = _normalize_mode(mode_val, str(cfg.get("matugenMode", "dark")))
   scheme = _normalize_scheme(scheme_val, str(cfg.get("matugenScheme", "scheme-tonal-spot")))
+
+  cur_color = str(cfg.get("currentColor", "")).strip()
+  if cur_color and _normalize_hex_color(cur_color):
+    with state_lock():
+      return set_color([cur_color, mode, scheme])
 
   cur_wp = resolve_wallpaper_path(None, allow_fallback=True)
   if cur_wp and _is_nonempty_file(Path(cur_wp)):
@@ -1645,7 +1772,7 @@ def set_mode(args) -> bool:
 
   update_settings({"matugenMode": target_mode})
   log_info("switched theme mode to", target_mode)
-  return reapply([target_mode, str(cfg.get("matugenScheme", "scheme-tonal-spot"))] + extra)
+  return reapply(extra, mode_override=target_mode, scheme_override=str(cfg.get("matugenScheme", "scheme-tonal-spot")))
 
 
 def set_scheme(args) -> bool:
@@ -1672,7 +1799,7 @@ def set_scheme(args) -> bool:
 
   update_settings({"matugenScheme": scheme})
   log_info("switched color scheme to", scheme)
-  return reapply([str(cfg.get("matugenMode", "dark")), scheme] + extra)
+  return reapply(extra, mode_override=str(cfg.get("matugenMode", "dark")), scheme_override=scheme)
 
 
 def download(args) -> bool:
@@ -1703,8 +1830,9 @@ def download(args) -> bool:
 
   is_live = is_live_url(raw_url)
   dest = WALLPAPERS_DIR / ("live" if is_live else "wallhaven") / extract_filename(raw_url, is_live)
-  if _is_nonempty_file(dest):
-    return set_wallpaper([str(dest)] + rest)
+  cached = _find_cached_download(dest)
+  if cached:
+    return set_wallpaper([str(cached)] + rest)
 
   log_info("downloading wallpaper...", raw_url)
   saved = stream_download(raw_url, dest)
@@ -1734,7 +1862,7 @@ def batch_download(args) -> bool:
         return "failed"
     live = is_live_url(url)
     dest = WALLPAPERS_DIR / ("live" if live else "wallhaven") / extract_filename(url, live)
-    if _is_nonempty_file(dest):
+    if _find_cached_download(dest):
       return "skipped"
     return "ok" if stream_download(url, dest) else "failed"
 
@@ -1865,19 +1993,27 @@ def _describe_file(path_str: str) -> str:
 def print_status(show_img: bool = True) -> bool:
   cfg = load_settings()
   wps = read_saved_wp_list()
+  cur_color = str(cfg.get("currentColor", "")).strip()
+  is_solid = bool(cur_color and _normalize_hex_color(cur_color))
   cur = resolve_wallpaper_path(cfg.get("currentWallpaper", ""), allow_fallback=True) or "none"
   mode = str(cfg.get("matugenMode", "dark")).lower()
   scheme = str(cfg.get("matugenScheme", "scheme-tonal-spot")).replace("scheme-", "").lower()
   trans = str(cfg.get("awwwTransitionType", "wipe")).lower()
   in_gnome = in_gnome_session()
-  file_meta = _describe_file(cur) if cur != "none" else ""
+  file_meta = _describe_file(cur) if (cur != "none" and not is_solid) else ""
   meta_tag = f" {C_MUTED}({file_meta}){C_RESET}" if file_meta else ""
   live_count = sum(1 for w in wps if w.get("isLive"))
   swatches = _read_palette_swatches()
 
+  sw = _ansi_swatch(cur_color) if is_solid else ""
+  cur_display = (
+      f"{sw + ' ' if sw else ''}{C_CYAN}{cur_color}{C_RESET} {C_MUTED}(solid color){C_RESET}"
+      if is_solid
+      else f"{C_CYAN}{cur}{C_RESET}{meta_tag}"
+  )
   live_note = f" ({live_count} live)" if live_count else ""
   rows: List[Tuple[str, str]] = [
-      ("current", f"{C_CYAN}{cur}{C_RESET}{meta_tag}"),
+      ("current", cur_display),
       ("theme", f"{C_GREEN}{mode}{C_RESET} {C_MUTED}·{C_RESET} {C_GREEN}{scheme}{C_RESET}"),
   ]
   if swatches:
@@ -1911,7 +2047,7 @@ def print_status(show_img: bool = True) -> bool:
     print(f"{C_MAGENTA}( ⌐■_■ ) {C_BOLD}wallpaper & matugen status{C_RESET}")
     for k, v in rows:
       print(f"  {C_DIM}{k + ':':<11}{C_RESET} {v}")
-  if show_img and sys.stdout.isatty():
+  if show_img and not is_solid and sys.stdout.isatty():
     p_img = _active_preview_path(cfg)
     if p_img and (_in_kitty() or shutil.which("chafa")):
       print("")
