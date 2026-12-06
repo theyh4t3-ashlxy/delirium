@@ -9,6 +9,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import signal
 import subprocess
@@ -145,6 +146,27 @@ def set_current_shell(target: str):
     _atomic_write_text(CACHE_FILE, target + "\n")
 
 
+def _strip_inline_comment(val: str) -> str:
+    quote: Optional[str] = None
+    escaped = False
+    for i, ch in enumerate(val):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and quote != "'":
+            escaped = True
+            continue
+        if ch in ('"', "'"):
+            if quote is None:
+                quote = ch
+            elif quote == ch:
+                quote = None
+            continue
+        if ch == "#" and quote is None and i > 0 and val[i - 1].isspace():
+            return val[:i].rstrip()
+    return val
+
+
 def _read_kv_file(path: Path) -> Dict[str, str]:
     data: Dict[str, str] = {}
     if not path.is_file():
@@ -158,7 +180,7 @@ def _read_kv_file(path: Path) -> Dict[str, str]:
             k = k.strip()
             if k.startswith("export "):
                 k = k[7:].strip()
-            v = v.strip()
+            v = _strip_inline_comment(v).strip()
             # only strip matching outer quotes so values like "don't" keep their inner apostrophe
             if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
                 v = v[1:-1]
@@ -587,6 +609,40 @@ def normalize_shell_target(target: str, current: Optional[str] = None) -> Option
     return None
 
 
+def _systemd_qs_active() -> bool:
+    if not shutil.which("systemctl"):
+        return False
+    try:
+        r = subprocess.run(
+            ["systemctl", "--user", "is-active", "--quiet", "quickshell.service"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=2.0,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def _systemctl_user(verb: str, unit: str = "quickshell.service", timeout: float = 8.0) -> Tuple[bool, str]:
+    if not shutil.which("systemctl"):
+        return False, "systemctl not found"
+    try:
+        r = subprocess.run(
+            ["systemctl", "--user", verb, unit],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+        return r.returncode == 0, (r.stderr.strip() or r.stdout.strip())
+    except subprocess.TimeoutExpired:
+        return False, f"systemctl --user {verb} {unit} timed out"
+    except Exception as e:
+        return False, str(e)
+
+
 def kill_running_shell(graceful_timeout: float = 1.5, quiet: bool = False) -> int:
     if not quiet:
         print(f"{S.dim}󰚰 terminating running shell instances...{S.reset}")
@@ -594,6 +650,10 @@ def kill_running_shell(graceful_timeout: float = 1.5, quiet: bool = False) -> in
     before = get_running_pids()
     brain_dir = str(get_brain_shell_dir())
     uid = str(os.getuid())
+
+    # stop systemd-managed quickshell.service first so Restart=always doesn't respawn underneath us
+    if _systemd_qs_active():
+        _systemctl_user("stop", "quickshell.service", timeout=5.0)
 
     if shutil.which("qs"):
         for cmd in (["qs", "kill"], ["qs", "-p", brain_dir, "kill"]):
@@ -651,51 +711,7 @@ def kill_running_shell(graceful_timeout: float = 1.5, quiet: bool = False) -> in
     return len(before)
 
 
-def launch_shell(shell_name: str, force: bool = False, quiet: bool = False) -> Tuple[bool, str, List[int]]:
-    if in_flatpak():
-        msg = flatpak_block_message(f"launch {shell_name}")
-        if not quiet:
-            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
-        return False, msg, []
-
-    if has_no_new_privs() and not force:
-        msg = (
-            f"refusing to launch {shell_name} under nonewprivs=1: "
-            "setuid unix_chkpwd fails inside sandboxed shells and bricks lockscreen unlock "
-            "(run from a normal terminal, or pass --force)."
-        )
-        if not quiet:
-            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
-        return False, msg, []
-
-    if not shutil.which("qs"):
-        msg = "'qs' binary not found in path."
-        if not quiet:
-            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
-        return False, msg, []
-
-    if shell_name == "brain_shell":
-        brain_path = get_brain_shell_dir()
-        if not brain_path.is_dir():
-            msg = f"brain_shell directory not found at {brain_path}"
-            if not quiet:
-                print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
-            return False, msg, []
-        cmd = wrap_uwsm(["qs", "-d", "-p", str(brain_path)])
-    else:
-        cmd = wrap_uwsm(["qs", "-d"])
-
-    if not quiet:
-        print(f"{S.cyan}󰄛 launching {S.bold}{shell_name}{S.reset}...")
-
-    old_pids = set(get_running_pids())
-    ok, err = launch_detached(cmd)
-    if not ok:
-        msg = f"error launching {shell_name}: {err}"
-        if not quiet:
-            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
-        return False, msg, []
-
+def _wait_for_qs_boot(shell_name: str, old_pids: set, quiet: bool = False) -> Tuple[bool, str, List[int]]:
     pids: List[int] = []
     loaded_ok = False
     load_failed = False
@@ -749,6 +765,54 @@ def launch_shell(shell_name: str, force: bool = False, quiet: bool = False) -> T
     if not quiet:
         print(f"{S.yellow}󰀦 {msg}{S.reset}")
     return False, msg, []
+
+
+def launch_shell(shell_name: str, force: bool = False, quiet: bool = False) -> Tuple[bool, str, List[int]]:
+    if in_flatpak():
+        msg = flatpak_block_message(f"launch {shell_name}")
+        if not quiet:
+            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
+        return False, msg, []
+
+    if has_no_new_privs() and not force:
+        msg = (
+            f"refusing to launch {shell_name} under nonewprivs=1: "
+            "setuid unix_chkpwd fails inside sandboxed shells and bricks lockscreen unlock "
+            "(run from a normal terminal, or pass --force)."
+        )
+        if not quiet:
+            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
+        return False, msg, []
+
+    if not shutil.which("qs"):
+        msg = "'qs' binary not found in path."
+        if not quiet:
+            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
+        return False, msg, []
+
+    if shell_name == "brain_shell":
+        brain_path = get_brain_shell_dir()
+        if not brain_path.is_dir():
+            msg = f"brain_shell directory not found at {brain_path}"
+            if not quiet:
+                print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
+            return False, msg, []
+        cmd = wrap_uwsm(["qs", "-d", "-p", str(brain_path)])
+    else:
+        cmd = wrap_uwsm(["qs", "-d"])
+
+    if not quiet:
+        print(f"{S.cyan}󰄛 launching {S.bold}{shell_name}{S.reset}...")
+
+    old_pids = set(get_running_pids())
+    ok, err = launch_detached(cmd)
+    if not ok:
+        msg = f"error launching {shell_name}: {err}"
+        if not quiet:
+            print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
+        return False, msg, []
+
+    return _wait_for_qs_boot(shell_name, old_pids, quiet=quiet)
 
 
 def switch_shell(target_arg: str, force: bool = False, quiet: bool = False) -> Tuple[bool, str]:
@@ -807,9 +871,26 @@ def switch_shell(target_arg: str, force: bool = False, quiet: bool = False) -> T
     if not quiet:
         print(f"{S.magenta}󰑐 switching shell:{S.reset} {S.dim}{current}{S.reset} -> {S.bold}{S.cyan}{target}{S.reset}")
 
-    set_current_shell(target)
+    if target == "quickshell" and _systemd_qs_active():
+        old_pids = set(get_running_pids())
+        if not quiet:
+            print(f"{S.cyan}󰄛 restarting {S.bold}quickshell.service{S.reset} via systemd...")
+        svc_ok, svc_err = _systemctl_user("restart", "quickshell.service", timeout=10.0)
+        if not svc_ok:
+            msg = f"quickshell.service restart failed: {svc_err or 'systemctl error'}"
+            if not quiet:
+                print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
+            return False, msg
+        clean_stale_runtime_dirs()
+        ok, msg, _ = _wait_for_qs_boot(target, old_pids, quiet=quiet)
+        if ok:
+            set_current_shell(target)
+        return ok, msg
+
     kill_running_shell(quiet=quiet)
     ok, msg, _ = launch_shell(target, force=force, quiet=quiet)
+    if ok:
+        set_current_shell(target)
     return ok, msg
 
 
@@ -852,7 +933,13 @@ def resolve_terminal() -> Optional[str]:
     for cand in candidates:
         if not cand:
             continue
-        exe = cand.split()[0]
+        try:
+            parts = shlex.split(cand)
+        except ValueError:
+            parts = cand.split()
+        if not parts:
+            continue
+        exe = parts[0]
         if shutil.which(exe):
             return exe
     return None
@@ -1462,7 +1549,7 @@ def _run_helper_passthrough(
     script = _find_helper_script(script_name)
     if not script:
         return False, f"{script_name} not found"
-    if not args and terminal_when_no_args and not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if not args and terminal_when_no_args and (not interactive_passthrough or not (sys.stdin.isatty() and sys.stdout.isatty())):
         return launch_in_terminal([sys.executable, str(script)])
     if interactive_passthrough:
         r = subprocess.run([sys.executable, str(script), *args])
@@ -1472,7 +1559,11 @@ def _run_helper_passthrough(
     return r.returncode == 0, msg
 
 
-def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool, str]]:
+def _dispatch_gnome_action(
+    act: str,
+    args: Sequence[str],
+    interactive_passthrough: bool = True,
+) -> Optional[Tuple[bool, str]]:
     if act in ("lock",):
         if shutil.which("loginctl"):
             r = subprocess.run(["loginctl", "lock-session"], capture_output=True, text=True)
@@ -1518,12 +1609,12 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
         return ok2, f"gnome overview -> {'closed' if cur_open else 'open'}" if ok2 else (err or "failed to toggle overview")
 
     if act in ("ocr", "qr"):
-        return _run_helper_passthrough("screenshot.py", [act, *args])
+        return _run_helper_passthrough("screenshot.py", [act, *args], interactive_passthrough=interactive_passthrough)
 
-    if act in ("screenshot", "ss", "capture", "screencapture"):
+    if act in ("screenshot", "ss", "shot", "capture", "screencapture"):
         sub = args[0].lower() if args else "interactive"
-        if sub in ("-h", "--help", "help", "ocr", "qr", "pick-color", "export", "edit", "copy", "clipboard-load"):
-            return _run_helper_passthrough("screenshot.py", args)
+        if sub in ("-h", "--help", "help", "ocr", "qr", "pick-color", "export", "edit", "copy", "copy-color", "clipboard-load", "post", "notify"):
+            return _run_helper_passthrough("screenshot.py", args, interactive_passthrough=interactive_passthrough)
         if sub == "full":
             shot_dir = HOME / "Pictures" / "Screenshots"
             shot_dir.mkdir(parents=True, exist_ok=True)
@@ -1575,7 +1666,7 @@ def _dispatch_gnome_action(act: str, args: Sequence[str]) -> Optional[Tuple[bool
         return _run_helper_passthrough("session.py", ["caffeine"], interactive_passthrough=False)
 
     if act in ("clipboard", "clip", "v"):
-        return _run_helper_passthrough("clipboard.py", args, interactive_passthrough=True, terminal_when_no_args=True)
+        return _run_helper_passthrough("clipboard.py", args, interactive_passthrough=interactive_passthrough, terminal_when_no_args=True)
 
     if act in ("record", "rec", "notifs", "notifications", "n",
                "notes", "quicknotes", "tasks", "todo", "media", "nowplaying", "vpn", "hotspot",
@@ -1613,6 +1704,9 @@ def dispatch_action(
 ) -> Tuple[bool, str]:
     args = list(args or [])
     act = action_name.lower()
+
+    if not act or act.startswith("-"):
+        return False, f"invalid action '{action_name}'"
 
     if act == "wx":
         return _run_helper_passthrough("weather.py", args or ["status"], interactive_passthrough=interactive_passthrough)
@@ -1668,9 +1762,6 @@ def dispatch_action(
             return launch_detached(["fan-control"])
         return False, "fan-control binary not found on path"
 
-    if act in ("shot",):
-        return _run_helper_passthrough("screenshot.py", args, interactive_passthrough=interactive_passthrough)
-
     if act in ("pwr",):
         return _run_helper_passthrough("battery.py", args or ["status"], interactive_passthrough=interactive_passthrough)
 
@@ -1679,9 +1770,6 @@ def dispatch_action(
             return _run_helper_passthrough("network.py", args or ["status"], interactive_passthrough=interactive_passthrough)
         ok, _, err = send_ipc("network", "toggle")
         return ok, "network -> toggle" if ok else (err or "ipc failed")
-
-    if act == "wx":
-        return _run_helper_passthrough("weather.py", args or ["status"], interactive_passthrough=interactive_passthrough)
 
     if act == "session":
         return _run_helper_passthrough("session.py", args or ["status"], interactive_passthrough=interactive_passthrough)
@@ -1693,7 +1781,7 @@ def dispatch_action(
         return _run_helper_passthrough("screenshot.py", [act, *args], interactive_passthrough=interactive_passthrough)
 
     if in_gnome:
-        gnome_res = _dispatch_gnome_action(act, args)
+        gnome_res = _dispatch_gnome_action(act, args, interactive_passthrough=interactive_passthrough)
         if gnome_res is not None:
             return gnome_res
         return False, f"unknown or hyprland-only action '{act}' inside gnome session"
@@ -1713,9 +1801,10 @@ def dispatch_action(
     if act in ("record", "rec"):
         return handle_record(args)
 
-    if act in ("screenshot", "ss", "shot") and not is_bs:
+    if act in ("screenshot", "ss", "shot"):
         sub = args[0].lower() if args else "open"
-        if sub in ("ocr", "qr") and (len(args) > 1 or not shutil.which("qs")):
+        cli_only_subs = ("-h", "--help", "help", "post", "copy", "copy-color", "clipboard-load", "pick-color", "export", "notify")
+        if is_bs or not shutil.which("qs") or sub in cli_only_subs or (sub in ("ocr", "qr") and len(args) > 1):
             return _run_helper_passthrough("screenshot.py", args, interactive_passthrough=interactive_passthrough)
         if sub in ("open", "close", "toggle", "region", "window", "full", "annotate", "picker", "ocr", "qr"):
             ok, _, err = send_ipc("screenshot", sub)
@@ -2214,8 +2303,13 @@ class ControlHubTUI:
         self._prev_winch = None
 
     def set_toast(self, msg: str, ok: bool = True, duration: float = 4.5):
-        # flatten multiline stderr so toast errors don't shove the footer off-screen
-        self.toast_msg = " ".join(str(msg).splitlines()).strip()
+        # strip ansi/control escapes and collapse lines so errors never wrap or corrupt tui layout
+        cleaned = re.sub(
+            r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|.)|[\x00-\x1f\x7f]",
+            " ",
+            str(msg),
+        )
+        self.toast_msg = " ".join(cleaned.split())
         self.toast_ok = ok
         self.toast_until = time.time() + duration
 
@@ -2358,7 +2452,7 @@ class ControlHubTUI:
                 if not nxt:
                     break
                 seq += nxt
-                if len(seq) >= 6 or (len(seq) >= 2 and 0x40 <= seq[-1] <= 0x7E):
+                if len(seq) >= 32 or (len(seq) >= 2 and 0x40 <= seq[-1] <= 0x7E):
                     break
             if not seq:
                 return "ESC"
@@ -2603,7 +2697,7 @@ class ControlHubTUI:
             elif self.modal_kind == "doctor":
                 extra_hint = f"  {S.cyan}x{S.reset} clean stale dirs"
             sub = f" {self.modal_title}    {S.dim}↑↓/jk scroll · r refresh{extra_hint} · esc/q back{S.reset}"
-            frame.append(pad_ansi(sub, cols))
+            frame.append(pad_ansi(clip_ansi(sub, cols), cols))
         else:
             tabs = []
             for idx, name in enumerate(self.CATEGORIES):
@@ -2728,8 +2822,8 @@ class ControlHubTUI:
         else:
             hints = f" {S.dim}↑↓/jk move · tab/1-5 category · / search · enter run · r refresh · q quit{S.reset}"
 
-        frame.append(pad_ansi(toast_line, cols))
-        frame.append(pad_ansi(hints, cols))
+        frame.append(pad_ansi(clip_ansi(toast_line, cols), cols))
+        frame.append(pad_ansi(clip_ansi(hints, cols), cols))
 
         frame = frame[:rows]
         while len(frame) < rows:
@@ -3042,11 +3136,31 @@ def _resolve_pw_node(nodes: List[dict], query: str, key: str = "description") ->
     return None
 
 
-def _run_wpctl(cmd_args: List[str]) -> Tuple[bool, str]:
+def _run_wpctl(cmd_args: List[str], timeout: float = 4.0) -> Tuple[bool, str]:
     if not shutil.which("wpctl"):
         return False, "wpctl binary not found on path"
-    r = subprocess.run(["wpctl", *cmd_args], capture_output=True, text=True)
-    return r.returncode == 0, (r.stderr.strip() or r.stdout.strip())
+    try:
+        r = subprocess.run(["wpctl", *cmd_args], capture_output=True, text=True, timeout=timeout)
+        return r.returncode == 0, (r.stderr.strip() or r.stdout.strip())
+    except subprocess.TimeoutExpired:
+        return False, f"wpctl timed out ({' '.join(cmd_args[:2])})"
+
+
+def _parse_vol_step(tok: Optional[str], default: str = "5") -> Optional[str]:
+    if tok is None or not tok.strip():
+        return default
+    raw = tok.strip()
+    if not re.fullmatch(r"\d+(?:\.\d+)?%?", raw):
+        return None
+    val_str = raw.rstrip("%")
+    val = float(val_str)
+    if val <= 0 or val > 150:
+        return None
+    if "." in val_str:
+        normalized = f"{val:g}"
+    else:
+        normalized = str(int(val))
+    return normalized
 
 
 def _print_audio_status(snap: dict, as_json: bool = False) -> None:
@@ -3102,22 +3216,21 @@ def _print_audio_status(snap: dict, as_json: bool = False) -> None:
 
 
 def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
-    snap = _pw_audio_snapshot()
-    if snap is None:
-        print(f"{S.red}󰅚 pw-dump failed or pipewire unavailable.{S.reset}", file=sys.stderr)
-        return False
-
     sub = args[0].lower() if args else "status"
     rest = args[1:] if len(args) > 1 else []
     max_ratio = _read_max_volume_ratio()
 
-    if sub in ("status", "get", "list"):
-        _print_audio_status(snap, as_json=as_json)
-        return True
+    def _require_snap() -> Optional[dict]:
+        s = _pw_audio_snapshot()
+        if s is None:
+            print(f"{S.red}󰅚 pw-dump failed or pipewire unavailable.{S.reset}", file=sys.stderr)
+        return s
 
     if sub in ("up", "+"):
-        step = re.sub(r"[^0-9]", "", rest[0]) if rest else "5"
-        step = step or "5"
+        step = _parse_vol_step(rest[0] if rest else None)
+        if step is None:
+            print(f"{S.red}error:{S.reset} expected numeric step like 5 or 2.5, got '{rest[0]}'", file=sys.stderr)
+            return False
         ok, err = _run_wpctl(["set-volume", "-l", f"{max_ratio:.2f}", "@DEFAULT_AUDIO_SINK@", f"{step}%+"])
         if ok:
             _run_wpctl(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
@@ -3131,8 +3244,10 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
         return False
 
     if sub in ("down", "-"):
-        step = re.sub(r"[^0-9]", "", rest[0]) if rest else "5"
-        step = step or "5"
+        step = _parse_vol_step(rest[0] if rest else None)
+        if step is None:
+            print(f"{S.red}error:{S.reset} expected numeric step like 5 or 2.5, got '{rest[0]}'", file=sys.stderr)
+            return False
         ok, err = _run_wpctl(["set-volume", "@DEFAULT_AUDIO_SINK@", f"{step}%-"])
         if ok:
             pct, mut = _wpctl_volume_info("@DEFAULT_AUDIO_SINK@")
@@ -3184,13 +3299,6 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
 
     if sub in ("mic", "input"):
         m_sub = rest[0].lower() if rest else "status"
-        if m_sub == "status":
-            dm = snap.get("default_source")
-            if as_json:
-                print(json.dumps(dm, indent=2))
-            elif dm:
-                print(f"{S.magenta}󰍬 mic {dm['volume']}%{' [muted]' if dm['muted'] else ''}{S.reset} · {dm['description']} (id={dm['id']})")
-            return bool(dm)
         if m_sub in ("mute", "unmute", "toggle"):
             wp_arg = "0" if m_sub == "unmute" else ("toggle" if m_sub == "toggle" or len(rest) < 2 else ({"on": "1", "off": "0"}.get(rest[1].lower(), "toggle")))
             if m_sub == "mute" and len(rest) >= 2 and rest[1].lower() in ("off", "0", "false"):
@@ -3209,7 +3317,10 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
             return False
         if m_sub in ("up", "down") or re.fullmatch(r"\d+%?", m_sub):
             if m_sub in ("up", "down"):
-                step = (re.sub(r"[^0-9]", "", rest[1]) if len(rest) > 1 else "5") or "5"
+                step = _parse_vol_step(rest[1] if len(rest) > 1 else None)
+                if step is None:
+                    print(f"{S.red}error:{S.reset} expected numeric step like 5 or 2.5, got '{rest[1]}'", file=sys.stderr)
+                    return False
                 arg = f"{step}%{'+' if m_sub == 'up' else '-'}"
             else:
                 arg = f"{max(0, min(150, int(m_sub.rstrip('%'))))}%"
@@ -3223,6 +3334,16 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
                 return True
             print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
             return False
+        snap = _require_snap()
+        if snap is None:
+            return False
+        if m_sub == "status":
+            dm = snap.get("default_source")
+            if as_json:
+                print(json.dumps(dm, indent=2))
+            elif dm:
+                print(f"{S.magenta}󰍬 mic {dm['volume']}%{' [muted]' if dm['muted'] else ''}{S.reset} · {dm['description']} (id={dm['id']})")
+            return bool(dm)
         src = _resolve_pw_node(snap["sources"], " ".join(rest))
         if not src:
             print(f"{S.red}󰅚 no input matching '{' '.join(rest)}'{S.reset}", file=sys.stderr)
@@ -3236,6 +3357,14 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
             return True
         print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
         return False
+
+    snap = _require_snap()
+    if snap is None:
+        return False
+
+    if sub in ("status", "get", "list"):
+        _print_audio_status(snap, as_json=as_json)
+        return True
 
     if sub in ("sink", "sinks", "out", "output", "outputs"):
         if not rest:
@@ -3536,6 +3665,9 @@ def main():
         if not rest:
             print(f"{S.red}error:{S.reset} missing action name. e.g. cli act launcher", file=sys.stderr)
             sys.exit(1)
+        if rest[0].startswith("-"):
+            print(f"{S.red}error:{S.reset} unknown flag '{rest[0]}' (run 'cli --help').", file=sys.stderr)
+            sys.exit(2)
         ok, msg = dispatch_action(rest[0], rest[1:])
         if not ok:
             print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
