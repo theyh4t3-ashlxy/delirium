@@ -26,6 +26,7 @@ Scope {
         property bool isSubmitting: false
         property bool revealPassword: false
         property bool showDetails: false
+        property bool showSettings: false
         property bool peekBehind: false
         property string copiedKey: ""
         property bool capsLockActive: false
@@ -91,6 +92,8 @@ Scope {
                 isError = Boolean(flow?.supplementaryIsError);
                 isSubmitting = false;
                 revealPassword = false;
+                showDetails = Settings?.polkitDefaultDetails ?? false;
+                showSettings = false;
                 peekBehind = false;
                 attemptCount = 0;
                 root.clearAllInputs();
@@ -102,6 +105,7 @@ Scope {
                 isSubmitting = false;
                 revealPassword = false;
                 showDetails = false;
+                showSettings = false;
                 peekBehind = false;
                 attemptCount = 0;
                 root.clearAllInputs();
@@ -298,8 +302,9 @@ Scope {
             // floating authentication card
             Rectangle {
                 id: card
-                width: Math.min(480, parent.width - 32)
-                implicitHeight: cardLayout.implicitHeight + 40
+                readonly property bool compactCard: Settings?.polkitCompactMode ?? false
+                width: Math.min((dialogState.showSettings ? 540 : 480), parent.width - 32)
+                implicitHeight: cardLayout.implicitHeight + (compactCard ? 28 : 40)
                 height: implicitHeight
                 x: Math.max(16, Math.min(parent.width - width - 16, ((parent.width - width) / 2) + win.dragOffsetX))
                 y: Math.max(16, Math.min(parent.height - height - 16, ((parent.height - height) / 2) + win.dragOffsetY))
@@ -314,7 +319,21 @@ Scope {
                     : (pwInput.activeFocus ? Theme.alpha(Theme.primary, 0.65) : Theme.popupBorderColor)
                 border.width: dialogState.isError ? 2 : Theme.popupBorderWidth
 
-                Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                Behavior on width {
+                    NumberAnimation {
+                        duration: Theme.animCurve === "hyprland" ? (dialogState.showSettings ? 260 : 190) : Theme.expressiveFast
+                        easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
+                        easing.bezierCurve: dialogState.showSettings ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
+                    }
+                }
+                Behavior on height {
+                    enabled: !settingsHeightAnim.running
+                    NumberAnimation {
+                        duration: Theme.animCurve === "hyprland" ? 220 : Theme.animFast
+                        easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
+                        easing.bezierCurve: Theme.motionFocusGlide
+                    }
+                }
                 Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
                 Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
@@ -348,14 +367,14 @@ Scope {
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: pwInput.forceActiveFocus()
+                    onClicked: if (!dialogState.showSettings) pwInput.forceActiveFocus()
                 }
 
                 ColumnLayout {
                     id: cardLayout
                     anchors.fill: parent
-                    anchors.margins: 20
-                    spacing: 14
+                    anchors.margins: card.compactCard ? 14 : 20
+                    spacing: card.compactCard ? 10 : 14
 
                     // draggable header bar
                     Item {
@@ -578,7 +597,41 @@ Scope {
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             dialogState.peekBehind = !dialogState.peekBehind;
-                                            pwInput.forceActiveFocus();
+                                            if (!dialogState.showSettings) pwInput.forceActiveFocus();
+                                        }
+                                    }
+                                }
+
+                                // inline settings toggle button (expands popup dynamically)
+                                Rectangle {
+                                    height: 26
+                                    width: 26
+                                    radius: Theme.radiusPill
+                                    color: dialogState.showSettings
+                                        ? Theme.primary_overlay
+                                        : (settingsBtnMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
+                                    border.color: dialogState.showSettings
+                                        ? Theme.alpha(Theme.primary, 0.55)
+                                        : Theme.pillBorder
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: Theme.iconSettings
+                                        font.family: Theme.fontIcon
+                                        font.variableAxes: Theme.iconAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: dialogState.showSettings ? Theme.primary : Theme.textSecondary
+                                    }
+
+                                    MouseArea {
+                                        id: settingsBtnMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            dialogState.showSettings = !dialogState.showSettings;
+                                            if (!dialogState.showSettings) pwInput.forceActiveFocus();
                                         }
                                     }
                                 }
@@ -600,7 +653,7 @@ Scope {
 
                     // dedicated terminal command box when pkexec/polkit includes a command path
                     Rectangle {
-                        visible: dialogState.extractedCommand !== ""
+                        visible: dialogState.extractedCommand !== "" && (Settings.polkitShowCommand ?? true)
                         Layout.fillWidth: true
                         implicitHeight: cmdBoxCol.implicitHeight + 18
                         radius: Theme.radiusMd
@@ -936,6 +989,10 @@ Scope {
                                 }
 
                                 Keys.onEscapePressed: {
+                                    if (dialogState.showSettings) {
+                                        dialogState.showSettings = false;
+                                        return;
+                                    }
                                     root.cancelFlow();
                                 }
                             }
@@ -993,12 +1050,14 @@ Scope {
                         visible: !dialogState.waitingForBiometric && (dialogState.feedbackMessage !== "" || dialogState.isError)
                         text: {
                             let fb = dialogState.feedbackMessage.trim();
+                            let showTries = Settings?.polkitShowAttempts ?? true;
+                            let suffix = (showTries && dialogState.attemptCount > 1) ? (" (" + dialogState.attemptCount + " tries)") : "";
                             let customWrong = (Settings.polkitWrongPasswordText ?? "").trim();
                             if (dialogState.isError && customWrong !== "" && (fb === "" || /^(authentication fail(?:ed|ure)|incorrect password(?:, try again)?|sorry, try again)\.?$/i.test(fb))) {
-                                return customWrong;
+                                return customWrong + suffix;
                             }
                             if (fb !== "") return fb.toLowerCase();
-                            return "authentication failed" + (dialogState.attemptCount > 1 ? (" (" + dialogState.attemptCount + " tries)") : " — try again");
+                            return "authentication failed" + (suffix !== "" ? suffix : " — try again");
                         }
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
@@ -1006,6 +1065,319 @@ Scope {
                         font.weight: Theme.fontWeightMedium
                         color: dialogState.isError ? Theme.error : Theme.primary
                         wrapMode: Text.WordWrap
+                    }
+
+                    // dynamically expanding inline settings drawer (live updates dialog above)
+                    Rectangle {
+                        id: settingsPanel
+                        Layout.fillWidth: true
+                        implicitHeight: dialogState.showSettings ? (settingsCol.implicitHeight + 22) : 0
+                        opacity: dialogState.showSettings ? 1.0 : 0.0
+                        visible: implicitHeight > 0.5
+                        clip: true
+                        radius: Theme.radiusMd
+                        color: Theme.widgetBg
+                        border.color: Theme.alpha(Theme.primary, 0.35)
+                        border.width: 1
+
+                        Behavior on implicitHeight {
+                            NumberAnimation {
+                                id: settingsHeightAnim
+                                duration: Theme.animCurve === "hyprland" ? (dialogState.showSettings ? 260 : 190) : Theme.expressiveFast
+                                easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
+                                easing.bezierCurve: dialogState.showSettings ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
+                            }
+                        }
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: Theme.animCurve === "hyprland" ? (dialogState.showSettings ? 220 : 150) : Theme.animFast
+                                easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
+                                easing.bezierCurve: dialogState.showSettings ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
+                            }
+                        }
+
+                        ColumnLayout {
+                            id: settingsCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 11
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Text {
+                                    text: Theme.iconSettings
+                                    font.family: Theme.fontIcon
+                                    font.variableAxes: Theme.iconAxes
+                                    font.pixelSize: Theme.fontSizeSm
+                                    color: Theme.primary
+                                }
+
+                                Text {
+                                    text: "polkit settings"
+                                    font.family: Theme.fontDisplay
+                                    font.variableAxes: Theme.displayAxes
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Theme.fontWeightBold
+                                    color: Theme.textPrimary
+                                    Layout.fillWidth: true
+                                }
+
+                                Rectangle {
+                                    height: 22
+                                    implicitWidth: resetRow.implicitWidth + 12
+                                    radius: Theme.radiusPill
+                                    color: resetMouse.pressed
+                                        ? Theme.widgetActive
+                                        : (resetMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
+                                    border.color: Theme.pillBorder
+                                    border.width: 1
+
+                                    RowLayout {
+                                        id: resetRow
+                                        anchors.centerIn: parent
+                                        spacing: 4
+
+                                        Text {
+                                            text: Theme.iconRefresh
+                                            font.family: Theme.fontIcon
+                                            font.variableAxes: Theme.iconAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.textSecondary
+                                        }
+                                        Text {
+                                            text: "reset"
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.textSecondary
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: resetMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            Settings.polkitTitleText = "";
+                                            Settings.polkitWrongPasswordText = "";
+                                            Settings.polkitPromptPlaceholder = "";
+                                            Settings.polkitButtonText = "";
+                                            Settings.polkitDefaultDetails = false;
+                                            Settings.polkitShowCommand = true;
+                                            Settings.polkitShowAttempts = true;
+                                            Settings.polkitCompactMode = false;
+                                            if (Settings?.save) Settings.save();
+                                        }
+                                    }
+                                }
+                            }
+
+                            // wrong-password quick presets
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                Repeater {
+                                    model: [
+                                        { lbl: "default", val: "" },
+                                        { lbl: "???", val: "???" },
+                                        { lbl: "nice try", val: "nice try" },
+                                        { lbl: "access denied", val: "access denied" },
+                                        { lbl: "nope", val: "nope" }
+                                    ]
+                                    delegate: Rectangle {
+                                        id: presetChip
+                                        required property var modelData
+                                        readonly property bool selected: (Settings?.polkitWrongPasswordText ?? "") === presetChip.modelData.val
+                                        Layout.fillWidth: true
+                                        height: 24
+                                        radius: presetChip.selected ? Theme.radiusMd : Theme.radiusPill
+                                        color: presetChip.selected
+                                            ? Theme.primary_overlay
+                                            : (presetChipMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
+                                        border.color: presetChip.selected ? Theme.alpha(Theme.primary, 0.65) : Theme.pillBorder
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: presetChip.modelData.lbl
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: presetChip.selected ? Theme.monoWeightBold : Theme.monoWeightRegular
+                                            color: presetChip.selected ? Theme.primary : Theme.textSecondary
+                                        }
+
+                                        MouseArea {
+                                            id: presetChipMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                Settings.polkitWrongPasswordText = presetChip.modelData.val;
+                                                if (Settings?.save) Settings.save();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // live editable text fields (2x2 grid)
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 2
+                                columnSpacing: 8
+                                rowSpacing: 8
+
+                                Repeater {
+                                    model: [
+                                        { key: "polkitWrongPasswordText", label: "wrong password error", placeholder: "authentication failed" },
+                                        { key: "polkitTitleText", label: "dialog title", placeholder: "authentication required" },
+                                        { key: "polkitPromptPlaceholder", label: "password placeholder", placeholder: "enter password..." },
+                                        { key: "polkitButtonText", label: "button label", placeholder: "authenticate" }
+                                    ]
+                                    delegate: Column {
+                                        id: fieldDelegate
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 3
+
+                                        Text {
+                                            width: parent.width
+                                            text: fieldDelegate.modelData.label
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.textSecondary
+                                        }
+
+                                        Rectangle {
+                                            width: parent.width
+                                            height: 30
+                                            radius: Theme.radiusSm
+                                            color: Theme.alpha(Theme.surface_container_highest, 0.72)
+                                            border.color: fieldEditInput.activeFocus ? Theme.primary : Theme.widgetBorder
+                                            border.width: 1
+
+                                            TextInput {
+                                                id: fieldEditInput
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                text: Settings[fieldDelegate.modelData.key] ?? ""
+                                                font.family: Theme.fontMono
+                                                font.variableAxes: Theme.monoAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: Theme.textPrimary
+                                                selectByMouse: true
+                                                clip: true
+                                                onTextEdited: {
+                                                    Settings[fieldDelegate.modelData.key] = text;
+                                                    if (Settings?.save) Settings.save();
+                                                }
+                                                onAccepted: {
+                                                    dialogState.showSettings = false;
+                                                    pwInput.forceActiveFocus();
+                                                }
+                                                Keys.onEscapePressed: {
+                                                    dialogState.showSettings = false;
+                                                    pwInput.forceActiveFocus();
+                                                }
+
+                                                Text {
+                                                    anchors.fill: parent
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    text: fieldDelegate.modelData.placeholder
+                                                    font.family: Theme.fontMono
+                                                    font.variableAxes: Theme.monoAxes
+                                                    font.pixelSize: Theme.fontSizeXs
+                                                    color: Theme.on_surface_disabled
+                                                    visible: fieldEditInput.text.length === 0
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // behavior toggles (2x2 grid)
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: 2
+                                columnSpacing: 8
+                                rowSpacing: 6
+
+                                Repeater {
+                                    model: [
+                                        { key: "polkitShowCommand", label: "command preview box", def: true },
+                                        { key: "polkitShowAttempts", label: "attempt counter", def: true },
+                                        { key: "polkitDefaultDetails", label: "expand action id on open", def: false },
+                                        { key: "polkitCompactMode", label: "compact card padding", def: false }
+                                    ]
+                                    delegate: Rectangle {
+                                        id: togPill
+                                        required property var modelData
+                                        readonly property bool active: Settings ? (Settings[togPill.modelData.key] ?? togPill.modelData.def) : togPill.modelData.def
+                                        Layout.fillWidth: true
+                                        height: 28
+                                        radius: Theme.radiusSm
+                                        color: togPill.active
+                                            ? Theme.primary_overlay
+                                            : (togMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
+                                        border.color: togPill.active ? Theme.alpha(Theme.primary, 0.55) : Theme.pillBorder
+                                        border.width: 1
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 8
+                                            spacing: 6
+
+                                            Text {
+                                                text: togPill.active ? Theme.iconCheck : Theme.iconCircle
+                                                font.family: Theme.fontIcon
+                                                font.variableAxes: Theme.iconAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: togPill.active ? Theme.primary : Theme.on_surface_disabled
+                                            }
+
+                                            Text {
+                                                text: togPill.modelData.label
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: togPill.active ? Theme.textPrimary : Theme.textSecondary
+                                                Layout.fillWidth: true
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: togMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (!Settings) return;
+                                                let next = !(Settings[togPill.modelData.key] ?? togPill.modelData.def);
+                                                Settings[togPill.modelData.key] = next;
+                                                if (togPill.modelData.key === "polkitDefaultDetails") {
+                                                    dialogState.showDetails = next;
+                                                }
+                                                if (Settings.save) Settings.save();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // action buttons (sized dynamically by implicitWidth + padding so nothing gets cramped)
