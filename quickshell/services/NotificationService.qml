@@ -8,10 +8,19 @@ QtObject {
 
     property var _rawNotifs: ({})
     property var _dismissedIds: ({})
-    property var _closedObjs: new WeakSet()
-    property var _hookedObjs: new WeakSet()
+    property var _closedIds: ({})
+    property var _hookedIds: ({})
     property bool _replayingReload: true
     property int dndRemainingSec: 0
+
+    function _trimClosedIds(): void {
+        const keys = Object.keys(root._closedIds);
+        if (keys.length <= 300) return;
+        const drop = keys.length - 200;
+        for (let i = 0; i < drop; ++i) {
+            delete root._closedIds[keys[i]];
+        }
+    }
 
     property Timer dndCountdownTimer: Timer {
         interval: 1000
@@ -56,13 +65,20 @@ QtObject {
     }
 
     function _hookClosed(notification, nid): void {
-        if (!notification || root._hookedObjs.has(notification)) return;
-        root._hookedObjs.add(notification);
+        if (!notification) return;
+        const hasId = nid !== undefined && nid !== null;
+        const key = hasId ? String(nid) : "";
+        if (key !== "" && root._hookedIds[key] && root._rawNotifs[nid] === notification) return;
+        if (key !== "") root._hookedIds[key] = true;
         try {
             if (notification.closed && typeof notification.closed.connect === "function") {
                 notification.closed.connect(function(_reason) {
-                    root._closedObjs.add(notification);
-                    if (nid !== undefined && nid !== null && root._rawNotifs[nid] === notification) {
+                    if (key !== "") {
+                        root._closedIds[key] = true;
+                        delete root._hookedIds[key];
+                        root._trimClosedIds();
+                    }
+                    if (hasId && root._rawNotifs[nid] === notification) {
                         delete root._rawNotifs[nid];
                     }
                 });
@@ -72,8 +88,19 @@ QtObject {
 
     function _closeRawNotification(notification): void {
         if (!notification) return;
-        const alreadyClosed = root._closedObjs.has(notification);
-        root._closedObjs.add(notification);
+        let nid = null;
+        try { nid = notification.id; } catch (e) { return; }
+        const hasId = nid !== undefined && nid !== null;
+        const key = hasId ? String(nid) : "";
+        const alreadyClosed = key !== "" && Boolean(root._closedIds[key]);
+        if (key !== "") {
+            root._closedIds[key] = true;
+            delete root._hookedIds[key];
+            if (root._rawNotifs && root._rawNotifs[nid] === notification) {
+                delete root._rawNotifs[nid];
+            }
+            root._trimClosedIds();
+        }
         if (!alreadyClosed && typeof notification.dismiss === "function") {
             try { notification.dismiss(); } catch (e) {}
         }
@@ -105,11 +132,12 @@ QtObject {
                 const nid = n.id;
                 const hasId = nid !== undefined && nid !== null;
                 if (hasId && ((notifPersist.dismissedIds && notifPersist.dismissedIds[nid]) || root._dismissedIds[nid])) {
-                    root._closedObjs.add(n);
+                    root._closedIds[String(nid)] = true;
+                    delete root._hookedIds[String(nid)];
                     try { n.tracked = false; } catch (e) {}
                 } else {
-                    root._hookClosed(n, nid);
                     if (hasId) root._rawNotifs[nid] = n;
+                    root._hookClosed(n, nid);
                 }
             }
         } catch (e) {}
@@ -128,22 +156,31 @@ QtObject {
         if (isReloadReplay && (wasExpired || wasDismissed)) {
             if (wasDismissed) {
                 if (notification.lastGeneration) {
-                    root._closedObjs.add(notification);
+                    if (hasId) {
+                        root._closedIds[String(nid)] = true;
+                        delete root._hookedIds[String(nid)];
+                    }
                     try { notification.tracked = false; } catch (e) {}
                 } else {
                     root._closeRawNotification(notification);
                 }
                 return;
             }
+            if (hasId) root._rawNotifs[nid] = notification;
             root._hookClosed(notification, nid);
             notification.tracked = true;
-            if (hasId) {
-                root._rawNotifs[nid] = notification;
-            }
             return;
         }
 
         // track so our notification center widget doesn't have amnesia
+        if (hasId) {
+            const key = String(nid);
+            delete root._closedIds[key];
+            if (root._rawNotifs[nid] !== notification) {
+                delete root._hookedIds[key];
+                root._rawNotifs[nid] = notification;
+            }
+        }
         root._hookClosed(notification, nid);
         notification.tracked = true;
         if (hasId) {
@@ -244,20 +281,21 @@ QtObject {
             notifPersist.expiredIds = nextExp;
         }
 
-        const uniqueTargets = new Set();
+        const uniqueTargets = [];
         try {
             const notifs = notifServer.trackedNotifications?.values
                 ? [...notifServer.trackedNotifications.values]
                 : (Array.isArray(notifServer.trackedNotifications) ? notifServer.trackedNotifications : []);
             for (const n of notifs) {
                 try {
-                    if (n && n.id === id) uniqueTargets.add(n);
+                    if (n && n.id === id && uniqueTargets.indexOf(n) === -1) uniqueTargets.push(n);
                 } catch (e) {}
             }
         } catch (e) {}
 
         if (root._rawNotifs && root._rawNotifs[id]) {
-            uniqueTargets.add(root._rawNotifs[id]);
+            const raw = root._rawNotifs[id];
+            if (uniqueTargets.indexOf(raw) === -1) uniqueTargets.push(raw);
             delete root._rawNotifs[id];
         }
 
@@ -285,14 +323,14 @@ QtObject {
     // nuking every active notification cleanly without double-closing destroyed objects
     function clearAll() {
         let nextDis = Object.assign({}, notifPersist.dismissedIds || {});
-        const uniqueTargets = new Set();
+        const uniqueTargets = [];
         try {
             const notifs = notifServer.trackedNotifications?.values
                 ? [...notifServer.trackedNotifications.values]
                 : (Array.isArray(notifServer.trackedNotifications) ? notifServer.trackedNotifications : []);
             for (const n of notifs) {
                 if (!n) continue;
-                uniqueTargets.add(n);
+                if (uniqueTargets.indexOf(n) === -1) uniqueTargets.push(n);
                 try {
                     if (n.id !== undefined && n.id !== null) {
                         root._dismissedIds[n.id] = true;
@@ -304,7 +342,7 @@ QtObject {
                 const raw = root._rawNotifs[key];
                 root._dismissedIds[key] = true;
                 nextDis[key] = true;
-                if (raw) uniqueTargets.add(raw);
+                if (raw && uniqueTargets.indexOf(raw) === -1) uniqueTargets.push(raw);
             }
             for (const n of uniqueTargets) {
                 root._closeRawNotification(n);
