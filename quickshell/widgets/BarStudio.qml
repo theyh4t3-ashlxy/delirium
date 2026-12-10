@@ -1055,7 +1055,7 @@ PopupPanel {
                 Rectangle {
                     id: barPreviewMock
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 82
+                    Layout.preferredHeight: isVertical ? 136 : 92
                     color: Theme.cardBg
                     radius: Theme.radiusMd
                     border.color: Theme.cardBorder
@@ -1069,6 +1069,11 @@ PopupPanel {
                     readonly property bool isRight: barPos === "right"
                     readonly property bool isVertical: isLeft || isRight
                     readonly property bool isFloating: (Settings?.barFloating ?? false) || Theme.isIslands
+                    readonly property bool isIslands: isFloating && (Settings?.barIslandMode ?? true)
+                    readonly property int previewThickness: Math.max(18, Math.min(30, Math.round((Settings?.barHeight ?? 34) * 0.62)))
+                    readonly property int previewMargin: isFloating ? Math.max(3, Math.min(10, Math.round((Settings?.barMargin ?? 8) * 0.5))) : 0
+                    readonly property int previewRadius: isFloating ? Math.min(Math.floor(previewThickness / 2), Math.round((Settings?.barRadius ?? 12) * 0.65)) : 0
+                    readonly property real previewOpacity: Settings?.barOpacity ?? 1.0
 
                     Rectangle {
                         visible: Theme.isGlass
@@ -1095,89 +1100,108 @@ PopupPanel {
                             anchors.right: !barPreviewMock.isLeft ? parent.right : undefined
                             anchors.top: !barPreviewMock.isBottom ? parent.top : undefined
                             anchors.bottom: !barPreviewMock.isTop ? parent.bottom : undefined
-                            anchors.margins: barPreviewMock.isFloating ? 4 : 0
-                            width: barPreviewMock.isVertical ? 24 : (parent.width - (barPreviewMock.isFloating ? 8 : 0))
-                            height: barPreviewMock.isVertical ? (parent.height - (barPreviewMock.isFloating ? 8 : 0)) : 22
-                            radius: barPreviewMock.isFloating ? Theme.radiusSm : 0
-                            color: Theme.cornerFill
-                            border.color: barPreviewMock.isFloating ? Theme.barBorderColor : "transparent"
-                            border.width: barPreviewMock.isFloating ? 1 : 0
+                            anchors.margins: barPreviewMock.previewMargin
+                            width: barPreviewMock.isVertical ? barPreviewMock.previewThickness : (parent.width - (barPreviewMock.previewMargin * 2))
+                            height: barPreviewMock.isVertical ? (parent.height - (barPreviewMock.previewMargin * 2)) : barPreviewMock.previewThickness
+                            radius: barPreviewMock.isIslands ? 0 : barPreviewMock.previewRadius
+                            color: barPreviewMock.isIslands ? "transparent" : Theme.alpha(Theme.cornerFill, barPreviewMock.previewOpacity)
+                            border.color: (!barPreviewMock.isIslands && barPreviewMock.isFloating) ? Theme.barBorderColor : "transparent"
+                            border.width: (!barPreviewMock.isIslands && barPreviewMock.isFloating) ? 1 : 0
                             z: 2
 
-                            component MiniModulePill: Rectangle {
-                                required property string modelData
-                                readonly property var info: root.getModuleInfo(modelData)
-                                readonly property bool isVis: root.isModuleVisible(modelData)
-                                readonly property bool isGhostTarget: root.isDragging && root.draggedModId === modelData
-                                readonly property color bColor: info?.color ?? Theme.primary
-
-                                height: barPreviewMock.isVertical ? 14 : 13
-                                width: barPreviewMock.isVertical ? 14 : Math.max(14, mText.implicitWidth + 6)
-                                radius: Theme.radiusXs
-                                color: isGhostTarget ? Theme.on_surface : (isVis ? bColor : Theme.widgetBg)
-                                border.color: isGhostTarget ? Theme.primary : "transparent"
-                                border.width: 1
-
-                                Text {
-                                    id: mText
-                                    anchors.centerIn: parent
-                                    text: parent.info.icon
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: 8
-                                    color: parent.isGhostTarget ? Theme.surface : (parent.isVis ? Theme.on_primary : Theme.on_surface_disabled)
-                                }
-                            }
-
-                            RowLayout {
+                            GridLayout {
                                 anchors.fill: parent
-                                anchors.margins: 3
-                                spacing: 3
-                                visible: !barPreviewMock.isVertical
+                                anchors.margins: barPreviewMock.isIslands ? 0 : 3
+                                columns: barPreviewMock.isVertical ? 1 : 5
+                                columnSpacing: 3
+                                rowSpacing: 3
+                                clip: barPreviewMock.isVertical
 
                                 Repeater {
-                                    model: Settings?.barModulesLeft ?? []
-                                    MiniModulePill {}
-                                }
+                                    model: [
+                                        { isSpacer: false, zone: Settings?.barModulesLeft ?? [] },
+                                        { isSpacer: true,  zone: [] },
+                                        { isSpacer: false, zone: Settings?.barModulesCenter ?? [] },
+                                        { isSpacer: true,  zone: [] },
+                                        { isSpacer: false, zone: Settings?.barModulesRight ?? [] }
+                                    ]
 
-                                Item { Layout.fillWidth: true }
+                                    delegate: Item {
+                                        id: zoneWrap
+                                        required property var modelData
+                                        readonly property var zoneModel: zoneWrap.modelData.zone
+                                        visible: zoneWrap.modelData.isSpacer || (zoneModel && zoneModel.length > 0)
+                                        Layout.fillWidth: zoneWrap.modelData.isSpacer ? !barPreviewMock.isVertical : barPreviewMock.isVertical
+                                        Layout.fillHeight: zoneWrap.modelData.isSpacer ? barPreviewMock.isVertical : !barPreviewMock.isVertical
+                                        implicitWidth: zoneWrap.modelData.isSpacer
+                                            ? 0
+                                            : (barPreviewMock.isVertical ? mockBar.width : (zoneGrid.implicitWidth + (barPreviewMock.isIslands ? 6 : 0)))
+                                        implicitHeight: zoneWrap.modelData.isSpacer
+                                            ? 0
+                                            : (barPreviewMock.isVertical ? (zoneGrid.implicitHeight + (barPreviewMock.isIslands ? 6 : 0)) : mockBar.height)
 
-                                Repeater {
-                                    model: Settings?.barModulesCenter ?? []
-                                    MiniModulePill {}
-                                }
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            visible: !zoneWrap.modelData.isSpacer
+                                            radius: barPreviewMock.isIslands ? barPreviewMock.previewRadius : 0
+                                            color: barPreviewMock.isIslands ? Theme.alpha(Theme.cornerFill, barPreviewMock.previewOpacity) : "transparent"
+                                            border.color: barPreviewMock.isIslands ? Theme.barBorderColor : "transparent"
+                                            border.width: barPreviewMock.isIslands ? 1 : 0
 
-                                Item { Layout.fillWidth: true }
+                                            GridLayout {
+                                                id: zoneGrid
+                                                anchors.centerIn: parent
+                                                columns: barPreviewMock.isVertical ? 1 : Math.max(1, zoneWrap.zoneModel.length)
+                                                columnSpacing: 3
+                                                rowSpacing: 3
 
-                                Repeater {
-                                    model: Settings?.barModulesRight ?? []
-                                    MiniModulePill {}
-                                }
-                            }
+                                                Repeater {
+                                                    model: zoneWrap.modelData.isSpacer ? [] : zoneWrap.zoneModel
 
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 3
-                                spacing: 3
-                                visible: barPreviewMock.isVertical
+                                                    delegate: Rectangle {
+                                                        id: pillRect
+                                                        required property string modelData
+                                                        readonly property var info: root.getModuleInfo(pillRect.modelData)
+                                                        readonly property bool isVis: root.isModuleVisible(pillRect.modelData)
+                                                        readonly property bool isGhostTarget: root.isDragging && root.draggedModId === pillRect.modelData
+                                                        readonly property color bColor: pillRect.info?.color ?? Theme.primary
+                                                        readonly property string chrome: Settings?.barWidgetChrome || "grouped"
 
-                                Repeater {
-                                    model: Settings?.barModulesLeft ?? []
-                                    MiniModulePill {}
-                                }
+                                                        Layout.preferredHeight: barPreviewMock.isVertical ? 14 : 13
+                                                        Layout.preferredWidth: barPreviewMock.isVertical ? 14 : Math.max(14, mText.implicitWidth + 6)
+                                                        radius: pillRect.chrome === "pills" ? (height / 2) : (pillRect.chrome === "underline" ? 2 : Theme.radiusXs)
+                                                        color: pillRect.isGhostTarget
+                                                            ? Theme.on_surface
+                                                            : (!pillRect.isVis ? Theme.widgetBg : (pillRect.chrome === "ghost" ? Theme.alpha(pillRect.bColor, 0.2) : (pillRect.chrome === "underline" ? "transparent" : pillRect.bColor)))
+                                                        border.color: pillRect.isGhostTarget ? Theme.primary : "transparent"
+                                                        border.width: pillRect.isGhostTarget ? 1 : 0
 
-                                Item { Layout.fillHeight: true }
+                                                        Rectangle {
+                                                            visible: pillRect.chrome === "underline" && pillRect.isVis && !pillRect.isGhostTarget
+                                                            anchors.left: parent.left
+                                                            anchors.right: parent.right
+                                                            anchors.bottom: parent.bottom
+                                                            height: 2
+                                                            radius: 1
+                                                            color: pillRect.bColor
+                                                        }
 
-                                Repeater {
-                                    model: Settings?.barModulesCenter ?? []
-                                    MiniModulePill {}
-                                }
-
-                                Item { Layout.fillHeight: true }
-
-                                Repeater {
-                                    model: Settings?.barModulesRight ?? []
-                                    MiniModulePill {}
+                                                        Text {
+                                                            id: mText
+                                                            anchors.centerIn: parent
+                                                            text: pillRect.info.icon
+                                                            font.family: Theme.fontIcon
+                                                            font.variableAxes: Theme.iconAxes
+                                                            font.pixelSize: 8
+                                                            color: pillRect.isGhostTarget
+                                                                ? Theme.surface
+                                                                : (!pillRect.isVis ? Theme.on_surface_disabled : ((pillRect.chrome === "ghost" || pillRect.chrome === "underline") ? pillRect.bColor : Theme.on_primary))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1231,6 +1255,7 @@ PopupPanel {
                         }
 
                         Rectangle {
+                            id: dockChooserBox
                             anchors.left: barPreviewMock.isLeft ? mockBar.right : parent.left
                             anchors.right: barPreviewMock.isRight ? mockBar.left : parent.right
                             anchors.top: barPreviewMock.isTop ? mockBar.bottom : parent.top
@@ -1243,9 +1268,10 @@ PopupPanel {
 
                             RowLayout {
                                 anchors.centerIn: parent
-                                spacing: 8
+                                spacing: 6
 
                                 Text {
+                                    visible: dockChooserBox.width >= 340
                                     text: "dock position:"
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes

@@ -199,9 +199,6 @@ QtObject {
     property bool showQuickSettings: true
     property bool showWallpaper: true
     property bool showQuickNotes: true
-    property bool lockscreenWallpaperSync: true
-    property string lockscreenWallpaper: ""
-    property bool lockscreenShowMedia: true
 
     property string clockFormat: "HH:mm"
     property string dateFormat: "ddd, MMM d"
@@ -572,9 +569,6 @@ QtObject {
         { sec: "motion & animations", key: "animDurationSlow", type: "int", def: 350 },
 
         // lockscreen & polkit
-        { sec: "lockscreen & polkit", key: "lockscreenWallpaperSync", type: "bool", def: true },
-        { sec: "lockscreen & polkit", key: "lockscreenWallpaper", type: "string", def: "" },
-        { sec: "lockscreen & polkit", key: "lockscreenShowMedia", type: "bool", def: true },
         { sec: "lockscreen & polkit", key: "polkitTitleText", type: "string", def: "" },
         { sec: "lockscreen & polkit", key: "polkitWrongPasswordText", type: "string", def: "" },
         { sec: "lockscreen & polkit", key: "polkitPromptPlaceholder", type: "string", def: "" },
@@ -867,7 +861,6 @@ QtObject {
 
     readonly property var _presetSkipKeys: ({
         currentWallpaper: true,
-        lockscreenWallpaper: true,
         launcherCustomCategories: true,
         wallpaperCustomTags: true,
         networkAliases: true,
@@ -884,7 +877,10 @@ QtObject {
         hyprlandLua: true,
         notchFlareRadius: true,
         showShellTab: true,
-        globalRounding: true
+        globalRounding: true,
+        lockscreenWallpaperSync: true,
+        lockscreenWallpaper: true,
+        lockscreenShowMedia: true
     })
 
     property var _extraConfLines: ({})

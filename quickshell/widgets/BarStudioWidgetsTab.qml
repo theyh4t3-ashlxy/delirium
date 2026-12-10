@@ -1,4 +1,4 @@
-// BarStudioWidgetsTab.qml — bar-specific module behavior (clock, window title, workspaces, media pill)
+// BarStudioWidgetsTab.qml — bar-specific module behavior (clock, window title, workspaces, media pill, tray)
 import QtQuick
 import QtQuick.Layouts
 import ".."
@@ -32,7 +32,7 @@ Item {
             columnSpacing: Theme.popupSpacing + 2
             rowSpacing: Theme.popupSpacing
 
-            // Left Column: Clock & Window Title
+            // Left Column: Clock, Window Title & System Tray
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
@@ -82,6 +82,39 @@ Item {
                             }
                         }
                     }
+
+                    RowDivider {}
+
+                    ToggleRow {
+                        icon: Theme.iconSun
+                        title: "live weather in clock popup"
+                        subtitle: "fetch forecast and temperature badge inside clock & calendar"
+                        checked: Settings.weatherEnabled ?? true
+                        onToggled: {
+                            Settings.weatherEnabled = !(Settings.weatherEnabled ?? true);
+                            if (Settings?.save) Settings.save();
+                        }
+                    }
+
+                    SliderRow {
+                        title: "pomodoro focus duration"
+                        from: 5
+                        to: 90
+                        stepSize: 5
+                        suffix: "m"
+                        value: Settings.pomodoroFocusMin
+                        onMoved: (val) => Settings.pomodoroFocusMin = val
+                    }
+
+                    SliderRow {
+                        title: "pomodoro break duration"
+                        from: 1
+                        to: 30
+                        stepSize: 1
+                        suffix: "m"
+                        value: Settings.pomodoroBreakMin
+                        onMoved: (val) => Settings.pomodoroBreakMin = val
+                    }
                 }
 
                 CategoryHeader {
@@ -105,7 +138,7 @@ Item {
                     SliderRow {
                         visible: Settings.windowTitleMode !== "fill" && Settings.windowTitleMode !== "compact"
                         title: "max title width"
-                        from: 200
+                        from: 120
                         to: 1000
                         stepSize: 20
                         suffix: "px"
@@ -128,7 +161,7 @@ Item {
                 }
             }
 
-            // Right Column: Workspaces & Media Pill
+            // Right Column: Workspaces, Media Pill & System Tray
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
@@ -203,8 +236,8 @@ Item {
                 }
 
                 CategoryHeader {
-                    title: "now playing pill"
-                    subtitle: "live bar media indicator visuals"
+                    title: "media & system tray"
+                    subtitle: "now playing equalizer and tray drawer behavior"
                     icon: Theme.iconMusic
                 }
 
@@ -219,94 +252,17 @@ Item {
                             if (Settings?.save) Settings.save();
                         }
                     }
-                }
-                CategoryHeader {
-                    title: "polkit auth dialog"
-                    subtitle: "customize sudo/privilege prompt error & labels"
-                    icon: Theme.iconShield
-                }
-
-                SettingCard {
-                    ChoiceRow {
-                        title: "wrong password preset"
-                        model: [
-                            { label: "default", value: "" },
-                            { label: "???", value: "???" },
-                            { label: "nice try", value: "nice try" },
-                            { label: "nope", value: "nope" }
-                        ]
-                        currentValue: Settings.polkitWrongPasswordText
-                        onSelected: value => {
-                            Settings.polkitWrongPasswordText = value;
-                            if (Settings?.save) Settings.save();
-                        }
-                    }
 
                     RowDivider {}
 
-                    Repeater {
-                        model: [
-                            { key: "polkitWrongPasswordText", label: "custom wrong password error", placeholder: "authentication failed (leave blank for default)" },
-                            { key: "polkitTitleText", label: "dialog title", placeholder: "authentication required" },
-                            { key: "polkitPromptPlaceholder", label: "prompt placeholder", placeholder: "enter password..." },
-                            { key: "polkitButtonText", label: "authenticate button text", placeholder: "authenticate" }
-                        ]
-                        delegate: Column {
-                            id: pmDelegate
-                            required property var modelData
-                            Layout.fillWidth: true
-                            spacing: 4
-
-                            Text {
-                                width: parent.width
-                                text: pmDelegate.modelData.label
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.on_surface_variant
-                            }
-
-                            Rectangle {
-                                width: parent.width
-                                height: 34
-                                radius: Theme.radiusMd
-                                color: Theme.alpha(Theme.surface_container_highest, 0.72)
-                                border.color: fieldInput.activeFocus ? Theme.primary : Theme.outline_variant
-                                border.width: 1
-
-                                Text {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: pmDelegate.modelData.placeholder
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: Theme.on_surface_disabled
-                                    visible: fieldInput.text.length === 0
-                                    elide: Text.ElideRight
-                                }
-
-                                TextInput {
-                                    id: fieldInput
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    text: Settings[pmDelegate.modelData.key] ?? ""
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: Theme.on_surface
-                                    selectByMouse: true
-                                    clip: true
-                                    onTextEdited: {
-                                        Settings[pmDelegate.modelData.key] = text;
-                                        if (Settings?.save) Settings.save();
-                                    }
-                                }
-                            }
+                    ToggleRow {
+                        icon: Theme.iconGrid
+                        title: "collapse system tray"
+                        subtitle: "keep tray icons tucked behind an expander toggle by default"
+                        checked: Settings.trayCollapsed
+                        onToggled: {
+                            Settings.trayCollapsed = !Settings.trayCollapsed;
+                            if (Settings?.save) Settings.save();
                         }
                     }
                 }
