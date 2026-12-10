@@ -82,9 +82,9 @@ PanelWindow {
         }
     }
 
-    readonly property string pos: Settings?.barPosition ?? "up"
-    readonly property bool isTop: pos === "up" || pos === "top"
-    readonly property bool isBottom: pos === "down" || pos === "bottom"
+    readonly property string pos: Settings?.barPosition ?? "top"
+    readonly property bool isTop: pos === "top"
+    readonly property bool isBottom: pos === "bottom"
     readonly property bool isLeft: pos === "left"
     readonly property bool isRight: pos === "right"
     readonly property bool isVertical: isLeft || isRight

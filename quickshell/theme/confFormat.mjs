@@ -1,4 +1,4 @@
-// theme/confFormat.mjs — zero-JSON flat .conf serialization, record storage, and legacy migration parsers
+// theme/confFormat.mjs — zero-JSON flat .conf serialization and record storage
 
 /** Escape backslashes, newlines, and flat delimiter characters for lossless .conf values. */
 export function escapeField(raw) {
@@ -46,43 +46,11 @@ function unquote(v) {
     return raw;
 }
 
-/** Split an unescaped legacy JSON-like flat bracket array ['a','b'] without calling JSON.parse. */
-function splitLegacyBracketList(s) {
-    const inner = s.slice(1, -1).trim();
-    if (!inner) return [];
-    const items = [];
-    let cur = "";
-    let quote = "";
-    let esc = false;
-    for (let i = 0; i < inner.length; i++) {
-        const c = inner[i];
-        if (esc) { cur += c; esc = false; continue; }
-        if (c === "\\") { cur += c; esc = true; continue; }
-        if (quote) {
-            if (c === quote) quote = "";
-            else cur += c;
-            continue;
-        }
-        if (c === '"' || c === "'") { quote = c; continue; }
-        if (c === ",") {
-            const t = cur.trim();
-            if (t !== "") items.push(t);
-            cur = "";
-            continue;
-        }
-        cur += c;
-    }
-    const tail = cur.trim();
-    if (tail !== "") items.push(tail);
-    return items;
-}
-
-/** Parse a comma-separated list (also accepts legacy ["a","b"] arrays on migration). */
+/** Parse a comma-separated flat list. */
 export function parseList(raw) {
     if (Array.isArray(raw)) return raw.map(x => String(x));
     const s = unquote(raw);
     if (!s) return [];
-    if (s.startsWith("[") && s.endsWith("]")) return splitLegacyBracketList(s);
     return s.split(",").map(x => unescapeField(x.trim())).filter(Boolean);
 }
 
@@ -92,25 +60,12 @@ export function serializeList(arr) {
     return arr.map(x => escapeField(String(x))).join(",");
 }
 
-/** Parse flat key=val;key2=val2 string (also migrates simple legacy {"k":"v"} objects). */
+/** Parse flat `key=val;key2=val2` string dictionary. */
 export function parseKvMap(raw) {
     if (raw && typeof raw === "object" && !Array.isArray(raw)) return Object.assign({}, raw);
     const s = unquote(raw);
     const out = {};
     if (!s) return out;
-    if (s.startsWith("{") && s.endsWith("}")) {
-        const inner = s.slice(1, -1).trim();
-        if (!inner) return out;
-        const pairs = splitLegacyBracketList("[" + inner + "]");
-        for (let i = 0; i < pairs.length; i++) {
-            const col = pairs[i].indexOf(":");
-            if (col <= 0) continue;
-            const k = unquote(pairs[i].slice(0, col));
-            const v = unquote(pairs[i].slice(col + 1));
-            if (k) out[k] = v;
-        }
-        return out;
-    }
     const entries = s.split(";");
     for (let i = 0; i < entries.length; i++) {
         const ent = entries[i].trim();
@@ -149,32 +104,8 @@ export function normalizeTagColor(raw) {
 function _parseTaggedRecords(raw, arrayKey) {
     if (Array.isArray(raw)) return raw;
     const s = unquote(raw);
-    if (!s || s === "[]") return [];
+    if (!s) return [];
     const out = [];
-    if (s.startsWith("[") && s.endsWith("]")) {
-        const objs = s.match(/\{[^}]*\}/g) || [];
-        for (let i = 0; i < objs.length; i++) {
-            const block = objs[i];
-            const idM = block.match(/"id"\s*:\s*"([^"]*)"/);
-            const nameM = block.match(/"name"\s*:\s*"([^"]*)"/);
-            const iconM = block.match(/"icon"\s*:\s*"([^"]*)"/);
-            const colorM = block.match(/"color"\s*:\s*"([^"]*)"/);
-            const arrRe = new RegExp('"' + arrayKey + '"\\s*:\\s*\\[([^\\]]*)\\]');
-            const appsM = block.match(arrRe);
-            if (idM && nameM) {
-                const list = appsM ? splitLegacyBracketList("[" + appsM[1] + "]") : [];
-                const rec = {
-                    id: idM[1],
-                    name: nameM[1],
-                    icon: iconM ? iconM[1] : "folder",
-                    color: normalizeTagColor(colorM ? colorM[1] : "")
-                };
-                rec[arrayKey] = list;
-                out.push(rec);
-            }
-        }
-        return out;
-    }
     const recs = s.split(",");
     for (let i = 0; i < recs.length; i++) {
         const r = recs[i].trim();

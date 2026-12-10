@@ -19,7 +19,7 @@ PanelWindow {
     visible: root.showing
 
     // avoid popping up underneath a bottom docked bar
-    readonly property bool barAtBottom: (Settings?.barPosition === "bottom" || Settings?.barPosition === "down")
+    readonly property bool barAtBottom: (Settings?.barPosition ?? "top") === "bottom"
 
     anchors {
         bottom: true

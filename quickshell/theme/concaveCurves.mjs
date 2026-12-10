@@ -33,7 +33,6 @@ export function fmt(n) {
 
 export function normalizeCornerStyle(style) {
     const s = String(style ?? "cubic").trim().toLowerCase();
-    if (s === "g2") return "continuous-bezier";
     if (s === "continuous-bezier" || s === "cubic" || s === "squircle" || s === "flared"
         || s === "hyperbolic" || s === "stepped" || s === "chamfer" || s === "sharp") {
         return s;

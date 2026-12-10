@@ -44,8 +44,6 @@ Item {
     }
     property real strokeOpacity: 1.0
 
-    property alias color: root.fillColor
-    property alias mirrored: root.flipX
     readonly property bool isTop: !flipY
     readonly property string normStyle: Curves.normalizeCornerStyle(cornerStyle)
     readonly property bool isSharp: normStyle === "sharp"

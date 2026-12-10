@@ -60,13 +60,6 @@ QtObject {
             raw: 'barPosition="top"\nbarFloating=false\nbarMargin=0\nbarHeight=36\nbarStyle="frosted"\nbarGrouping="zones"\nbarWidgetChrome="pills"\nbarDividers="none"\ncornerStyle="continuous-bezier"\nscoopRadius=18\nwidgetRadius=12\npopupRadius=20\npopupOpacity=0.96\nadaptiveTransparency=true\nmatugenMode="light"\nanimSpeed="chill"\nanimCurve="smooth"\nflavorMode="quotes"\n'
         }
     ]
-    readonly property var _legacyPresetAliases: ({
-        "default": "solid",
-        "island": "islands",
-        "clusters": "islands",
-        "tactile": "outlined",
-        "minimal": "translucent"
-    })
 
     property var catalog: ({})
     property var blockMap: ({})
@@ -383,8 +376,7 @@ QtObject {
     }
 
     function resolvePresetId(presetId) {
-        let id = String(presetId || "").trim().toLowerCase();
-        return root._legacyPresetAliases[id] ?? id;
+        return String(presetId || "").trim().toLowerCase();
     }
 
     function getPresetData(presetId) {

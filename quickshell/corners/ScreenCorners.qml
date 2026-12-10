@@ -65,8 +65,10 @@ Scope {
         return hasAdjacentMonitorAt(dir, null);
     }
 
-    readonly property string rawBarPos: Settings?.barPosition ?? "up"
-    readonly property string barPos: (rawBarPos === "up" || rawBarPos === "top") ? "top" : ((rawBarPos === "down" || rawBarPos === "bottom") ? "bottom" : rawBarPos)
+    readonly property string barPos: {
+        const p = Settings?.barPosition ?? "top";
+        return (p === "bottom" || p === "left" || p === "right") ? p : "top";
+    }
     readonly property bool isBarFloating: (Settings?.barFloating ?? false) || (Theme?.isIslands ?? false)
     readonly property bool isIslandMode: (Theme?.isIslands ?? false) || (isBarFloating && (Settings?.barIslandMode ?? true))
     readonly property bool framingEnabled: Settings?.screenFrameDocked ?? true

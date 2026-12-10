@@ -39,7 +39,7 @@ PopupPanel {
 
     readonly property string activeTabSubtitle: ({
         layout:  "arrange zone modules, dock edge, and material presets",
-        style:   "surface material, opacity, spacing, floating islands, and bar scoops",
+        style:   "surface material, floating islands, concave corners, and frame thickness",
         widgets: "clock formatting, active window pill, workspace rail, and media equalizer",
         motion:  "animation timing, easing curves, and interactive physics playground"
     })[root.activeTab] || ""
@@ -1055,25 +1055,35 @@ PopupPanel {
                 Rectangle {
                     id: barPreviewMock
                     Layout.fillWidth: true
-                    Layout.preferredHeight: isVertical ? 136 : 92
+                    Layout.preferredHeight: isVertical ? 152 : 114
                     color: Theme.cardBg
                     radius: Theme.radiusMd
                     border.color: Theme.cardBorder
                     border.width: 1
                     clip: true
 
-                    readonly property string barPos: Settings?.barPosition ?? "top"
-                    readonly property bool isTop: barPos === "up" || barPos === "top"
-                    readonly property bool isBottom: barPos === "down" || barPos === "bottom"
+                    readonly property string barPos: {
+                        const p = Settings?.barPosition ?? "top";
+                        return (p === "bottom" || p === "left" || p === "right") ? p : "top";
+                    }
+                    readonly property bool isTop: barPos === "top"
+                    readonly property bool isBottom: barPos === "bottom"
                     readonly property bool isLeft: barPos === "left"
                     readonly property bool isRight: barPos === "right"
                     readonly property bool isVertical: isLeft || isRight
                     readonly property bool isFloating: (Settings?.barFloating ?? false) || Theme.isIslands
                     readonly property bool isIslands: isFloating && (Settings?.barIslandMode ?? true)
                     readonly property int previewThickness: Math.max(18, Math.min(30, Math.round((Settings?.barHeight ?? 34) * 0.62)))
-                    readonly property int previewMargin: isFloating ? Math.max(3, Math.min(10, Math.round((Settings?.barMargin ?? 8) * 0.5))) : 0
+                    readonly property int previewMargin: isFloating ? Math.max(4, Math.min(10, Math.round((Settings?.barMargin ?? 8) * 0.5))) : 0
                     readonly property int previewRadius: isFloating ? Math.min(Math.floor(previewThickness / 2), Math.round((Settings?.barRadius ?? 12) * 0.65)) : 0
                     readonly property real previewOpacity: Settings?.barOpacity ?? 1.0
+                    readonly property bool filletsActive: (Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp"
+                    readonly property int previewScoopR: (!isFloating && Theme.screenFrameDocked && filletsActive && (Settings?.scoopRadius ?? 16) > 0)
+                        ? Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5))) : 0
+                    readonly property int previewScreenCornerR: (filletsActive && (Settings?.screenCornerRadius ?? 16) > 0)
+                        ? Math.max(4, Math.min(12, Math.round((Settings?.screenCornerRadius ?? 16) * 0.45))) : 0
+                    readonly property int previewFrameBorder: (Theme.screenFrameDocked && (Settings?.screenBorderWidth ?? 0) > 0)
+                        ? Math.max(1, Math.min(7, Math.round((Settings?.screenBorderWidth ?? 0) * 0.45))) : 0
 
                     Rectangle {
                         visible: Theme.isGlass
@@ -1090,112 +1100,134 @@ PopupPanel {
                         anchors.margins: 7
                         color: Theme.background
                         radius: Theme.radiusSm
-                        border.color: Theme.widgetBorder
-                        border.width: 1
+                        border.color: barPreviewMock.previewFrameBorder > 0 ? Theme.cornerFill : Theme.widgetBorder
+                        border.width: barPreviewMock.previewFrameBorder > 0 ? barPreviewMock.previewFrameBorder : 1
                         clip: true
 
-                        Rectangle {
-                            id: mockBar
-                            anchors.left: !barPreviewMock.isRight ? parent.left : undefined
-                            anchors.right: !barPreviewMock.isLeft ? parent.right : undefined
-                            anchors.top: !barPreviewMock.isBottom ? parent.top : undefined
-                            anchors.bottom: !barPreviewMock.isTop ? parent.bottom : undefined
-                            anchors.margins: barPreviewMock.previewMargin
-                            width: barPreviewMock.isVertical ? barPreviewMock.previewThickness : (parent.width - (barPreviewMock.previewMargin * 2))
-                            height: barPreviewMock.isVertical ? (parent.height - (barPreviewMock.previewMargin * 2)) : barPreviewMock.previewThickness
-                            radius: barPreviewMock.isIslands ? 0 : barPreviewMock.previewRadius
-                            color: barPreviewMock.isIslands ? "transparent" : Theme.alpha(Theme.cornerFill, barPreviewMock.previewOpacity)
-                            border.color: (!barPreviewMock.isIslands && barPreviewMock.isFloating) ? Theme.barBorderColor : "transparent"
-                            border.width: (!barPreviewMock.isIslands && barPreviewMock.isFloating) ? 1 : 0
-                            z: 2
+                        Item {
+                            id: screenViewport
+                            anchors.fill: parent
+                            anchors.margins: screenMock.border.width
+                            clip: true
 
-                            GridLayout {
+                            // subtle wallpaper canvas backdrop so docked bar contrasts against screen area
+                            Rectangle {
                                 anchors.fill: parent
-                                anchors.margins: barPreviewMock.isIslands ? 0 : 3
-                                columns: barPreviewMock.isVertical ? 1 : 5
-                                columnSpacing: 3
-                                rowSpacing: 3
-                                clip: barPreviewMock.isVertical
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: Theme.alpha(Theme.primary_container, Theme.isLightMode ? 0.14 : 0.12) }
+                                    GradientStop { position: 1.0; color: Theme.alpha(Theme.surface_container_lowest, 0.92) }
+                                }
+                            }
 
-                                Repeater {
-                                    model: [
-                                        { isSpacer: false, zone: Settings?.barModulesLeft ?? [] },
-                                        { isSpacer: true,  zone: [] },
-                                        { isSpacer: false, zone: Settings?.barModulesCenter ?? [] },
-                                        { isSpacer: true,  zone: [] },
-                                        { isSpacer: false, zone: Settings?.barModulesRight ?? [] }
-                                    ]
+                            Rectangle {
+                                id: mockBar
+                                x: barPreviewMock.isRight
+                                    ? (screenViewport.width - barPreviewMock.previewThickness - barPreviewMock.previewMargin)
+                                    : barPreviewMock.previewMargin
+                                y: barPreviewMock.isBottom
+                                    ? (screenViewport.height - barPreviewMock.previewThickness - barPreviewMock.previewMargin)
+                                    : barPreviewMock.previewMargin
+                                width: barPreviewMock.isVertical
+                                    ? barPreviewMock.previewThickness
+                                    : Math.max(0, screenViewport.width - (barPreviewMock.previewMargin * 2))
+                                height: barPreviewMock.isVertical
+                                    ? Math.max(0, screenViewport.height - (barPreviewMock.previewMargin * 2))
+                                    : barPreviewMock.previewThickness
+                                radius: barPreviewMock.isIslands ? 0 : barPreviewMock.previewRadius
+                                color: barPreviewMock.isIslands ? "transparent" : Theme.alpha(Theme.cornerFill, barPreviewMock.previewOpacity)
+                                border.color: (!barPreviewMock.isIslands && (barPreviewMock.isFloating || Theme.isOutlined)) ? Theme.barBorderColor : "transparent"
+                                border.width: (!barPreviewMock.isIslands && (barPreviewMock.isFloating || Theme.isOutlined)) ? 1 : 0
+                                z: 3
 
-                                    delegate: Item {
-                                        id: zoneWrap
-                                        required property var modelData
-                                        readonly property var zoneModel: zoneWrap.modelData.zone
-                                        visible: zoneWrap.modelData.isSpacer || (zoneModel && zoneModel.length > 0)
-                                        Layout.fillWidth: zoneWrap.modelData.isSpacer ? !barPreviewMock.isVertical : barPreviewMock.isVertical
-                                        Layout.fillHeight: zoneWrap.modelData.isSpacer ? barPreviewMock.isVertical : !barPreviewMock.isVertical
-                                        implicitWidth: zoneWrap.modelData.isSpacer
-                                            ? 0
-                                            : (barPreviewMock.isVertical ? mockBar.width : (zoneGrid.implicitWidth + (barPreviewMock.isIslands ? 6 : 0)))
-                                        implicitHeight: zoneWrap.modelData.isSpacer
-                                            ? 0
-                                            : (barPreviewMock.isVertical ? (zoneGrid.implicitHeight + (barPreviewMock.isIslands ? 6 : 0)) : mockBar.height)
+                                GridLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: barPreviewMock.isIslands ? 0 : 3
+                                    columns: barPreviewMock.isVertical ? 1 : 5
+                                    columnSpacing: 3
+                                    rowSpacing: 3
+                                    clip: barPreviewMock.isVertical
 
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            visible: !zoneWrap.modelData.isSpacer
-                                            radius: barPreviewMock.isIslands ? barPreviewMock.previewRadius : 0
-                                            color: barPreviewMock.isIslands ? Theme.alpha(Theme.cornerFill, barPreviewMock.previewOpacity) : "transparent"
-                                            border.color: barPreviewMock.isIslands ? Theme.barBorderColor : "transparent"
-                                            border.width: barPreviewMock.isIslands ? 1 : 0
+                                    Repeater {
+                                        model: [
+                                            { isSpacer: false, zone: Settings?.barModulesLeft ?? [] },
+                                            { isSpacer: true,  zone: [] },
+                                            { isSpacer: false, zone: Settings?.barModulesCenter ?? [] },
+                                            { isSpacer: true,  zone: [] },
+                                            { isSpacer: false, zone: Settings?.barModulesRight ?? [] }
+                                        ]
 
-                                            GridLayout {
-                                                id: zoneGrid
-                                                anchors.centerIn: parent
-                                                columns: barPreviewMock.isVertical ? 1 : Math.max(1, zoneWrap.zoneModel.length)
-                                                columnSpacing: 3
-                                                rowSpacing: 3
+                                        delegate: Item {
+                                            id: zoneWrap
+                                            required property var modelData
+                                            readonly property var zoneModel: zoneWrap.modelData.zone
+                                            readonly property int barInnerSpan: Math.max(12, barPreviewMock.previewThickness - (barPreviewMock.isIslands ? 0 : 6))
+                                            visible: zoneWrap.modelData.isSpacer || (zoneModel && zoneModel.length > 0)
+                                            Layout.fillWidth: zoneWrap.modelData.isSpacer ? !barPreviewMock.isVertical : barPreviewMock.isVertical
+                                            Layout.fillHeight: zoneWrap.modelData.isSpacer ? barPreviewMock.isVertical : !barPreviewMock.isVertical
+                                            implicitWidth: zoneWrap.modelData.isSpacer
+                                                ? 0
+                                                : (barPreviewMock.isVertical ? barInnerSpan : (zoneGrid.implicitWidth + (barPreviewMock.isIslands ? 6 : 0)))
+                                            implicitHeight: zoneWrap.modelData.isSpacer
+                                                ? 0
+                                                : (barPreviewMock.isVertical ? (zoneGrid.implicitHeight + (barPreviewMock.isIslands ? 6 : 0)) : barInnerSpan)
 
-                                                Repeater {
-                                                    model: zoneWrap.modelData.isSpacer ? [] : zoneWrap.zoneModel
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                visible: !zoneWrap.modelData.isSpacer
+                                                radius: barPreviewMock.isIslands ? barPreviewMock.previewRadius : 0
+                                                color: barPreviewMock.isIslands ? Theme.alpha(Theme.cornerFill, barPreviewMock.previewOpacity) : "transparent"
+                                                border.color: barPreviewMock.isIslands ? Theme.barBorderColor : "transparent"
+                                                border.width: barPreviewMock.isIslands ? 1 : 0
 
-                                                    delegate: Rectangle {
-                                                        id: pillRect
-                                                        required property string modelData
-                                                        readonly property var info: root.getModuleInfo(pillRect.modelData)
-                                                        readonly property bool isVis: root.isModuleVisible(pillRect.modelData)
-                                                        readonly property bool isGhostTarget: root.isDragging && root.draggedModId === pillRect.modelData
-                                                        readonly property color bColor: pillRect.info?.color ?? Theme.primary
-                                                        readonly property string chrome: Settings?.barWidgetChrome || "grouped"
+                                                GridLayout {
+                                                    id: zoneGrid
+                                                    anchors.centerIn: parent
+                                                    columns: barPreviewMock.isVertical ? 1 : Math.max(1, zoneWrap.zoneModel.length)
+                                                    columnSpacing: 3
+                                                    rowSpacing: 3
 
-                                                        Layout.preferredHeight: barPreviewMock.isVertical ? 14 : 13
-                                                        Layout.preferredWidth: barPreviewMock.isVertical ? 14 : Math.max(14, mText.implicitWidth + 6)
-                                                        radius: pillRect.chrome === "pills" ? (height / 2) : (pillRect.chrome === "underline" ? 2 : Theme.radiusXs)
-                                                        color: pillRect.isGhostTarget
-                                                            ? Theme.on_surface
-                                                            : (!pillRect.isVis ? Theme.widgetBg : (pillRect.chrome === "ghost" ? Theme.alpha(pillRect.bColor, 0.2) : (pillRect.chrome === "underline" ? "transparent" : pillRect.bColor)))
-                                                        border.color: pillRect.isGhostTarget ? Theme.primary : "transparent"
-                                                        border.width: pillRect.isGhostTarget ? 1 : 0
+                                                    Repeater {
+                                                        model: zoneWrap.modelData.isSpacer ? [] : zoneWrap.zoneModel
 
-                                                        Rectangle {
-                                                            visible: pillRect.chrome === "underline" && pillRect.isVis && !pillRect.isGhostTarget
-                                                            anchors.left: parent.left
-                                                            anchors.right: parent.right
-                                                            anchors.bottom: parent.bottom
-                                                            height: 2
-                                                            radius: 1
-                                                            color: pillRect.bColor
-                                                        }
+                                                        delegate: Rectangle {
+                                                            id: pillRect
+                                                            required property string modelData
+                                                            readonly property var info: root.getModuleInfo(pillRect.modelData)
+                                                            readonly property bool isVis: root.isModuleVisible(pillRect.modelData)
+                                                            readonly property bool isGhostTarget: root.isDragging && root.draggedModId === pillRect.modelData
+                                                            readonly property color bColor: pillRect.info?.color ?? Theme.primary
+                                                            readonly property string chrome: Settings?.barWidgetChrome || "grouped"
 
-                                                        Text {
-                                                            id: mText
-                                                            anchors.centerIn: parent
-                                                            text: pillRect.info.icon
-                                                            font.family: Theme.fontIcon
-                                                            font.variableAxes: Theme.iconAxes
-                                                            font.pixelSize: 8
+                                                            Layout.preferredHeight: barPreviewMock.isVertical ? 14 : 13
+                                                            Layout.preferredWidth: barPreviewMock.isVertical ? 14 : Math.max(14, mText.implicitWidth + 6)
+                                                            radius: pillRect.chrome === "pills" ? (height / 2) : (pillRect.chrome === "underline" ? 2 : Theme.radiusXs)
                                                             color: pillRect.isGhostTarget
-                                                                ? Theme.surface
-                                                                : (!pillRect.isVis ? Theme.on_surface_disabled : ((pillRect.chrome === "ghost" || pillRect.chrome === "underline") ? pillRect.bColor : Theme.on_primary))
+                                                                ? Theme.on_surface
+                                                                : (!pillRect.isVis ? Theme.widgetBg : (pillRect.chrome === "ghost" ? Theme.alpha(pillRect.bColor, 0.2) : (pillRect.chrome === "underline" ? "transparent" : pillRect.bColor)))
+                                                            border.color: pillRect.isGhostTarget ? Theme.primary : "transparent"
+                                                            border.width: pillRect.isGhostTarget ? 1 : 0
+
+                                                            Rectangle {
+                                                                visible: pillRect.chrome === "underline" && pillRect.isVis && !pillRect.isGhostTarget
+                                                                anchors.left: parent.left
+                                                                anchors.right: parent.right
+                                                                anchors.bottom: parent.bottom
+                                                                height: 2
+                                                                radius: 1
+                                                                color: pillRect.bColor
+                                                            }
+
+                                                            Text {
+                                                                id: mText
+                                                                anchors.centerIn: parent
+                                                                text: pillRect.info.icon
+                                                                font.family: Theme.fontIcon
+                                                                font.variableAxes: Theme.iconAxes
+                                                                font.pixelSize: 8
+                                                                color: pillRect.isGhostTarget
+                                                                    ? Theme.surface
+                                                                    : (!pillRect.isVis ? Theme.on_surface_disabled : ((pillRect.chrome === "ghost" || pillRect.chrome === "underline") ? pillRect.bColor : Theme.on_primary))
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1204,124 +1236,175 @@ PopupPanel {
                                     }
                                 }
                             }
-                        }
 
-                        ConcaveCorner {
-                            visible: !barPreviewMock.isFloating && Theme.screenFrameDocked && (Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp" && (Settings?.scoopRadius ?? 16) > 0
-                            radius: Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5)))
-                            fillColor: Theme.cornerFill
-                            borderWidth: Theme.scoopBorderEnabled ? 1 : 0
-                            x: barPreviewMock.isLeft ? mockBar.width : (barPreviewMock.isRight ? (screenMock.width - mockBar.width - width) : 0)
-                            y: barPreviewMock.isTop ? mockBar.height : (barPreviewMock.isBottom ? (screenMock.height - mockBar.height - height) : 0)
-                            flipX: barPreviewMock.isRight
-                            flipY: barPreviewMock.isBottom
-                            z: 2
-                        }
+                            // bar inner scoop fillets
+                            ConcaveCorner {
+                                visible: barPreviewMock.previewScoopR > 0
+                                radius: barPreviewMock.previewScoopR
+                                fillColor: Theme.cornerFill
+                                borderWidth: Theme.scoopBorderEnabled ? 1 : 0
+                                x: barPreviewMock.isLeft ? mockBar.width : (barPreviewMock.isRight ? (screenViewport.width - mockBar.width - width) : 0)
+                                y: barPreviewMock.isTop ? mockBar.height : (barPreviewMock.isBottom ? (screenViewport.height - mockBar.height - height) : 0)
+                                flipX: barPreviewMock.isRight
+                                flipY: barPreviewMock.isBottom
+                                z: 3
+                            }
 
-                        ConcaveCorner {
-                            visible: !barPreviewMock.isFloating && Theme.screenFrameDocked && (Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp" && (Settings?.scoopRadius ?? 16) > 0
-                            radius: Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5)))
-                            fillColor: Theme.cornerFill
-                            borderWidth: Theme.scoopBorderEnabled ? 1 : 0
-                            x: barPreviewMock.isLeft ? mockBar.width : (barPreviewMock.isRight ? (screenMock.width - mockBar.width - width) : (screenMock.width - width))
-                            y: barPreviewMock.isTop ? mockBar.height : (barPreviewMock.isBottom ? (screenMock.height - mockBar.height - height) : (screenMock.height - height))
-                            flipX: !barPreviewMock.isLeft
-                            flipY: !barPreviewMock.isTop
-                            z: 2
-                        }
+                            ConcaveCorner {
+                                visible: barPreviewMock.previewScoopR > 0
+                                radius: barPreviewMock.previewScoopR
+                                fillColor: Theme.cornerFill
+                                borderWidth: Theme.scoopBorderEnabled ? 1 : 0
+                                x: barPreviewMock.isLeft ? mockBar.width : (barPreviewMock.isRight ? (screenViewport.width - mockBar.width - width) : (screenViewport.width - width))
+                                y: barPreviewMock.isTop ? mockBar.height : (barPreviewMock.isBottom ? (screenViewport.height - mockBar.height - height) : (screenViewport.height - height))
+                                flipX: !barPreviewMock.isLeft
+                                flipY: !barPreviewMock.isTop
+                                z: 3
+                            }
 
-                        Rectangle {
-                            visible: !barPreviewMock.isFloating && Theme.scoopBorderEnabled && !barPreviewMock.isVertical
-                            readonly property real pScoop: ((Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp" && Theme.screenFrameDocked && (Settings?.scoopRadius ?? 16) > 0)
-                                ? Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5))) : 0
-                            x: pScoop
-                            y: barPreviewMock.isBottom ? mockBar.y : (mockBar.y + mockBar.height - 1)
-                            width: Math.max(0, mockBar.width - (pScoop * 2))
-                            height: 1
-                            color: (Theme.isOutlined || Theme.isTinted) && (Settings?.scoopBorderColor ?? "auto") === "auto" ? Theme.primary : Theme.scoopBorderColor
-                            z: 3
-                        }
+                            // outer screen concave corners (shown along corners free of docked bar)
+                            ConcaveCorner {
+                                visible: barPreviewMock.previewScreenCornerR > 0 && (barPreviewMock.isFloating || (!barPreviewMock.isTop && !barPreviewMock.isLeft))
+                                    && ((Settings?.screenCornerMode ?? "all") === "all" || (Settings?.screenCornerMode ?? "all") === "top" || (Settings?.screenCornerMode ?? "all") === "monitor")
+                                radius: barPreviewMock.previewScreenCornerR
+                                fillColor: Theme.cornerFill
+                                borderWidth: Theme.scoopBorderEnabled ? 1 : 0
+                                x: 0
+                                y: 0
+                                flipX: false
+                                flipY: false
+                                z: 2
+                            }
+                            ConcaveCorner {
+                                visible: barPreviewMock.previewScreenCornerR > 0 && (barPreviewMock.isFloating || (!barPreviewMock.isTop && !barPreviewMock.isRight))
+                                    && ((Settings?.screenCornerMode ?? "all") === "all" || (Settings?.screenCornerMode ?? "all") === "top" || (Settings?.screenCornerMode ?? "all") === "monitor")
+                                radius: barPreviewMock.previewScreenCornerR
+                                fillColor: Theme.cornerFill
+                                borderWidth: Theme.scoopBorderEnabled ? 1 : 0
+                                x: screenViewport.width - width
+                                y: 0
+                                flipX: true
+                                flipY: false
+                                z: 2
+                            }
+                            ConcaveCorner {
+                                visible: barPreviewMock.previewScreenCornerR > 0 && (barPreviewMock.isFloating || (!barPreviewMock.isBottom && !barPreviewMock.isLeft))
+                                    && ((Settings?.screenCornerMode ?? "all") === "all" || (Settings?.screenCornerMode ?? "all") === "bottom" || (Settings?.screenCornerMode ?? "all") === "monitor")
+                                radius: barPreviewMock.previewScreenCornerR
+                                fillColor: Theme.cornerFill
+                                borderWidth: Theme.scoopBorderEnabled ? 1 : 0
+                                x: 0
+                                y: screenViewport.height - height
+                                flipX: false
+                                flipY: true
+                                z: 2
+                            }
+                            ConcaveCorner {
+                                visible: barPreviewMock.previewScreenCornerR > 0 && (barPreviewMock.isFloating || (!barPreviewMock.isBottom && !barPreviewMock.isRight))
+                                    && ((Settings?.screenCornerMode ?? "all") === "all" || (Settings?.screenCornerMode ?? "all") === "bottom" || (Settings?.screenCornerMode ?? "all") === "monitor")
+                                radius: barPreviewMock.previewScreenCornerR
+                                fillColor: Theme.cornerFill
+                                borderWidth: Theme.scoopBorderEnabled ? 1 : 0
+                                x: screenViewport.width - width
+                                y: screenViewport.height - height
+                                flipX: true
+                                flipY: true
+                                z: 2
+                            }
 
-                        Rectangle {
-                            visible: !barPreviewMock.isFloating && Theme.scoopBorderEnabled && barPreviewMock.isVertical
-                            readonly property real pScoop: ((Theme?.cornerFillets ?? true) && (Theme?.effectiveCornerStyle ?? "cubic") !== "sharp" && Theme.screenFrameDocked && (Settings?.scoopRadius ?? 16) > 0)
-                                ? Math.max(4, Math.min(12, Math.round((Settings?.scoopRadius ?? 16) * 0.5))) : 0
-                            x: barPreviewMock.isRight ? mockBar.x : (mockBar.x + mockBar.width - 1)
-                            y: pScoop
-                            width: 1
-                            height: Math.max(0, mockBar.height - (pScoop * 2))
-                            color: (Theme.isOutlined || Theme.isTinted) && (Settings?.scoopBorderColor ?? "auto") === "auto" ? Theme.primary : Theme.scoopBorderColor
-                            z: 3
-                        }
+                            // docked bar edge outline
+                            Rectangle {
+                                visible: !barPreviewMock.isFloating && Theme.scoopBorderEnabled && !barPreviewMock.isVertical
+                                x: barPreviewMock.previewScoopR
+                                y: barPreviewMock.isBottom ? mockBar.y : (mockBar.y + mockBar.height - 1)
+                                width: Math.max(0, mockBar.width - (barPreviewMock.previewScoopR * 2))
+                                height: 1
+                                color: (Theme.isOutlined || Theme.isTinted) && (Settings?.scoopBorderColor ?? "auto") === "auto" ? Theme.primary : Theme.scoopBorderColor
+                                z: 4
+                            }
 
-                        Rectangle {
-                            id: dockChooserBox
-                            anchors.left: barPreviewMock.isLeft ? mockBar.right : parent.left
-                            anchors.right: barPreviewMock.isRight ? mockBar.left : parent.right
-                            anchors.top: barPreviewMock.isTop ? mockBar.bottom : parent.top
-                            anchors.bottom: barPreviewMock.isBottom ? mockBar.top : parent.bottom
-                            anchors.margins: 6
-                            color: Theme.widgetBg
-                            radius: Theme.radiusSm
-                            border.color: Theme.widgetBorder
-                            border.width: 1
+                            Rectangle {
+                                visible: !barPreviewMock.isFloating && Theme.scoopBorderEnabled && barPreviewMock.isVertical
+                                x: barPreviewMock.isRight ? mockBar.x : (mockBar.x + mockBar.width - 1)
+                                y: barPreviewMock.previewScoopR
+                                width: 1
+                                height: Math.max(0, mockBar.height - (barPreviewMock.previewScoopR * 2))
+                                color: (Theme.isOutlined || Theme.isTinted) && (Settings?.scoopBorderColor ?? "auto") === "auto" ? Theme.primary : Theme.scoopBorderColor
+                                z: 4
+                            }
 
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 6
+                            // dock edge selector inside remaining preview space
+                            Rectangle {
+                                id: dockChooserBox
+                                x: barPreviewMock.isLeft ? (mockBar.x + mockBar.width + 8) : 8
+                                y: barPreviewMock.isTop ? (mockBar.y + mockBar.height + 8) : 8
+                                width: barPreviewMock.isVertical
+                                    ? Math.max(0, screenViewport.width - mockBar.width - barPreviewMock.previewMargin - 16)
+                                    : Math.max(0, screenViewport.width - 16)
+                                height: barPreviewMock.isVertical
+                                    ? Math.max(28, screenViewport.height - 16)
+                                    : Math.max(28, screenViewport.height - mockBar.height - barPreviewMock.previewMargin - 16)
+                                color: Theme.cardBg
+                                radius: Theme.radiusSm
+                                border.color: Theme.widgetBorder
+                                border.width: 1
+                                z: 1
 
-                                Text {
-                                    visible: dockChooserBox.width >= 340
-                                    text: "dock position:"
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.weight: Theme.fontWeightRegular
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: Theme.on_surface_variant
-                                }
+                                RowLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 6
 
-                                Repeater {
-                                    model: [
-                                        { pos: "top",    label: "top ↑" },
-                                        { pos: "bottom", label: "bottom ↓" },
-                                        { pos: "left",   label: "left ←" },
-                                        { pos: "right",  label: "right →" }
-                                    ]
+                                    Text {
+                                        visible: dockChooserBox.width >= 340
+                                        text: "dock position:"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.weight: Theme.fontWeightRegular
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.on_surface_variant
+                                    }
 
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        height: 22
-                                        implicitWidth: dockText.implicitWidth + 12
-                                        radius: Theme.radiusPill
-                                        readonly property bool isCurrent: (Settings?.barPosition === modelData.pos)
-                                            || (modelData.pos === "top" && Settings?.barPosition === "up")
-                                            || (modelData.pos === "bottom" && Settings?.barPosition === "down")
-                                        color: isCurrent ? Theme.primary : (dockMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                                        border.color: isCurrent ? Theme.primary : Theme.pillBorder
-                                        border.width: (border.color === "transparent" || border.color.a === 0) ? 0 : 1
+                                    Repeater {
+                                        model: [
+                                            { pos: "top",    label: "top ↑" },
+                                            { pos: "bottom", label: "bottom ↓" },
+                                            { pos: "left",   label: "left ←" },
+                                            { pos: "right",  label: "right →" }
+                                        ]
 
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            height: 22
+                                            implicitWidth: dockText.implicitWidth + 12
+                                            radius: Theme.radiusPill
+                                            readonly property bool isCurrent: barPreviewMock.barPos === modelData.pos
+                                            color: isCurrent ? Theme.primary : (dockMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
+                                            border.color: isCurrent ? Theme.primary : Theme.pillBorder
+                                            border.width: (border.color === "transparent" || border.color.a === 0) ? 0 : 1
 
-                                        Text {
-                                            id: dockText
-                                            anchors.centerIn: parent
-                                            text: modelData.label
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: isCurrent ? Theme.fontWeightBold : Theme.fontWeightRegular
-                                            color: isCurrent ? Theme.on_primary : Theme.on_surface
-                                        }
+                                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
-                                        MouseArea {
-                                            id: dockMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (Settings) {
-                                                    Settings.barPosition = modelData.pos;
-                                                    root.saveSettings();
+                                            Text {
+                                                id: dockText
+                                                anchors.centerIn: parent
+                                                text: modelData.label
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                font.weight: isCurrent ? Theme.fontWeightBold : Theme.fontWeightRegular
+                                                color: isCurrent ? Theme.on_primary : Theme.on_surface
+                                            }
+
+                                            MouseArea {
+                                                id: dockMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (Settings) {
+                                                        Settings.barPosition = modelData.pos;
+                                                        root.saveSettings();
+                                                    }
                                                 }
                                             }
                                         }

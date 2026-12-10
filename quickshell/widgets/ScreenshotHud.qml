@@ -42,7 +42,7 @@ PanelWindow {
     }
 
     readonly property string barPos: (Settings?.barPosition ?? "top").toLowerCase()
-    readonly property bool barBottom: barPos === "bottom" || barPos === "down"
+    readonly property bool barBottom: barPos === "bottom"
     readonly property int barOffset: Theme.barHeight + ((Settings?.barFloating ?? false) ? ((Settings?.barMargin ?? 0) > 0 ? Settings.barMargin : 8) + 8 : 8)
 
     property bool justCopied: false

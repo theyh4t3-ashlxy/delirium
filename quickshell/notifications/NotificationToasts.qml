@@ -11,8 +11,10 @@ PanelWindow {
     required property var modelData
     screen: modelData
 
-    readonly property string rawPos: Settings?.barPosition ?? "top"
-    readonly property string pos: (rawPos === "up" || rawPos === "top") ? "top" : ((rawPos === "down" || rawPos === "bottom") ? "bottom" : rawPos)
+    readonly property string pos: {
+        const p = Settings?.barPosition ?? "top";
+        return (p === "bottom" || p === "left" || p === "right") ? p : "top";
+    }
     readonly property bool isTop: pos === "top"
     readonly property bool isBottom: pos === "bottom"
     readonly property bool isLeft: pos === "left"

@@ -1,10 +1,8 @@
-// QuickSettings.qml — global appearance (popups, screen frame, motion, typography), behavior, keybinds & system
+// QuickSettings.qml — global appearance (popups, typography, icons), behavior, keybinds & system
 import QtQuick
 import QtQuick.Layouts
 import ".."
 import "../controls"
-import "../theme/styleEngine.mjs" as StyleEngine
-import "../theme/concaveCurves.mjs" as Curves
 import "../theme/confFormat.mjs" as ConfFmt
 import Quickshell
 import Quickshell.Wayland
@@ -700,201 +698,107 @@ BarPill {
                             }
                         }
 
-                        CollapsibleSection {
+                        SettingCard {
                             Layout.fillWidth: true
-                            title: "screen frame & global curvature"
-                            subtitle: "screen-edge concave fillets, global corner math & border frame"
-                            icon: Theme.iconGrid
-                            badge: (!(Settings.cornerFillets ?? true) || Curves.normalizeCornerStyle(Settings.cornerStyle) === "sharp") ? "sharp" : (Settings.screenCornerRadius + "px")
 
-                            Dropdown {
-                                width: parent.width
-                                label: "screen corner fillets"
-                                icon: Theme.iconSparkles
-                                model: [
-                                    { label: "all (workspace)", value: "all" },
-                                    { label: "monitor edges", value: "monitor" },
-                                    { label: "bar opposite", value: "opposite" },
-                                    { label: "disabled", value: "none" },
-                                    { label: "top only", value: "top" },
-                                    { label: "bottom only", value: "bottom" },
-                                    { label: "left only", value: "left" },
-                                    { label: "right only", value: "right" }
-                                ]
-                                currentValue: Settings.screenCornerMode
-                                onSelected: (val) => {
-                                    Settings.screenCornerMode = val;
-                                    root.saveSettings();
-                                }
-                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
 
-                            Dropdown {
-                                width: parent.width
-                                label: "global corner curvature"
-                                icon: Theme.iconSparkles
-                                model: Curves.CORNER_STYLE_OPTIONS
-                                currentValue: Curves.normalizeCornerStyle(Settings.cornerStyle)
-                                onSelected: (val) => {
-                                    Settings.cornerStyle = val;
-                                    root.saveSettings();
-                                }
-                            }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
 
-                            SliderRow {
-                                visible: Settings.cornerStyle !== "sharp" && Settings.cornerStyle !== "chamfer"
-                                title: "corner smoothing"
-                                from: 0.0
-                                to: 1.0
-                                stepSize: 0.05
-                                value: Settings.cornerSmoothing ?? 0.7
-                                formatter: (v) => Math.round(v * 100) + "%"
-                                onMoved: (val) => Settings.cornerSmoothing = val
-                            }
+                                    Text {
+                                        text: "bar, concave corners & motion"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeSm
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: Theme.on_surface
+                                    }
 
-                            SliderRow {
-                                visible: Curves.normalizeCornerStyle(Settings.cornerStyle) === "cubic"
-                                title: "cubic scoop tension"
-                                from: 0.25
-                                to: 0.85
-                                stepSize: 0.02
-                                value: Settings.scoopTension ?? 0.55228475
-                                formatter: (v) => v.toFixed(2)
-                                onMoved: (val) => Settings.scoopTension = val
-                            }
-
-                            ChoiceRow {
-                                title: "corner color mode"
-                                model: [
-                                    { label: "bar match", value: "bar" },
-                                    { label: "matugen", value: "theme" },
-                                    { label: "accent", value: "accent" },
-                                    { label: "oled", value: "oled" }
-                                ]
-                                currentValue: StyleEngine.normalizeCornerColorMode(Settings.cornerColorMode)
-                                onSelected: (val) => Settings.cornerColorMode = val
-                            }
-
-                            SliderRow {
-                                title: "screen corner radius"
-                                from: 0
-                                to: 40
-                                stepSize: 2
-                                suffix: "px"
-                                value: Settings.screenCornerRadius
-                                onMoved: (val) => Settings.screenCornerRadius = val
-                            }
-
-                            SliderRow {
-                                title: "frame border width"
-                                from: 0
-                                to: 16
-                                stepSize: 2
-                                value: Settings.screenBorderWidth
-                                formatter: (v) => v === 0 ? "none (corners only)" : (Math.round(v) + "px (full frame)")
-                                onMoved: (val) => Settings.screenBorderWidth = val
-                            }
-
-                            SettingCard {
-                                width: parent.width
-                                ToggleRow {
-                                    icon: Theme.iconSparkles
-                                    title: "concave corner fillets"
-                                    subtitle: "apply liquid concave cutouts to screen edges, bar scoops & popups"
-                                    checked: Settings.cornerFillets ?? true
-                                    onToggled: {
-                                        Settings.cornerFillets = !(Settings.cornerFillets ?? true);
-                                        root.saveSettings();
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "screen corner fillets, frame border thickness, scoops, and motion curves live in bar studio"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.textSecondary
+                                        wrapMode: Text.Wrap
                                     }
                                 }
 
-                                RowDivider {}
+                                RowLayout {
+                                    spacing: 6
 
-                                ToggleRow {
-                                    icon: Theme.iconGrid
-                                    title: "docked screen frame"
-                                    subtitle: "anchor perimeter border and screen corners to monitor bounds"
-                                    checked: Settings.screenFrameDocked
-                                    onToggled: {
-                                        Settings.screenFrameDocked = !Settings.screenFrameDocked;
-                                        root.saveSettings();
+                                    Rectangle {
+                                        height: 28
+                                        implicitWidth: cornersJumpText.implicitWidth + 16
+                                        radius: Theme.radiusPill
+                                        color: cornersJumpMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
+                                        border.color: cornersJumpMouse.containsMouse ? Theme.primary : Theme.pillBorder
+                                        border.width: 1
+
+                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+
+                                        Text {
+                                            id: cornersJumpText
+                                            anchors.centerIn: parent
+                                            text: "style & corners"
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: Theme.fontWeightDemiBold
+                                            color: cornersJumpMouse.containsMouse ? Theme.primary : Theme.on_surface
+                                        }
+
+                                        MouseArea {
+                                            id: cornersJumpMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (!Settings) return;
+                                                Settings.barStudioTab = "style";
+                                                Settings.showBarStudio = true;
+                                            }
+                                        }
                                     }
-                                }
-                            }
-                        }
 
-                        CollapsibleSection {
-                            Layout.fillWidth: true
-                            title: "motion & animations"
-                            subtitle: "animation preset, easing curve, and duration timings"
-                            icon: Theme.iconSparkles
-                            badge: Settings.animSpeed || "snappy"
+                                    Rectangle {
+                                        height: 28
+                                        implicitWidth: motionJumpText.implicitWidth + 16
+                                        radius: Theme.radiusPill
+                                        color: motionJumpMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
+                                        border.color: motionJumpMouse.containsMouse ? Theme.primary : Theme.pillBorder
+                                        border.width: 1
 
-                            SettingCard {
-                                width: parent.width
+                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
-                                ChoiceRow {
-                                    title: "animation preset"
-                                    model: [
-                                        { label: "snappy", value: "snappy" },
-                                        { label: "hyprland", value: "hyprland" }
-                                    ]
-                                    currentValue: Settings.animSpeed || "snappy"
-                                    onSelected: (val) => Settings.animSpeed = val
-                                }
+                                        Text {
+                                            id: motionJumpText
+                                            anchors.centerIn: parent
+                                            text: "motion lab"
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: Theme.fontWeightDemiBold
+                                            color: motionJumpMouse.containsMouse ? Theme.primary : Theme.on_surface
+                                        }
 
-                                ChoiceRow {
-                                    title: "easing curve"
-                                    model: [
-                                        { label: "cubic", value: "cubic" },
-                                        { label: "quart", value: "quart" },
-                                        { label: "expo", value: "expo" },
-                                        { label: "linear", value: "linear" }
-                                    ]
-                                    currentValue: Settings.animCurve || "cubic"
-                                    onSelected: (val) => Settings.animCurve = val
-                                }
-
-                                ChoiceRow {
-                                    title: "easing direction"
-                                    model: [
-                                        { label: "out", value: "out" },
-                                        { label: "in-out", value: "inout" },
-                                        { label: "in", value: "in" }
-                                    ]
-                                    currentValue: Settings.animEasingType || "out"
-                                    onSelected: (val) => Settings.animEasingType = val
-                                }
-
-                                RowDivider {}
-
-                                SliderRow {
-                                    title: "fast duration"
-                                    from: 40
-                                    to: 250
-                                    stepSize: 10
-                                    suffix: "ms"
-                                    value: Settings.animDurationFast
-                                    onMoved: (val) => Settings.animDurationFast = val
-                                }
-
-                                SliderRow {
-                                    title: "normal duration"
-                                    from: 80
-                                    to: 400
-                                    stepSize: 10
-                                    suffix: "ms"
-                                    value: Settings.animDurationNormal
-                                    onMoved: (val) => Settings.animDurationNormal = val
-                                }
-
-                                SliderRow {
-                                    title: "slow duration"
-                                    from: 150
-                                    to: 600
-                                    stepSize: 25
-                                    suffix: "ms"
-                                    value: Settings.animDurationSlow
-                                    onMoved: (val) => Settings.animDurationSlow = val
+                                        MouseArea {
+                                            id: motionJumpMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (!Settings) return;
+                                                Settings.barStudioTab = "motion";
+                                                Settings.showBarStudio = true;
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -60,11 +60,11 @@ Item {
 
         let edge = tipRoot.preferredEdge;
         if (edge === "auto") {
-            let barPos = Settings?.barPosition ?? "up";
+            let barPos = Settings?.barPosition ?? "top";
             if (Theme?.isVertical ?? false) {
                 edge = (barPos === "right") ? "left" : "right";
             } else {
-                edge = (barPos === "down" || barPos === "bottom") ? "top" : "bottom";
+                edge = (barPos === "bottom") ? "top" : "bottom";
             }
         }
 

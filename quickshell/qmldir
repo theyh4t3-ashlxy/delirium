@@ -44,6 +44,7 @@ ChoiceGrid               controls/ChoiceGrid.qml
 SliderRow                controls/SliderRow.qml
 PresetStrip              controls/PresetStrip.qml
 TabScrollTrack           controls/TabScrollTrack.qml
+FrameCornersCard         controls/FrameCornersCard.qml
 
 # widgets
 Workspaces               widgets/Workspaces.qml

@@ -3,7 +3,6 @@
 const SPEED_MULTS = Object.freeze({
     instant: 0.01,
     snappy: 0.7,
-    superSnappy: 0.7,
     hyper: 0.4,
     chill: 1.6,
     hyprland: 0.85,

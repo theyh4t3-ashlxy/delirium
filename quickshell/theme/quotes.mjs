@@ -512,9 +512,6 @@ export const ACTIONS = Object.freeze({
     ]
 });
 
-// compatibility alias pointing to the actions pool.
-export const FLAVOR_QUOTES = ACTIONS;
-
 // resolves [insert year] dynamically to current year + 1 (forever perpetually next year).
 function resolveInsertYear(list, now = new Date()) {
     const nextYear = String(now.getFullYear() + 1);

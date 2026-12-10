@@ -5,7 +5,6 @@ import ".."
 import "../controls"
 import "../services"
 import "../theme/styleEngine.mjs" as StyleEngine
-import "../theme/concaveCurves.mjs" as Curves
 
 Item {
     id: root
@@ -166,55 +165,7 @@ Item {
                     }
                 }
 
-                CategoryHeader {
-                    title: "bar scoops & outlines"
-                    subtitle: "docked scoop radius and stroke (global curvature lives in settings)"
-                    icon: Theme.iconSparkles
-                }
-
-                SettingCard {
-                    SliderRow {
-                        title: "bar scoop radius"
-                        from: 0
-                        to: 32
-                        stepSize: 2
-                        suffix: "px"
-                        value: Settings.scoopRadius
-                        onMoved: (val) => Settings.scoopRadius = val
-                    }
-
-                    RowDivider {}
-
-                    ToggleRow {
-                        icon: Theme.iconSparkles
-                        title: "scoop border outlines"
-                        subtitle: "draw continuous stroke along docked bar, frame rails and concave scoops"
-                        checked: Settings.scoopBorderEnabled
-                        onToggled: {
-                            Settings.scoopBorderEnabled = !Settings.scoopBorderEnabled;
-                            if (Settings?.save) Settings.save();
-                        }
-                    }
-
-                    SliderRow {
-                        visible: Settings.scoopBorderEnabled
-                        title: "scoop border width"
-                        from: 1
-                        to: 6
-                        stepSize: 1
-                        suffix: "px"
-                        value: Settings.scoopBorderWidth
-                        onMoved: (val) => Settings.scoopBorderWidth = val
-                    }
-
-                    ChoiceRow {
-                        visible: Settings.scoopBorderEnabled
-                        title: "scoop outline color"
-                        model: Curves.SCOOP_OUTLINE_COLOR_OPTIONS
-                        currentValue: Settings.scoopBorderColor || "auto"
-                        onSelected: (val) => Settings.scoopBorderColor = val
-                    }
-                }
+                FrameCornersCard {}
             }
 
             // Right Column: Geometry & Chrome
@@ -225,23 +176,11 @@ Item {
 
                 CategoryHeader {
                     title: "geometry & spacing"
-                    subtitle: "dock edge, thickness, padding density, and widget corners"
+                    subtitle: "thickness, padding density, and widget corners"
                     icon: Theme.iconGrid
                 }
 
                 SettingCard {
-                    ChoiceRow {
-                        title: "screen edge placement"
-                        model: [
-                            { label: "top", value: "top" },
-                            { label: "bottom", value: "bottom" },
-                            { label: "left", value: "left" },
-                            { label: "right", value: "right" }
-                        ]
-                        currentValue: Settings.barPosition === "up" ? "top" : (Settings.barPosition === "down" ? "bottom" : Settings.barPosition)
-                        onSelected: (val) => Settings.barPosition = val
-                    }
-
                     ChoiceRow {
                         title: "padding density scale"
                         model: [

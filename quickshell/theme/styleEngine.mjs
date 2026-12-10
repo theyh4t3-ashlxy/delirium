@@ -163,15 +163,6 @@ export function getBatteryColor(pct, isCharging, t) {
     return t.on_surface;
 }
 
-const BAR_STYLE_ALIASES = Object.freeze({
-    "regular": "solid",
-    "glass-frost": "frosted",
-    "accent-glow": "tinted",
-    "cyber-neon": "outlined",
-    "pure-black": "oled",
-    "bento-floating": "islands"
-});
-
 export const BAR_STYLES = Object.freeze([
     { id: "solid",       label: "solid",       desc: "opaque surface container matching active palette" },
     { id: "glass",       label: "glass",       desc: "low-alpha smoked surface with top highlight" },
@@ -184,17 +175,21 @@ export const BAR_STYLES = Object.freeze([
     { id: "islands",     label: "islands",     desc: "detached floating zone capsules with gap spacing" }
 ]);
 
-/** Normalize legacy `barStyle` names (`regular`, `cyber-neon`, etc.) to current IDs. */
+const VALID_BAR_STYLES = Object.freeze({
+    solid: true, glass: true, frosted: true, translucent: true,
+    tinted: true, outlined: true, oled: true, monochrome: true, islands: true
+});
+
+/** Validate `barStyle` ID against supported presets, falling back to `"solid"`. */
 export function normalizeBarStyle(bs) {
     const s = String(bs ?? "solid").trim().toLowerCase();
-    return BAR_STYLE_ALIASES[s] ?? (s || "solid");
+    return VALID_BAR_STYLES[s] ? s : "solid";
 }
 
-/** Normalize legacy `cornerColorMode` values (`pure-black` -> `oled`). */
+/** Validate `cornerColorMode` value (`bar` | `theme` | `accent` | `oled`). */
 export function normalizeCornerColorMode(cm) {
     const s = String(cm ?? "bar").trim().toLowerCase();
-    if (s === "pure-black") return "oled";
-    return s || "bar";
+    return (s === "bar" || s === "theme" || s === "accent" || s === "oled") ? s : "bar";
 }
 
 const OLED_PALETTE = {

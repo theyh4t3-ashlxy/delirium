@@ -679,8 +679,7 @@ QtObject {
                 if (valid.indexOf(v) === -1) v = "wipe";
             }
             if (item.key === "barPosition") {
-                if (v === "up") v = "top";
-                else if (v === "down") v = "bottom";
+                if (v !== "top" && v !== "bottom" && v !== "left" && v !== "right") v = "top";
             }
 
             if (item.type === "string") {
@@ -873,18 +872,6 @@ QtObject {
         hasCompletedWelcome: true
     })
 
-    readonly property var _legacyDropKeys: ({
-        hyprlandLua: true,
-        notchFlareRadius: true,
-        showShellTab: true,
-        globalRounding: true,
-        lockscreenWallpaperSync: true,
-        lockscreenWallpaper: true,
-        lockscreenShowMedia: true
-    })
-
-    property var _extraConfLines: ({})
-
     function _escapeConfStr(s) {
         return String(s ?? "").replace(/\\/g, "\\\\").replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/"/g, '\\"');
     }
@@ -928,12 +915,6 @@ QtObject {
         if (!["actions", "quotes", "hyprland", "delirium", "off"].includes(root.flavorMode)) {
             root.flavorMode = "actions";
         }
-        if (root.iconSet === "nerd" || root.iconSet === "awesome") {
-            root.iconSet = "material";
-        }
-        if (root.vibeStyle === "nerd") {
-            root.vibeStyle = "icon";
-        }
         if (data.clockFormat !== undefined) {
             let is12 = /ap/i.test(root.clockFormat);
             root.clockMilitary = !is12;
@@ -952,13 +933,6 @@ QtObject {
 
     function loadConf(str) {
         let data = parseConfText(str);
-        let schemaSet = {};
-        for (let i = 0; i < _schema.length; i++) schemaSet[_schema[i].key] = true;
-        let extras = {};
-        for (const k in data) {
-            if (!schemaSet[k] && !root._legacyDropKeys[k]) extras[k] = data[k];
-        }
-        root._extraConfLines = extras;
         root._loading = true;
         loadObject(data);
         _postLoadNormalize(data);
@@ -1125,17 +1099,7 @@ QtObject {
     }
 
     function toConf() {
-        let lines = _serializeSchemaLines(null, true);
-        let extraKeys = Object.keys(root._extraConfLines || {});
-        if (extraKeys.length > 0) {
-            lines.push("");
-            lines.push("# [extra]");
-            for (let i = 0; i < extraKeys.length; i++) {
-                const k = extraKeys[i];
-                lines.push(k + '="' + _escapeConfStr(root._extraConfLines[k]) + '"');
-            }
-        }
-        return lines.join("\n");
+        return _serializeSchemaLines(null, true).join("\n");
     }
 
     function save() {

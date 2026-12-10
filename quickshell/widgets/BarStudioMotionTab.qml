@@ -52,24 +52,10 @@ Item {
     property int sprintBest: 0
     property int sprintSecsLeft: 12
 
-    function normalizeDock(p) {
-        switch (p) {
-        case "up":
-        case "top":
-            return "top";
-        case "down":
-        case "bottom":
-            return "bottom";
-        case "left":
-            return "left";
-        case "right":
-            return "right";
-        default:
-            return "top";
-        }
+    readonly property string barDock: {
+        const p = Settings?.barPosition ?? "top";
+        return (p === "bottom" || p === "left" || p === "right") ? p : "top";
     }
-
-    readonly property string barDock: normalizeDock(Settings?.barPosition ?? "top")
     readonly property bool isTop: barDock === "top"
     readonly property bool isBottom: barDock === "bottom"
     readonly property bool isLeft: barDock === "left"

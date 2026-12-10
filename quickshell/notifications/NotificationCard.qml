@@ -27,8 +27,8 @@ Rectangle {
         return isCritical ? 10000 : (Settings?.notificationTimeout ?? 5000);
     }
 
-    property bool dockTop: (Settings?.barPosition ?? "top") === "top" || (Settings?.barPosition ?? "top") === "up"
-    property bool dockBottom: (Settings?.barPosition ?? "top") === "bottom" || (Settings?.barPosition ?? "top") === "down"
+    property bool dockTop: (Settings?.barPosition ?? "top") === "top"
+    property bool dockBottom: (Settings?.barPosition ?? "top") === "bottom"
     property bool dockLeft: (Settings?.barPosition ?? "top") === "left"
     property bool dockRight: (Settings?.barPosition ?? "top") === "right"
 
