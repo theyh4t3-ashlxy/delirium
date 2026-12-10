@@ -1,4 +1,4 @@
-// QuickSettings.qml — global appearance (popups, screen frame, typography), behavior, keybinds & system
+// QuickSettings.qml — global appearance (popups, screen frame, motion, typography), behavior, keybinds & system
 import QtQuick
 import QtQuick.Layouts
 import ".."
@@ -133,10 +133,10 @@ BarPill {
     })[root.activeTab] || "settings"
 
     readonly property string activeTabSubtitle: ({
-        style: "popups, screen frame, typography, and icons",
-        behavior: "flyouts, audio & alerts, idle timers, and flavor",
+        style: "popups, screen frame, motion, and typography",
+        behavior: "flyouts, audio & alerts, idle, clipboard, and flavor",
         keybinds: "view and manage your shell shortcuts",
-        advanced: "shell profiles, network aliases, and recovery"
+        advanced: "shell profiles, hyprland integration, and recovery"
     })[root.activeTab] || ""
 
     onActiveTabChanged: {
@@ -552,7 +552,7 @@ BarPill {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                // 1. appearance tab (popups, screen frame, typography, font browser)
+                // 1. appearance tab (presets, popups, screen frame, motion, typography, font browser)
                 Flickable {
                     id: flickStyle
                     anchors.fill: parent
@@ -634,7 +634,17 @@ BarPill {
                             }
 
                             SliderRow {
-                                title: "card & widget opacity"
+                                title: "card background opacity"
+                                from: 0.35
+                                to: 1.0
+                                stepSize: 0.05
+                                value: Settings.cardOpacity
+                                formatter: (v) => Math.round(v * 100) + "%"
+                                onMoved: (val) => Settings.cardOpacity = val
+                            }
+
+                            SliderRow {
+                                title: "surface & widget opacity"
                                 from: 0.35
                                 to: 1.0
                                 stepSize: 0.05
@@ -692,8 +702,8 @@ BarPill {
 
                         CollapsibleSection {
                             Layout.fillWidth: true
-                            title: "screen frame & corners"
-                            subtitle: "screen-edge concave fillets, curvature math & border frame"
+                            title: "screen frame & global curvature"
+                            subtitle: "screen-edge concave fillets, global corner math & border frame"
                             icon: Theme.iconGrid
                             badge: (!(Settings.cornerFillets ?? true) || Curves.normalizeCornerStyle(Settings.cornerStyle) === "sharp") ? "sharp" : (Settings.screenCornerRadius + "px")
 
@@ -720,7 +730,7 @@ BarPill {
 
                             Dropdown {
                                 width: parent.width
-                                label: "corner curvature style"
+                                label: "global corner curvature"
                                 icon: Theme.iconSparkles
                                 model: Curves.CORNER_STYLE_OPTIONS
                                 currentValue: Curves.normalizeCornerStyle(Settings.cornerStyle)
@@ -800,19 +810,6 @@ BarPill {
                                 RowDivider {}
 
                                 ToggleRow {
-                                    icon: Theme.iconSparkles
-                                    title: "scoop & frame outlines"
-                                    subtitle: "trace continuous border outline around docked frame rails and scoops"
-                                    checked: Settings.scoopBorderEnabled
-                                    onToggled: {
-                                        Settings.scoopBorderEnabled = !Settings.scoopBorderEnabled;
-                                        root.saveSettings();
-                                    }
-                                }
-
-                                RowDivider {}
-
-                                ToggleRow {
                                     icon: Theme.iconGrid
                                     title: "docked screen frame"
                                     subtitle: "anchor perimeter border and screen corners to monitor bounds"
@@ -821,6 +818,83 @@ BarPill {
                                         Settings.screenFrameDocked = !Settings.screenFrameDocked;
                                         root.saveSettings();
                                     }
+                                }
+                            }
+                        }
+
+                        CollapsibleSection {
+                            Layout.fillWidth: true
+                            title: "motion & animations"
+                            subtitle: "animation preset, easing curve, and duration timings"
+                            icon: Theme.iconSparkles
+                            badge: Settings.animSpeed || "snappy"
+
+                            SettingCard {
+                                width: parent.width
+
+                                ChoiceRow {
+                                    title: "animation preset"
+                                    model: [
+                                        { label: "snappy", value: "snappy" },
+                                        { label: "hyprland", value: "hyprland" }
+                                    ]
+                                    currentValue: Settings.animSpeed || "snappy"
+                                    onSelected: (val) => Settings.animSpeed = val
+                                }
+
+                                ChoiceRow {
+                                    title: "easing curve"
+                                    model: [
+                                        { label: "cubic", value: "cubic" },
+                                        { label: "quart", value: "quart" },
+                                        { label: "expo", value: "expo" },
+                                        { label: "linear", value: "linear" }
+                                    ]
+                                    currentValue: Settings.animCurve || "cubic"
+                                    onSelected: (val) => Settings.animCurve = val
+                                }
+
+                                ChoiceRow {
+                                    title: "easing direction"
+                                    model: [
+                                        { label: "out", value: "out" },
+                                        { label: "in-out", value: "inout" },
+                                        { label: "in", value: "in" }
+                                    ]
+                                    currentValue: Settings.animEasingType || "out"
+                                    onSelected: (val) => Settings.animEasingType = val
+                                }
+
+                                RowDivider {}
+
+                                SliderRow {
+                                    title: "fast duration"
+                                    from: 40
+                                    to: 250
+                                    stepSize: 10
+                                    suffix: "ms"
+                                    value: Settings.animDurationFast
+                                    onMoved: (val) => Settings.animDurationFast = val
+                                }
+
+                                SliderRow {
+                                    title: "normal duration"
+                                    from: 80
+                                    to: 400
+                                    stepSize: 10
+                                    suffix: "ms"
+                                    value: Settings.animDurationNormal
+                                    onMoved: (val) => Settings.animDurationNormal = val
+                                }
+
+                                SliderRow {
+                                    title: "slow duration"
+                                    from: 150
+                                    to: 600
+                                    stepSize: 25
+                                    suffix: "ms"
+                                    value: Settings.animDurationSlow
+                                    onMoved: (val) => Settings.animDurationSlow = val
                                 }
                             }
                         }
@@ -1187,7 +1261,7 @@ BarPill {
                                     Text {
                                         width: parent.width - 10
                                         text: "mono: " + Settings.fontMono
-                                        font.family: Settings.fontMono
+                                        font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
                                         font.pixelSize: Theme.fontSizeXs
                                         font.weight: Theme.monoWeightBold
@@ -1441,7 +1515,7 @@ BarPill {
                 }
                 TabScrollTrack { target: flickStyle }
 
-                // 2. behavior tab (hover flyouts, launcher features, audio & alerts, idle timers, flavor)
+                // 2. behavior tab (hover flyouts, launcher utilities, audio & alerts, idle timers, clipboard & polkit, flavor)
                 Flickable {
                     id: flickBehavior
                     anchors.fill: parent
@@ -1698,7 +1772,188 @@ BarPill {
                                 formatter: (v) => root.fmtIdleSecs(v)
                                 onMoved: (val) => Settings.idleSuspendSeconds = val
                             }
+
+                            RowDivider {}
+
+                            ToggleRow {
+                                icon: Theme.iconCoffee
+                                title: "battery-aware idle timers"
+                                subtitle: "shorten dim, lock, and sleep delays when running on battery"
+                                checked: Settings.idleBatteryAware
+                                onToggled: {
+                                    Settings.idleBatteryAware = !Settings.idleBatteryAware;
+                                    root.saveSettings();
+                                }
+                            }
+
+                            SliderRow {
+                                visible: Settings.idleBatteryAware
+                                title: "battery timer scale"
+                                from: 0.25
+                                to: 1.0
+                                stepSize: 0.05
+                                value: Settings.idleBatteryScale
+                                formatter: (v) => Math.round(v * 100) + "%"
+                                onMoved: (val) => Settings.idleBatteryScale = val
+                            }
                         }
+
+                        CollapsibleSection {
+    Layout.fillWidth: true
+    title: "clipboard & polkit auth"
+    subtitle: "clipboard retention, authentication dialog layout & custom labels"
+    icon: Theme.iconLock
+    badge: Settings.clipAutoExpireSeconds === 0 ? "keep" : root.fmtIdleSecs(Settings.clipAutoExpireSeconds)
+
+    SettingCard {
+        width: parent.width
+
+        ChoiceRow {
+            title: "clipboard auto-expire"
+            model: [
+                { label: "never", value: 0 },
+                { label: "5m", value: 300 },
+                { label: "15m", value: 900 },
+                { label: "1h", value: 3600 },
+                { label: "24h", value: 86400 }
+            ]
+            currentValue: Settings.clipAutoExpireSeconds
+            onSelected: (val) => Settings.clipAutoExpireSeconds = val
+        }
+
+        RowDivider {}
+
+        ToggleRow {
+            icon: Theme.iconSliders
+            title: "compact polkit dialog"
+            subtitle: "use a smaller authentication card layout"
+            checked: Settings.polkitCompactMode
+            onToggled: {
+                Settings.polkitCompactMode = !Settings.polkitCompactMode;
+                root.saveSettings();
+            }
+        }
+
+        ToggleRow {
+            icon: Theme.iconTerminal
+            title: "show polkit command"
+            subtitle: "display the target binary or action command in auth prompts"
+            checked: Settings.polkitShowCommand
+            onToggled: {
+                Settings.polkitShowCommand = !Settings.polkitShowCommand;
+                root.saveSettings();
+            }
+        }
+
+        ToggleRow {
+            icon: Theme.iconLock
+            title: "show failed attempts"
+            subtitle: "display retry counter after an incorrect password"
+            checked: Settings.polkitShowAttempts
+            onToggled: {
+                Settings.polkitShowAttempts = !Settings.polkitShowAttempts;
+                root.saveSettings();
+            }
+        }
+
+        ToggleRow {
+            icon: Theme.iconEye
+            title: "expand polkit details by default"
+            checked: Settings.polkitDefaultDetails
+            onToggled: {
+                Settings.polkitDefaultDetails = !Settings.polkitDefaultDetails;
+                root.saveSettings();
+            }
+        }
+
+        RowDivider {}
+
+        ChoiceRow {
+            title: "wrong password preset"
+            model: [
+                { label: "default", value: "" },
+                { label: "???", value: "???" },
+                { label: "nice try", value: "nice try" },
+                { label: "nope", value: "nope" }
+            ]
+            currentValue: Settings.polkitWrongPasswordText
+            onSelected: (value) => {
+                Settings.polkitWrongPasswordText = value;
+                root.saveSettings();
+            }
+        }
+
+        RowDivider {}
+
+        Repeater {
+            model: [
+                { key: "polkitWrongPasswordText", label: "custom wrong password error", placeholder: "authentication failed (leave blank for default)" },
+                { key: "polkitTitleText", label: "dialog title", placeholder: "authentication required" },
+                { key: "polkitPromptPlaceholder", label: "prompt placeholder", placeholder: "enter password..." },
+                { key: "polkitButtonText", label: "authenticate button text", placeholder: "authenticate" }
+            ]
+
+            delegate: Column {
+                id: pmDelegate
+                required property var modelData
+                width: parent.width
+                spacing: 4
+
+                Text {
+                    width: parent.width
+                    text: pmDelegate.modelData.label
+                    font.family: Theme.fontFamily
+                    font.variableAxes: Theme.sansAxes
+                    font.pixelSize: Theme.fontSizeXs
+                    color: Theme.textSecondary
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 34
+                    radius: Theme.radiusMd
+                    color: Theme.widgetBg
+                    border.color: fieldInput.activeFocus ? Theme.primary : Theme.widgetBorder
+                    border.width: 1
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        text: pmDelegate.modelData.placeholder
+                        font.family: Theme.fontFamily
+                        font.variableAxes: Theme.sansAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        color: Theme.textSecondary
+                        opacity: 0.55
+                        visible: fieldInput.text.length === 0
+                        elide: Text.ElideRight
+                    }
+
+                    TextInput {
+                        id: fieldInput
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: TextInput.AlignVCenter
+                        text: Settings[pmDelegate.modelData.key] ?? ""
+                        font.family: Theme.fontFamily
+                        font.variableAxes: Theme.sansAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        color: Theme.textPrimary
+                        selectByMouse: true
+                        clip: true
+                        onTextEdited: {
+                            Settings[pmDelegate.modelData.key] = text;
+                            root.saveSettings();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
                         CategoryHeader {
                             title: "shell flavor"

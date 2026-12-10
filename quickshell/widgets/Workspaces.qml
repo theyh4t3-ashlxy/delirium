@@ -32,15 +32,13 @@ BarPill {
     property var workspaceMap: ({})
     property int scratchpadWindows: 0
 
-    // routes through Settings' Lua dispatcher (hl.dsp.focus) when hyprlandLua is enabled
+    // routes through Settings' Hyprland Lua dispatcher (hl.dsp.focus)
     function dispatchWs(target) {
         if (Settings?.dispatchWorkspace) {
             Settings.dispatchWorkspace(target);
-        } else if (Settings?.hyprlandLua ?? true) {
+        } else {
             let arg = typeof target === "number" ? target : `"${target}"`;
             Hyprland.dispatch(`hl.dsp.focus({ workspace = ${arg} })`);
-        } else {
-            Hyprland.dispatch("workspace " + target);
         }
     }
 
@@ -49,23 +47,16 @@ BarPill {
         let cleanName = String(name || "scratchpad").replace(/^special:/, "");
         if (Settings?.dispatchToggleSpecial) {
             Settings.dispatchToggleSpecial(cleanName);
-        } else if (Settings?.hyprlandLua ?? true) {
-            Hyprland.dispatch(`hl.dsp.workspace.toggle_special("${cleanName}")`);
         } else {
-            Hyprland.dispatch("togglespecialworkspace " + cleanName);
+            Hyprland.dispatch(`hl.dsp.workspace.toggle_special("${cleanName}")`);
         }
     }
 
     // send active window to a regular or special workspace (right-click action in popup)
     function moveWindowToWs(target, followWindow) {
         let follow = followWindow ?? false;
-        if (Settings?.hyprlandLua ?? true) {
-            let arg = typeof target === "number" ? target : `"${target}"`;
-            Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${arg}, follow = ${follow ? "true" : "false"} })`);
-        } else {
-            let cmd = follow ? "movetoworkspace" : "movetoworkspacesilent";
-            Hyprland.dispatch(`${cmd} ${target}`);
-        }
+        let arg = typeof target === "number" ? target : `"${target}"`;
+        Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${arg}, follow = ${follow ? "true" : "false"} })`);
     }
 
     function updateWorkspaceList() {

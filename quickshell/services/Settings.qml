@@ -277,8 +277,6 @@ QtObject {
     property int windowTitleMaxWidth: 760
     property bool windowTitleShowIcon: true
 
-    property bool hyprlandLua: true
-
     property string polkitTitleText: ""
     property string polkitWrongPasswordText: ""
     property string polkitPromptPlaceholder: ""
@@ -300,10 +298,8 @@ QtObject {
     property real surfaceOpacity: 0.90
     property bool cornerFillets: true
     property real cornerSmoothing: 0.7
-    property int globalRounding: popupRadius
     property bool hasCompletedWelcome: false
     property int welcomeWizardStep: 0
-    property bool showShellTab: true
     property bool showWelcomeWizard: false
 
     property bool _initialized: false
@@ -337,79 +333,6 @@ QtObject {
         }
     }
 
-    onBarPositionChanged: queueSave()
-    onBarMarginChanged: queueSave()
-    onBarFloatingChanged: queueSave()
-    onBarHeightChanged: queueSave()
-    onBarStyleChanged: queueSave()
-    onScoopRadiusChanged: queueSave()
-    onScoopTensionChanged: queueSave()
-    onScreenCornerRadiusChanged: queueSave()
-    onScreenBorderWidthChanged: queueSave()
-    onScreenFrameDockedChanged: queueSave()
-    onScreenCornerModeChanged: queueSave()
-    onCornerStyleChanged: queueSave()
-    onCornerColorModeChanged: queueSave()
-    onMatugenModeChanged: queueSave()
-    onMatugenSchemeChanged: queueSave()
-    onAwwwTransitionTypeChanged: queueSave()
-    onAwwwTransitionAngleChanged: queueSave()
-    onAwwwTransitionStepChanged: queueSave()
-    onAwwwTransitionDurationChanged: queueSave()
-    onAwwwTransitionFpsChanged: queueSave()
-    onAwwwFilterChanged: queueSave()
-    onAwwwResizeChanged: queueSave()
-    onAwwwCropGravityChanged: queueSave()
-    onAwwwFillColorChanged: queueSave()
-    onAwwwTransitionPosChanged: queueSave()
-    onAwwwTransitionBezierChanged: queueSave()
-    onAwwwTransitionWaveChanged: queueSave()
-    onAwwwInvertYChanged: queueSave()
-    onAnimSpeedChanged: queueSave()
-    onCurrentWallpaperChanged: queueSave()
-    onShowWorkspacesChanged: queueSave()
-    onShowLayoutSwitcherChanged: queueSave()
-    onShowWindowTitleChanged: queueSave()
-    onShowClockChanged: queueSave()
-    onShowBatteryChanged: queueSave()
-    onShowSystemTrayChanged: queueSave()
-    onShowVolumeChanged: queueSave()
-    onShowMediaChanged: queueSave()
-    onShowNotificationsChanged: queueSave()
-    onShowLauncherChanged: queueSave()
-    onShowPowerMenuChanged: queueSave()
-    onShowNetworkChanged: queueSave()
-    onShowBluetoothChanged: queueSave()
-    onShowClipboardChanged: queueSave()
-    onShowIdleInhibitorChanged: queueSave()
-    onShowQuickSettingsChanged: queueSave()
-    onShowWallpaperChanged: queueSave()
-    onShowQuickNotesChanged: queueSave()
-    onShowScreenCaptureChanged: queueSave()
-    onShowBarStudioChanged: queueSave()
-    onLockscreenWallpaperSyncChanged: queueSave()
-    onLockscreenWallpaperChanged: queueSave()
-    onLockscreenShowMediaChanged: queueSave()
-    onBarModulesLeftChanged: queueSave()
-    onBarModulesCenterChanged: queueSave()
-    onBarModulesRightChanged: queueSave()
-    onClockFormatChanged: {
-        if (!root._loading) {
-            let is12 = /ap/i.test(clockFormat);
-            if (clockMilitary === is12) {
-                clockMilitary = !is12;
-            }
-            let sec = /:ss/i.test(clockFormat);
-            if (clockShowSeconds !== sec) {
-                clockShowSeconds = sec;
-            }
-        }
-        queueSave();
-    }
-    onDateFormatChanged: queueSave()
-    onShowBarDateChanged: queueSave()
-    onWorkspaceCountChanged: queueSave()
-    onIconSetChanged: queueSave()
     function weightNameToValue(name) {
         switch (String(name || "regular").toLowerCase().trim()) {
         case "light": return 300;
@@ -430,13 +353,15 @@ QtObject {
         return "bold";
     }
 
-    onFontFamilyChanged: queueSave()
-    onFontDisplayChanged: queueSave()
-    onFontMonoChanged: queueSave()
-    onFontWindowsChanged: queueSave()
-    onFontMaterialChanged: queueSave()
-    onMaterialFilledChanged: queueSave()
-    onFontScaleChanged: queueSave()
+    onClockFormatChanged: {
+        if (!root._loading) {
+            let is12 = /ap/i.test(clockFormat);
+            if (clockMilitary === is12) clockMilitary = !is12;
+            let sec = /:ss/i.test(clockFormat);
+            if (clockShowSeconds !== sec) clockShowSeconds = sec;
+        }
+        queueSave();
+    }
     onFontWeightChanged: {
         if (!root._loading && !root._syncingFontWeight) {
             root._syncingFontWeight = true;
@@ -455,15 +380,6 @@ QtObject {
         }
         queueSave();
     }
-    onFontWidthChanged: queueSave()
-    onFontRoundnessChanged: queueSave()
-    onFontSlantChanged: queueSave()
-    onFontOpticalAutoChanged: queueSave()
-    onFontOpticalSizeChanged: queueSave()
-    onFontMonoWeightChanged: queueSave()
-    onFontMonoWidthChanged: queueSave()
-    onMpvPanscanChanged: queueSave()
-    onMpvAudioChanged: queueSave()
     onDndChanged: {
         queueSave();
         const suppress = root._suppressNextDndOsd;
@@ -478,25 +394,6 @@ QtObject {
             );
         }
     }
-    onTrayCollapsedChanged: queueSave()
-    onWeatherLocationChanged: queueSave()
-    onWeatherUnitChanged: queueSave()
-    onWeatherEnabledChanged: queueSave()
-    onPomodoroFocusMinChanged: queueSave()
-    onPomodoroBreakMinChanged: queueSave()
-    onHotspotSsidChanged: queueSave()
-    onHotspotPasswordChanged: queueSave()
-    onFlavorModeChanged: queueSave()
-    onVibeStyleChanged: queueSave()
-    onNetworkAliasesChanged: queueSave()
-    onBarRadiusChanged: queueSave()
-    onBarOpacityChanged: queueSave()
-    onWidgetRadiusChanged: queueSave()
-    onPopupRadiusChanged: queueSave()
-    onWidgetSpacingChanged: queueSave()
-    onWidgetPaddingHChanged: queueSave()
-    onPopupOpacityChanged: queueSave()
-    onVolumeStepChanged: queueSave()
     onVolumeMaxChanged: {
         if (!root._loading) {
             const clamped = Math.max(100, Math.min(200, Math.round(volumeMax)));
@@ -511,9 +408,7 @@ QtObject {
         if (!root._loading) {
             let is12 = !clockMilitary || (clockFormat && /ap/i.test(clockFormat));
             let desired = is12 ? (clockShowSeconds ? "h:mm:ss ap" : "h:mm ap") : (clockShowSeconds ? "HH:mm:ss" : "HH:mm");
-            if (clockFormat !== desired) {
-                clockFormat = desired;
-            }
+            if (clockFormat !== desired) clockFormat = desired;
         }
         queueSave();
     }
@@ -524,9 +419,7 @@ QtObject {
             let is12 = !clockMilitary;
             let sec = clockShowSeconds || (clockFormat && /:ss/i.test(clockFormat));
             let desired = is12 ? (sec ? "h:mm:ss ap" : "h:mm ap") : (sec ? "HH:mm:ss" : "HH:mm");
-            if (clockFormat !== desired) {
-                clockFormat = desired;
-            }
+            if (clockFormat !== desired) clockFormat = desired;
             root._syncingClockMode = false;
         }
         queueSave();
@@ -538,305 +431,225 @@ QtObject {
             let is12 = !clock24h;
             let sec = clockShowSeconds || (clockFormat && /:ss/i.test(clockFormat));
             let desired = is12 ? (sec ? "h:mm:ss ap" : "h:mm ap") : (sec ? "HH:mm:ss" : "HH:mm");
-            if (clockFormat !== desired) {
-                clockFormat = desired;
-            }
+            if (clockFormat !== desired) clockFormat = desired;
             root._syncingClockMode = false;
         }
         queueSave();
     }
-    onNotificationTimeoutChanged: queueSave()
-    onNotificationCornerStyleChanged: queueSave()
-    onNotificationEdgeChanged: queueSave()
-    onScoopBorderEnabledChanged: queueSave()
-    onScoopBorderWidthChanged: queueSave()
-    onScoopBorderColorChanged: queueSave()
-    onPopupBorderWidthChanged: queueSave()
-    onPopupGlassHighlightChanged: queueSave()
-    onWorkspaceActiveTrailChanged: queueSave()
-    onWorkspaceTrailDurationChanged: queueSave()
-    onLauncherCalcEnabledChanged: queueSave()
-    onLauncherCommandEnabledChanged: queueSave()
-    onLauncherCustomCategoriesChanged: queueSave()
-    onWallpaperCustomTagsChanged: queueSave()
-    onMediaWaveVisualizerChanged: queueSave()
-    onHoverToOpenChanged: queueSave()
-    onHoverDelayChanged: queueSave()
-    onHoverAutoCloseChanged: queueSave()
-    onBarScrollWorkspacesChanged: queueSave()
-    onWorkspaceModeChanged: queueSave()
-    onWindowTitleModeChanged: queueSave()
-    onWindowTitleMaxWidthChanged: queueSave()
-    onWindowTitleShowIconChanged: queueSave()
-    onHyprlandLuaChanged: queueSave()
-    onScreenshotDirChanged: queueSave()
-    onScreenshotDefaultActionChanged: queueSave()
-    onScreenshotWindowSnappingChanged: queueSave()
-    onScreenshotNotifyChanged: queueSave()
-    onScreenshotFreezeChanged: queueSave()
-    onScreenshotDimOpacityChanged: queueSave()
-    onScreenshotBorderWidthChanged: queueSave()
-    onScreenshotBorderRadiusChanged: queueSave()
-    onScreenshotShowCrosshairChanged: queueSave()
-    onScreenshotShowBadgeChanged: queueSave()
-    onScreenshotShowHandlesChanged: queueSave()
-    onScreenshotFlashChanged: queueSave()
-    onScreenshotFormatChanged: queueSave()
-    onScreenshotQualityChanged: queueSave()
-    onScreenshotIncludeCursorChanged: queueSave()
-    onScreenshotDelayChanged: queueSave()
-    onScreenshotShowLoupeChanged: queueSave()
-    onScreenshotPostHudChanged: queueSave()
-    onScreenshotDefaultAnnotateChanged: queueSave()
-    onScreenshotPrettifyEnabledChanged: queueSave()
-    onScreenshotPrettifyPaddingChanged: queueSave()
-    onScreenshotPrettifyRadiusChanged: queueSave()
-    onScreenshotPrettifyShadowChanged: queueSave()
-    onScreenshotPrettifyStyleChanged: queueSave()
-    onScreenshotFilenamePatternChanged: queueSave()
-    onPaddingScaleChanged: queueSave()
-    onPolkitTitleTextChanged: queueSave()
-    onPolkitWrongPasswordTextChanged: queueSave()
-    onPolkitPromptPlaceholderChanged: queueSave()
-    onPolkitButtonTextChanged: queueSave()
-    onPolkitDefaultDetailsChanged: queueSave()
-    onPolkitShowCommandChanged: queueSave()
-    onPolkitShowAttemptsChanged: queueSave()
-    onPolkitCompactModeChanged: queueSave()
-    onWidgetPaddingVChanged: queueSave()
-    onAnimCurveChanged: queueSave()
-    onAnimEasingTypeChanged: queueSave()
-    onAnimDurationFastChanged: queueSave()
-    onAnimDurationNormalChanged: queueSave()
-    onAnimDurationSlowChanged: queueSave()
-    onGlassmorphismLevelChanged: queueSave()
-    onCardOpacityChanged: queueSave()
-    onSurfaceOpacityChanged: queueSave()
-    onCornerFilletsChanged: queueSave()
-    onCornerSmoothingChanged: queueSave()
-    onIdleDimEnabledChanged: queueSave()
-    onIdleDimSecondsChanged: queueSave()
-    onIdleLockEnabledChanged: queueSave()
-    onIdleLockSecondsChanged: queueSave()
-    onIdleDpmsEnabledChanged: queueSave()
-    onIdleDpmsSecondsChanged: queueSave()
-    onIdleSuspendEnabledChanged: queueSave()
-    onIdleSuspendSecondsChanged: queueSave()
-    onIdleBatteryAwareChanged: queueSave()
-    onIdleBatteryScaleChanged: queueSave()
-    onClipAutoExpireSecondsChanged: queueSave()
-    onBentoGapChanged: queueSave()
-    onBentoHoverLiftChanged: queueSave()
-    onBarIslandModeChanged: queueSave()
-    onBarWidgetChromeChanged: queueSave()
-    onBarGroupingChanged: queueSave()
-    onBarDividersChanged: queueSave()
-    onGlobalRoundingChanged: {
-        if (!root._loading) {
-            if (popupRadius !== globalRounding) popupRadius = globalRounding;
-            let targetWidget = Math.max(1, Math.round(globalRounding * 0.5));
-            if (widgetRadius !== targetWidget) widgetRadius = targetWidget;
-        }
-        queueSave();
-    }
-    onHasCompletedWelcomeChanged: queueSave()
-    onShowShellTabChanged: queueSave()
-    onAdaptiveTransparencyChanged: queueSave()
 
     onRequestWelcomeToggle: showWelcomeWizard = !showWelcomeWizard
     onRequestWelcomeOpen: showWelcomeWizard = true
     onRequestWelcomeClose: showWelcomeWizard = false
 
     readonly property var _schema: [
-        { key: "barPosition", type: "string", def: "top" },
-        { key: "barMargin", type: "int", def: 0 },
-        { key: "barFloating", type: "bool", def: false },
-        { key: "barHeight", type: "int", def: 34 },
-        { key: "barStyle", type: "string", def: "solid" },
-        { key: "scoopRadius", type: "int", def: 16 },
-        { key: "scoopTension", type: "float", def: 0.55228475 },
-        { key: "screenCornerRadius", type: "int", def: 16 },
-        { key: "screenBorderWidth", type: "int", def: 0 },
-        { key: "screenFrameDocked", type: "bool", def: true },
-        { key: "screenCornerMode", type: "string", def: "all" },
-        { key: "cornerStyle", type: "string", def: "cubic" },
-        { key: "cornerColorMode", type: "string", def: "bar" },
-        { key: "currentWallpaper", type: "string", def: "" },
-        { key: "matugenMode", type: "string", def: "dark" },
-        { key: "matugenScheme", type: "string", def: "scheme-tonal-spot" },
-        { key: "awwwTransitionType", type: "string", def: "wipe" },
-        { key: "awwwTransitionAngle", type: "int", def: 30 },
-        { key: "awwwTransitionStep", type: "int", def: 90 },
-        { key: "awwwTransitionDuration", type: "float", def: 3 },
-        { key: "awwwTransitionFps", type: "int", def: 60 },
-        { key: "awwwFilter", type: "string", def: "Lanczos3" },
-        { key: "awwwResize", type: "string", def: "crop" },
-        { key: "awwwCropGravity", type: "string", def: "center" },
-        { key: "awwwFillColor", type: "string", def: "auto" },
-        { key: "awwwTransitionPos", type: "string", def: "center" },
-        { key: "awwwTransitionBezier", type: "string", def: ".54,0,.34,.99" },
-        { key: "awwwTransitionWave", type: "string", def: "20,20" },
-        { key: "awwwInvertY", type: "bool", def: false },
-        { key: "mpvPanscan", type: "float", def: 1.0 },
-        { key: "mpvAudio", type: "bool", def: false },
-        { key: "dnd", type: "bool", def: false },
-        { key: "trayCollapsed", type: "bool", def: false },
-        { key: "weatherLocation", type: "string", def: "" },
-        { key: "weatherUnit", type: "string", def: "F" },
-        { key: "weatherEnabled", type: "bool", def: true },
-        { key: "pomodoroFocusMin", type: "int", def: 25 },
-        { key: "pomodoroBreakMin", type: "int", def: 5 },
-        { key: "hotspotSsid", type: "string", def: "quickshell-ap" },
-        { key: "hotspotPassword", type: "string", def: "nixoshotspot" },
-        { key: "vibeStyle", type: "string", def: "icon" },
-        { key: "animSpeed", type: "string", def: "snappy" },
-        { key: "flavorMode", type: "string", def: "actions" },
-        { key: "showWorkspaces", type: "bool", def: true },
-        { key: "showLayoutSwitcher", type: "bool", def: true },
-        { key: "showWindowTitle", type: "bool", def: true },
-        { key: "showClock", type: "bool", def: true },
-        { key: "showBattery", type: "bool", def: true },
-        { key: "showSystemTray", type: "bool", def: true },
-        { key: "showVolume", type: "bool", def: true },
-        { key: "showMedia", type: "bool", def: true },
-        { key: "showNotifications", type: "bool", def: true },
-        { key: "showLauncher", type: "bool", def: true },
-        { key: "showPowerMenu", type: "bool", def: true },
-        { key: "showNetwork", type: "bool", def: true },
-        { key: "showBluetooth", type: "bool", def: true },
-        { key: "showClipboard", type: "bool", def: true },
-        { key: "showIdleInhibitor", type: "bool", def: true },
-        { key: "showQuickSettings", type: "bool", def: true },
-        { key: "showWallpaper", type: "bool", def: true },
-        { key: "showQuickNotes", type: "bool", def: true },
-        { key: "showScreenCapture", type: "bool", def: true },
-        { key: "showBarStudio", type: "bool", def: false },
-        { key: "lockscreenWallpaperSync", type: "bool", def: true },
-        { key: "lockscreenWallpaper", type: "string", def: "" },
-        { key: "lockscreenShowMedia", type: "bool", def: true },
-        { key: "barModulesLeft", type: "list", def: ["launcher", "wallpaper", "workspaces", "layout", "windowTitle"] },
-        { key: "barModulesCenter", type: "list", def: ["clock", "notifications"] },
-        { key: "barModulesRight", type: "list", def: ["media", "screenCapture", "systemTray", "volume", "battery", "quickSettings", "powerMenu"] },
-        { key: "iconSet", type: "string", def: "material" },
-        { key: "clockFormat", type: "string", def: "HH:mm" },
-        { key: "dateFormat", type: "string", def: "ddd, MMM d" },
-        { key: "showBarDate", type: "bool", def: false },
-        { key: "workspaceCount", type: "int", def: 10 },
-        { key: "fontFamily", type: "string", def: "Noto Sans" },
-        { key: "fontDisplay", type: "string", def: "" },
-        { key: "fontMono", type: "string", def: "JetBrainsMono Nerd Font" },
-        { key: "fontWindows", type: "string", def: "Segoe Fluent Icons" },
-        { key: "fontMaterial", type: "string", def: "Material Symbols Rounded" },
-        { key: "materialFilled", type: "bool", def: false },
-        { key: "fontScale", type: "float", def: 1.0 },
-        { key: "fontWeight", type: "string", def: "regular" },
-        { key: "fontWeightValue", type: "int", def: 400 },
-        { key: "fontWidth", type: "float", def: 100.0 },
-        { key: "fontRoundness", type: "float", def: 0.0 },
-        { key: "fontSlant", type: "float", def: 0.0 },
-        { key: "fontOpticalAuto", type: "bool", def: true },
-        { key: "fontOpticalSize", type: "float", def: 14.0 },
-        { key: "fontMonoWeight", type: "int", def: 400 },
-        { key: "fontMonoWidth", type: "float", def: 100.0 },
-        { key: "networkAliases", type: "map", def: ({}) },
-        { key: "screenshotDir", type: "string", def: "~/Pictures/Screenshots" },
-        { key: "screenshotDefaultAction", type: "string", def: "both" },
-        { key: "screenshotWindowSnapping", type: "bool", def: true },
-        { key: "screenshotNotify", type: "bool", def: true },
-        { key: "screenshotFreeze", type: "bool", def: true },
-        { key: "screenshotDimOpacity", type: "float", def: 0.45 },
-        { key: "screenshotBorderWidth", type: "int", def: 2 },
-        { key: "screenshotBorderRadius", type: "int", def: 4 },
-        { key: "screenshotShowCrosshair", type: "bool", def: true },
-        { key: "screenshotShowBadge", type: "bool", def: true },
-        { key: "screenshotShowHandles", type: "bool", def: true },
-        { key: "screenshotFlash", type: "bool", def: true },
-        { key: "screenshotFormat", type: "string", def: "png" },
-        { key: "screenshotQuality", type: "int", def: 92 },
-        { key: "screenshotIncludeCursor", type: "bool", def: false },
-        { key: "screenshotDelay", type: "int", def: 0 },
-        { key: "screenshotShowLoupe", type: "bool", def: true },
-        { key: "screenshotPostHud", type: "bool", def: true },
-        { key: "screenshotDefaultAnnotate", type: "bool", def: false },
-        { key: "screenshotPrettifyEnabled", type: "bool", def: false },
-        { key: "screenshotPrettifyPadding", type: "int", def: 48 },
-        { key: "screenshotPrettifyRadius", type: "int", def: 14 },
-        { key: "screenshotPrettifyShadow", type: "bool", def: true },
-        { key: "screenshotPrettifyStyle", type: "string", def: "matugen" },
-        { key: "screenshotFilenamePattern", type: "string", def: "timestamp" },
-        { key: "barRadius", type: "int", def: 0 },
-        { key: "barOpacity", type: "float", def: 1.0 },
-        { key: "widgetRadius", type: "int", def: 8 },
-        { key: "popupRadius", type: "int", def: 16 },
-        { key: "widgetSpacing", type: "int", def: 4 },
-        { key: "widgetPaddingH", type: "int", def: 8 },
-        { key: "popupOpacity", type: "float", def: 1.0 },
-        { key: "volumeStep", type: "int", def: 5 },
-        { key: "volumeMax", type: "int", def: 100 },
-        { key: "clockShowSeconds", type: "bool", def: false },
-        { key: "clockMilitary", type: "bool", def: true },
-        { key: "notificationTimeout", type: "int", def: 5000 },
-        { key: "notificationCornerStyle", type: "string", def: "concave" },
-        { key: "notificationEdge", type: "string", def: "right" },
-        { key: "scoopBorderEnabled", type: "bool", def: true },
-        { key: "scoopBorderWidth", type: "int", def: 2 },
-        { key: "scoopBorderColor", type: "string", def: "auto" },
-        { key: "popupBorderWidth", type: "int", def: 1 },
-        { key: "popupGlassHighlight", type: "bool", def: true },
-        { key: "workspaceActiveTrail", type: "bool", def: true },
-        { key: "workspaceTrailDuration", type: "int", def: 240 },
-        { key: "launcherCalcEnabled", type: "bool", def: true },
-        { key: "launcherCommandEnabled", type: "bool", def: true },
-        { key: "mediaWaveVisualizer", type: "bool", def: true },
-        { key: "hoverToOpen", type: "bool", def: false },
-        { key: "hoverDelay", type: "int", def: 220 },
-        { key: "hoverAutoClose", type: "bool", def: true },
-        { key: "barScrollWorkspaces", type: "bool", def: true },
-        { key: "workspaceMode", type: "string", def: "slide" },
-        { key: "windowTitleMode", type: "string", def: "auto" },
-        { key: "windowTitleMaxWidth", type: "int", def: 760 },
-        { key: "windowTitleShowIcon", type: "bool", def: true },
-        { key: "hyprlandLua", type: "bool", def: true },
-        { key: "paddingScale", type: "string", def: "cozy" },
-        { key: "widgetPaddingV", type: "int", def: 4 },
-        { key: "animCurve", type: "string", def: "cubic" },
-        { key: "polkitTitleText", type: "string", def: "" },
-        { key: "polkitWrongPasswordText", type: "string", def: "" },
-        { key: "polkitPromptPlaceholder", type: "string", def: "" },
-        { key: "polkitButtonText", type: "string", def: "" },
-        { key: "polkitDefaultDetails", type: "bool", def: false },
-        { key: "polkitShowCommand", type: "bool", def: true },
-        { key: "polkitShowAttempts", type: "bool", def: true },
-        { key: "polkitCompactMode", type: "bool", def: false },
-        { key: "animEasingType", type: "string", def: "out" },
-        { key: "animDurationFast", type: "int", def: 120 },
-        { key: "animDurationNormal", type: "int", def: 200 },
-        { key: "animDurationSlow", type: "int", def: 350 },
-        { key: "glassmorphismLevel", type: "float", def: 0.85 },
-        { key: "cardOpacity", type: "float", def: 0.95 },
-        { key: "surfaceOpacity", type: "float", def: 0.90 },
-        { key: "cornerFillets", type: "bool", def: true },
-        { key: "cornerSmoothing", type: "float", def: 0.7 },
-        { key: "idleDimEnabled", type: "bool", def: true },
-        { key: "idleDimSeconds", type: "int", def: 150 },
-        { key: "idleLockEnabled", type: "bool", def: true },
-        { key: "idleLockSeconds", type: "int", def: 300 },
-        { key: "idleDpmsEnabled", type: "bool", def: true },
-        { key: "idleDpmsSeconds", type: "int", def: 330 },
-        { key: "idleSuspendEnabled", type: "bool", def: true },
-        { key: "idleSuspendSeconds", type: "int", def: 600 },
-        { key: "idleBatteryAware", type: "bool", def: true },
-        { key: "idleBatteryScale", type: "float", def: 0.5 },
-        { key: "clipAutoExpireSeconds", type: "int", def: 0 },
-        { key: "bentoGap", type: "int", def: 8 },
-        { key: "bentoHoverLift", type: "bool", def: true },
-        { key: "barIslandMode", type: "bool", def: true },
-        { key: "barWidgetChrome", type: "string", def: "grouped" },
-        { key: "barGrouping", type: "string", def: "clusters" },
-        { key: "barDividers", type: "string", def: "line" },
-        { key: "launcherCustomCategories", type: "categories", def: [] },
-        { key: "wallpaperCustomTags", type: "wptags", def: [] },
-        { key: "adaptiveTransparency", type: "bool", def: true }
+        // bar & layout
+        { sec: "bar & layout", key: "barPosition", type: "string", def: "top" },
+        { sec: "bar & layout", key: "barMargin", type: "int", def: 0 },
+        { sec: "bar & layout", key: "barFloating", type: "bool", def: false },
+        { sec: "bar & layout", key: "barHeight", type: "int", def: 34 },
+        { sec: "bar & layout", key: "barRadius", type: "int", def: 0 },
+        { sec: "bar & layout", key: "barOpacity", type: "float", def: 1.0 },
+        { sec: "bar & layout", key: "barStyle", type: "string", def: "solid" },
+        { sec: "bar & layout", key: "barGrouping", type: "string", def: "clusters" },
+        { sec: "bar & layout", key: "barWidgetChrome", type: "string", def: "grouped" },
+        { sec: "bar & layout", key: "barDividers", type: "string", def: "line" },
+        { sec: "bar & layout", key: "barIslandMode", type: "bool", def: true },
+        { sec: "bar & layout", key: "barModulesLeft", type: "list", def: ["launcher", "wallpaper", "workspaces", "layout", "windowTitle"] },
+        { sec: "bar & layout", key: "barModulesCenter", type: "list", def: ["clock", "notifications"] },
+        { sec: "bar & layout", key: "barModulesRight", type: "list", def: ["media", "screenCapture", "systemTray", "volume", "battery", "quickSettings", "powerMenu"] },
+        { sec: "bar & layout", key: "barScrollWorkspaces", type: "bool", def: true },
+        { sec: "bar & layout", key: "paddingScale", type: "string", def: "cozy" },
+        { sec: "bar & layout", key: "widgetRadius", type: "int", def: 8 },
+        { sec: "bar & layout", key: "widgetSpacing", type: "int", def: 4 },
+        { sec: "bar & layout", key: "widgetPaddingH", type: "int", def: 8 },
+        { sec: "bar & layout", key: "widgetPaddingV", type: "int", def: 4 },
+        { sec: "bar & layout", key: "bentoGap", type: "int", def: 8 },
+        { sec: "bar & layout", key: "bentoHoverLift", type: "bool", def: true },
+        { sec: "bar & layout", key: "workspaceCount", type: "int", def: 10 },
+        { sec: "bar & layout", key: "workspaceMode", type: "string", def: "slide" },
+        { sec: "bar & layout", key: "workspaceActiveTrail", type: "bool", def: true },
+        { sec: "bar & layout", key: "workspaceTrailDuration", type: "int", def: 240 },
+        { sec: "bar & layout", key: "windowTitleMode", type: "string", def: "auto" },
+        { sec: "bar & layout", key: "windowTitleMaxWidth", type: "int", def: 760 },
+        { sec: "bar & layout", key: "windowTitleShowIcon", type: "bool", def: true },
+        { sec: "bar & layout", key: "showBarDate", type: "bool", def: false },
+        { sec: "bar & layout", key: "showBarStudio", type: "bool", def: false },
+
+        // bar modules
+        { sec: "bar modules", key: "showWorkspaces", type: "bool", def: true },
+        { sec: "bar modules", key: "showLayoutSwitcher", type: "bool", def: true },
+        { sec: "bar modules", key: "showWindowTitle", type: "bool", def: true },
+        { sec: "bar modules", key: "showClock", type: "bool", def: true },
+        { sec: "bar modules", key: "showBattery", type: "bool", def: true },
+        { sec: "bar modules", key: "showSystemTray", type: "bool", def: true },
+        { sec: "bar modules", key: "showVolume", type: "bool", def: true },
+        { sec: "bar modules", key: "showMedia", type: "bool", def: true },
+        { sec: "bar modules", key: "showNotifications", type: "bool", def: true },
+        { sec: "bar modules", key: "showLauncher", type: "bool", def: true },
+        { sec: "bar modules", key: "showPowerMenu", type: "bool", def: true },
+        { sec: "bar modules", key: "showNetwork", type: "bool", def: true },
+        { sec: "bar modules", key: "showBluetooth", type: "bool", def: true },
+        { sec: "bar modules", key: "showClipboard", type: "bool", def: true },
+        { sec: "bar modules", key: "showIdleInhibitor", type: "bool", def: true },
+        { sec: "bar modules", key: "showQuickSettings", type: "bool", def: true },
+        { sec: "bar modules", key: "showWallpaper", type: "bool", def: true },
+        { sec: "bar modules", key: "showQuickNotes", type: "bool", def: true },
+        { sec: "bar modules", key: "showScreenCapture", type: "bool", def: true },
+
+        // corners & surfaces
+        { sec: "corners & surfaces", key: "screenCornerRadius", type: "int", def: 16 },
+        { sec: "corners & surfaces", key: "screenBorderWidth", type: "int", def: 0 },
+        { sec: "corners & surfaces", key: "screenFrameDocked", type: "bool", def: true },
+        { sec: "corners & surfaces", key: "screenCornerMode", type: "string", def: "all" },
+        { sec: "corners & surfaces", key: "cornerStyle", type: "string", def: "cubic" },
+        { sec: "corners & surfaces", key: "cornerColorMode", type: "string", def: "bar" },
+        { sec: "corners & surfaces", key: "cornerFillets", type: "bool", def: true },
+        { sec: "corners & surfaces", key: "cornerSmoothing", type: "float", def: 0.7 },
+        { sec: "corners & surfaces", key: "scoopRadius", type: "int", def: 16 },
+        { sec: "corners & surfaces", key: "scoopTension", type: "float", def: 0.55228475 },
+        { sec: "corners & surfaces", key: "scoopBorderEnabled", type: "bool", def: true },
+        { sec: "corners & surfaces", key: "scoopBorderWidth", type: "int", def: 2 },
+        { sec: "corners & surfaces", key: "scoopBorderColor", type: "string", def: "auto" },
+        { sec: "corners & surfaces", key: "popupRadius", type: "int", def: 16 },
+        { sec: "corners & surfaces", key: "popupOpacity", type: "float", def: 1.0 },
+        { sec: "corners & surfaces", key: "popupBorderWidth", type: "int", def: 1 },
+        { sec: "corners & surfaces", key: "popupGlassHighlight", type: "bool", def: true },
+        { sec: "corners & surfaces", key: "glassmorphismLevel", type: "float", def: 0.85 },
+        { sec: "corners & surfaces", key: "cardOpacity", type: "float", def: 0.95 },
+        { sec: "corners & surfaces", key: "surfaceOpacity", type: "float", def: 0.90 },
+        { sec: "corners & surfaces", key: "adaptiveTransparency", type: "bool", def: true },
+
+        // wallpaper & matugen
+        { sec: "wallpaper & matugen", key: "currentWallpaper", type: "string", def: "" },
+        { sec: "wallpaper & matugen", key: "matugenMode", type: "string", def: "dark" },
+        { sec: "wallpaper & matugen", key: "matugenScheme", type: "string", def: "scheme-tonal-spot" },
+        { sec: "wallpaper & matugen", key: "awwwTransitionType", type: "string", def: "wipe" },
+        { sec: "wallpaper & matugen", key: "awwwTransitionAngle", type: "int", def: 30 },
+        { sec: "wallpaper & matugen", key: "awwwTransitionStep", type: "int", def: 90 },
+        { sec: "wallpaper & matugen", key: "awwwTransitionDuration", type: "float", def: 3 },
+        { sec: "wallpaper & matugen", key: "awwwTransitionFps", type: "int", def: 60 },
+        { sec: "wallpaper & matugen", key: "awwwFilter", type: "string", def: "Lanczos3" },
+        { sec: "wallpaper & matugen", key: "awwwResize", type: "string", def: "crop" },
+        { sec: "wallpaper & matugen", key: "awwwCropGravity", type: "string", def: "center" },
+        { sec: "wallpaper & matugen", key: "awwwFillColor", type: "string", def: "auto" },
+        { sec: "wallpaper & matugen", key: "awwwTransitionPos", type: "string", def: "center" },
+        { sec: "wallpaper & matugen", key: "awwwTransitionBezier", type: "string", def: ".54,0,.34,.99" },
+        { sec: "wallpaper & matugen", key: "awwwTransitionWave", type: "string", def: "20,20" },
+        { sec: "wallpaper & matugen", key: "awwwInvertY", type: "bool", def: false },
+        { sec: "wallpaper & matugen", key: "mpvPanscan", type: "float", def: 1.0 },
+        { sec: "wallpaper & matugen", key: "mpvAudio", type: "bool", def: false },
+        { sec: "wallpaper & matugen", key: "wallpaperCustomTags", type: "wptags", def: [] },
+
+        // typography & clock
+        { sec: "typography & clock", key: "iconSet", type: "string", def: "material" },
+        { sec: "typography & clock", key: "fontFamily", type: "string", def: "Noto Sans" },
+        { sec: "typography & clock", key: "fontDisplay", type: "string", def: "" },
+        { sec: "typography & clock", key: "fontMono", type: "string", def: "JetBrainsMono Nerd Font" },
+        { sec: "typography & clock", key: "fontWindows", type: "string", def: "Segoe Fluent Icons" },
+        { sec: "typography & clock", key: "fontMaterial", type: "string", def: "Material Symbols Rounded" },
+        { sec: "typography & clock", key: "materialFilled", type: "bool", def: false },
+        { sec: "typography & clock", key: "fontScale", type: "float", def: 1.0 },
+        { sec: "typography & clock", key: "fontWeight", type: "string", def: "regular" },
+        { sec: "typography & clock", key: "fontWeightValue", type: "int", def: 400 },
+        { sec: "typography & clock", key: "fontWidth", type: "float", def: 100.0 },
+        { sec: "typography & clock", key: "fontRoundness", type: "float", def: 0.0 },
+        { sec: "typography & clock", key: "fontSlant", type: "float", def: 0.0 },
+        { sec: "typography & clock", key: "fontOpticalAuto", type: "bool", def: true },
+        { sec: "typography & clock", key: "fontOpticalSize", type: "float", def: 14.0 },
+        { sec: "typography & clock", key: "fontMonoWeight", type: "int", def: 400 },
+        { sec: "typography & clock", key: "fontMonoWidth", type: "float", def: 100.0 },
+        { sec: "typography & clock", key: "clockFormat", type: "string", def: "HH:mm" },
+        { sec: "typography & clock", key: "dateFormat", type: "string", def: "ddd, MMM d" },
+        { sec: "typography & clock", key: "clockShowSeconds", type: "bool", def: false },
+        { sec: "typography & clock", key: "clockMilitary", type: "bool", def: true },
+
+        // motion & animations
+        { sec: "motion & animations", key: "animSpeed", type: "string", def: "snappy" },
+        { sec: "motion & animations", key: "animCurve", type: "string", def: "cubic" },
+        { sec: "motion & animations", key: "animEasingType", type: "string", def: "out" },
+        { sec: "motion & animations", key: "animDurationFast", type: "int", def: 120 },
+        { sec: "motion & animations", key: "animDurationNormal", type: "int", def: 200 },
+        { sec: "motion & animations", key: "animDurationSlow", type: "int", def: 350 },
+
+        // lockscreen & polkit
+        { sec: "lockscreen & polkit", key: "lockscreenWallpaperSync", type: "bool", def: true },
+        { sec: "lockscreen & polkit", key: "lockscreenWallpaper", type: "string", def: "" },
+        { sec: "lockscreen & polkit", key: "lockscreenShowMedia", type: "bool", def: true },
+        { sec: "lockscreen & polkit", key: "polkitTitleText", type: "string", def: "" },
+        { sec: "lockscreen & polkit", key: "polkitWrongPasswordText", type: "string", def: "" },
+        { sec: "lockscreen & polkit", key: "polkitPromptPlaceholder", type: "string", def: "" },
+        { sec: "lockscreen & polkit", key: "polkitButtonText", type: "string", def: "" },
+        { sec: "lockscreen & polkit", key: "polkitDefaultDetails", type: "bool", def: false },
+        { sec: "lockscreen & polkit", key: "polkitShowCommand", type: "bool", def: true },
+        { sec: "lockscreen & polkit", key: "polkitShowAttempts", type: "bool", def: true },
+        { sec: "lockscreen & polkit", key: "polkitCompactMode", type: "bool", def: false },
+
+        // idle & notifications
+        { sec: "idle & notifications", key: "idleDimEnabled", type: "bool", def: true },
+        { sec: "idle & notifications", key: "idleDimSeconds", type: "int", def: 150 },
+        { sec: "idle & notifications", key: "idleLockEnabled", type: "bool", def: true },
+        { sec: "idle & notifications", key: "idleLockSeconds", type: "int", def: 300 },
+        { sec: "idle & notifications", key: "idleDpmsEnabled", type: "bool", def: true },
+        { sec: "idle & notifications", key: "idleDpmsSeconds", type: "int", def: 330 },
+        { sec: "idle & notifications", key: "idleSuspendEnabled", type: "bool", def: true },
+        { sec: "idle & notifications", key: "idleSuspendSeconds", type: "int", def: 600 },
+        { sec: "idle & notifications", key: "idleBatteryAware", type: "bool", def: true },
+        { sec: "idle & notifications", key: "idleBatteryScale", type: "float", def: 0.5 },
+        { sec: "idle & notifications", key: "dnd", type: "bool", def: false },
+        { sec: "idle & notifications", key: "notificationTimeout", type: "int", def: 5000 },
+        { sec: "idle & notifications", key: "notificationCornerStyle", type: "string", def: "concave" },
+        { sec: "idle & notifications", key: "notificationEdge", type: "string", def: "right" },
+
+        // screenshot
+        { sec: "screenshot", key: "screenshotDir", type: "string", def: "~/Pictures/Screenshots" },
+        { sec: "screenshot", key: "screenshotDefaultAction", type: "string", def: "both" },
+        { sec: "screenshot", key: "screenshotWindowSnapping", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotNotify", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotFreeze", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotDimOpacity", type: "float", def: 0.45 },
+        { sec: "screenshot", key: "screenshotBorderWidth", type: "int", def: 2 },
+        { sec: "screenshot", key: "screenshotBorderRadius", type: "int", def: 4 },
+        { sec: "screenshot", key: "screenshotShowCrosshair", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotShowBadge", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotShowHandles", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotFlash", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotFormat", type: "string", def: "png" },
+        { sec: "screenshot", key: "screenshotQuality", type: "int", def: 92 },
+        { sec: "screenshot", key: "screenshotIncludeCursor", type: "bool", def: false },
+        { sec: "screenshot", key: "screenshotDelay", type: "int", def: 0 },
+        { sec: "screenshot", key: "screenshotShowLoupe", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotPostHud", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotDefaultAnnotate", type: "bool", def: false },
+        { sec: "screenshot", key: "screenshotPrettifyEnabled", type: "bool", def: false },
+        { sec: "screenshot", key: "screenshotPrettifyPadding", type: "int", def: 48 },
+        { sec: "screenshot", key: "screenshotPrettifyRadius", type: "int", def: 14 },
+        { sec: "screenshot", key: "screenshotPrettifyShadow", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotPrettifyStyle", type: "string", def: "matugen" },
+        { sec: "screenshot", key: "screenshotFilenamePattern", type: "string", def: "timestamp" },
+
+        // apps & misc
+        { sec: "apps & misc", key: "trayCollapsed", type: "bool", def: false },
+        { sec: "apps & misc", key: "weatherLocation", type: "string", def: "" },
+        { sec: "apps & misc", key: "weatherUnit", type: "string", def: "F" },
+        { sec: "apps & misc", key: "weatherEnabled", type: "bool", def: true },
+        { sec: "apps & misc", key: "pomodoroFocusMin", type: "int", def: 25 },
+        { sec: "apps & misc", key: "pomodoroBreakMin", type: "int", def: 5 },
+        { sec: "apps & misc", key: "hotspotSsid", type: "string", def: "quickshell-ap" },
+        { sec: "apps & misc", key: "hotspotPassword", type: "string", def: "nixoshotspot" },
+        { sec: "apps & misc", key: "networkAliases", type: "map", def: ({}) },
+        { sec: "apps & misc", key: "volumeStep", type: "int", def: 5 },
+        { sec: "apps & misc", key: "volumeMax", type: "int", def: 100 },
+        { sec: "apps & misc", key: "hoverToOpen", type: "bool", def: false },
+        { sec: "apps & misc", key: "hoverDelay", type: "int", def: 220 },
+        { sec: "apps & misc", key: "hoverAutoClose", type: "bool", def: true },
+        { sec: "apps & misc", key: "launcherCalcEnabled", type: "bool", def: true },
+        { sec: "apps & misc", key: "launcherCommandEnabled", type: "bool", def: true },
+        { sec: "apps & misc", key: "launcherCustomCategories", type: "categories", def: [] },
+        { sec: "apps & misc", key: "mediaWaveVisualizer", type: "bool", def: true },
+        { sec: "apps & misc", key: "clipAutoExpireSeconds", type: "int", def: 0 },
+        { sec: "apps & misc", key: "flavorMode", type: "string", def: "actions" },
+        { sec: "apps & misc", key: "vibeStyle", type: "string", def: "icon" },
+        { sec: "apps & misc", key: "hasCompletedWelcome", type: "bool", def: false }
     ]
 
     function normalizeZoneList(arr, isCenter) {
@@ -1063,8 +876,15 @@ QtObject {
         weatherLocation: true,
         dnd: true,
         trayCollapsed: true,
+        showBarStudio: true,
+        hasCompletedWelcome: true
+    })
+
+    readonly property var _legacyDropKeys: ({
         hyprlandLua: true,
-        showBarStudio: true
+        notchFlareRadius: true,
+        showShellTab: true,
+        globalRounding: true
     })
 
     property var _extraConfLines: ({})
@@ -1140,15 +960,12 @@ QtObject {
         for (let i = 0; i < _schema.length; i++) schemaSet[_schema[i].key] = true;
         let extras = {};
         for (const k in data) {
-            if (!schemaSet[k] && k !== "hasCompletedWelcome") extras[k] = data[k];
+            if (!schemaSet[k] && !root._legacyDropKeys[k]) extras[k] = data[k];
         }
         root._extraConfLines = extras;
         root._loading = true;
         loadObject(data);
         _postLoadNormalize(data);
-        if (data.hasCompletedWelcome !== undefined) {
-            root.hasCompletedWelcome = (data.hasCompletedWelcome === true || data.hasCompletedWelcome === "true");
-        }
         root._loading = false;
         root._initialized = true;
     }
@@ -1231,6 +1048,24 @@ QtObject {
     }
 
     Component.onCompleted: {
+        const customSaveHandled = {
+            clockFormat: true,
+            fontWeight: true,
+            fontWeightValue: true,
+            dnd: true,
+            volumeMax: true,
+            clockShowSeconds: true,
+            clockMilitary: true
+        };
+        for (let i = 0; i < _schema.length; i++) {
+            const k = _schema[i].key;
+            if (customSaveHandled[k]) continue;
+            const sig = root[k + "Changed"];
+            if (sig && typeof sig.connect === "function") {
+                sig.connect(root.queueSave);
+            }
+        }
+
         Quickshell.execDetached(["mkdir", "-p", root.stateDir]);
         let str = confFile.text();
         let hadExistingState = (str && str.trim() !== "");
@@ -1260,11 +1095,17 @@ QtObject {
         }
     }
 
-    function _serializeSchemaLines(skipKeys) {
+    function _serializeSchemaLines(skipKeys, includeSections) {
         let lines = [];
+        let lastSec = "";
         for (let i = 0; i < _schema.length; i++) {
             let item = _schema[i];
             if (skipKeys && skipKeys[item.key]) continue;
+            if (includeSections && item.sec && item.sec !== lastSec) {
+                if (lines.length > 0) lines.push("");
+                lines.push("# [" + item.sec + "]");
+                lastSec = item.sec;
+            }
             let val = root[item.key] !== undefined ? root[item.key] : item.def;
             if (item.type === "string") {
                 lines.push(item.key + '="' + _escapeConfStr(val) + '"');
@@ -1284,15 +1125,20 @@ QtObject {
     }
 
     function exportPresetLines() {
-        return _serializeSchemaLines(root._presetSkipKeys);
+        return _serializeSchemaLines(root._presetSkipKeys, false);
     }
 
     function toConf() {
-        let lines = _serializeSchemaLines(null);
-        for (const k in root._extraConfLines) {
-            lines.push(k + '="' + _escapeConfStr(root._extraConfLines[k]) + '"');
+        let lines = _serializeSchemaLines(null, true);
+        let extraKeys = Object.keys(root._extraConfLines || {});
+        if (extraKeys.length > 0) {
+            lines.push("");
+            lines.push("# [extra]");
+            for (let i = 0; i < extraKeys.length; i++) {
+                const k = extraKeys[i];
+                lines.push(k + '="' + _escapeConfStr(root._extraConfLines[k]) + '"');
+            }
         }
-        lines.push("hasCompletedWelcome=" + (root.hasCompletedWelcome ? "true" : "false"));
         return lines.join("\n");
     }
 
@@ -1391,50 +1237,37 @@ QtObject {
     }
 
     function dispatchCloseWindow() {
-        Hyprland?.dispatch?.(hyprlandLua ? "hl.dsp.window.close()" : "closewindow");
+        Hyprland?.dispatch?.("hl.dsp.window.close()");
     }
 
     function dispatchToggleFloat() {
-        Hyprland?.dispatch?.(hyprlandLua ? "hl.dsp.window.float({ action = 'toggle' })" : "togglefloating");
+        Hyprland?.dispatch?.("hl.dsp.window.float({ action = 'toggle' })");
     }
 
     function dispatchToggleFullscreen() {
-        Hyprland?.dispatch?.(hyprlandLua ? "hl.dsp.window.fullscreen({ action = 'toggle' })" : "fullscreen 0");
+        Hyprland?.dispatch?.("hl.dsp.window.fullscreen({ action = 'toggle' })");
     }
 
     function dispatchPinWindow() {
-        Hyprland?.dispatch?.(hyprlandLua ? "hl.dsp.window.pin()" : "pin");
+        Hyprland?.dispatch?.("hl.dsp.window.pin()");
     }
 
     function dispatchWorkspace(target) {
         let clean = String(target).replace(/[^a-zA-Z0-9_.:-]/g, "");
         if (!clean) return;
-        if (hyprlandLua) {
-            let arg = typeof target === "number" ? target : `"${clean}"`;
-            Hyprland?.dispatch?.(`hl.dsp.focus({ workspace = ${arg} })`);
-        } else {
-            Hyprland?.dispatch?.(`workspace ${clean}`);
-        }
+        let arg = typeof target === "number" ? target : `"${clean}"`;
+        Hyprland?.dispatch?.(`hl.dsp.focus({ workspace = ${arg} })`);
     }
 
     function dispatchToggleSpecial(name) {
         let clean = String(name).replace(/[^a-zA-Z0-9_.:-]/g, "");
         if (!clean) return;
-        if (hyprlandLua) {
-            Hyprland?.dispatch?.(`hl.dsp.workspace.toggle_special("${clean}")`);
-        } else {
-            Hyprland?.dispatch?.(`togglespecialworkspace ${clean}`);
-        }
+        Hyprland?.dispatch?.(`hl.dsp.workspace.toggle_special("${clean}")`);
     }
 
     function dispatchDpms(action) {
         let clean = (action === "disable" || action === "enable") ? action : "toggle";
-        if (hyprlandLua) {
-            Hyprland?.dispatch?.(`hl.dsp.dpms({ action = '${clean}' })`);
-        } else {
-            let cmd = clean === "disable" ? "dpms off" : (clean === "enable" ? "dpms on" : "dpms toggle");
-            Hyprland?.dispatch?.(cmd);
-        }
+        Hyprland?.dispatch?.(`hl.dsp.dpms({ action = '${clean}' })`);
     }
 
     property Timer welcomeFirstRunTimer: Timer {
