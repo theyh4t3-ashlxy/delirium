@@ -193,10 +193,11 @@ gdiff() {
         print -P "%F{1}󰅚 not inside a git repository%f"
         return 1
     fi
+    local -a ed=( ${=${PREFERRED_EDITOR:-${EDITOR:-micro}}} )
     local sel
     sel=$(git status --short |
         fzf --ansi --reverse --height=75% \
-            --header="[gdiff: enter=open in ${EDITOR:-nvim}]" \
+            --header="[gdiff: enter=open in ${ed[1]}]" \
             --preview='f=$(echo {} | cut -c4-); f="${f##* -> }"; f="${f#\"}"; f="${f%\"}"; git diff --color=always -- "$f" 2>/dev/null; [[ -z $(git diff -- "$f" 2>/dev/null) ]] && bat --style=numbers --color=always --line-range :120 "$f" 2>/dev/null || true' \
             --preview-window='right:65%')
     [[ -z "$sel" ]] && return 0
@@ -204,7 +205,7 @@ gdiff() {
     fpath="${fpath##* -> }"
     fpath="${fpath#\"}"
     fpath="${fpath%\"}"
-    [[ -f "$fpath" ]] && ${EDITOR:-nvim} "$fpath"
+    [[ -f "$fpath" ]] && "${ed[@]}" "$fpath"
 }
 
 # interactive live ripgrep search with fzf + bat preview
@@ -213,13 +214,14 @@ fif() {
         print -P "%F{5}󰅚 rg or fzf missing%f"
         return 1
     fi
+    local -a ed=( ${=${PREFERRED_EDITOR:-${EDITOR:-micro}}} )
     local rg_prefix="rg --column --line-number --no-heading --color=always --smart-case"
     local initial_query="${*:-}"
     local file_line
     file_line=$(
         FZF_DEFAULT_COMMAND="$rg_prefix ${(q)initial_query}" \
         fzf --ansi --disabled --query "$initial_query" \
-            --header="[fif: live ripgrep · enter=open in ${EDITOR:-nvim}]" \
+            --header="[fif: live ripgrep · enter=open in ${ed[1]}]" \
             --bind "start:reload:$rg_prefix {q} || true" \
             --bind "change:reload:sleep 0.05; $rg_prefix {q} || true" \
             --delimiter : \
@@ -230,7 +232,7 @@ fif() {
         local file="${file_line%%:*}"
         local rest="${file_line#*:}"
         local line="${rest%%:*}"
-        ${EDITOR:-nvim} "+${line}" "$file"
+        "${ed[@]}" "+${line}" "$file"
     fi
 }
 
@@ -266,7 +268,8 @@ fe() {
     else
         file=$(fzf --walker-root="$root" --preview "$prev" --header="[󰈙 open file]")
     fi
-    [[ -n "$file" ]] && ${EDITOR:-nvim} "$file"
+    local -a ed=( ${=${PREFERRED_EDITOR:-${EDITOR:-micro}}} )
+    [[ -n "$file" ]] && "${ed[@]}" "$file"
 }
 
 # list nixos system generations

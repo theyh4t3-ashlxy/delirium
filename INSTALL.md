@@ -1,31 +1,31 @@
 # install
 
-these notes cover the nixos packages, font quirks, and flags for `./install.zsh`. check [BACKSTORY.md](BACKSTORY.md) for how half of this ended up wired together, and keep in mind that nothing here guarantees a clean desktop on the first try.
+after spending [BRAINSHELL.md](BRAINSHELL.md) complaining about `Brain_Shell` pulling dozens of runtime dependencies onto `$PATH`, here is the part where `delirium` asks you to put over 35 packages into nixos just to draw a status bar, pick wallpaper colors, and blur lockscreen images. if you insist on installing this anyway, read [BACKSTORY.md](BACKSTORY.md) first so you are not surprised when something breaks after reboot.
 
-## system requirements and distro quirks
+## before blaming the script
 
-the configs assume nixos running `hyprland` (`0.57+`, since older releases do not read the lua compositor files) alongside `quickshell`. if you run another linux distribution, install the equivalent packages through your own package manager and skip the nix rebuild commands below.
+the dotfiles assume nixos running `quickshell` over `hyprland` (`0.57+`, because hyprland dropped `.conf` support for lua and older distro packages stuck behind upstream will choke on the compositor files). if you are on arch or fedora, install the same command binaries with your own package manager, skip `nixos-rebuild`, and wonder why you skipped `ml4w` or `caelestia` when the main readme warned you.
 
-two hardware and layout caveats apply before touching anything:
+a couple things trip people up before `./install.zsh` even links a file:
 
-- **thinkpad hardware checks:** `fanctl` (compiled from `pkgs/fan-control`) and `battery.py` assume thinkpad acpi interfaces. on a desktop board or another laptop brand, those checks fail looking for hardware paths that do not exist.
-- **ephemeral root setups:** when running a `tmpfs` root setup where `/` clears on reboot, make sure `~/.config`, `~/.local/share/fonts`, and `~/.local/bin` live on persisted storage. otherwise rebooting wipes the symlinked commands and downloaded icon fonts.
+- **thinkpad hardware checks:** `fanctl` (compiled from `pkgs/fan-control`) and `battery.py` expect thinkpad acpi controls. running `--doctor` on a desktop motherboard or another laptop brand fails looking for fan sensors that do not exist.
+- **ephemeral root setups:** if you copied the `tmpfs` root setup from [BACKSTORY.md](BACKSTORY.md) and forgot to keep `~/.config`, `~/.local/share/fonts`, and `~/.local/bin` on persistent storage, every cold reboot wipes your downloaded fonts and symlinked `cli` commands so you get to reinstall your bar every morning.
 
 ## nixos base packages
 
-add these to `/etc/nixos/configuration.nix` or a flake module before running `./install.zsh`. skipping them makes `./install.zsh --doctor` fail and leaves `quickshell`, icon glyphs, and clipboard or media widgets broken.
+drop these into `/etc/nixos/configuration.nix` or a flake module before running `./install.zsh`. without them, `--doctor` yells in red, `quickshell` refuses to launch because `qs` is missing, panel icons turn into empty boxes, and half the widgets stop working when you click clipboard or media controls.
 
 ```nix
   programs.hyprland = {
     enable = true;
-    withUWSM = true; # install.zsh restarts quickshell via 'uwsm app -- qs -d'
+    withUWSM = true; # install.zsh restarts quickshell through 'uwsm app -- qs -d'
   };
-  programs.zsh.enable = true;
+  programs.zsh.enable = true; # so chsh does not lock you out of tty1
   programs.dconf.enable = true; # gtk dark theme toggles fail without this
 
   environment.systemPackages = with pkgs; [
     kitty
-    ptyxis # yes --doctor checks for two terminals
+    ptyxis # yes --doctor checks for two separate terminals
     quickshell # provides 'qs'
     matugen
     awww
@@ -33,6 +33,13 @@ add these to `/etc/nixos/configuration.nix` or a flake module before running `./
     hyprpicker
     wl-clipboard
     cliphist
+    imagemagick
+    grim
+    slurp
+    wf-recorder
+    wtype
+    tesseract
+    zbar
     brightnessctl
     playerctl
     adw-gtk3
@@ -44,7 +51,7 @@ add these to `/etc/nixos/configuration.nix` or a flake module before running `./
     curl
     fontconfig
 
-    micro # fallback when neovim breaks
+    micro # panic fallback when neovim config breaks
     neovim # mapped to ijkl navigation, sorry
     fastfetch
     eza
@@ -59,8 +66,8 @@ add these to `/etc/nixos/configuration.nix` or a flake module before running `./
     zsh
 
     python3 # runs cli.py and the other helper scripts
-    python3Packages.pillow
-    unar
+    python3Packages.pillow # blurs lockscreen wallpapers
+    ouch-rar
     gh
   ];
 
@@ -72,21 +79,21 @@ add these to `/etc/nixos/configuration.nix` or a flake module before running `./
   ];
 ```
 
-`--doctor` also checks for `fanctl` (built from `pkgs/fan-control`) and active session binaries (`Hyprland`/`uwsm` or `gnome-shell`/`gnome-control-center`). rebuild your generation first, or pass `--rebuild` when running `./install.zsh`:
+`--doctor` also looks for `fanctl` (built from `pkgs/fan-control`) and active session binaries (`Hyprland`/`uwsm` or `gnome-shell`/`gnome-control-center`). apply your generation before running the installer, or pass `--rebuild` later and let the script run `nixos-rebuild switch` itself:
 
 ```zsh
 sudo nixos-rebuild switch
 ```
 
-## fonts and `--doctor`
+## the `--doctor` font trap
 
-`./install.zsh` downloads google material symbols, font awesome 6 free, and `SegoeIcons.ttf` into `~/.local/share/fonts` and updates the font cache on its first run. running `--doctor` ahead of your first install pass will complain that those fonts are missing. `Google Sans Flex` also has no `nixpkgs` package, so getting `--doctor` completely green means dropping it into `~/.local/share/fonts` by hand.
+`./install.zsh` downloads google material symbols, font awesome 6 free, and `SegoeIcons.ttf` (yes, windows icon glyphs on nixos hyprland) into `~/.local/share/fonts` and runs `fc-cache -f` on its first run. running `./install.zsh --doctor` right after rebuilding nixos complains about missing fonts that the installer itself has not downloaded yet, punishing you for trying to verify dependencies in order. `--doctor` also checks for `Google Sans Flex`, which is not even packaged in `nixpkgs`, so even a clean rebuild fails that check until you hunt the font down and drop it into `~/.local/share/fonts` by hand.
 
-## cloning and running the installer
+## cloning and running `./install.zsh`
 
-never run `./install.zsh` with `sudo`. the script checks your user id right away and exits to avoid breaking file ownership inside `~/.config`. if you already keep hyprland or quickshell files you do not want overwritten, pass `--dry-run` first to see what gets linked.
+do not run `./install.zsh` with `sudo`. the script checks your user id on startup and quits immediately before you can turn `~/.config` into folders owned by root and break your own user session. if you already have hyprland or quickshell files you care about, run `--dry-run` first so the symlinks do not pave over them.
 
-clone into `~/.local/share/dotfiles` so `$HOME` stays uncluttered:
+put the repository under `~/.local/share/dotfiles` so you do not leave another directory cluttering `$HOME`:
 
 ```zsh
 mkdir -p ~/.local/share
@@ -96,9 +103,9 @@ chmod +x install.zsh
 ./install.zsh
 ```
 
-make sure `~/.local/bin` sits on `$PATH`, because the script links ten helper commands (`cli`, `wp`, `shot`, `pick`, `net`, `pwr`, `session`, `wx`, `clip`, `sync-gnome-wallpapers`) and a `qs` logging wrapper there. run `./install.zsh --help` to see all flags (`--all`, `--links`, `--gnome`, `--rebuild`, `--update`, `--doctor`, `--reload`, `--fetch-wp`, `--dry-run`, `--dots=...`). when `fzf` is installed it opens an interactive picker, and otherwise drops back to numbered choices separated by commas.
+make sure `~/.local/bin` sits on `$PATH`, because the installer symlinks ten helper wrappers (`cli`, `wp`, `shot`, `pick`, `net`, `pwr`, `session`, `wx`, `clip`, `sync-gnome-wallpapers`) and a `qs` logger there. run `./install.zsh --help` to see all flags (`--all`, `--links`, `--gnome`, `--rebuild`, `--update`, `--doctor`, `--reload`, `--fetch-wp`, `--dry-run`, `--dots=...`). if `fzf` is on `$PATH` you get an interactive checkbox menu, and if it is missing you get bumped down to typing numbers separated by commas, which only happens if you skipped the package list above anyway.
 
-do not save `install.zsh` loose into `$HOME` or pipe `curl` directly into `zsh`. the script calculates its repo path from where `install.zsh` sits on disk and performs no automatic clone, so running it straight from `$HOME` or over stdin breaks relative lookups or tries symlinking neighboring home directories as dotfiles. for a single command that clones into `~/.local/share/dotfiles` and reads prompts from `/dev/tty`, run:
+unlike repos that tell you to pipe `curl` straight into `bash`, do not save `install.zsh` loose into `$HOME` or pipe `curl` into `zsh`. the script looks up the repo relative to where `install.zsh` sits on disk and never clones itself, so running it loose inside `$HOME` either breaks path resolution or tries symlinking your existing home folders as dotfiles. if you really want one command that clones into `~/.local/share/dotfiles` and reads prompts from `/dev/tty`, run:
 
 ```zsh
 git clone https://github.com/theyh4t3-ashlxy/delirium.git ~/.local/share/dotfiles && ~/.local/share/dotfiles/install.zsh

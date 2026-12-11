@@ -1,8 +1,8 @@
 # settings: interactive zsh, prompt, and terminal customizer
 
-PREFS_FILE="${PREFS_FILE:-${ZDOTDIR:-$HOME/.config/zsh}/user_prefs.conf}"
+typeset -g PREFS_FILE="${PREFS_FILE:-${ZDOTDIR:-$HOME/.config/zsh}/user_prefs.conf}"
 
-# single source of truth for stock defaults
+# single source of truth for stock defaults (new keys stay backwards-compatible with old user_prefs.conf)
 typeset -ga DEFAULT_PREFS=(
     "SHOW_FASTFETCH=false"
     "SHOW_SESSION_CHECKIN=false"
@@ -15,6 +15,12 @@ typeset -ga DEFAULT_PREFS=(
     "PROMPT_BLANK_LINE=true"
     "SHOW_PWD_ONLY=false"
     "SHOW_SHLVL=true"
+    "SHOW_NIX_SHELL=true"
+    "PROMPT_HIDE_IDENTITY=false"
+    "PROMPT_ASCII=auto"
+    "PROMPT_GIT_BRANCH_MAX=36"
+    "PROMPT_SLOW_MIN=5"
+    "PROMPT_BANTER_MIN_COLS=110"
     "CMD_TIMER_MIN=1"
     "VI_CURSOR_SHAPE=true"
     "KEY_BIND_MODE=vi"
@@ -30,129 +36,275 @@ typeset -ga DEFAULT_PREFS=(
     "PROMPT_CUSTOM_NAME=''"
 )
 
+# whitelist of keys accepted from user_prefs.conf and shared .prompt presets (blocks path/ld_preload tampering)
+typeset -ga _SETTINGS_ALLOWED_KEYS=(
+    SHOW_FASTFETCH SHOW_SESSION_CHECKIN SHOW_GIT_PROMPT SHOW_CMD_TIMER
+    ENABLE_SYNTAX_CRITIC PROMPT_STYLE PROMPT_SYMBOL PROMPT_ACCENT
+    PROMPT_BLANK_LINE SHOW_PWD_ONLY SHOW_SHLVL SHOW_NIX_SHELL
+    PROMPT_HIDE_IDENTITY PROMPT_ASCII PROMPT_GIT_BRANCH_MAX PROMPT_GIT_UNTRACKED
+    PROMPT_SLOW_MIN PROMPT_BANTER_MIN_COLS PROMPT_SHLVL_MIN CMD_TIMER_MIN
+    VI_CURSOR_SHAPE KEY_BIND_MODE AUTO_LS KAOMOJI_SET PREFERRED_EDITOR
+    PREFERRED_FILE_MANAGER SHOW_PROMPT_BANTER SHOW_TIMESTAMP TRANSIENT_PROMPT
+    PROMPT_CUSTOM_LEFT PROMPT_CUSTOM_RIGHT PROMPT_CUSTOM_NAME
+    SHOW_GREETING_ROAST ENABLE_PSYCHO_ROASTS
+)
+
+typeset -ga _SETTINGS_PRESET_KEYS=(
+    PROMPT_STYLE PROMPT_SYMBOL PROMPT_ACCENT PROMPT_BLANK_LINE
+    SHOW_PWD_ONLY SHOW_NIX_SHELL PROMPT_HIDE_IDENTITY PROMPT_ASCII
+    PROMPT_GIT_BRANCH_MAX PROMPT_SLOW_MIN PROMPT_BANTER_MIN_COLS
+    KAOMOJI_SET TRANSIENT_PROMPT
+    PROMPT_CUSTOM_LEFT PROMPT_CUSTOM_RIGHT PROMPT_CUSTOM_NAME
+)
+
+# safe colored output without prompt expansion (immune to prompt_subst command execution and % mangling)
+_settings_msg() {
+    emulate -L zsh
+    unsetopt xtrace
+    local level="$1" text="$2"
+    local c="" rst="" ico=""
+    local -i ascii=0
+    local mode="${(L)PROMPT_ASCII:-auto}"
+    if [[ "$mode" == (true|1|yes|on) ]] ||
+       [[ "$mode" == auto && "${TERM-}" == (linux|dumb|vt100|vt220|cons25) ]]; then
+        ascii=1
+    fi
+
+    if [[ -z "${NO_COLOR-}" && -t 1 && "${TERM-}" != dumb ]]; then
+        rst=$'\x1b[0m'
+        case "$level" in
+            ok)       c=$'\x1b[32m' ;;
+            warn|del) c=$'\x1b[33m' ;;
+            err)      c=$'\x1b[31m' ;;
+            info)     c=$'\x1b[35m' ;;
+            dim)      c=$'\x1b[90m' ;;
+            head)     c=$'\x1b[34m' ;;
+        esac
+    fi
+
+    case "$level" in
+        ok)   (( ascii )) && ico='[ok] ' || ico='󰄲 ' ;;
+        warn) (( ascii )) && ico='[!] '  || ico='󰀦 ' ;;
+        err)  (( ascii )) && ico='[x] '  || ico='󰅚 ' ;;
+        info) (( ascii )) && ico='[*] '  || ico='󰄛 ' ;;
+        head) (( ascii )) && ico='> '    || ico='󰞷 ' ;;
+        del)  (( ascii )) && ico='[-] '  || ico='󰆴 ' ;;
+        dim)  ico='' ;;
+    esac
+
+    if [[ "$level" == err ]]; then
+        print -r -u2 -- "${c}${ico}${text}${rst}"
+    else
+        print -r -- "${c}${ico}${text}${rst}"
+    fi
+    return 0
+}
+
 _open_file_manager() {
+    emulate -L zsh
+    unsetopt xtrace
     local target="${1:-$HOME}"
     local fm="${PREFERRED_FILE_MANAGER:-yazi}"
     case "$fm" in
         yazi)
-            if [[ -n "$TMUX" || -n "$KITTY_WINDOW_ID" || -t 1 ]]; then
-                command yazi "$target"
-            else
-                uwsm app -- kitty -e yazi "$target" 2>/dev/null || kitty -e yazi "$target" 2>/dev/null || true
+            if [[ -n "${TMUX-}" || -n "${KITTY_WINDOW_ID-}" || -t 1 ]] && (( $+commands[yazi] )); then
+                command yazi -- "$target"
+            elif (( $+commands[uwsm] && $+commands[kitty] && $+commands[yazi] )); then
+                command uwsm app -- kitty -e yazi -- "$target" 2>/dev/null || true
+            elif (( $+commands[kitty] && $+commands[yazi] )); then
+                command kitty -e yazi -- "$target" 2>/dev/null || true
+            elif (( $+commands[xdg-open] )); then
+                command xdg-open "$target" 2>/dev/null || true
             fi
             ;;
         dolphin|nautilus|thunar)
-            uwsm app -- "$fm" "$target" 2>/dev/null || "$fm" "$target" 2>/dev/null || xdg-open "$target" 2>/dev/null || true
+            if (( $+commands[uwsm] && $+commands[$fm] )); then
+                command uwsm app -- "$fm" -- "$target" 2>/dev/null || command "$fm" -- "$target" 2>/dev/null || true
+            elif (( $+commands[$fm] )); then
+                command "$fm" -- "$target" 2>/dev/null || true
+            elif (( $+commands[xdg-open] )); then
+                command xdg-open "$target" 2>/dev/null || true
+            fi
             ;;
         *)
-            if command -v "$fm" >/dev/null 2>&1; then
-                "$fm" "$target" 2>/dev/null || true
-            elif command -v yazi >/dev/null 2>&1; then
-                command yazi "$target"
-            else
-                xdg-open "$target" 2>/dev/null || true
+            if (( $+commands[$fm] )); then
+                command "$fm" -- "$target" 2>/dev/null || command "$fm" "$target" 2>/dev/null || true
+            elif (( $+commands[yazi] )); then
+                command yazi -- "$target"
+            elif (( $+commands[xdg-open] )); then
+                command xdg-open "$target" 2>/dev/null || true
             fi
             ;;
     esac
+    return 0
 }
-
-_init_prefs() {
-    mkdir -p -- "${PREFS_FILE:h}" 2>/dev/null || true
-    print -rl -- "${DEFAULT_PREFS[@]}" > "$PREFS_FILE"
-}
-
-# initialize if missing; skip double-sourcing user_prefs.conf when sources.zsh already loaded it
-local -i _prefs_created=0
-if [[ ! -f "$PREFS_FILE" ]]; then
-    _init_prefs
-    _prefs_created=1
-fi
-if (( _prefs_created )) || [[ "${PREFS_FILE:A}" != "${0:A:h}/user_prefs.conf" ]]; then
-    source "$PREFS_FILE" 2>/dev/null || true
-fi
-unset _prefs_created
-
-if [[ -n "${SHOW_GREETING_ROAST:-}" && -z "${SHOW_SESSION_CHECKIN:-}" ]]; then
-    SHOW_SESSION_CHECKIN="$SHOW_GREETING_ROAST"
-    sed -i 's|^SHOW_GREETING_ROAST=|SHOW_SESSION_CHECKIN=|' "$PREFS_FILE" 2>/dev/null || true
-fi
-if [[ -n "${ENABLE_PSYCHO_ROASTS:-}" && -z "${ENABLE_SYNTAX_CRITIC:-}" ]]; then
-    ENABLE_SYNTAX_CRITIC="$ENABLE_PSYCHO_ROASTS"
-    sed -i 's|^ENABLE_PSYCHO_ROASTS=|ENABLE_SYNTAX_CRITIC=|' "$PREFS_FILE" 2>/dev/null || true
-fi
-case "${PROMPT_STYLE:-}" in
-    unhinged) PROMPT_STYLE="open-line"; sed -i 's|^PROMPT_STYLE=unhinged|PROMPT_STYLE=open-line|' "$PREFS_FILE" 2>/dev/null || true ;;
-    gremlin) PROMPT_STYLE="face-prompt"; sed -i 's|^PROMPT_STYLE=gremlin|PROMPT_STYLE=face-prompt|' "$PREFS_FILE" 2>/dev/null || true ;;
-    cyberpunk) PROMPT_STYLE="schematic"; sed -i 's|^PROMPT_STYLE=cyberpunk|PROMPT_STYLE=schematic|' "$PREFS_FILE" 2>/dev/null || true ;;
-esac
-case "${KAOMOJI_SET:-}" in
-    doom) KAOMOJI_SET="deadpan"; sed -i 's|^KAOMOJI_SET=doom|KAOMOJI_SET=deadpan|' "$PREFS_FILE" 2>/dev/null || true ;;
-    rage) KAOMOJI_SET="angry"; sed -i 's|^KAOMOJI_SET=rage|KAOMOJI_SET=angry|' "$PREFS_FILE" 2>/dev/null || true ;;
-esac
 
 _reload_prompt() {
+    emulate -L zsh
+    unsetopt xtrace
     (( $+functions[_gp_reload] )) && _gp_reload 2>/dev/null || true
+    return 0
 }
 
 _quote_pref_val() {
     emulate -L zsh
+    unsetopt xtrace
     local val="$1"
     if [[ -z "$val" || "$val" == *[[:space:]\'\"\\$\`\{\}\(\)\[\]\|\&\;\<\>\?\*#%~]* ]]; then
         REPLY="${(qqqq)val}"
     else
         REPLY="$val"
     fi
+    return 0
 }
 
-# batch-update key/value pairs in $PREFS_FILE in a single pass and reload prompt once
+# parse key=value files without source/eval so shared presets cannot execute shell code
+# outputs alternating key, value pairs in the caller's reply array
+_settings_parse_kv_file() {
+    emulate -L zsh
+    unsetopt xtrace
+    setopt extended_glob
+    local file="$1"
+    shift
+    local -A allow=()
+    local ak line k raw val
+    for ak in "$@"; do
+        allow[$ak]=1
+    done
+
+    reply=()
+    [[ -f "$file" && -r "$file" ]] || return 1
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        # skip blank lines and comments
+        [[ -z "${line//[[:space:]]/}" || "$line" == [[:space:]]#\#* ]] && continue
+        [[ "$line" == *=* ]] || continue
+        k="${line%%=*}"
+        [[ "$k" == [A-Za-z_][A-Za-z0-9_]* ]] || continue
+        (( ${+allow[$k]} )) || continue
+        raw="${line#*=}"
+        # zsh (q) unquote flag strips quotes and ansi-c escapes without ever running command substitution
+        val="${(Q)raw}"
+        reply+=( "$k" "$val" )
+    done < "$file"
+    return 0
+}
+
+# resolve writable target path so atomic mv updates symlinked dotfiles without destroying the symlink
+_settings_writable_dest() {
+    emulate -L zsh
+    unsetopt xtrace
+    local dest="$1"
+    if [[ -L "$dest" ]]; then
+        local resolved="${dest:A}"
+        # keep nix store symlinks untouched (read-only); follow normal dotfiles symlinks
+        if [[ -n "$resolved" && -w "${resolved:h}" ]]; then
+            dest="$resolved"
+        fi
+    fi
+    REPLY="$dest"
+    return 0
+}
+
+_init_prefs() {
+    emulate -L zsh
+    unsetopt xtrace
+    local REPLY dest dir tmpfile
+    _settings_writable_dest "$PREFS_FILE"
+    dest="$REPLY"
+    dir="${dest:h}"
+    command mkdir -p -- "$dir" 2>/dev/null || return 1
+
+    tmpfile=$(command mktemp "${dir:A}/.prefs.XXXXXX" 2>/dev/null) || tmpfile=""
+    if [[ -n "$tmpfile" ]]; then
+        if print -rl -- "${DEFAULT_PREFS[@]}" >| "$tmpfile"; then
+            command mv -f -- "$tmpfile" "$dest" || {
+                command rm -f -- "$tmpfile" 2>/dev/null || true
+                return 1
+            }
+        else
+            command rm -f -- "$tmpfile" 2>/dev/null || true
+            return 1
+        fi
+    else
+        print -rl -- "${DEFAULT_PREFS[@]}" >| "$dest" || return 1
+    fi
+    return 0
+}
+
+# batch-update key/value pairs in prefs_file atomically (pass --delete key to drop legacy keys)
 _save_prefs() {
     emulate -L zsh
-    local -A updates=()
-    local -a order=()
-    local k val line entry REPLY
-    while (( $# >= 2 )); do
-        k="$1"; val="$2"; shift 2
-        if (( ! ${+updates[$k]} )); then
-            order+=("$k")
-        fi
-        updates[$k]="$val"
-    done
-    (( ${#order} )) || return 0
+    unsetopt xtrace
+    local -A updates=() deletes=() seen=()
+    local -a order=() lines=()
+    local k val line REPLY dest dir tmpfile
 
-    local -a lines=()
-    local -A seen=()
-    if [[ -f "$PREFS_FILE" ]]; then
+    while (( $# > 0 )); do
+        if [[ "$1" == --delete && $# -ge 2 ]]; then
+            deletes[$2]=1
+            shift 2
+        elif (( $# >= 2 )); then
+            k="$1"; val="$2"; shift 2
+            [[ "$k" == [A-Za-z_][A-Za-z0-9_]* ]] || continue
+            if (( ! ${+updates[$k]} )); then
+                order+=( "$k" )
+            fi
+            updates[$k]="$val"
+            unset "deletes[$k]"
+        else
+            break
+        fi
+    done
+    (( ${#order} || ${#deletes} )) || return 0
+
+    _settings_writable_dest "$PREFS_FILE"
+    dest="$REPLY"
+    dir="${dest:h}"
+
+    if [[ -f "$dest" && -r "$dest" ]]; then
         while IFS= read -r line || [[ -n "$line" ]]; do
+            line="${line%$'\r'}"
             k="${line%%=*}"
-            if [[ "$line" == *=* && ${+updates[$k]} -eq 1 ]]; then
+            if [[ "$line" == *=* && ${+deletes[$k]} -eq 1 ]]; then
+                continue
+            elif [[ "$line" == *=* && ${+updates[$k]} -eq 1 ]]; then
                 if (( ! ${+seen[$k]} )); then
                     _quote_pref_val "${updates[$k]}"
-                    lines+=("${k}=${REPLY}")
+                    lines+=( "${k}=${REPLY}" )
                     seen[$k]=1
                 fi
             else
-                lines+=("$line")
+                lines+=( "$line" )
             fi
-        done < "$PREFS_FILE"
+        done < "$dest"
     fi
+
     for k in "${order[@]}"; do
         if (( ! ${+seen[$k]} )); then
             _quote_pref_val "${updates[$k]}"
-            lines+=("${k}=${REPLY}")
+            lines+=( "${k}=${REPLY}" )
         fi
     done
 
-    mkdir -p -- "${PREFS_FILE:h}" 2>/dev/null || true
-    local tmpfile
-    tmpfile=$(mktemp -- "${PREFS_FILE:h}/.prefs.XXXXXX") || {
-        print -r -- "${(F)lines}" >| "$PREFS_FILE"
-        tmpfile=""
-    }
+    command mkdir -p -- "$dir" 2>/dev/null || true
+    tmpfile=$(command mktemp "${dir:A}/.prefs.XXXXXX" 2>/dev/null) || tmpfile=""
     if [[ -n "$tmpfile" ]]; then
         if print -r -- "${(F)lines}" >| "$tmpfile"; then
-            mv -f -- "$tmpfile" "$PREFS_FILE"
+            if ! command mv -f -- "$tmpfile" "$dest"; then
+                command rm -f -- "$tmpfile" 2>/dev/null || true
+                _settings_msg err "failed to write preferences to ${dest}"
+                return 1
+            fi
         else
-            rm -f -- "$tmpfile" 2>/dev/null || true
+            command rm -f -- "$tmpfile" 2>/dev/null || true
+            _settings_msg err "failed to write preferences to ${dest}"
+            return 1
+        fi
+    else
+        if ! print -r -- "${(F)lines}" >| "$dest"; then
+            _settings_msg err "failed to write preferences to ${dest}"
             return 1
         fi
     fi
@@ -160,13 +312,17 @@ _save_prefs() {
     for k in "${order[@]}"; do
         val="${updates[$k]}"
         typeset -g "${k}=${val}"
-        if [[ "$k" == "PREFERRED_EDITOR" ]]; then
+        if [[ "$k" == PREFERRED_EDITOR ]]; then
             export EDITOR="$val"
             export VISUAL="$val"
         fi
     done
+    for k in "${(@k)deletes}"; do
+        unset "$k" 2>/dev/null || true
+    done
 
     _reload_prompt
+    return 0
 }
 
 _save_pref() {
@@ -175,11 +331,82 @@ _save_pref() {
 
 # generic boolean toggle using zsh indirect parameter expansion
 _toggle_pref() {
+    emulate -L zsh
+    unsetopt xtrace
     local key="$1"
-    local cur="${(P)key}"
+    local cur="${(P)key-}"
     local next="true"
-    [[ "$cur" == "true" ]] && next="false"
+    [[ "${(L)cur}" == true ]] && next="false"
     _save_prefs "$key" "$next"
+}
+
+# load user_prefs.conf safely, migrate legacy names atomically, then seed missing defaults in memory
+() {
+    emulate -L zsh
+    unsetopt xtrace
+    local src_file="${(%):-%x}"
+    [[ -z "$src_file" ]] && src_file="$0"
+    local src_dir="${src_file:A:h}"
+
+    local -i created=0
+    if [[ ! -f "$PREFS_FILE" ]]; then
+        _init_prefs 2>/dev/null && created=1
+    fi
+
+    # skip re-reading if sources.zsh already loaded the colocated user_prefs.conf
+    if (( created || ! $+PROMPT_STYLE )) || [[ "${PREFS_FILE:A}" != "${src_dir}/user_prefs.conf" ]]; then
+        local -a reply=()
+        if _settings_parse_kv_file "$PREFS_FILE" "${_SETTINGS_ALLOWED_KEYS[@]}"; then
+            local -i i=1
+            while (( i + 1 <= ${#reply} )); do
+                typeset -g "${reply[$i]}=${reply[$(( i + 1 ))]}"
+                (( i += 2 ))
+            done
+        fi
+    fi
+
+    # migrate legacy keys/values before seeding defaults so old false values do not get clobbered
+    local -a mig=()
+    if [[ -n "${SHOW_GREETING_ROAST-}" ]]; then
+        if [[ -z "${SHOW_SESSION_CHECKIN-}" ]]; then
+            SHOW_SESSION_CHECKIN="$SHOW_GREETING_ROAST"
+            mig+=( SHOW_SESSION_CHECKIN "$SHOW_GREETING_ROAST" )
+        fi
+        mig+=( --delete SHOW_GREETING_ROAST )
+    fi
+    if [[ -n "${ENABLE_PSYCHO_ROASTS-}" ]]; then
+        if [[ -z "${ENABLE_SYNTAX_CRITIC-}" ]]; then
+            ENABLE_SYNTAX_CRITIC="$ENABLE_PSYCHO_ROASTS"
+            mig+=( ENABLE_SYNTAX_CRITIC "$ENABLE_PSYCHO_ROASTS" )
+        fi
+        mig+=( --delete ENABLE_PSYCHO_ROASTS )
+    fi
+    case "${(L)PROMPT_STYLE-}" in
+        unhinged)  PROMPT_STYLE="open-line";   mig+=( PROMPT_STYLE open-line ) ;;
+        gremlin)   PROMPT_STYLE="face-prompt"; mig+=( PROMPT_STYLE face-prompt ) ;;
+        cyberpunk) PROMPT_STYLE="schematic";   mig+=( PROMPT_STYLE schematic ) ;;
+    esac
+    case "${(L)KAOMOJI_SET-}" in
+        doom) KAOMOJI_SET="deadpan"; mig+=( KAOMOJI_SET deadpan ) ;;
+        rage) KAOMOJI_SET="angry";   mig+=( KAOMOJI_SET angry ) ;;
+    esac
+    (( ${#mig} )) && _save_prefs "${mig[@]}" 2>/dev/null || true
+
+    # seed any newly added keys in memory so older user_prefs.conf files never fail under set -u
+    local entry dk dval
+    for entry in "${DEFAULT_PREFS[@]}"; do
+        dk="${entry%%=*}"
+        if (( ! ${+parameters[$dk]} )); then
+            dval="${entry#*=}"
+            typeset -g "${dk}=${(Q)dval}"
+        fi
+    done
+
+    # keep editor and visual aligned when preferred_editor is configured
+    if [[ -n "${PREFERRED_EDITOR-}" && -z "${EDITOR-}" ]]; then
+        export EDITOR="$PREFERRED_EDITOR"
+        export VISUAL="$PREFERRED_EDITOR"
+    fi
 }
 
 _apply_focus_preset() {
@@ -206,125 +433,164 @@ _apply_expressive_preset() {
 }
 
 _prompt_presets_dir() {
+    emulate -L zsh
+    unsetopt xtrace
     print -r -- "${XDG_STATE_HOME:-$HOME/.local/state}/zsh/prompts"
 }
 
 _prompt_preview() {
     (
+        emulate -L zsh
+        unsetopt xtrace prompt_subst
         PROMPT_STYLE="${1:-custom}"
         PROMPT_CUSTOM_LEFT="${2-${PROMPT_CUSTOM_LEFT-}}"
         PROMPT_CUSTOM_RIGHT="${3-${PROMPT_CUSTOM_RIGHT-}}"
         _GP_EXIT="${4:-0}"
+        _GP_MOOD_KEY=""
         if (( $+functions[_gp_colors] )); then
+            (( $+functions[_gp_sync_opts] )) && _gp_sync_opts
             _gp_colors
             _gp_git
             _gp_mood
             _gp_build
+            # prompt_subst is explicitly off here so branch names or templates cannot execute commands
             print -P -- "${_GP_LEFT}ls -la"
-            [[ -n "$_GP_RIGHT" ]] && print -P -- "%F{8}rprompt:%f ${_GP_RIGHT}"
+            [[ -n "${_GP_RIGHT-}" ]] && print -P -- "%F{8}rprompt:%f ${_GP_RIGHT}"
         fi
     )
 }
 
 _prompt_save_preset() {
     emulate -L zsh
-    local name="${1:-}" dir REPLY
+    unsetopt xtrace
+    setopt extended_glob
+    local name="${1:-}" dir REPLY target tmpfile k val
+    local -a lines=()
     dir="$(_prompt_presets_dir)"
 
     if [[ -z "$name" ]]; then
+        if [[ ! -t 0 ]]; then
+            _settings_msg err "preset name required in non-interactive mode"
+            return 1
+        fi
         vared -p "preset name (e.g. chill-bar): " name || return 0
     fi
-    name="${name//[^[:alnum:]_.-]/-}"
-    name="${name##[-.]}"
-    [[ -z "$name" ]] && { print -P "%F{red}󰅚 invalid preset name%f"; return 1; }
 
-    mkdir -p "$dir"
-    local target="$dir/${name}.prompt"
-    local -a keys=(
-        PROMPT_STYLE PROMPT_SYMBOL PROMPT_ACCENT PROMPT_BLANK_LINE
-        SHOW_PWD_ONLY KAOMOJI_SET TRANSIENT_PROMPT
-        PROMPT_CUSTOM_LEFT PROMPT_CUSTOM_RIGHT
-    )
-    local -a lines=("# saved prompt preset: ${name}")
-    local k val
-    for k in "${keys[@]}"; do
+    # sanitize name cleanly: no path separators, no leading dots/dashes, no .. sequences
+    name="${name//[^[:alnum:]_.-]/-}"
+    name="${name//..##/-}"
+    name="${name##[-.]##}"
+    name="${name%%[-.]##}"
+    if [[ -z "$name" || "$name" == */* || "$name" == *..* ]]; then
+        _settings_msg err "invalid preset name"
+        return 1
+    fi
+
+    command mkdir -p -- "$dir" || { _settings_msg err "failed to create presets dir: ${dir}"; return 1; }
+    target="${dir}/${name}.prompt"
+    lines=( "# saved prompt preset: ${name}" )
+    for k in "${_SETTINGS_PRESET_KEYS[@]}"; do
+        [[ "$k" == PROMPT_CUSTOM_NAME ]] && continue
         val="${(P)k-}"
         _quote_pref_val "$val"
-        lines+=("${k}=${REPLY}")
+        lines+=( "${k}=${REPLY}" )
     done
     _quote_pref_val "$name"
-    lines+=("PROMPT_CUSTOM_NAME=${REPLY}")
+    lines+=( "PROMPT_CUSTOM_NAME=${REPLY}" )
 
-    print -r -- "${(F)lines}" > "$target"
+    tmpfile=$(command mktemp "${dir:A}/.preset.XXXXXX" 2>/dev/null) || tmpfile=""
+    if [[ -n "$tmpfile" ]]; then
+        if print -r -- "${(F)lines}" >| "$tmpfile"; then
+            command mv -f -- "$tmpfile" "$target" || {
+                command rm -f -- "$tmpfile" 2>/dev/null || true
+                _settings_msg err "failed to save preset: ${target}"
+                return 1
+            }
+        else
+            command rm -f -- "$tmpfile" 2>/dev/null || true
+            _settings_msg err "failed to save preset: ${target}"
+            return 1
+        fi
+    else
+        print -r -- "${(F)lines}" >| "$target" || return 1
+    fi
+
     _save_pref "PROMPT_CUSTOM_NAME" "$name"
-    print -P "%F{green}󰄲 saved prompt preset -> %B${name}%b (%F{8}${target}%f)"
+    _settings_msg ok "saved prompt preset -> ${name} (${target})"
+    return 0
 }
 
 _prompt_load_preset() {
     emulate -L zsh
-    local name="${1:-}" dir target=""
+    unsetopt xtrace
+    local name="${1:-}" dir target="" k v
+    local -a files=() reply=() batch=()
+    local -i idx=1 loaded_name=0
     dir="$(_prompt_presets_dir)"
-    [[ -d "$dir" ]] || { print -P "%F{yellow}󰀦 no saved prompt presets yet%f"; return 0; }
+    [[ -d "$dir" ]] || { _settings_msg warn "no saved prompt presets yet"; return 0; }
 
     if [[ -z "$name" ]]; then
-        local -a files=("$dir"/*.prompt(N:t:r))
-        (( ${#files} )) || { print -P "%F{yellow}󰀦 no saved prompt presets yet%f"; return 0; }
-        name=$(printf "%s\n" "${files[@]}" | FZF_PDIR="$dir" fzf \
-            --header="[saved prompt presets - select to load]" \
-            --preview='cat "$FZF_PDIR"/{}.prompt' \
+        files=( "$dir"/*.prompt(N:t:r) )
+        (( ${#files} )) || { _settings_msg warn "no saved prompt presets yet"; return 0; }
+        if ! (( $+commands[fzf] )); then
+            _settings_msg info "available presets:"
+            print -rl -- "${files[@]}"
+            return 0
+        fi
+        name=$(print -rl -- "${files[@]}" | FZF_PDIR="$dir" command fzf \
+            --header="[saved prompt presets | select to load]" \
+            --preview='cat -- "$FZF_PDIR"/{}.prompt' \
             --preview-window=right:55%:wrap \
             --reverse --height=45%)
         [[ -z "$name" ]] && return 0
     fi
 
-    if [[ "$name" == */* || "$name" == *..* ]]; then
-        print -P "%F{red}󰅚 invalid preset name: ${name}%f"
+    name="${name%.prompt}"
+    if [[ -z "$name" || "$name" == */* || "$name" == *..* || "$name" == .* ]]; then
+        _settings_msg err "invalid preset name: ${name}"
         return 1
     fi
-    target="$dir/${name%.prompt}.prompt"
-    [[ -f "$target" ]] || { print -P "%F{red}󰅚 preset not found: ${name}%f"; return 1; }
+    target="${dir}/${name}.prompt"
+    [[ -f "$target" ]] || { _settings_msg err "preset not found: ${name}"; return 1; }
 
-    local raw_data k v
-    raw_data=$(
-        unset PROMPT_STYLE PROMPT_SYMBOL PROMPT_ACCENT PROMPT_BLANK_LINE \
-            SHOW_PWD_ONLY KAOMOJI_SET TRANSIENT_PROMPT \
-            PROMPT_CUSTOM_LEFT PROMPT_CUSTOM_RIGHT PROMPT_CUSTOM_NAME
-        source "$target" 2>/dev/null || exit 1
-        for k in PROMPT_STYLE PROMPT_SYMBOL PROMPT_ACCENT PROMPT_BLANK_LINE \
-            SHOW_PWD_ONLY KAOMOJI_SET TRANSIENT_PROMPT \
-            PROMPT_CUSTOM_LEFT PROMPT_CUSTOM_RIGHT PROMPT_CUSTOM_NAME; do
-            if (( ${+parameters[$k]} )); then
-                printf '%s\0%s\0' "$k" "${(P)k}"
-            fi
-        done
-    ) || { print -P "%F{red}󰅚 failed to read preset: ${target}%f"; return 1; }
+    # parse safely without sourcing (zero chance of shared presets running shell commands)
+    if ! _settings_parse_kv_file "$target" "${_SETTINGS_PRESET_KEYS[@]}"; then
+        _settings_msg err "failed to read preset: ${target}"
+        return 1
+    fi
 
-    local -a kv=("${(@0)raw_data}")
-    local -a batch=()
-    local -i idx=1 loaded_name=0
-    while (( idx + 1 <= ${#kv} )); do
-        k="${kv[$idx]}"
-        v="${kv[$((idx + 1))]}"
-        [[ "$k" == "PROMPT_CUSTOM_NAME" ]] && loaded_name=1
-        batch+=("$k" "$v")
+    while (( idx + 1 <= ${#reply} )); do
+        k="${reply[$idx]}"
+        v="${reply[$(( idx + 1 ))]}"
+        [[ "$k" == PROMPT_CUSTOM_NAME ]] && loaded_name=1
+        batch+=( "$k" "$v" )
         (( idx += 2 ))
     done
-    (( ! loaded_name )) && batch+=("PROMPT_CUSTOM_NAME" "${name%.prompt}")
+    (( ! loaded_name )) && batch+=( PROMPT_CUSTOM_NAME "$name" )
     (( ${#batch} )) && _save_prefs "${batch[@]}"
 
-    print -P "%F{green}󰄲 loaded prompt preset -> %B${name%.prompt}%b%f"
+    _settings_msg ok "loaded prompt preset -> ${name}"
     _prompt_preview "${PROMPT_STYLE:-two-line}"
+    return 0
 }
 
 _prompt_presets_hub() {
     emulate -L zsh
+    unsetopt xtrace
+    if ! (( $+commands[fzf] )); then
+        _prompt_load_preset
+        return $?
+    fi
+
     local dir choice del_name
+    local -i pcount=0
+    local -a pfiles=() files=()
     dir="$(_prompt_presets_dir)"
 
     while true; do
-        local -i pcount=0
+        pcount=0
         if [[ -d "$dir" ]]; then
-            local -a pfiles=("$dir"/*.prompt(N))
+            pfiles=( "$dir"/*.prompt(N) )
             pcount=${#pfiles}
         fi
         choice=$(printf "%s\n" \
@@ -333,32 +599,39 @@ _prompt_presets_hub() {
             "󰆴 delete a saved preset" \
             "󰈙 open presets folder (${dir})" \
             "󰁍 back" \
-            | fzf --header="[saved prompt profiles - active: ${PROMPT_CUSTOM_NAME:-none}]" --reverse --height=35%)
+            | command fzf --header="[saved prompt profiles | active: ${PROMPT_CUSTOM_NAME:-none}]" --reverse --height=35%)
         [[ -z "$choice" || "$choice" == *"back"* ]] && break
 
         case "$choice" in
             *"load saved"*)    _prompt_load_preset ;;
             *"save current"*)  _prompt_save_preset ;;
-            *"open presets"*)  mkdir -p "$dir"; _open_file_manager "$dir" ;;
+            *"open presets"*)  command mkdir -p -- "$dir"; _open_file_manager "$dir" ;;
             *"delete a saved"*)
                 if [[ -d "$dir" ]]; then
-                    local -a files=("$dir"/*.prompt(N:t:r))
+                    files=( "$dir"/*.prompt(N:t:r) )
                     (( ${#files} )) || continue
-                    del_name=$(printf "%s\n" "${files[@]}" | fzf --header="[choose preset to delete]" --reverse --height=35%)
-                    if [[ -n "$del_name" && -f "$dir/${del_name}.prompt" ]]; then
-                        command rm -f -- "$dir/${del_name}.prompt"
-                        [[ "${PROMPT_CUSTOM_NAME:-}" == "$del_name" ]] && _save_pref "PROMPT_CUSTOM_NAME" ""
-                        print -P "%F{yellow}󰆴 deleted preset: ${del_name}%f"
+                    del_name=$(print -rl -- "${files[@]}" | command fzf --header="[choose preset to delete]" --reverse --height=35%)
+                    if [[ -n "$del_name" && "$del_name" != */* && "$del_name" != *..* && -f "${dir}/${del_name}.prompt" ]]; then
+                        command rm -f -- "${dir}/${del_name}.prompt"
+                        [[ "${PROMPT_CUSTOM_NAME-}" == "$del_name" ]] && _save_pref "PROMPT_CUSTOM_NAME" ""
+                        _settings_msg del "deleted preset: ${del_name}"
                     fi
                 fi
                 ;;
         esac
     done
+    return 0
 }
 
 _custom_prompt_builder() {
     emulate -L zsh
-    local choice tok_choice tpl_choice edited=""
+    unsetopt xtrace
+    if ! (( $+commands[fzf] )); then
+        _settings_msg err "fzf is required for the interactive custom prompt builder"
+        return 1
+    fi
+
+    local choice tok_choice tpl_choice edited="" d_left="" tok="" cur="" sep=""
     local -a left_tokens=(
         "{nl}      newline (for multi-line prompt)"
         "{id}      user@host"
@@ -367,10 +640,12 @@ _custom_prompt_builder() {
         "{dir}     working dir (respects shortpath setting)"
         "{pwd}     current folder name only"
         "{full}    full ~/... path"
-        "{git}     git branch badge + counts"
+        "{git}     git branch badge + counts + rebase/merge state"
         "{branch}  plain branch name only"
+        "{action}  in-progress git rebase/merge/cherry-pick/bisect badge"
         "{venv}    python/conda env badge"
-        "{extras}  lock / jobs / ssh / shlvl"
+        "{nix}     nix shell [nix] badge"
+        "{extras}  lock / gone / jobs / ssh / shlvl / nix"
         "{context} {git}{venv}{extras} combined"
         "{face}    active kaomoji"
         "{sym}     configured prompt symbol"
@@ -387,7 +662,7 @@ _custom_prompt_builder() {
         "{rst}     reset foreground color (%f)"
     )
     local -a right_tokens=(
-        "{exit}    non-zero exit code badge"
+        "{exit}    non-zero exit code / signal badge"
         "{timer}   last command duration"
         "{banter}  wide-screen banter line"
         "{time}    timestamp (respects clock toggle)"
@@ -395,19 +670,18 @@ _custom_prompt_builder() {
         "{time12}  12h clock always"
         "{date}    mm/dd date"
         "{git}     git badge"
+        "{action}  git rebase/merge/bisect badge"
         "{face}    active kaomoji"
     )
 
     while true; do
-        local d_left="${PROMPT_CUSTOM_LEFT-}"
+        d_left="${PROMPT_CUSTOM_LEFT-}"
         [[ -z "$d_left" ]] && d_left='{nl}{id} {out}in {dir}{context} {face}{nl}{sym} '
-        print ""
-        print -P "%F{4}󰞷 live custom prompt preview:%f"
+        print -r -- ""
+        _settings_msg head "live custom prompt preview:"
         _prompt_preview "custom"
-        print -Pn "%F{8}left:%f  "
-        print -r -- "${d_left}"
-        print -Pn "%F{8}right:%f "
-        print -r -- "${PROMPT_CUSTOM_RIGHT:-<auto default right prompt>}"
+        print -r -- "left:  ${d_left}"
+        print -r -- "right: ${PROMPT_CUSTOM_RIGHT:-<auto default right prompt>}"
 
         choice=$(printf "%s\n" \
             "󰏫 edit left template" \
@@ -419,51 +693,43 @@ _custom_prompt_builder() {
             "󰆓 save current prompt as named preset" \
             "󰉋 saved presets (load / delete)" \
             "󰁍 back" \
-            | fzf --header="[custom prompt builder - tokens + zsh % codes supported]" --reverse --height=45%)
+            | command fzf --header="[custom prompt builder | tokens + zsh % codes supported]" --reverse --height=45%)
         [[ -z "$choice" || "$choice" == *"back"* ]] && break
 
         case "$choice" in
             *"edit left template"*)
-                print -P "%F{8}tokens: {nl} {id} {user} {host} {dir} {pwd} {full} {git} {branch} {venv} {extras} {face} {sym} {dollar} {pri} {sec} {ter} {out} {acc} {rst}%f"
+                _settings_msg dim "tokens: {nl} {id} {user} {host} {dir} {pwd} {full} {git} {branch} {action} {venv} {nix} {extras} {face} {sym} {dollar} {pri} {sec} {ter} {out} {acc} {rst}"
                 edited="$d_left"
                 if vared -p "left> " edited; then
-                    _save_pref "PROMPT_CUSTOM_LEFT" "$edited"
-                    _save_pref "PROMPT_STYLE" "custom"
-                    _save_pref "PROMPT_CUSTOM_NAME" ""
+                    _save_prefs PROMPT_CUSTOM_LEFT "$edited" PROMPT_STYLE custom PROMPT_CUSTOM_NAME ""
                 fi
                 ;;
             *"edit right template"*)
-                print -P "%F{8}tokens: {exit} {timer} {banter} {time} {time24} {time12} {date} (blank = default smart right prompt, 'none' = empty)%f"
+                _settings_msg dim "tokens: {exit} {timer} {banter} {time} {time24} {time12} {date} {action} (blank = auto right prompt, 'none' = empty)"
                 edited="${PROMPT_CUSTOM_RIGHT-}"
                 if vared -p "right> " edited; then
-                    _save_pref "PROMPT_CUSTOM_RIGHT" "$edited"
-                    _save_pref "PROMPT_STYLE" "custom"
-                    _save_pref "PROMPT_CUSTOM_NAME" ""
+                    _save_prefs PROMPT_CUSTOM_RIGHT "$edited" PROMPT_STYLE custom PROMPT_CUSTOM_NAME ""
                 fi
                 ;;
             *"append token to left"*)
-                tok_choice=$(printf "%s\n" "${left_tokens[@]}" | fzf --header="[choose token to append to left template]" --reverse --height=55%)
+                tok_choice=$(print -rl -- "${left_tokens[@]}" | command fzf --header="[choose token to append to left template]" --reverse --height=55%)
                 if [[ -n "$tok_choice" ]]; then
-                    local tok="${tok_choice%% *}"
-                    local cur="$d_left"
-                    local sep=""
-                    [[ -n "$cur" && "$cur" != *" " && "$cur" != *"{nl}" && "$tok" != "{nl}" && "$tok" != "{git}" && "$tok" != "{venv}" && "$tok" != "{extras}" && "$tok" != "{context}" && "$tok" != "{rst}" ]] && sep=" "
-                    _save_pref "PROMPT_CUSTOM_LEFT" "${cur}${sep}${tok}"
-                    _save_pref "PROMPT_STYLE" "custom"
-                    _save_pref "PROMPT_CUSTOM_NAME" ""
+                    tok="${tok_choice%% *}"
+                    cur="$d_left"
+                    sep=""
+                    [[ -n "$cur" && "$cur" != *" " && "$cur" != *"{nl}" && "$tok" != "{nl}" && "$tok" != "{git}" && "$tok" != "{venv}" && "$tok" != "{nix}" && "$tok" != "{extras}" && "$tok" != "{context}" && "$tok" != "{rst}" ]] && sep=" "
+                    _save_prefs PROMPT_CUSTOM_LEFT "${cur}${sep}${tok}" PROMPT_STYLE custom PROMPT_CUSTOM_NAME ""
                 fi
                 ;;
             *"append token to right"*)
-                tok_choice=$(printf "%s\n" "${right_tokens[@]}" | fzf --header="[choose token to append to right template]" --reverse --height=45%)
+                tok_choice=$(print -rl -- "${right_tokens[@]}" | command fzf --header="[choose token to append to right template]" --reverse --height=45%)
                 if [[ -n "$tok_choice" ]]; then
-                    local tok="${tok_choice%% *}"
-                    local cur="${PROMPT_CUSTOM_RIGHT-}"
-                    [[ "$cur" == "none" ]] && cur=""
-                    local sep=""
+                    tok="${tok_choice%% *}"
+                    cur="${PROMPT_CUSTOM_RIGHT-}"
+                    [[ "${(L)cur}" == (none|off|empty) ]] && cur=""
+                    sep=""
                     [[ -n "$cur" && "$cur" != *" " ]] && sep=" "
-                    _save_pref "PROMPT_CUSTOM_RIGHT" "${cur}${sep}${tok}"
-                    _save_pref "PROMPT_STYLE" "custom"
-                    _save_pref "PROMPT_CUSTOM_NAME" ""
+                    _save_prefs PROMPT_CUSTOM_RIGHT "${cur}${sep}${tok}" PROMPT_STYLE custom PROMPT_CUSTOM_NAME ""
                 fi
                 ;;
             *"starter custom"*)
@@ -474,11 +740,9 @@ _custom_prompt_builder() {
                     "wide-box       :: {nl}{out}╭─ {id} {out}:: {dir}{context} {face}{nl}{out}╰─ {sym} " \
                     "time-capsule   :: {out}[{time24}{out}] {dir}{git}{venv} {face} {sym} " \
                     "pure-kaomoji   :: {nl}{dir}{context} {face}{nl}{sym} " \
-                    | fzf --header="[choose a custom starter template]" --reverse --height=40%)
+                    | command fzf --header="[choose a custom starter template]" --reverse --height=40%)
                 if [[ -n "$tpl_choice" ]]; then
-                    _save_pref "PROMPT_CUSTOM_LEFT" "${tpl_choice#* :: }"
-                    _save_pref "PROMPT_STYLE" "custom"
-                    _save_pref "PROMPT_CUSTOM_NAME" ""
+                    _save_prefs PROMPT_CUSTOM_LEFT "${tpl_choice#* :: }" PROMPT_STYLE custom PROMPT_CUSTOM_NAME ""
                 fi
                 ;;
             *"apply & activate"*)
@@ -492,26 +756,57 @@ _custom_prompt_builder() {
                 ;;
         esac
     done
+    return 0
 }
 
 _settings_resolve_spec_path() {
+    emulate -L zsh
+    unsetopt xtrace
     local base_dir="$1" p="$2"
     if [[ "$p" == dir:* ]]; then
         local sub="${p#dir:}"
-        [[ "$sub" == /* ]] && REPLY="dir:$sub" || REPLY="dir:${base_dir}/${sub}"
+        [[ "$sub" == /* ]] && REPLY="dir:${sub}" || REPLY="dir:${base_dir}/${sub}"
     elif [[ "$p" == /* ]]; then
         REPLY="$p"
     else
         REPLY="${base_dir}/${p}"
     fi
+    return 0
+}
+
+_settings_edit_file() {
+    emulate -L zsh
+    unsetopt xtrace
+    local target_file="$1"
+    local ed_raw="${PREFERRED_EDITOR:-${EDITOR:-micro}}"
+    local -a ed_cmd=( ${=ed_raw} )
+    local bin="${ed_cmd[1]-}"
+
+    # fall back cleanly if configured editor was uninstalled
+    if [[ -z "$bin" ]] || ! (( $+commands[$bin] )); then
+        local cand
+        for cand in nvim micro hx vim vi nano; do
+            if (( $+commands[$cand] )); then
+                ed_cmd=( "$cand" )
+                break
+            fi
+        done
+    fi
+    if (( ${#ed_cmd} == 0 )); then
+        _settings_msg err "no editor found in PATH"
+        return 1
+    fi
+    "${ed_cmd[@]}" -- "$target_file"
 }
 
 _settings_open_module() {
     emulate -L zsh
+    unsetopt xtrace
     local header="$1" base_dir="$2" arg="$3" subdirs="$4" ext="$5"
     shift 5
-    local -a specs=("$@")
-    local target_file="" spec s_id s_al s_path s_desc al REPLY
+    local -a specs=( "$@" )
+    local target_file="" spec s_id s_al s_path s_desc al REPLY sd cand pick sel
+    local -a probes=() menu_rows=()
 
     if [[ -n "$arg" ]]; then
         for spec in "${specs[@]}"; do
@@ -525,34 +820,38 @@ _settings_open_module() {
             done
         done
         if [[ -z "$target_file" ]]; then
-            local -a probes=("$base_dir/$arg")
-            [[ -n "$ext" ]] && probes+=("$base_dir/${arg}.${ext}")
-            local sd
-            for sd in ${(s.:.)subdirs}; do
-                [[ -z "$sd" ]] && continue
-                probes+=("$base_dir/$sd/$arg")
-                [[ -n "$ext" ]] && probes+=("$base_dir/$sd/${arg}.${ext}")
-            done
-            local cand
-            for cand in "${probes[@]}"; do
-                if [[ -f "$cand" ]]; then
-                    target_file="$cand"
-                    break
-                fi
-            done
+            # reject path traversal out of dotfiles module dir when probing by filename
+            if [[ "$arg" != *..* && "$arg" != /* ]]; then
+                probes=( "${base_dir}/${arg}" )
+                [[ -n "$ext" ]] && probes+=( "${base_dir}/${arg}.${ext}" )
+                for sd in ${(s.:.)subdirs}; do
+                    [[ -z "$sd" ]] && continue
+                    probes+=( "${base_dir}/${sd}/${arg}" )
+                    [[ -n "$ext" ]] && probes+=( "${base_dir}/${sd}/${arg}.${ext}" )
+                done
+                for cand in "${probes[@]}"; do
+                    if [[ -f "$cand" ]]; then
+                        target_file="$cand"
+                        break
+                    fi
+                done
+            fi
         fi
     fi
 
     if [[ -z "$target_file" ]]; then
-        local -a menu_rows=()
         for spec in "${specs[@]}"; do
             IFS='|' read -r s_id s_al s_path s_desc <<< "$spec"
-            menu_rows+=("$(printf '%-12s(%s)' "$s_id" "$s_desc")")
+            menu_rows+=( "$(printf '%-12s(%s)' "$s_id" "$s_desc")" )
         done
-        local pick
-        pick=$(printf "%s\n" "${menu_rows[@]}" | fzf --header="$header" --reverse --height=50%)
+        if ! (( $+commands[fzf] )); then
+            _settings_msg info "${header}"
+            print -rl -- "${menu_rows[@]}"
+            return 0
+        fi
+        pick=$(print -rl -- "${menu_rows[@]}" | command fzf --header="$header" --reverse --height=50%)
         [[ -z "$pick" ]] && return 0
-        local sel="${pick%% *}"
+        sel="${pick%% *}"
         for spec in "${specs[@]}"; do
             IFS='|' read -r s_id s_al s_path s_desc <<< "$spec"
             if [[ "$s_id" == "$sel" ]]; then
@@ -570,61 +869,104 @@ _settings_open_module() {
     if [[ -n "$target_file" && -f "$target_file" ]]; then
         _settings_edit_file "$target_file"
     else
-        print -P "%F{red}󰅚 file not found: ${target_file}%f"
+        _settings_msg err "file not found: ${target_file:-$arg}"
+        return 1
     fi
     return 0
 }
 
-_settings_edit_file() {
-    emulate -L zsh
-    local target_file="$1"
-    local -a ed_cmd=(${=${EDITOR:-micro}})
-    "${ed_cmd[@]}" "$target_file"
-}
-
 _pick_file_manager() {
     emulate -L zsh
+    unsetopt xtrace
+    if ! (( $+commands[fzf] )); then
+        _settings_msg err "fzf required for picker; pass a name directly (e.g. settings fm yazi)"
+        return 1
+    fi
     local fm_pick
     fm_pick=$(printf "%s\n" \
         "yazi      (terminal file manager with image previews & vim keybinds)" \
         "dolphin   (kde plasma powerhouse gui)" \
         "nautilus  (gnome modern minimal gui)" \
         "thunar    (xfce classic lightweight gui)" \
-        | fzf --header="[choose your preferred file manager]" --reverse --height=35%)
+        | command fzf --header="[choose your preferred file manager]" --reverse --height=35%)
     [[ -n "$fm_pick" ]] && _save_pref "PREFERRED_FILE_MANAGER" "${fm_pick%% *}"
+    return 0
 }
 
 _settings_bool_cli() {
+    emulate -L zsh
+    unsetopt xtrace
     local key="$1" label="$2" val="$3"
     if [[ -n "$val" ]]; then
-        case "${val:l}" in
+        case "${(L)val}" in
             true|on|1|yes)   _save_pref "$key" "true" ;;
             false|off|0|no)  _save_pref "$key" "false" ;;
             *)
-                print -P "%F{red}error:%f expected true|false for ${label}, got '${val}'"
+                _settings_msg err "expected true|false for ${label}, got '${val}'"
                 return 1
                 ;;
         esac
     else
         _toggle_pref "$key"
     fi
-    print -P "%F{green}󰄲 ${label} -> %B${(P)key}%b%f"
+    _settings_msg ok "${label} -> ${(P)key-}"
+    return 0
+}
+
+_settings_int_cli() {
+    emulate -L zsh
+    unsetopt xtrace
+    local key="$1" label="$2" val="$3" min_v="${4:-0}" max_v="${5:-9999}" suffix="${6:-}"
+    if [[ "$val" != <-> ]] || (( ${#val} > 6 )); then
+        _settings_msg err "expected integer (${min_v}..${max_v}) for ${label}, got '${val}'"
+        return 1
+    fi
+    local -i n=$(( 10#$val ))
+    if (( n < min_v || n > max_v )); then
+        _settings_msg err "out of range (${min_v}..${max_v}) for ${label}: ${n}"
+        return 1
+    fi
+    _save_pref "$key" "$n"
+    _settings_msg ok "${label} -> ${n}${suffix}"
+    return 0
 }
 
 settings() {
+    emulate -L zsh
+    unsetopt xtrace
+
     local cmd="${1:-}"
     local arg="${2:-}"
-    local dots_dir="$HOME/.local/share/dotfiles"
+    local dots_dir="${DOTFILES_DIR:-$HOME/.local/share/dotfiles}"
     local choice="" f_choice="" ed_choice="" s_choice="" k_choice="" sym_choice="" acc_choice=""
-    local -a items
+    local tmin_choice="" bmax_choice="" ascii_choice="" next_ed="" st="" ks=""
+    local -a items=() reply=()
+    local -i ri=1
 
     case "$cmd" in
+        -h|--help|help)
+            print -r -- "usage: settings [subcommand] [value]"
+            print -r -- "  modules: dots | nvim | zsh | hypr | qs | nix | matugen | micro | btop | kitty"
+            print -r -- "  prompt:  prompt | custom | presets | save-prompt | symbol | accent | kaomoji"
+            print -r -- "  toggles: git | timer | blankline | shortpath | shlvl | nixshell | hideid | transient | banter | clock | autols | fastfetch | checkin | critic | vicursor"
+            print -r -- "  numbers: timermin | slowmin | branchmax | bantermin"
+            print -r -- "  other:   ascii <auto|true|false> | editor [name] | fm [name] | focus | expressive | list | reset"
+            return 0
+            ;;
         dots)
-            builtin cd "$dots_dir" && ls
+            if [[ ! -d "$dots_dir" ]]; then
+                _settings_msg err "dotfiles directory not found: ${dots_dir}"
+                return 1
+            fi
+            if (( $+functions[c] )); then
+                c "$dots_dir"
+            else
+                builtin cd -- "$dots_dir" && ls
+            fi
             return 0
             ;;
         nvim|neovim)
-            _settings_open_module "[neovim lua configs - choose module to edit]" "$dots_dir/nvim" "$arg" "lua/config:lua/plugins:lua/plugins/lsp" "lua" \
+            _settings_open_module "[neovim lua configs | choose module to edit]" "$dots_dir/nvim" "$arg" "lua/config:lua/plugins:lua/plugins/lsp" "lua" \
                 "init|init root main|init.lua|init.lua root entrypoint" \
                 "keybinds|keybinds keys bind binds|lua/config/keybinds.lua|custom IJKL home row binds, insert mode, shortcuts" \
                 "options|options opt settings|lua/config/options.lua|tabs, line numbers, smoothscroll, split settings" \
@@ -640,26 +982,26 @@ settings() {
                 "markdown|markdown render md|lua/plugins/render-markdown.lua|render-markdown & live preview" \
                 "preview|preview mp|lua/plugins/markdown-preview.lua|markdown-preview plugin" \
                 "gitsigns|gitsigns git diff|lua/plugins/gitsigns.lua|git diff hunks, blame, signs" \
-                "directory|directory dir all|dir:$dots_dir/nvim|browse ~/.local/share/dotfiles/nvim in file manager"
-            return 0
+                "directory|directory dir all|dir:$dots_dir/nvim|browse nvim dotfiles in file manager"
+            return $?
             ;;
         zsh)
-            _settings_open_module "[zsh configs - choose module to edit]" "$dots_dir/zsh" "$arg" "" "zsh" \
+            _settings_open_module "[zsh configs | choose module to edit]" "$dots_dir/zsh" "$arg" "" "zsh" \
                 "aliases|aliases alias|aliases.zsh|cli aliases, shorthand commands" \
                 "prompt|prompt theme|prompt.zsh|two-line reactive kaomoji prompt engine" \
                 "settings|settings config|settings.zsh|interactive configuration hub & user preferences" \
-                "tools|tools tool|tools.zsh|modern cli tool enhancements - bat, eza, fzf" \
+                "tools|tools tool|tools.zsh|modern cli tool enhancements" \
                 "exports|exports export env|exports.zsh|environment variables, path, default pager" \
                 "core|core|core.zsh|history, completion, directory options" \
                 "functions|functions func|functions.zsh|custom utility functions & git helpers" \
                 "critic|critic roast roasts|roast.zsh|command typo syntax critic & session check-in" \
                 "help|help|help.zsh|quick cheatsheet & reference guide" \
                 "prefs|prefs user|$PREFS_FILE|raw user_prefs.conf key-value pairs" \
-                "directory|directory dir all|dir:$dots_dir/zsh|browse ~/.local/share/dotfiles/zsh in file manager"
-            return 0
+                "directory|directory dir all|dir:$dots_dir/zsh|browse zsh dotfiles in file manager"
+            return $?
             ;;
         hypr|hyprland)
-            _settings_open_module "[hyprland lua configs - choose module to edit]" "$dots_dir/hypr" "$arg" "" "lua" \
+            _settings_open_module "[hyprland lua configs | choose module to edit]" "$dots_dir/hypr" "$arg" "" "lua" \
                 "binds|binds bind keys|binds.lua|keybindings, mouse binds, hardware toggles" \
                 "anims|anims anim animations|anims.lua|window animations & bezier curves" \
                 "config|config conf general|config.lua|general gaps, borders, layout, decoration" \
@@ -669,28 +1011,28 @@ settings() {
                 "colors|colors color theme|colors.lua|matugen theme color mappings" \
                 "gestures|gestures gesture swipe|gestures.lua|touchpad workspace swipes" \
                 "main|main init root|hyprland.lua|hyprland.lua root loader" \
-                "directory|directory dir all|dir:$dots_dir/hypr|browse ~/.local/share/dotfiles/hypr in file manager"
-            return 0
+                "directory|directory dir all|dir:$dots_dir/hypr|browse hyprland dotfiles in file manager"
+            return $?
             ;;
         qs|quickshell)
-            _settings_open_module "[quickshell configs - choose module to edit]" "$dots_dir/quickshell" "$arg" "widgets" "" \
+            _settings_open_module "[quickshell configs | choose module to edit]" "$dots_dir/quickshell" "$arg" "widgets" "" \
                 "shell|shell main root|shell.qml|shell.qml root desktop composition" \
                 "theme|theme colors|Theme.qml|Theme.qml matugen tokens & dimensions" \
                 "settings|settings conf|settings.conf|settings.conf quickshell runtime state" \
                 "widgets|widgets widget|dir:widgets|browse widgets folder" \
                 "scripts|scripts script|dir:scripts|cli.py, wallpaper.py, etc." \
                 "bar|bar|dir:bar|status bar components" \
-                "directory|directory dir all|dir:$dots_dir/quickshell|browse ~/.local/share/dotfiles/quickshell in file manager"
-            return 0
+                "directory|directory dir all|dir:$dots_dir/quickshell|browse quickshell dotfiles in file manager"
+            return $?
             ;;
         nix|nixos)
-            _settings_open_module "[nixos configs - choose file to edit]" "$dots_dir/nixos" "$arg" "" "" \
+            _settings_open_module "[nixos configs | choose file to edit]" "$dots_dir/nixos" "$arg" "" "" \
                 "config|config configuration conf|configuration.nix|configuration.nix - system packages, tlp, fan daemon" \
                 "hardware|hardware hw|hardware-configuration.nix|hardware-configuration.nix - mount points & cpu drivers" \
                 "flake|flake|$dots_dir/flake.nix|flake.nix - inputs & system outputs" \
                 "fan|fan fancontrol|$dots_dir/pkgs/fan-control/default.nix|pkgs/fan-control/default.nix - fan control derivation" \
-                "directory|directory dir all|dir:$dots_dir/nixos|browse ~/.local/share/dotfiles/nixos in file manager"
-            return 0
+                "directory|directory dir all|dir:$dots_dir/nixos|browse nixos dotfiles in file manager"
+            return $?
             ;;
         matugen)
             _settings_open_module "[matugen configs & templates]" "$dots_dir/matugen" "$arg" "templates" "" \
@@ -705,56 +1047,67 @@ settings() {
                 "hypr|hypr hyprland|templates/hyprland-colors.lua|templates/hyprland-colors.lua" \
                 "palette|palette qs|templates/palette.css|templates/palette.css" \
                 "hooks|hooks scripts|dir:post-hook-scripts|browse post-hook-scripts/ folder" \
-                "directory|directory dir all|dir:$dots_dir/matugen|browse ~/.local/share/dotfiles/matugen"
-            return 0
+                "directory|directory dir all|dir:$dots_dir/matugen|browse matugen dotfiles"
+            return $?
             ;;
         micro)
             _settings_edit_file "$HOME/.config/micro/settings.json"
-            return 0
+            return $?
             ;;
         btop)
             _settings_edit_file "$dots_dir/btop/btop.conf"
-            return 0
+            return $?
             ;;
         kitty)
             _settings_edit_file "$dots_dir/kitty/kitty.conf"
-            return 0
+            return $?
             ;;
         list|show)
-            print -P "%F{141}󰄛 zsh preferences (%B${PREFS_FILE}%b)%f"
-            command cat "$PREFS_FILE"
+            _settings_msg info "zsh preferences (${PREFS_FILE})"
+            [[ -f "$PREFS_FILE" ]] && command cat -- "$PREFS_FILE"
             return 0
             ;;
         editor)
             if [[ -n "$arg" ]]; then
                 _save_pref "PREFERRED_EDITOR" "$arg"
             else
-                local next="nvim"
-                [[ "${PREFERRED_EDITOR:-micro}" == "nvim" ]] && next="micro"
-                _save_pref "PREFERRED_EDITOR" "$next"
+                next_ed="nvim"
+                [[ "${PREFERRED_EDITOR:-micro}" == nvim ]] && next_ed="micro"
+                _save_pref "PREFERRED_EDITOR" "$next_ed"
             fi
-            print -P "%F{green}󰄲 default editor set -> %B${PREFERRED_EDITOR}%b%f"
+            _settings_msg ok "default editor set -> ${PREFERRED_EDITOR-}"
             return 0
             ;;
         fm|files|filemanager)
             if [[ -n "$arg" ]]; then
                 _save_pref "PREFERRED_FILE_MANAGER" "$arg"
             else
-                _pick_file_manager || return 0
+                _pick_file_manager || return $?
             fi
-            print -P "%F{green}󰄲 preferred file manager set -> %B${PREFERRED_FILE_MANAGER}%b%f"
+            _settings_msg ok "preferred file manager set -> ${PREFERRED_FILE_MANAGER-}"
             return 0
             ;;
         prompt|style)
             if [[ -n "$arg" ]]; then
-                _save_prefs "PROMPT_STYLE" "$arg" "PROMPT_CUSTOM_NAME" ""
-                print -P "%F{green}󰄲 prompt style set -> %B$arg%b%f"
+                st="${(L)arg}"
+                # normalize legacy aliases cleanly on direct cli set too
+                case "$st" in
+                    unhinged)  st="open-line" ;;
+                    gremlin)   st="face-prompt" ;;
+                    cyberpunk) st="schematic" ;;
+                esac
+                if [[ "$st" == custom ]]; then
+                    _save_pref "PROMPT_STYLE" "custom"
+                else
+                    _save_prefs "PROMPT_STYLE" "$st" "PROMPT_CUSTOM_NAME" ""
+                fi
+                _settings_msg ok "prompt style set -> ${st}"
                 return 0
             fi
             ;;
         custom|builder|prompt-edit)
             _custom_prompt_builder
-            return 0
+            return $?
             ;;
         prompts|presets|load-prompt)
             if [[ -n "$arg" ]]; then
@@ -762,76 +1115,127 @@ settings() {
             else
                 _prompt_presets_hub
             fi
-            return 0
+            return $?
             ;;
         save-prompt)
             _prompt_save_preset "$arg"
-            return 0
+            return $?
             ;;
         symbol)
             if [[ -n "$arg" ]]; then
                 _save_pref "PROMPT_SYMBOL" "$arg"
-                print -P "%F{green}󰄲 prompt symbol set -> %B$arg%b%f"
+                _settings_msg ok "prompt symbol set -> ${arg}"
                 return 0
             fi
             ;;
         accent)
             if [[ -n "$arg" ]]; then
                 _save_pref "PROMPT_ACCENT" "$arg"
-                print -P "%F{green}󰄲 prompt accent set -> %B$arg%b%f"
+                _settings_msg ok "prompt accent set -> ${arg}"
                 return 0
             fi
             ;;
         timermin|timer-min)
             if [[ -n "$arg" ]]; then
-                _save_pref "CMD_TIMER_MIN" "$arg"
-                print -P "%F{green}󰄲 command timer threshold -> %B${CMD_TIMER_MIN}s%b%f"
-                return 0
+                _settings_int_cli CMD_TIMER_MIN "command timer threshold" "$arg" 0 3600 "s"
+                return $?
+            fi
+            ;;
+        slowmin|slow-min)
+            if [[ -n "$arg" ]]; then
+                _settings_int_cli PROMPT_SLOW_MIN "slow command threshold" "$arg" 1 3600 "s"
+                return $?
+            fi
+            ;;
+        branchmax|branch-max)
+            if [[ -n "$arg" ]]; then
+                _settings_int_cli PROMPT_GIT_BRANCH_MAX "max git branch length (0 = unlimited)" "$arg" 0 256 ""
+                return $?
+            fi
+            ;;
+        bantermin|banter-min)
+            if [[ -n "$arg" ]]; then
+                _settings_int_cli PROMPT_BANTER_MIN_COLS "banter min terminal columns" "$arg" 0 500 " cols"
+                return $?
+            fi
+            ;;
+        ascii)
+            if [[ -n "$arg" ]]; then
+                case "${(L)arg}" in
+                    auto|true|false)
+                        _save_pref "PROMPT_ASCII" "${(L)arg}"
+                        _settings_msg ok "ascii fallback mode -> ${(L)arg}"
+                        return 0
+                        ;;
+                    *)
+                        _settings_msg err "expected auto|true|false for ascii mode, got '${arg}'"
+                        return 1
+                        ;;
+                esac
             fi
             ;;
         kaomoji|mood)
             if [[ -n "$arg" ]]; then
-                _save_pref "KAOMOJI_SET" "$arg"
-                print -P "%F{green}󰄲 kaomoji mood set -> %B$arg%b%f"
+                ks="${(L)arg}"
+                case "$ks" in
+                    doom) ks="deadpan" ;;
+                    rage) ks="angry" ;;
+                esac
+                _save_pref "KAOMOJI_SET" "$ks"
+                _settings_msg ok "kaomoji mood set -> ${ks}"
                 return 0
             fi
             ;;
-        blankline|newline)      _settings_bool_cli PROMPT_BLANK_LINE "prompt blank spacer line" "$arg"; return ;;
-        shortpath|pwdonly|pwd-only) _settings_bool_cli SHOW_PWD_ONLY "short folder-only path" "$arg"; return ;;
-        shlvl)                  _settings_bool_cli SHOW_SHLVL "nested shell badge ([lvl:N])" "$arg"; return ;;
-        vicursor|vi-cursor)     _settings_bool_cli VI_CURSOR_SHAPE "vi cursor shape (bar/block)" "$arg"; return ;;
-        git)                    _settings_bool_cli SHOW_GIT_PROMPT "git prompt details" "$arg"; return ;;
-        timer)                  _settings_bool_cli SHOW_CMD_TIMER "execution timer" "$arg"; return ;;
-        critic|roasts|roast)    _settings_bool_cli ENABLE_SYNTAX_CRITIC "syntax critic" "$arg"; return ;;
-        checkin|greeting)       _settings_bool_cli SHOW_SESSION_CHECKIN "session check-in on open" "$arg"; return ;;
-        transient)              _settings_bool_cli TRANSIENT_PROMPT "transient prompt collapse" "$arg"; return ;;
-        fastfetch)              _settings_bool_cli SHOW_FASTFETCH "fastfetch on open" "$arg"; return ;;
-        autols|auto-ls)         _settings_bool_cli AUTO_LS "auto-ls on cd" "$arg"; return ;;
-        banter)                 _settings_bool_cli SHOW_PROMPT_BANTER "prompt banter" "$arg"; return ;;
-        clock|time)             _settings_bool_cli SHOW_TIMESTAMP "right prompt clock" "$arg"; return ;;
+        blankline|newline)           _settings_bool_cli PROMPT_BLANK_LINE "prompt blank spacer line" "$arg"; return $? ;;
+        shortpath|pwdonly|pwd-only)  _settings_bool_cli SHOW_PWD_ONLY "short folder-only path" "$arg"; return $? ;;
+        shlvl)                       _settings_bool_cli SHOW_SHLVL "nested shell badge ([lvl:N])" "$arg"; return $? ;;
+        nixshell|nix-shell)          _settings_bool_cli SHOW_NIX_SHELL "nix shell badge ([nix])" "$arg"; return $? ;;
+        hideid|hide-identity|opsec)  _settings_bool_cli PROMPT_HIDE_IDENTITY "hide user@host in prompt" "$arg"; return $? ;;
+        vicursor|vi-cursor)          _settings_bool_cli VI_CURSOR_SHAPE "vi cursor shape (bar/block)" "$arg"; return $? ;;
+        git)                         _settings_bool_cli SHOW_GIT_PROMPT "git prompt details" "$arg"; return $? ;;
+        timer)                       _settings_bool_cli SHOW_CMD_TIMER "execution timer" "$arg"; return $? ;;
+        critic|roasts|roast)         _settings_bool_cli ENABLE_SYNTAX_CRITIC "syntax critic" "$arg"; return $? ;;
+        checkin|greeting)            _settings_bool_cli SHOW_SESSION_CHECKIN "session check-in on open" "$arg"; return $? ;;
+        transient)                   _settings_bool_cli TRANSIENT_PROMPT "transient prompt collapse" "$arg"; return $? ;;
+        fastfetch)                   _settings_bool_cli SHOW_FASTFETCH "fastfetch on open" "$arg"; return $? ;;
+        autols|auto-ls)              _settings_bool_cli AUTO_LS "auto-ls on cd" "$arg"; return $? ;;
+        banter)                      _settings_bool_cli SHOW_PROMPT_BANTER "prompt banter" "$arg"; return $? ;;
+        clock|time)                  _settings_bool_cli SHOW_TIMESTAMP "right prompt clock" "$arg"; return $? ;;
         focus)
             _apply_focus_preset
-            print -P "%F{green}󰄲 focus mode enabled (zero distractions, transient prompt)%f"
+            _settings_msg ok "focus mode enabled (zero distractions, transient prompt)"
             return 0
             ;;
         aesthetic|rice|expressive)
             _apply_expressive_preset
-            print -P "%F{magenta}󰄛 expressive preset enabled (reactive kaomoji, banter, and timer)%f"
+            _settings_msg info "expressive preset enabled (reactive kaomoji, banter, and timer)"
             return 0
             ;;
         reset)
-            _init_prefs
-            source "$PREFS_FILE"
+            _init_prefs || return 1
+            if _settings_parse_kv_file "$PREFS_FILE" "${_SETTINGS_ALLOWED_KEYS[@]}"; then
+                ri=1
+                while (( ri + 1 <= ${#reply} )); do
+                    typeset -g "${reply[$ri]}=${reply[$(( ri + 1 ))]}"
+                    (( ri += 2 ))
+                done
+            fi
             _reload_prompt
-            print -P "%F{green}󰄲 reset zsh settings to factory stock%f"
+            _settings_msg ok "reset zsh settings to factory stock"
             return 0
+            ;;
+        "")
+            ;;
+        *)
+            _settings_msg err "unknown settings command: '${cmd}' (run 'settings --help')"
+            return 2
             ;;
     esac
 
     if ! (( $+commands[fzf] )); then
-        print -P "%F{141}󰄛 zsh preferences%f"
-        command cat "$PREFS_FILE"
-        print -P "%F{244}tip: install fzf for the interactive menu or use 'config <key> <val>'%f"
+        _settings_msg info "zsh preferences (${PREFS_FILE})"
+        [[ -f "$PREFS_FILE" ]] && command cat -- "$PREFS_FILE"
+        _settings_msg dim "tip: install fzf for the interactive menu or run 'config --help'"
         return 0
     fi
 
@@ -848,9 +1252,13 @@ settings() {
             "󰌑 blank line before multi-line prompt: [${PROMPT_BLANK_LINE:-true}]"
             "󰉋 short folder-only path: [${SHOW_PWD_ONLY:-false}]"
             "󰆍 nested shell badge ([lvl:N]): [${SHOW_SHLVL:-true}]"
+            "󱄅 nix shell badge ([nix]): [${SHOW_NIX_SHELL:-true}]"
+            "󰈉 hide user@host (opsec/streaming): [${PROMPT_HIDE_IDENTITY:-false}]"
+            "󰌌 ascii fallback mode: [${PROMPT_ASCII:-auto}]"
             "󰏘 default editor: [${PREFERRED_EDITOR:-micro}]"
             "󰉋 preferred file manager: [${PREFERRED_FILE_MANAGER:-yazi}]"
             " git details in prompt: [${SHOW_GIT_PROMPT:-true}]"
+            " git branch max length: [${PROMPT_GIT_BRANCH_MAX:-36}]"
             "󰁕 execution timer in prompt: [${SHOW_CMD_TIMER:-true}]"
             "󰔟 timer min threshold: [${CMD_TIMER_MIN:-1}s]"
             "󰉋 auto-listing (ls) on cd: [${AUTO_LS:-false}]"
@@ -869,23 +1277,23 @@ settings() {
             "󰅚 exit settings"
         )
 
-        choice=$(printf "%s\n" "${items[@]}" | fzf --header="[󰄛 settings & config center - select to customize]" --reverse --height=60%)
+        choice=$(print -rl -- "${items[@]}" | command fzf --header="[󰄛 settings & config center | select to customize]" --reverse --height=60%)
         [[ -z "$choice" || "$choice" == *"exit settings"* ]] && break
 
         case "$choice" in
             *"edit config files"*)
                 f_choice=$(printf "%s\n" \
-                    "neovim       (~/.local/share/dotfiles/nvim/ -> keys, options, lsp...)" \
-                    "hyprland     (~/.local/share/dotfiles/hypr/ -> binds, anims, rules...)" \
-                    "zsh          (~/.local/share/dotfiles/zsh/  -> aliases, prompt, tools...)" \
-                    "quickshell   (~/.local/share/dotfiles/quickshell/ -> shell.qml, Theme.qml...)" \
-                    "btop         (~/.local/share/dotfiles/btop/btop.conf)" \
-                    "kitty        (~/.local/share/dotfiles/kitty/kitty.conf)" \
-                    "matugen      (~/.local/share/dotfiles/matugen/config.toml & templates)" \
-                    "nixos        (~/.local/share/dotfiles/nixos/ -> configuration.nix, flake...)" \
+                    "neovim       (${dots_dir}/nvim/ -> keys, options, lsp...)" \
+                    "hyprland     (${dots_dir}/hypr/ -> binds, anims, rules...)" \
+                    "zsh          (${dots_dir}/zsh/  -> aliases, prompt, tools...)" \
+                    "quickshell   (${dots_dir}/quickshell/ -> shell.qml, Theme.qml...)" \
+                    "btop         (${dots_dir}/btop/btop.conf)" \
+                    "kitty        (${dots_dir}/kitty/kitty.conf)" \
+                    "matugen      (${dots_dir}/matugen/config.toml & templates)" \
+                    "nixos        (${dots_dir}/nixos/ -> configuration.nix, flake...)" \
                     "micro        (~/.config/micro/settings.json)" \
-                    "dotfiles     (open ~/.local/share/dotfiles in file manager)" \
-                    | fzf --header="[choose config category to navigate]" --reverse --height=50%)
+                    "dotfiles     (open ${dots_dir} in file manager)" \
+                    | command fzf --header="[choose config category to navigate]" --reverse --height=50%)
                 case "$f_choice" in
                     *"neovim"*)     settings nvim ;;
                     *"hyprland"*)   settings hypr ;;
@@ -900,7 +1308,11 @@ settings() {
                 esac
                 ;;
             *"default editor"*)
-                ed_choice=$(printf "%s\n" "micro (quick & lightweight)" "nvim  (modal power editor)" | fzf --header="[choose default editor]" --reverse --height=30%)
+                ed_choice=$(printf "%s\n" \
+                    "micro (quick & lightweight)" \
+                    "nvim  (modal power editor)" \
+                    "hx    (helix modal rust editor)" \
+                    | command fzf --header="[choose default editor]" --reverse --height=30%)
                 [[ -n "$ed_choice" ]] && _save_pref "PREFERRED_EDITOR" "${ed_choice%% *}"
                 ;;
             *"preferred file manager"*)
@@ -922,9 +1334,9 @@ settings() {
                     "minimal        (clean dir ❯)" \
                     "bracket        ([user@host dir] ❯)" \
                     "custom         (use your custom {token} template)" \
-                    | fzf --header="[choose your prompt layout style]" --reverse --height=55%)
+                    | command fzf --header="[choose your prompt layout style]" --reverse --height=55%)
                 if [[ -n "$s_choice" ]]; then
-                    if [[ "${s_choice%% *}" == "custom" ]]; then
+                    if [[ "${s_choice%% *}" == custom ]]; then
                         _save_pref "PROMPT_STYLE" "custom"
                     else
                         _save_prefs "PROMPT_STYLE" "${s_choice%% *}" "PROMPT_CUSTOM_NAME" ""
@@ -940,13 +1352,16 @@ settings() {
             *"kaomoji mood set"*)
                 k_choice=$(printf "%s\n" \
                     "none      (no kaomoji)" \
-                    "reactive  (switches expression with exit code, git state, and slow commands)" \
+                    "reactive  (switches expression with exit code, git state, crash, and slow commands)" \
                     "cats      (cat expressions: ᓚᘏᗢ, (=^･ω･^=), (=；ェ；=))" \
                     "cute      (cute expressions: (◕‿◕✿), (｡♥‿♥｡), (╥﹏╥))" \
                     "deadpan   (deadpan / tired: (눈_눈), (¬_¬ ), (x_x))" \
                     "angry     (angry / table-flip: (╯°□°)╯︵ ┻━┻, (ノಠ益ಠ)ノ, (╬ಠ益ಠ))" \
+                    "feral     (unhinged / feral: (◉‿◉), (つ◉益◉)つ, (҂‾ ▵‾)︻デ═一)" \
+                    "void      (eldritch / dead-eyed: (◉_◉), (⏓_⏓), †(◉_◉)†)" \
+                    "bear      (bears: ʕ•ᴥ•ʔ, ʕノ•ᴥ•ʔノ ︵ ┻━┻, ʕ ಠᴥಠ ʔ)" \
                     "ascii     (plain ascii faces: (^_^), (>_<), (?_?))" \
-                    | fzf --header="[choose your kaomoji expression set]" --reverse --height=40%)
+                    | command fzf --header="[choose your kaomoji expression set]" --reverse --height=45%)
                 [[ -n "$k_choice" ]] && _save_pref "KAOMOJI_SET" "${k_choice%% *}"
                 ;;
             *"prompt symbol:"*)
@@ -956,12 +1371,12 @@ settings() {
                     "⚡ (high voltage)" \
                     "󰄛  (hypr cat)" \
                     "λ  (lambda)" \
-                    "$  (unix classic)" \
+                    "\$  (unix classic)" \
                     ">  (simple chevron)" \
                     "%  (zsh percent)" \
                     ">> (double chevron)" \
-                    "󰊠 (diamond)" \
-                    | fzf --header="[choose your prompt symbol character]" --reverse --height=40%)
+                    "󰊠  (diamond)" \
+                    | command fzf --header="[choose your prompt symbol character]" --reverse --height=40%)
                 [[ -n "$sym_choice" ]] && _save_pref "PROMPT_SYMBOL" "${sym_choice%% *}"
                 ;;
             *"prompt symbol accent"*)
@@ -973,25 +1388,45 @@ settings() {
                     "green      (neon green accent)" \
                     "magenta    (lavender magenta accent)" \
                     "yellow     (golden yellow accent)" \
+                    "red        (alert red accent)" \
+                    "blue       (cobalt blue accent)" \
                     "white      (crisp white)" \
-                    | fzf --header="[choose your prompt arrow color accent]" --reverse --height=40%)
+                    | command fzf --header="[choose your prompt arrow color accent]" --reverse --height=45%)
                 [[ -n "$acc_choice" ]] && _save_pref "PROMPT_ACCENT" "${acc_choice%% *}"
                 ;;
             *"transient prompt"*)            _toggle_pref "TRANSIENT_PROMPT" ;;
             *"blank line before"*)           _toggle_pref "PROMPT_BLANK_LINE" ;;
             *"short folder-only"*)           _toggle_pref "SHOW_PWD_ONLY" ;;
             *"nested shell badge"*)          _toggle_pref "SHOW_SHLVL" ;;
+            *"nix shell badge"*)             _toggle_pref "SHOW_NIX_SHELL" ;;
+            *"hide user@host"*)              _toggle_pref "PROMPT_HIDE_IDENTITY" ;;
+            *"ascii fallback mode"*)
+                ascii_choice=$(printf "%s\n" \
+                    "auto   (ascii on linux vt/dumb terms, nerd fonts elsewhere)" \
+                    "true   (always plain ascii)" \
+                    "false  (always unicode/nerd fonts)" \
+                    | command fzf --header="[ascii fallback mode]" --reverse --height=30%)
+                [[ -n "$ascii_choice" ]] && _save_pref "PROMPT_ASCII" "${ascii_choice%% *}"
+                ;;
             *"git details"*)                 _toggle_pref "SHOW_GIT_PROMPT" ;;
+            *"git branch max length"*)
+                bmax_choice=$(printf "%s\n" \
+                    "24   (tight splits)" \
+                    "36   (default)" \
+                    "50   (wide screens)" \
+                    "0    (never truncate)" \
+                    | command fzf --header="[max git branch name length]" --reverse --height=30%)
+                [[ -n "$bmax_choice" ]] && _save_pref "PROMPT_GIT_BRANCH_MAX" "${bmax_choice%% *}"
+                ;;
             *"execution timer"*)             _toggle_pref "SHOW_CMD_TIMER" ;;
             *"timer min threshold"*)
-                local tmin_choice
                 tmin_choice=$(printf "%s\n" \
                     "0s   (always show command timer)" \
                     "1s   (default: 1 second or longer)" \
                     "2s   (2 seconds or longer)" \
                     "5s   (only long commands >= 5s)" \
                     "10s  (only heavy commands >= 10s)" \
-                    | fzf --header="[minimum duration before timer shows]" --reverse --height=35%)
+                    | command fzf --header="[minimum duration before timer shows]" --reverse --height=35%)
                 [[ -n "$tmin_choice" ]] && _save_pref "CMD_TIMER_MIN" "${tmin_choice%%s*}"
                 ;;
             *"auto-listing"*)                _toggle_pref "AUTO_LS" ;;
@@ -1006,16 +1441,18 @@ settings() {
                 ;;
             *"focus mode"*)
                 _apply_focus_preset
-                print -Pn "\n%F{green}󰄲 focus mode enabled (zero distractions, transient prompt). press enter...%f"
+                print -r -- ""
+                _settings_msg ok "focus mode enabled (zero distractions, transient prompt). press enter..."
                 read -r </dev/tty 2>/dev/null || true
                 ;;
             *"expressive preset"*)
                 _apply_expressive_preset
-                print -Pn "\n%F{magenta}󰄛 expressive preset enabled. press enter...%f"
+                print -r -- ""
+                _settings_msg info "expressive preset enabled. press enter..."
                 read -r </dev/tty 2>/dev/null || true
                 ;;
             *"keybinding mode"*)
-                if [[ "$KEY_BIND_MODE" == "emacs" ]]; then
+                if [[ "${KEY_BIND_MODE:-vi}" == emacs ]]; then
                     _save_pref "KEY_BIND_MODE" "vi"
                 else
                     _save_pref "KEY_BIND_MODE" "emacs"
@@ -1023,24 +1460,38 @@ settings() {
                 (( $+functions[_apply_key_binds] )) && _apply_key_binds
                 ;;
             *"view help cheatsheet"*)
-                (( $+functions[dots_help] )) && dots_help || (( $+functions[help] )) && help
-                print -Pn "\n%F{244}press enter to return to settings...%f"
+                if (( $+functions[dots_help] )); then
+                    dots_help
+                elif (( $+functions[help] )); then
+                    help
+                else
+                    _settings_msg warn "help cheatsheet function not loaded"
+                fi
+                print -r -- ""
+                _settings_msg dim "press enter to return to settings..."
                 read -r </dev/tty 2>/dev/null || true
                 ;;
             *"recompile zsh"*)
-                (( $+functions[zrecompile] )) && zrecompile 2>/dev/null || (( $+functions[compile-zsh] )) && compile-zsh 2>/dev/null || true
-                print -Pn "\n%F{green}󰄲 compiled. press enter to continue...%f"
+                if (( $+functions[zrecompile] )); then
+                    zrecompile 2>/dev/null || true
+                elif (( $+functions[compile-zsh] )); then
+                    compile-zsh 2>/dev/null || true
+                fi
+                print -r -- ""
+                _settings_msg ok "compiled. press enter to continue..."
                 read -r </dev/tty 2>/dev/null || true
                 ;;
             *"purge .zwc"*)
                 (( $+functions[zclean] )) && zclean 2>/dev/null || true
-                print -Pn "\n%F{yellow}󰀦 purged. press enter to continue...%f"
+                print -r -- ""
+                _settings_msg warn "purged. press enter to continue..."
                 read -r </dev/tty 2>/dev/null || true
                 ;;
         esac
     done
 
-    print -P "%F{green}󰄲 zsh preferences synced -> ${PREFS_FILE}%f"
+    _settings_msg ok "zsh preferences synced -> ${PREFS_FILE}"
+    return 0
 }
 
 alias config="settings"

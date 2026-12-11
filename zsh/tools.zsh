@@ -528,15 +528,32 @@ if (( $+commands[fastfetch] )); then
     alias fetch="fastfetch"
 fi
 
-# editor shortcuts (prefer helix, nvim, or micro; never clobber midnight commander or minio mc)
+# editor shortcuts (follow PREFERRED_EDITOR / EDITOR from user_prefs.conf; never clobber midnight commander or minio mc)
 unalias edit 2>/dev/null || true
-if (( $+commands[hx] )); then
-    alias edit="hx"
-elif (( $+commands[nvim] )); then
-    alias edit="nvim"
-elif (( $+commands[micro] )); then
-    alias edit="micro"
-    (( $+commands[mc] )) || alias mc="micro"
+edit() {
+    emulate -L zsh
+    unsetopt xtrace
+    local ed_raw="${PREFERRED_EDITOR:-${EDITOR:-micro}}"
+    local -a ed_cmd=( ${=ed_raw} )
+    local bin="${ed_cmd[1]-}"
+    if [[ -z "$bin" ]] || ! (( $+commands[$bin] )); then
+        local cand
+        ed_cmd=()
+        for cand in micro nvim hx vim vi nano; do
+            if (( $+commands[$cand] )); then
+                ed_cmd=( "$cand" )
+                break
+            fi
+        done
+    fi
+    if (( ${#ed_cmd} == 0 )); then
+        print -r -u2 -- "edit: no editor found in PATH"
+        return 1
+    fi
+    "${ed_cmd[@]}" "$@"
+}
+if (( $+commands[micro] )) && ! (( $+commands[mc] )); then
+    alias mc="micro"
 fi
 
 # yazi: self-contained cwd wrapper (fixes missing yz and cleans up temp file even on ctrl-c)

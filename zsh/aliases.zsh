@@ -100,28 +100,25 @@ alias chown="chown --preserve-root"
 alias chmod="chmod --preserve-root"
 alias chgrp="chgrp --preserve-root"
 
-# launch GUI file manager without hijacking stdout
+# launch file manager respecting PREFERRED_FILE_MANAGER without hijacking stdout
 fm() {
-    if [[ "${XDG_CURRENT_DESKTOP:l}" == *gnome* ]] && (( $+commands[nautilus] )); then
-        nautilus "${1:-.}" >/dev/null 2>&1 &!
+    local target="${1:-.}"
+    local pref="${PREFERRED_FILE_MANAGER:-}"
+    if [[ "$pref" == yazi ]]; then
+        yz "$target"
+        return $?
+    elif [[ -n "$pref" ]] && (( $+commands[$pref] )); then
+        command "$pref" "$target" >/dev/null 2>&1 &!
+        return 0
+    elif [[ "${XDG_CURRENT_DESKTOP:l}" == *gnome* ]] && (( $+commands[nautilus] )); then
+        nautilus "$target" >/dev/null 2>&1 &!
     elif (( $+commands[dolphin] )); then
-        dolphin "${1:-.}" >/dev/null 2>&1 &!
+        dolphin "$target" >/dev/null 2>&1 &!
     elif (( $+commands[nautilus] )); then
-        nautilus "${1:-.}" >/dev/null 2>&1 &!
+        nautilus "$target" >/dev/null 2>&1 &!
     else
-        yz "${1:-.}"
+        yz "$target"
     fi
-}
-
-# yazi wrapper with cwd sync on exit
-yz() {
-    local tmp cwd
-    tmp="$(mktemp -t "yazi-cwd.XXXXXX")" || return 1
-    command yazi "$@" --cwd-file="$tmp"
-    if cwd="$(command cat -- "$tmp")" && [[ -n "$cwd" && "$cwd" != "$PWD" ]]; then
-        builtin cd -- "$cwd"
-    fi
-    command rm -f -- "$tmp"
 }
 
 # terminal git gui
@@ -218,7 +215,7 @@ why() {
         *)   print -P "%F{5}󰅚 exit $code:%f non-zero status returned." ;;
     esac
 }
-alias ouch="why"
+(( $+commands[ouch] )) || alias ouch="why"
 
 # repeat last command with sudo
 please() {

@@ -1,5 +1,5 @@
 {
-  description = "lost - nixos configuration flake for thinkpad t16 gen 1 (alder lake i7-1260p + mx550)";
+  description = "nixos system configuration";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -9,7 +9,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # antigravity CLI flake input so agy compiles directly into the system closure
     antigravity-nix = {
       url = "github:jacopone/antigravity-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -23,12 +22,9 @@
 
   outputs = { self, nixpkgs, lanzaboote, antigravity-nix, impermanence, ... }@inputs: {
     nixosConfigurations = {
+      # architecture comes from hardware-configuration.nix instead of the deprecated system arg
       lost = nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
-
-        # THE CRITICAL INJECTION: passes `inputs` to configuration.nix & other modules
         specialArgs = { inherit inputs; };
-
         modules = [
           lanzaboote.nixosModules.lanzaboote
           impermanence.nixosModules.impermanence
@@ -36,7 +32,7 @@
         ];
       };
 
-      # so you can run `nixos-rebuild switch --flake .` without appending #lost
+      # nixos-rebuild --flake . matches the active hostname (lost); default is handy for .#default from an iso
       default = self.nixosConfigurations.lost;
     };
   };

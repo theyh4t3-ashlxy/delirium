@@ -98,7 +98,10 @@ dots_help() {
 help() {
     if (( $# == 0 )); then
         dots_help
+    elif (( $+commands[bat] )) && "$@" --help >/dev/null 2>&1; then
+        "$@" --help 2>&1 | command bat --plain --language=help
     else
+        unalias run-help 2>/dev/null || true
         autoload -Uz run-help 2>/dev/null || true
         if (( $+functions[run-help] )); then
             run-help "$@"
