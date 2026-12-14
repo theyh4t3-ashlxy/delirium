@@ -120,9 +120,9 @@ ShellRoot {
         function close(): void { Settings.requestLayoutSwitcherClose(); }
     }
 
-    // screenshot IPC: digital kleptomania and receipts for the group chat
+    // screenshot IPC: digital kleptomania and receipts for the group chat (lazy-mounted while open)
     Variants {
-        model: Quickshell.screens
+        model: ScreenshotService.isOpen ? Quickshell.screens : []
         ScreenshotOverlay {}
     }
 

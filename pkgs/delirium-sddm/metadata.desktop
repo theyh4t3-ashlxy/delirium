@@ -1,0 +1,12 @@
+[SddmGreeterTheme]
+Name=delirium
+Description=Minimal dark SDDM theme matching Quickshell LockScreen aesthetics
+Author=ashley
+License=MIT
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=delirium
+Theme-API=2.0
+QtVersion=6

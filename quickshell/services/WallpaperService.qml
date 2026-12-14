@@ -332,7 +332,9 @@ QtObject {
 
     Component.onCompleted: {
         parseSavedWp();
-        scanLocalWallpapers();
+        if (!wallpaperList || wallpaperList.length === 0) {
+            scanLocalWallpapers();
+        }
         queryAwwwState();
     }
 }

@@ -88,17 +88,26 @@ def _con_selector(target: str) -> list[str]:
 
 
 # pure-python qr encoder (byte mode, versions 1..9, ecc-l, up to 230 bytes)
-_EXP = [0] * 512
-_LOG = [0] * 256
-_x = 1
-for _i in range(255):
-    _EXP[_i] = _x
-    _LOG[_x] = _i
-    _x <<= 1
-    if _x & 0x100:
-        _x ^= 0x11D
-for _i in range(255, 512):
-    _EXP[_i] = _EXP[_i - 255]
+_EXP: list[int] = []
+_LOG: list[int] = []
+
+
+def _ensure_gf_tables() -> None:
+    if _EXP:
+        return
+    exp = [0] * 512
+    log = [0] * 256
+    x = 1
+    for i in range(255):
+        exp[i] = x
+        log[x] = i
+        x <<= 1
+        if x & 0x100:
+            x ^= 0x11D
+    for i in range(255, 512):
+        exp[i] = exp[i - 255]
+    _EXP.extend(exp)
+    _LOG.extend(log)
 
 
 def _gf_mul(a: int, b: int) -> int:
@@ -148,6 +157,7 @@ def _qr_version_bits(ver: int) -> int:
 
 
 def generate_qr_matrix(text: str) -> list[str]:
+    _ensure_gf_tables()
     payload = text.encode("utf-8")
     ver = next((v for v, (_, cap, _, _, _) in _QR_SPECS.items() if len(payload) + 2 <= cap), None)
     if ver is None:
@@ -369,39 +379,24 @@ def _read_link_speed(iface: str) -> Optional[int]:
         return None
 
 
-def _batch_wifi_modes(uuids: list[str]) -> dict[str, str]:
-    # one batched nmcli call instead of spawning 40 sequential processes for 40 saved networks
-    if not uuids:
-        return {}
-    rc, out, _ = _run(
-        ["nmcli", "-t", "-f", "connection.uuid,802-11-wireless.mode", "con", "show", *uuids],
-        timeout=5,
-    )
+def _parse_wifi_modes(out: str) -> dict[str, str]:
     modes: dict[str, str] = {}
-    if rc == 0 and out:
-        cur_uuid = ""
-        for line in out.splitlines():
-            cols = _split_nmcli_terse(line)
-            if len(cols) < 2:
-                continue
-            key, val = cols[0], cols[1].strip()
-            if key == "connection.uuid":
-                cur_uuid = val
-            elif key == "802-11-wireless.mode" and cur_uuid:
-                modes[cur_uuid] = val
+    if not out:
+        return modes
+    cur_uuid = ""
+    for line in out.splitlines():
+        cols = _split_nmcli_terse(line)
+        if len(cols) < 2:
+            continue
+        key, val = cols[0], cols[1].strip()
+        if key == "connection.uuid":
+            cur_uuid = val
+        elif key == "802-11-wireless.mode" and cur_uuid:
+            modes[cur_uuid] = val
     return modes
 
 
-def _read_active_wifi_link(wifi_iface: str) -> tuple[Optional[int], str]:
-    # --rescan no keeps status instant instead of triggering a 5s hardware scan
-    if not wifi_iface:
-        return None, ""
-    rc, out, _ = _run(
-        ["nmcli", "-t", "-f", "IN-USE,SIGNAL,FREQ", "dev", "wifi", "list", "ifname", wifi_iface, "--rescan", "no"],
-        timeout=3,
-    )
-    if rc != 0:
-        return None, ""
+def _parse_active_wifi_link(out: str) -> tuple[Optional[int], str]:
     for line in out.splitlines():
         cols = _split_nmcli_terse(line)
         if len(cols) >= 3 and cols[0].strip() == "*":
@@ -419,8 +414,30 @@ def _read_active_wifi_link(wifi_iface: str) -> tuple[Optional[int], str]:
 
 
 def _collect_status_dict(include_extra: bool = True) -> dict[str, Any]:
-    rc, devs_raw, err = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
+    def _spawn(cmd: list[str]) -> Optional[subprocess.Popen]:
+        try:
+            return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except FileNotFoundError:
+            return None
+
+    def _finish(proc: Optional[subprocess.Popen], timeout: int = 8) -> tuple[int, str, str]:
+        if proc is None:
+            return 127, "", "nmcli not found"
+        try:
+            out, err = proc.communicate(timeout=timeout)
+            return proc.returncode, out or "", err or ""
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            return 124, "", "command timed out"
+
+    p_devs = _spawn(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
+    p_cons = _spawn(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE", "con", "show"])
+    rc, devs_raw, err = _finish(p_devs)
     if rc == 127:
+        if p_cons is not None:
+            p_cons.kill()
+            p_cons.communicate()
         return {
             "error": err, "iface": "", "wifi_iface": "", "active_con": "", "active_type": "",
             "ip4": "", "ip6": "", "gateway": "", "dns": "", "rx_bytes": 0, "tx_bytes": 0,
@@ -446,11 +463,42 @@ def _collect_status_dict(include_extra: bool = True) -> dict[str, Any]:
                 best_prio = prio[typ]
                 active_iface, active_type, active_con = dev, typ, con
 
+    p_show = (
+        _spawn(["nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS", "dev", "show", active_iface])
+        if active_iface
+        else None
+    )
+    p_wifi_list = (
+        _spawn(["nmcli", "-t", "-f", "IN-USE,SIGNAL,FREQ", "dev", "wifi", "list", "ifname", wifi_iface, "--rescan", "no"])
+        if (include_extra and active_type == "wifi" and wifi_iface)
+        else None
+    )
+    p_radio = _spawn(["nmcli", "radio", "wifi"]) if include_extra else None
+
+    _, cons_raw, _ = _finish(p_cons)
+    vpns: list[dict[str, Any]] = []
+    wifi_entries: list[dict[str, Any]] = []
+    for line in cons_raw.splitlines():
+        cols = _split_nmcli_terse(line)
+        if len(cols) < 5:
+            continue
+        name, uuid, ctype, _, active = cols[0], cols[1], cols[2], cols[3], cols[4]
+        is_act = active.lower() == "yes"
+        if ctype in ("vpn", "wireguard", "tun") or "vpn" in ctype.lower():
+            vpns.append({"name": name, "uuid": uuid, "type": ctype, "active": is_act})
+        elif ctype == "802-11-wireless":
+            wifi_entries.append({"name": name, "uuid": uuid, "active": is_act})
+
+    wifi_uuids = [w["uuid"] for w in wifi_entries]
+    p_modes = (
+        _spawn(["nmcli", "-t", "-f", "connection.uuid,802-11-wireless.mode", "con", "show", *wifi_uuids])
+        if wifi_uuids
+        else None
+    )
+
     ip4 = ip6 = gw = dns = ""
-    if active_iface:
-        _, show_out, _ = _run([
-            "nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS", "dev", "show", active_iface
-        ])
+    if p_show is not None:
+        _, show_out, _ = _finish(p_show)
         dns_list: list[str] = []
         for line in show_out.splitlines():
             cols = _split_nmcli_terse(line)
@@ -470,22 +518,12 @@ def _collect_status_dict(include_extra: bool = True) -> dict[str, Any]:
         dns = ", ".join(dns_list[:2])
 
     rx_b, tx_b = _read_net_stats(active_iface or wifi_iface)
-    _, cons_raw, _ = _run(["nmcli", "-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE", "con", "show"])
+    modes: dict[str, str] = {}
+    if p_modes is not None:
+        rc_m, modes_out, _ = _finish(p_modes, timeout=5)
+        if rc_m == 0:
+            modes = _parse_wifi_modes(modes_out)
 
-    vpns: list[dict[str, Any]] = []
-    wifi_entries: list[dict[str, Any]] = []
-    for line in cons_raw.splitlines():
-        cols = _split_nmcli_terse(line)
-        if len(cols) < 5:
-            continue
-        name, uuid, ctype, _, active = cols[0], cols[1], cols[2], cols[3], cols[4]
-        is_act = active.lower() == "yes"
-        if ctype in ("vpn", "wireguard", "tun") or "vpn" in ctype.lower():
-            vpns.append({"name": name, "uuid": uuid, "type": ctype, "active": is_act})
-        elif ctype == "802-11-wireless":
-            wifi_entries.append({"name": name, "uuid": uuid, "active": is_act})
-
-    modes = _batch_wifi_modes([w["uuid"] for w in wifi_entries])
     saved_wifi: list[dict[str, Any]] = []
     hotspot_active = False
     hotspot_name = ""
@@ -502,11 +540,16 @@ def _collect_status_dict(include_extra: bool = True) -> dict[str, Any]:
         else:
             saved_wifi.append(w)
 
-    wifi_sig, wifi_band = _read_active_wifi_link(wifi_iface) if (include_extra and active_type == "wifi") else (None, "")
+    wifi_sig, wifi_band = (None, "")
+    if p_wifi_list is not None:
+        rc_wl, out_wl, _ = _finish(p_wifi_list, timeout=3)
+        if rc_wl == 0:
+            wifi_sig, wifi_band = _parse_active_wifi_link(out_wl)
+
     link_speed = _read_link_speed(active_iface) if (include_extra and active_type == "ethernet") else None
     wifi_enabled = True
-    if include_extra:
-        _, radio_out, _ = _run(["nmcli", "radio", "wifi"], timeout=2)
+    if p_radio is not None:
+        _, radio_out, _ = _finish(p_radio, timeout=2)
         wifi_enabled = radio_out.strip().lower() != "disabled"
 
     return {

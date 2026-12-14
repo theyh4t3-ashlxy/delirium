@@ -408,11 +408,15 @@ BarPill {
         return Math.round(b / 1024) + " kb";
     }
 
-    function copyColorHex(hexStr) {
-        if (!hexStr) return;
-        if (Quickshell) Quickshell.clipboardText = hexStr;
-        root.batchStatusText = "copied " + hexStr.toLowerCase();
+    function copyTextValue(val, label) {
+        if (!val) return;
+        if (Quickshell) Quickshell.clipboardText = String(val);
+        root.batchStatusText = "copied " + (label || String(val).toLowerCase());
         batchStatusResetTimer.restart();
+    }
+
+    function copyColorHex(hexStr) {
+        copyTextValue(hexStr, String(hexStr || "").toLowerCase());
     }
 
     // lightweight regex scraper for wallhaven API v1 search responses (zero JSON.parse)
@@ -503,6 +507,45 @@ BarPill {
             ratio: ratioM ? ratioM[1] : "",
             colors: colorsList,
             tags: tagsList
+        };
+    }
+
+    function openLocalDetails(item) {
+        if (!item) return;
+        let pathStr = item.path || item.url || "";
+        if (!pathStr) return;
+        let thumb = item.thumb || pathStr;
+        if (thumb && !thumb.startsWith("http://") && !thumb.startsWith("https://") && !thumb.startsWith("file://")) {
+            thumb = "file://" + thumb;
+        }
+        let previewUrl = pathStr;
+        if (previewUrl && !previewUrl.startsWith("http://") && !previewUrl.startsWith("https://") && !previewUrl.startsWith("file://")) {
+            previewUrl = "file://" + previewUrl;
+        }
+        let typeStr = item.isVideo ? "video" : (item.isGif ? "gif" : (item.ext || "image"));
+        root.selectedDetailItem = {
+            isLocal: true,
+            id: item.name || root.getBasename(pathStr) || "wallpaper",
+            path: pathStr,
+            thumbUrl: item.isVideo ? thumb : previewUrl,
+            fullUrl: previewUrl,
+            resolution: typeStr,
+            category: item.category || "root",
+            rawItem: item
+        };
+        root.detailMeta = {
+            loaded: true,
+            loading: false,
+            error: "",
+            uploader: "",
+            fileSize: "",
+            purity: "",
+            category: (item.category && item.category !== "root") ? item.category : "local library",
+            views: 0,
+            favorites: 0,
+            ratio: "",
+            colors: [],
+            tags: []
         };
     }
 
@@ -1064,8 +1107,15 @@ BarPill {
             color: Theme.cardBg
             radius: Theme.radiusMd
             clip: true
-            border.color: cardRoot.isSelected ? Theme.primary : (cardMouse.containsMouse ? Theme.primary : Theme.cardBorder)
+            border.color: cardRoot.isSelected ? Theme.primary : (cardHovered ? Theme.primary : Theme.cardBorder)
             border.width: cardRoot.isSelected ? 2 : 1
+
+            readonly property bool cardHovered: cardHover.hovered
+
+            // HoverHandler tracks pointer across child action buttons too so hover never flickers
+            HoverHandler {
+                id: cardHover
+            }
 
             Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
@@ -1079,7 +1129,7 @@ BarPill {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 opacity: status === Image.Ready ? 1.0 : 0.0
-                scale: cardMouse.containsMouse ? 1.04 : 1.0
+                scale: innerCard.cardHovered ? 1.04 : 1.0
 
                 Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
                 Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
@@ -1261,7 +1311,7 @@ BarPill {
                 // subtle wallhaven palette preview dots
                 Row {
                     spacing: 2
-                    visible: Array.isArray(cardRoot.colorsPreview) && cardRoot.colorsPreview.length > 0 && !cardMouse.containsMouse
+                    visible: Array.isArray(cardRoot.colorsPreview) && cardRoot.colorsPreview.length > 0 && !innerCard.cardHovered
 
                     Repeater {
                         model: Array.isArray(cardRoot.colorsPreview) ? cardRoot.colorsPreview.slice(0, 4) : []
@@ -1284,7 +1334,7 @@ BarPill {
                     color: favMouse.containsMouse || cardRoot.isFavorite ? Theme.alpha(Theme.error, 0.85) : Theme.alpha(Theme.surface, 0.82)
                     border.color: cardRoot.isFavorite ? Theme.error : Theme.widgetBorder
                     border.width: 1
-                    visible: cardRoot.allowFavorite && (cardMouse.containsMouse || cardRoot.isFavorite)
+                    visible: cardRoot.allowFavorite && (innerCard.cardHovered || cardRoot.isFavorite)
 
                     Text {
                         anchors.centerIn: parent
@@ -1318,7 +1368,7 @@ BarPill {
                     color: wpTagBtnMouse.containsMouse ? Theme.primary : (hasTags ? Theme.alpha(cardRoot.customTags[0].color || Theme.primary, 0.85) : Theme.alpha(Theme.surface, 0.82))
                     border.color: hasTags ? (cardRoot.customTags[0].color || Theme.primary) : Theme.widgetBorder
                     border.width: 1
-                    visible: cardRoot.allowTag && (cardMouse.containsMouse || hasTags)
+                    visible: cardRoot.allowTag && (innerCard.cardHovered || hasTags)
 
                     Text {
                         anchors.centerIn: parent
@@ -1352,7 +1402,7 @@ BarPill {
                     color: infoMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.surface, 0.82)
                     border.color: Theme.widgetBorder
                     border.width: 1
-                    visible: cardRoot.allowDetails && cardMouse.containsMouse
+                    visible: cardRoot.allowDetails && innerCard.cardHovered
 
                     Text {
                         anchors.centerIn: parent
@@ -1519,7 +1569,14 @@ BarPill {
             anchors.fill: parent
 
             Keys.onEscapePressed: (ev) => {
-                if (root.selectedDetailItem && root.selectedDetailItem.id) {
+                if (root.tagAssignTargetItem) {
+                    root.tagAssignTargetItem = null;
+                    ev.accepted = true;
+                } else if (root.showWpTagStudio) {
+                    root.editingWpTagId = "";
+                    root.showWpTagStudio = false;
+                    ev.accepted = true;
+                } else if (root.selectedDetailItem && root.selectedDetailItem.id) {
                     root.selectedDetailItem = null;
                     ev.accepted = true;
                 }
@@ -1724,7 +1781,7 @@ BarPill {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     root.activeTab = modelData.id;
-                                    if (modelData.id === "local") reloadLocalWallpapers();
+                                    if (modelData.id === "local" && (root.allLocalWallpapers || []).length === 0) reloadLocalWallpapers();
                                     else if (modelData.id === "online" && root.onlineWallpapers.length === 0) fetchWallhaven(root.onlineQuery, root.onlineSorting, root.onlinePage, root.onlineResolution);
                                 }
                             }
@@ -2039,6 +2096,7 @@ BarPill {
                     Layout.fillHeight: true
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    cacheBuffer: 360
                     cellWidth: width / 3
                     cellHeight: cellWidth * 0.65
                     model: localView.filteredLocalWps
@@ -2059,9 +2117,11 @@ BarPill {
                         tagText: modelData?.isVideo ? "live" : (modelData?.isGif ? "gif" : (modelData?.ext ?? ""))
                         tagAccent: Boolean(modelData?.isLive || modelData?.isVideo)
                         isSelected: modelData?.path === WallpaperService?.currentWallpaperPath
+                        allowDetails: true
                         allowTag: true
                         customTags: root.getWallpaperTags(root.getWpKey(modelData))
                         onApplyRequested: if (WallpaperService?.applyLocalWallpaper) WallpaperService.applyLocalWallpaper(modelData?.path)
+                        onDetailsRequested: root.openLocalDetails(modelData)
                         onTagRequested: root.openTagAssign(modelData, false)
                     }
                 }
@@ -2425,6 +2485,7 @@ BarPill {
                     Layout.fillHeight: true
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    cacheBuffer: 360
                     cellWidth: width / 3
                     cellHeight: cellWidth * 0.65
                     model: root.displayedOnlineWallpapers
@@ -2561,6 +2622,7 @@ BarPill {
                     Layout.fillHeight: true
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    cacheBuffer: 360
                     cellWidth: width / 3
                     cellHeight: cellWidth * 0.65
                     model: root.localLiveWallpapers
@@ -2582,6 +2644,7 @@ BarPill {
                         tagText: modelData?.ext || "live"
                         tagAccent: true
                         isSelected: targetPath !== "" && targetPath === WallpaperService?.currentWallpaperPath
+                        allowDetails: true
                         allowTag: true
                         customTags: root.getWallpaperTags(root.getWpKey(modelData))
                         onApplyRequested: {
@@ -2589,6 +2652,7 @@ BarPill {
                                 WallpaperService.applyLocalWallpaper(targetPath);
                             }
                         }
+                        onDetailsRequested: root.openLocalDetails(modelData)
                         onTagRequested: root.openTagAssign(modelData, false)
                     }
                 }
@@ -3458,7 +3522,7 @@ BarPill {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: Theme.iconGlobe
+                                text: root.selectedDetailItem?.isLocal ? Theme.iconWallpaper : Theme.iconGlobe
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
                                 font.pixelSize: Theme.fontSizeSm
@@ -3471,16 +3535,23 @@ BarPill {
                             spacing: 1
 
                             Text {
-                                text: "wallhaven #" + (root.selectedDetailItem?.id ?? "")
+                                text: root.selectedDetailItem?.isLocal
+                                    ? String(root.selectedDetailItem?.id ?? "wallpaper").toLowerCase()
+                                    : ("wallhaven #" + (root.selectedDetailItem?.id ?? ""))
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: Theme.fontSizeMd
                                 font.weight: Theme.monoWeightBold
                                 color: Theme.on_surface
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
 
                             Text {
                                 text: {
+                                    if (root.selectedDetailItem?.isLocal) {
+                                        return (root.detailMeta?.category || "local") + " • " + (root.selectedDetailItem?.resolution || "img") + " • " + (root.selectedDetailItem?.path || "");
+                                    }
                                     if (root.detailMeta?.loading) return "fetching full metadata, palette & tags...";
                                     if (root.detailMeta?.error) return root.detailMeta.error;
                                     let parts = [];
@@ -3496,12 +3567,13 @@ BarPill {
                                 font.weight: Theme.fontWeightRegular
                                 font.pixelSize: Theme.fontSizeXs
                                 color: root.detailMeta?.error ? Theme.error : Theme.on_surface_variant
-                                elide: Text.ElideRight
+                                elide: Text.ElideMiddle
                                 Layout.fillWidth: true
                             }
                         }
 
                         IconButton {
+                            visible: !(root.selectedDetailItem?.isLocal ?? false)
                             icon: Theme.iconHeart
                             iconSize: Theme.fontSizeSm
                             highlighted: root.isFavWallhaven(root.selectedDetailItem?.id)
@@ -3520,6 +3592,7 @@ BarPill {
                     // hero preview image + overlay stats
                     Rectangle {
                         Layout.fillWidth: true
+                        Layout.fillHeight: root.selectedDetailItem?.isLocal ?? false
                         Layout.preferredHeight: 205
                         radius: Theme.radiusMd
                         color: Theme.surface_container_high
@@ -3539,7 +3612,7 @@ BarPill {
                             anchors.left: parent.left
                             anchors.margins: 8
                             spacing: 6
-                            visible: root.detailMeta?.loaded ?? false
+                            visible: !(root.selectedDetailItem?.isLocal ?? false) && (root.detailMeta?.loaded ?? false)
 
                             Rectangle {
                                 height: 22
@@ -3636,10 +3709,11 @@ BarPill {
                         }
                     }
 
-                    // clickable tags
+                    // clickable tags (hidden for local details which show full path & quick actions)
                     Flickable {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        visible: !(root.selectedDetailItem?.isLocal ?? false)
                         clip: true
                         contentHeight: tagsFlow.implicitHeight
                         boundsBehavior: Flickable.StopAtBounds
@@ -3682,6 +3756,7 @@ BarPill {
                         spacing: 8
 
                         Chip {
+                            visible: !(root.selectedDetailItem?.isLocal ?? false)
                             icon: Theme.iconSearch
                             label: "find similar (like:" + (root.selectedDetailItem?.id ?? "") + ")"
                             chipHeight: 34
@@ -3696,16 +3771,31 @@ BarPill {
                         }
 
                         Chip {
+                            visible: root.selectedDetailItem?.isLocal ?? false
+                            icon: Theme.iconCopy
+                            label: "copy path"
+                            chipHeight: 34
+                            inactiveBg: Theme.widgetBg
+                            onClicked: {
+                                if (root.selectedDetailItem?.path) root.copyTextValue(root.selectedDetailItem.path, "path");
+                            }
+                        }
+
+                        Chip {
                             icon: Theme.iconTag
                             label: "tag"
                             chipHeight: 34
                             inactiveBg: Theme.widgetBg
-                            onClicked: root.openTagAssign(root.selectedDetailItem, true)
+                            onClicked: {
+                                if (root.selectedDetailItem?.isLocal) root.openTagAssign(root.selectedDetailItem.rawItem, false);
+                                else root.openTagAssign(root.selectedDetailItem, true);
+                            }
                         }
 
                         Item { Layout.fillWidth: true }
 
                         Chip {
+                            visible: !(root.selectedDetailItem?.isLocal ?? false)
                             icon: Theme.iconDownload
                             label: root.hasLocalWallpaper(root.selectedDetailItem?.fullUrl || root.selectedDetailItem?.id) ? "saved" : "save local"
                             chipHeight: 34
@@ -3721,7 +3811,10 @@ BarPill {
                             chipHeight: 34
                             selected: true
                             onClicked: {
-                                if (root.selectedDetailItem?.fullUrl && WallpaperService?.setWallpaper) {
+                                if (root.selectedDetailItem?.isLocal && WallpaperService?.applyLocalWallpaper) {
+                                    WallpaperService.applyLocalWallpaper(root.selectedDetailItem.path);
+                                    root.selectedDetailItem = null;
+                                } else if (root.selectedDetailItem?.fullUrl && WallpaperService?.setWallpaper) {
                                     WallpaperService.setWallpaper(root.selectedDetailItem.fullUrl);
                                     root.selectedDetailItem = null;
                                 }

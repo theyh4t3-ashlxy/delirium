@@ -8,9 +8,10 @@ import shutil
 import struct
 import subprocess
 import sys
-import unicodedata
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
+
+_IN_FLATPAK_CACHE: Optional[bool] = None
 
 ANSI_RE = re.compile(
     r"\x1b(?:"
@@ -159,9 +160,13 @@ def char_width(ch: str) -> int:
     if not ch:
         return 0
     o = ord(ch)
-    if o < 32 or (0x7F <= o < 0xA0) or unicodedata.combining(ch):
+    if 0x20 <= o < 0x7F:
+        return 1
+    if o < 32 or (0x7F <= o < 0xA0):
         return 0
-    if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+    import unicodedata
+
+    if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
         return 0
     # nerd font icons sit in pua and take 1 terminal cell in kitty/ptyxis
     if 0xE000 <= o <= 0xF8FF or 0xF0000 <= o <= 0x10FFFF:
@@ -170,7 +175,10 @@ def char_width(ch: str) -> int:
 
 
 def vis_len(text: str) -> int:
-    return sum(char_width(ch) for ch in strip_ansi(_normalize_cell_text(text)))
+    clean = strip_ansi(_normalize_cell_text(text))
+    if clean.isascii() and clean.isprintable():
+        return len(clean)
+    return sum(char_width(ch) for ch in clean)
 
 
 def clip_ansi(text: str, max_width: int, ellipsis: str = "…", style: Optional[Style] = None) -> str:
@@ -426,11 +434,14 @@ def flatpak_info() -> dict:
 
 
 def in_flatpak() -> bool:
-    return (
-        Path("/.flatpak-info").exists()
-        or bool(os.environ.get("FLATPAK_ID", "").strip())
-        or os.environ.get("container", "").strip().lower() == "flatpak"
-    )
+    global _IN_FLATPAK_CACHE
+    if _IN_FLATPAK_CACHE is None:
+        _IN_FLATPAK_CACHE = (
+            Path("/.flatpak-info").exists()
+            or bool(os.environ.get("FLATPAK_ID", "").strip())
+            or os.environ.get("container", "").strip().lower() == "flatpak"
+        )
+    return _IN_FLATPAK_CACHE
 
 
 def flatpak_app_id() -> str:

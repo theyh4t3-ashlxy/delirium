@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -15,9 +14,6 @@ import sys
 import threading
 import time
 from typing import List, Optional, Tuple
-import urllib.error
-import urllib.parse
-import urllib.request
 
 
 # disable ansi paint when piped or NO_COLOR is set so logs and scripts stay clean
@@ -85,18 +81,18 @@ FALLBACK_SETTINGS_CONF = XDG_CONFIG_HOME / "quickshell" / "settings.conf"
 SAVED_WP_FILE = APP_STATE_DIR / "saved_wp"
 STATE_LOCK_FILE = APP_STATE_DIR / ".wp_state.lock"
 
-for _d in (APP_CACHE_DIR, APP_STATE_DIR, THUMB_DIR, WALLPAPERS_DIR):
-  try:
-    _d.mkdir(parents=True, exist_ok=True)
-  except OSError:
-    pass
-
-# keep saved_wp on disk from day one so quickshell's FileView always has an inode to watch
-if not SAVED_WP_FILE.exists():
-  try:
-    SAVED_WP_FILE.write_text("", encoding="utf-8")
-  except OSError:
-    pass
+def _ensure_state_dirs() -> None:
+  for _d in (APP_CACHE_DIR, APP_STATE_DIR, THUMB_DIR, WALLPAPERS_DIR):
+    try:
+      _d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+      pass
+  # keep saved_wp on disk when state is initialized so quickshell's FileView has an inode to watch
+  if not SAVED_WP_FILE.exists():
+    try:
+      SAVED_WP_FILE.write_text("", encoding="utf-8")
+    except OSError:
+      pass
 
 CURR_WALL_SYMLINK = Path.home() / ".curr_wall"
 CURR_WALL_STATIC = Path.home() / ".curr_wall_static.jpg"
@@ -445,6 +441,15 @@ def format_kv_value(v) -> str:
   return f'"{safe}"'
 
 
+def _sync_sddm_greeter() -> None:
+  try:
+    import sddm_sync
+
+    sddm_sync.sync_sddm()
+  except Exception:
+    pass
+
+
 def update_settings(updates: dict):
   with state_lock():
     try:
@@ -718,6 +723,8 @@ def is_live_url(url: str) -> bool:
 
 
 def extract_filename(url: str, is_live: bool, content_type: str = "") -> str:
+  import urllib.parse
+
   parsed_path = urllib.parse.urlsplit(url).path
   decoded_path = urllib.parse.unquote(parsed_path)
   raw_stem = Path(decoded_path).stem
@@ -750,6 +757,9 @@ def _find_cached_download(dest_path: Path) -> Optional[Path]:
 
 def stream_download(url: str, dest_path: Path, timeout: int = 30, max_bytes: int = MAX_DOWNLOAD_BYTES) -> Optional[Path]:
   """Download url atomically with byte/deadline limits and strict media Content-Type checks."""
+  import urllib.parse
+  import urllib.request
+
   dest_path.parent.mkdir(parents=True, exist_ok=True)
   uniq = f"{os.getpid()}_{threading.get_ident()}"
   temp_dest = dest_path.with_name(f".part_{uniq}_{dest_path.name}")
@@ -826,30 +836,36 @@ def _awww_running() -> bool:
 def _find_mpvpaper_pids() -> list[int]:
   pids: list[int] = []
   self_pid = os.getpid()
+  my_uid = os.getuid()
   try:
-    entries = os.listdir("/proc")
+    with os.scandir("/proc") as it:
+      for entry in it:
+        name = entry.name
+        if not name.isdigit():
+          continue
+        pid = int(name)
+        if pid == self_pid:
+          continue
+        try:
+          if entry.stat(follow_symlinks=False).st_uid != my_uid:
+            continue
+          with open(f"/proc/{name}/comm", "r", encoding="utf-8", errors="replace") as fh:
+            comm = fh.read().strip()
+          if comm == "mpvpaper" or comm.startswith(".mpvpaper-"):
+            pids.append(pid)
+            continue
+          if "mpv" not in comm:
+            continue
+          with open(f"/proc/{name}/cmdline", "rb") as fh:
+            cmdline = fh.read()
+          if cmdline:
+            argv0 = cmdline.split(b"\0", 1)[0].decode("utf-8", errors="replace")
+            if Path(argv0).name in {"mpvpaper", ".mpvpaper-wrapped"}:
+              pids.append(pid)
+        except OSError:
+          continue
   except OSError:
     return pids
-
-  for entry in entries:
-    if not entry.isdigit():
-      continue
-    pid = int(entry)
-    if pid == self_pid:
-      continue
-    proc_dir = Path("/proc") / entry
-    try:
-      comm = (proc_dir / "comm").read_text(encoding="utf-8", errors="replace").strip()
-      if comm == "mpvpaper" or comm.startswith(".mpvpaper-"):
-        pids.append(pid)
-        continue
-      cmdline = (proc_dir / "cmdline").read_bytes()
-      if cmdline:
-        argv0 = cmdline.split(b"\0", 1)[0].decode("utf-8", errors="replace")
-        if Path(argv0).name in {"mpvpaper", ".mpvpaper-wrapped"}:
-          pids.append(pid)
-    except OSError:
-      continue
   return pids
 
 
@@ -1027,6 +1043,8 @@ def scan() -> list:
         })
 
   if videos_to_thumb:
+    from concurrent.futures import ThreadPoolExecutor
+
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as executor:
       results = list(executor.map(lambda item: make_static_thumb(item[0], item[1]), videos_to_thumb))
     ok_thumbs = {str(t.resolve()) for (_, t), ok in zip(videos_to_thumb, results) if ok and _is_nonempty_file(t)}
@@ -1065,6 +1083,8 @@ def atomic_symlink(target_path: Path, symlink_path: Path):
 
 def _normalize_local_path(raw: str) -> Path:
   if raw.startswith("file://"):
+    import urllib.parse
+
     return Path(urllib.parse.unquote(urllib.parse.urlsplit(raw).path)).expanduser()
   return Path(raw).expanduser()
 
@@ -1462,6 +1482,7 @@ def _set_wallpaper_locked(raw_args) -> bool:
         log_err(f"mpvpaper exited immediately ({mpv_proc.returncode}){': ' + detail if detail else ''}")
         return False
       log_ok("live video wallpaper applied:", f"{Path(img_path).name} ({mode} • {scheme_short})")
+      _sync_sddm_greeter()
       return True
     except Exception as e:
       log_err(f"failed to spawn mpvpaper: {e}")
@@ -1500,6 +1521,7 @@ def _set_wallpaper_locked(raw_args) -> bool:
         log_err(f"failed to execute matugen: {e}")
         return False
     log_ok("gnome wallpaper & palette synced:", f"{Path(img_path).name} ({mode} • {scheme_short})")
+    _sync_sddm_greeter()
     return True
 
   awww_cmd = ["awww", "img"]
@@ -1573,6 +1595,7 @@ def _set_wallpaper_locked(raw_args) -> bool:
 
   if success:
     log_ok("wallpaper & palette synced:", f"{Path(img_path).name} ({mode} • {scheme_short})")
+    _sync_sddm_greeter()
   return success
 
 
@@ -1588,7 +1611,7 @@ def random_wallpaper(args) -> bool:
 
   cur_wp = resolve_wallpaper_path(None, allow_fallback=False) or ""
 
-  def _pick(items: list) -> Tuple[List[str], bool]:
+  def _filter_paths(items: list) -> Tuple[List[str], bool]:
     fell_back = False
     if filter_cat not in {"all", ""}:
       filtered = [
@@ -1604,23 +1627,34 @@ def random_wallpaper(args) -> bool:
         cands = [w["path"] for w in items]
     else:
       cands = [w["path"] for w in items]
-    return [p for p in cands if _is_nonempty_file(Path(p))], fell_back
+    if len(cands) > 1 and cur_wp in cands:
+      cands = [p for p in cands if p != cur_wp]
+    return cands, fell_back
 
-  candidates, fell_back = _pick(wps)
-  # if cached paths went stale on disk, rescan once before giving up
-  if not candidates:
+  def _sample_existing(cands: List[str]) -> Optional[str]:
+    pool = list(cands)
+    while pool:
+      idx = random.randrange(len(pool))
+      cand = pool[idx]
+      if _is_nonempty_file(Path(cand)):
+        return cand
+      pool[idx] = pool[-1]
+      pool.pop()
+    return None
+
+  candidates, fell_back = _filter_paths(wps)
+  chosen = _sample_existing(candidates)
+  if not chosen:
     wps = scan()
-    candidates, fell_back = _pick(wps)
-  if not candidates:
+    candidates, fell_back = _filter_paths(wps)
+    chosen = _sample_existing(candidates)
+  if not chosen:
     log_err("no valid wallpaper files found even after rescanning")
     return False
 
   if fell_back:
     log_warn(f"no wallpapers matched category '{filter_cat}', rolling from full library")
-  if len(candidates) > 1 and cur_wp in candidates:
-    candidates.remove(cur_wp)
 
-  chosen = random.choice(candidates)
   rest = args[1:] if (args and not args[0].startswith("-")) else args
   log_info("rolled random wallpaper", filter_cat)
   return set_wallpaper([chosen] + rest)
@@ -1635,6 +1669,9 @@ def _resolve_wallhaven_page_url(url: str) -> Optional[str]:
   m = re.search(r"wallhaven\.cc/w/([a-zA-Z0-9]+)", url)
   if not m:
     return None
+  import urllib.parse
+  import urllib.request
+
   wid = m.group(1)
   cfg = load_settings()
   api_key = os.environ.get("WALLHAVEN_API_KEY", "").strip() or str(cfg.get("wallhavenApiKey", "")).strip()
@@ -1650,6 +1687,10 @@ def _resolve_wallhaven_page_url(url: str) -> Optional[str]:
 
 
 def fetch_wallhaven_wallpaper(query: str = "", category: str = "all", sorting: str = "random") -> Optional[str]:
+  import urllib.error
+  import urllib.parse
+  import urllib.request
+
   cfg = load_settings()
   api_key = os.environ.get("WALLHAVEN_API_KEY", "").strip() or str(cfg.get("wallhavenApiKey", "")).strip()
   cat_code = {"all": "111", "general": "100", "anime": "010", "people": "001"}.get(category.lower(), "111")
@@ -1752,6 +1793,7 @@ def _set_color_locked(args) -> bool:
   write_saved_wp(mode=mode, scheme=scheme)
   swatch = _ansi_swatch(hex_color)
   log_ok("applied solid color palette:", f"{swatch} {hex_color} ({mode} • {scheme.replace('scheme-', '')})")
+  _sync_sddm_greeter()
   return True
 
 
@@ -1913,6 +1955,8 @@ def batch_download(args) -> bool:
     if _find_cached_download(dest):
       return "skipped"
     return "ok" if stream_download(url, dest) else "failed"
+
+  from concurrent.futures import ThreadPoolExecutor
 
   log_info("batch downloading wallpapers", f"{len(urls)} queued")
   with ThreadPoolExecutor(max_workers=min(4, len(urls))) as pool:
@@ -2311,7 +2355,9 @@ def main():
     print_help()
     sys.exit(0)
 
-  ensure_symlinks_valid()
+  _ensure_state_dirs()
+  if arg in ("get", "current", "status", "info", "preview", "img", "reload", "refresh", "reapply", "gnome-sync"):
+    ensure_symlinks_valid()
   args = sys.argv[2:]
 
   dispatch = {

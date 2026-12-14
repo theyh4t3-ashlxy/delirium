@@ -205,6 +205,7 @@ PanelWindow {
     Item {
         id: morphContainer
         anchors.fill: parent
+        visible: root.visible
         opacity: root.open
             ? Math.min(1.0, root.morphProgress * 2.0)
             : Math.min(1.0, root.morphProgress * 1.4)

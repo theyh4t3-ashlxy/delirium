@@ -164,15 +164,15 @@ def _detect_ac_online() -> bool | None:
     return any(mains) if mains else None
 
 
-def _find_dgpu_device() -> str | None:
-    for card in sorted(glob.glob("/sys/class/drm/card[0-9]")):
+def _find_dgpu_device(cards: list[str] | None = None) -> str | None:
+    drm_cards = cards if cards is not None else sorted(glob.glob("/sys/class/drm/card[0-9]"))
+    for card in drm_cards:
         dev = os.path.join(card, "device")
         vendor = _read_text(os.path.join(dev, "vendor")).lower()
         if vendor and vendor != "0x8086":
             return os.path.realpath(dev)
-    cards = sorted(glob.glob("/sys/class/drm/card[0-9]"))
-    if len(cards) > 1:
-        for c in reversed(cards):
+    if len(drm_cards) > 1:
+        for c in reversed(drm_cards):
             dev = os.path.join(c, "device")
             if _read_text(os.path.join(dev, "power/runtime_status")):
                 return os.path.realpath(dev)
@@ -189,7 +189,7 @@ def _detect_dgpu_info() -> tuple[int, dict[str, object]]:
         "pci": "",
         "autosuspend_ms": None,
     }
-    dev = _find_dgpu_device()
+    dev = _find_dgpu_device(cards)
     if dev:
         info["pci"] = os.path.basename(dev)
         drv_link = os.path.join(dev, "driver")
@@ -203,34 +203,68 @@ def _detect_dgpu_info() -> tuple[int, dict[str, object]]:
     return gpu_count, info
 
 
-def _detect_fan_telemetry() -> dict:
-    out: dict[str, str] = {}
-    if shutil.which("fanctl"):
+def _query_fan_daemon_json() -> dict | None:
+    """Read fan-control status via busctl first (~7ms) instead of spawning PyGObject (~155ms)."""
+    busctl = shutil.which("busctl")
+    if busctl:
         try:
-            raw = subprocess.check_output(["fanctl", "json"], text=True, timeout=2).strip()
-            data = json.loads(raw)
-            out["fan_available"] = "1"
-            out["cpu_temp"] = str(round(float(data.get("temp") if data.get("temp") is not None else 0.0), 1))
-            out["fan_rpm"] = str(int(data.get("speed_rpm") if data.get("speed_rpm") is not None else 0))
-            out["fan_level"] = str(data.get("level", "auto"))
-            out["fan_mode"] = str(data.get("mode", "auto"))
-            out["curve_profile"] = str(data.get("curve_profile", "balanced"))
-            out["cpu_mhz"] = str(int(data.get("cpu_mhz") if data.get("cpu_mhz") is not None else 0))
-            out["cpu_locked"] = "1" if data.get("is_locked") else "0"
-            out["auto_unstick"] = "1" if data.get("auto_unstick", True) else "0"
-            out["is_shocking"] = "1" if data.get("is_shocking") else "0"
-            if data.get("ac_online") is not None:
-                out["ac_online"] = "1" if data.get("ac_online") else "0"
-            if "auto_power_policy" in data:
-                out["auto_power_policy"] = "1" if data.get("auto_power_policy", True) else "0"
-            nvmes = data.get("nvme_temps") or []
-            if nvmes:
-                comp = next((n for n in nvmes if "composite" in str(n.get("label", "")).lower()), nvmes[0])
-                nvme_t = comp.get("temp")
-                out["nvme_temp"] = str(round(float(nvme_t if nvme_t is not None else 0.0), 1))
-            return out
+            raw = subprocess.check_output(
+                [
+                    busctl,
+                    "--system",
+                    "--json=short",
+                    "call",
+                    "org.thinkpad.FanControl",
+                    "/org/thinkpad/FanControl",
+                    "org.thinkpad.FanControl",
+                    "GetStatus",
+                ],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            ).strip()
+            envelope = json.loads(raw)
+            payload = (envelope.get("data") or [""])[0]
+            if payload:
+                return json.loads(payload)
         except Exception:
             pass
+
+    else:
+        fanctl = shutil.which("fanctl")
+        if fanctl:
+            try:
+                raw = subprocess.check_output([fanctl, "json"], text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+                return json.loads(raw)
+            except Exception:
+                pass
+    return None
+
+
+def _detect_fan_telemetry() -> dict:
+    out: dict[str, str] = {}
+    data = _query_fan_daemon_json()
+    if isinstance(data, dict):
+        out["fan_available"] = "1"
+        out["cpu_temp"] = str(round(float(data.get("temp") if data.get("temp") is not None else 0.0), 1))
+        out["fan_rpm"] = str(int(data.get("speed_rpm") if data.get("speed_rpm") is not None else 0))
+        out["fan_level"] = str(data.get("level", "auto"))
+        out["fan_mode"] = str(data.get("mode", "auto"))
+        out["curve_profile"] = str(data.get("curve_profile", "balanced"))
+        out["cpu_mhz"] = str(int(data.get("cpu_mhz") if data.get("cpu_mhz") is not None else 0))
+        out["cpu_locked"] = "1" if data.get("is_locked") else "0"
+        out["auto_unstick"] = "1" if data.get("auto_unstick", True) else "0"
+        out["is_shocking"] = "1" if data.get("is_shocking") else "0"
+        if data.get("ac_online") is not None:
+            out["ac_online"] = "1" if data.get("ac_online") else "0"
+        if "auto_power_policy" in data:
+            out["auto_power_policy"] = "1" if data.get("auto_power_policy", True) else "0"
+        nvmes = data.get("nvme_temps") or []
+        if nvmes:
+            comp = next((n for n in nvmes if "composite" in str(n.get("label", "")).lower()), nvmes[0])
+            nvme_t = comp.get("temp")
+            out["nvme_temp"] = str(round(float(nvme_t if nvme_t is not None else 0.0), 1))
+        return out
 
     # Fallback reading /proc/acpi/ibm/fan and cpufreq directly
     if os.path.exists("/proc/acpi/ibm/fan"):
@@ -259,24 +293,19 @@ def probe_battery() -> None:
     bat = _discover_battery()
     if bat:
         print(f"name={os.path.basename(bat)}")
-        for key, fname in [
-            ("cycles", "cycle_count"),
-            ("start", "charge_control_start_threshold"),
-            ("stop", "charge_control_end_threshold"),
-        ]:
-            val = _read_text(os.path.join(bat, fname))
-            if val:
-                print(f"{key}={val}")
-
-        # Fallback legacy threshold sysfs names
-        if not _read_text(os.path.join(bat, "charge_control_end_threshold")):
-            for key, fname in [
-                ("start", "charge_start_threshold"),
-                ("stop", "charge_stop_threshold"),
-            ]:
-                val = _read_text(os.path.join(bat, fname))
-                if val:
-                    print(f"{key}={val}")
+        cycles_v = _read_text(os.path.join(bat, "cycle_count"))
+        if cycles_v:
+            print(f"cycles={cycles_v}")
+        start_v = _read_text(os.path.join(bat, "charge_control_start_threshold"))
+        end_v = _read_text(os.path.join(bat, "charge_control_end_threshold"))
+        if not start_v:
+            start_v = _read_text(os.path.join(bat, "charge_start_threshold"))
+        if not end_v:
+            end_v = _read_text(os.path.join(bat, "charge_stop_threshold"))
+        if start_v:
+            print(f"start={start_v}")
+        if end_v:
+            print(f"stop={end_v}")
 
         volt_raw = _read_text(os.path.join(bat, "voltage_now"))
         if volt_raw.isdigit():
@@ -622,10 +651,15 @@ def _print_help() -> None:
 
 
 def main() -> None:
+    args = sys.argv[1:]
+    if "--kv" in args and not any(a in ("-h", "--help", "help", "--pretty", "--json") for a in args):
+        clean = [a for a in args if a not in ("--kv", "--no-color")]
+        if not clean or clean[0].lower() == "probe":
+            probe_battery()
+            return
+
     from _cli_ui import is_pretty_cli
     import time
-
-    args = sys.argv[1:]
     if any(a in ("-h", "--help", "help") for a in args):
         _print_help()
         return

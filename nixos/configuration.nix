@@ -6,6 +6,7 @@ let
   # keep host-specific identity in one place (or split into a gitignored local.nix if publishing this repo)
   user = "ashley";
   fanControlPkg = pkgs.callPackage ../pkgs/fan-control { };
+  deliriumSddmPkg = pkgs.callPackage ../pkgs/delirium-sddm { };
   rootZshDir = ../zsh;
 in
 {
@@ -26,7 +27,7 @@ in
     };
   };
   boot.loader.efi.canTouchEfiVariables = true;
-  boot.loader.timeout = 5;
+  boot.loader.timeout = 2;
   boot.kernelPackages = pkgs.linuxPackages_latest;
 
   # keep firmware splash intact through early boot
@@ -45,6 +46,7 @@ in
     "rd.systemd.show_status=false"
     "rd.udev.log_level=3"
     "udev.log_priority=3"
+    "8250.nr_uarts=0"
   ];
 
   # allow userspace fan daemon to write thinkpad ec registers
@@ -140,6 +142,14 @@ in
     priority = 100;
   };
 
+  # prefer fast in-ram zram compression over evicting page cache, and disable swap readahead for zram
+  boot.kernel.sysctl = {
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
+    "vm.watermark_boost_factor" = 0;
+    "vm.watermark_scale_factor" = 125;
+  };
+
   # networking and mac randomization
   networking = {
     hostName = "lost";
@@ -171,7 +181,11 @@ in
 
   # display manager and fallback desktop
   services.xserver.enable = true;
-  services.displayManager.sddm.enable = true;
+  services.displayManager.sddm = {
+    enable = true;
+    wayland.enable = true;
+    theme = "delirium";
+  };
   services.desktopManager.gnome.enable = true;
 
   environment.gnome.excludePackages = with pkgs; [
@@ -388,6 +402,7 @@ in
     btop
     nvtop
     fanControlPkg
+    deliriumSddmPkg
 
     # gnome fallback extensions
     gnome-tweaks
@@ -414,8 +429,11 @@ in
     noto-fonts-color-emoji
   ];
 
-  # ephemeral root persistence
+  # ephemeral root persistence & world-readable greeter sync cache
   # /var/lib/flatpak is mounted directly via subvol=flatpak in hardware-configuration.nix
+  systemd.tmpfiles.rules = [
+    "Z /var/lib/delirium-sddm 0755 ${user} users -"
+  ];
   programs.fuse.userAllowOther = true;
   environment.persistence."/persist" = {
     hideMounts = true;
@@ -425,6 +443,7 @@ in
       "/var/lib/sbctl"
       "/var/lib/upower"
       "/var/lib/systemd"
+      { directory = "/var/lib/delirium-sddm"; user = user; group = "users"; mode = "0755"; }
       "/etc/NetworkManager/system-connections"
       "/etc/nixos"
     ];

@@ -113,9 +113,17 @@ BarPill {
         }
     }
 
+    SystemClock {
+        precision: SystemClock.Minutes
+        onDateChanged: {
+            if (!clockSecondTimer.running) clockRoot.now = date;
+        }
+    }
+
     Timer {
+        id: clockSecondTimer
         interval: 1000
-        running: true
+        running: Boolean(Settings?.clockShowSeconds ?? false) || calPopup.open
         repeat: true
         onTriggered: clockRoot.now = new Date()
     }

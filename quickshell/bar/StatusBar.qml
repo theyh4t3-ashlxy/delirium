@@ -77,8 +77,8 @@ PanelWindow {
     visible: !root.isFullscreen
 
     onIsFullscreenChanged: {
-        if (root.isFullscreen && launcherPopup.open) {
-            launcherPopup.open = false;
+        if (root.isFullscreen && root.launcherOpen) {
+            root.setLauncherOpen(false);
         }
     }
 
@@ -292,11 +292,50 @@ PanelWindow {
         Region { item: root.isIslandMode ? (root.isVertical ? rightZoneV : rightZoneH) : null }
     }
 
-    property alias launcherPopup: launcherPopup
+    property real _pendingLauncherX: 0
+    property real _pendingLauncherY: 0
+    property bool _pendingLauncherOpen: false
+    readonly property var launcherPopup: launcherLoader.item
+    readonly property bool launcherOpen: Boolean(launcherLoader.item?.open)
 
-    AppLauncher {
-        id: launcherPopup
-        screen: root.screen
+    function setLauncherOpen(nextOpen, rx, ry) {
+        let tx = (rx !== undefined) ? rx : 0;
+        let ty = (ry !== undefined) ? ry : 0;
+        if (!launcherLoader.item) {
+            if (!nextOpen) return;
+            root._pendingLauncherX = tx;
+            root._pendingLauncherY = ty;
+            root._pendingLauncherOpen = true;
+            launcherLoader.active = true;
+            return;
+        }
+        launcherLoader.item.targetRelativeX = tx;
+        launcherLoader.item.targetRelativeY = ty;
+        launcherLoader.item.open = Boolean(nextOpen);
+    }
+
+    function toggleLauncher(rx, ry) {
+        if (!launcherLoader.item) {
+            setLauncherOpen(true, rx, ry);
+            return;
+        }
+        setLauncherOpen(!launcherLoader.item.open, rx, ry);
+    }
+
+    Loader {
+        id: launcherLoader
+        active: false
+        asynchronous: false
+        source: "../widgets/AppLauncher.qml"
+        onLoaded: {
+            item.screen = Qt.binding(() => root.screen);
+            if (root._pendingLauncherOpen) {
+                item.targetRelativeX = root._pendingLauncherX;
+                item.targetRelativeY = root._pendingLauncherY;
+                item.open = true;
+                root._pendingLauncherOpen = false;
+            }
+        }
     }
 
     Loader {
@@ -320,27 +359,23 @@ PanelWindow {
         target: Settings
         function onRequestLauncherToggle() {
             if (!root.screen || Quickshell.screens.length <= 1 || (root.hyprMonitor && Hyprland.focusedMonitor && root.hyprMonitor.id === Hyprland.focusedMonitor.id)) {
-                root.launcherPopup.targetRelativeX = 0;
-                root.launcherPopup.targetRelativeY = 0;
-                root.launcherPopup.open = !root.launcherPopup.open;
+                root.toggleLauncher(0, 0);
             }
         }
         function onRequestLauncherOpen() {
             if (!root.screen || Quickshell.screens.length <= 1 || (root.hyprMonitor && Hyprland.focusedMonitor && root.hyprMonitor.id === Hyprland.focusedMonitor.id)) {
-                root.launcherPopup.targetRelativeX = 0;
-                root.launcherPopup.targetRelativeY = 0;
-                root.launcherPopup.open = true;
+                root.setLauncherOpen(true, 0, 0);
             }
         }
         function onRequestLauncherClose() {
-            root.launcherPopup.open = false;
+            root.setLauncherOpen(false);
         }
     }
 
     Component { id: compLauncher; BarPill {
         id: launcherPill
         visible: Settings?.showLauncher ?? true
-        active: root.launcherPopup.open
+        active: root.launcherOpen
         hovered: lMouse.containsMouse
         pressed: lMouse.pressed
         implicitWidth: root.isVertical ? pillSize : Math.max(pillSize, launcherText.implicitWidth + 16)
@@ -355,7 +390,7 @@ PanelWindow {
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
             font.pixelSize: Theme.isTextIconSet ? (root.isVertical ? Theme.fontSizeXs : Theme.fontSizeSm) : Theme.fontSizeLg
-            color: root.launcherPopup.open || lMouse.containsMouse ? Theme.primary : Theme.on_surface
+            color: root.launcherOpen || lMouse.containsMouse ? Theme.primary : Theme.on_surface
             Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
         }
         MouseArea {
@@ -366,17 +401,17 @@ PanelWindow {
             cursorShape: Qt.PointingHandCursor
             onClicked: (mouse) => {
                 if (mouse.button === Qt.LeftButton) {
+                    let rx = 0;
+                    let ry = 0;
                     let pt = launcherPill.mapToItem(null, 0, 0);
                     if (pt) {
                         if (root.isVertical) {
-                            root.launcherPopup.targetRelativeX = 0;
-                            root.launcherPopup.targetRelativeY = pt.y + (launcherPill.implicitHeight / 2) + root.effectiveBarMargin;
+                            ry = pt.y + (launcherPill.implicitHeight / 2) + root.effectiveBarMargin;
                         } else {
-                            root.launcherPopup.targetRelativeX = pt.x + (launcherPill.implicitWidth / 2) + root.effectiveBarMargin;
-                            root.launcherPopup.targetRelativeY = 0;
+                            rx = pt.x + (launcherPill.implicitWidth / 2) + root.effectiveBarMargin;
                         }
                     }
-                    root.launcherPopup.open = !root.launcherPopup.open;
+                    root.toggleLauncher(rx, ry);
                 } else if (mouse.button === Qt.RightButton) {
                     if (typeof Settings !== "undefined" && Settings?.requestPowerMenuToggle) {
                         Settings.requestPowerMenuToggle();

@@ -10,11 +10,6 @@ import struct
 import sys
 import tempfile
 import time
-import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
-from difflib import SequenceMatcher
 from pathlib import Path
 
 
@@ -405,6 +400,8 @@ def build_query_variants(artist: str, title: str) -> list[tuple[str, str]]:
 
 
 def _norm_cmp(s: str) -> str:
+    import unicodedata
+
     s = unicodedata.normalize("NFKD", safe_str(s))
     s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
     s = s.lower()
@@ -418,6 +415,8 @@ def _sim(a: str, b: str) -> float:
         return 0.0
     if na == nb:
         return 1.0
+    from difflib import SequenceMatcher
+
     r = SequenceMatcher(None, na, nb).ratio()
     if na in nb or nb in na:
         r = max(r, 0.85 * min(len(na), len(nb)) / max(len(na), len(nb)) + 0.15)
@@ -472,6 +471,9 @@ def score_candidate(item: dict, variants: list[tuple[str, str]], duration_sec: f
 
 
 def _http_json(url: str, timeout_sec: float) -> tuple[object, str]:
+    import urllib.error
+    import urllib.request
+
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     req = urllib.request.Request(url, headers=headers)
     try:
@@ -501,6 +503,8 @@ def _pick_from_get(obj: object) -> tuple[str, bool, bool]:
 
 
 def fetch_lrclib(artist: str, title: str, duration_sec: float = 0.0, album: str = "") -> tuple[str, bool]:
+    import urllib.parse
+
     variants = build_query_variants(artist, title)
     if not variants:
         return "", True
@@ -753,21 +757,22 @@ def cmd_browse(dir_arg: str) -> None:
     dirs: list[Path] = []
     files: list[Path] = []
     try:
-        for p in cur.iterdir():
-            try:
-                name = p.name
-                # bye bye macos ._ resource fork garbage
-                if name.startswith("._"):
-                    continue
-                is_dir = p.is_dir()
-                if is_dir:
-                    if name.startswith(".") and cur != LYRICS_DIR:
+        with os.scandir(cur) as it:
+            for entry in it:
+                try:
+                    name = entry.name
+                    # bye bye macos ._ resource fork garbage
+                    if name.startswith("._"):
                         continue
-                    dirs.append(p)
-                elif p.is_file() and p.suffix.lower() in (".lrc", ".txt"):
-                    files.append(p)
-            except OSError:
-                continue
+                    is_dir = entry.is_dir()
+                    if is_dir:
+                        if name.startswith(".") and cur != LYRICS_DIR:
+                            continue
+                        dirs.append(Path(entry.path))
+                    elif entry.is_file() and name.lower().endswith((".lrc", ".txt")):
+                        files.append(Path(entry.path))
+                except OSError:
+                    continue
     except OSError:
         pass
 

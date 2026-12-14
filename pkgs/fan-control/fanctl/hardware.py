@@ -8,6 +8,74 @@ class HardwareController:
     def __init__(self):
         # if this lock dies the whole kernel is next
         self.lock = threading.Lock()
+        self._cache_tick = 0
+        self._hwmon_inputs: list[tuple[str, str, str]] = []
+        self._cpufreq_paths: list[str] = []
+        self._ac_online_paths: list[str] = []
+        self._dgpu_dev: str | None = None
+        self._dgpu_driver: str = ""
+        self._dgpu_probed = False
+
+    def _refresh_sysfs_cache(self, force: bool = False) -> None:
+        if not force and self._cache_tick > 0 and (self._cache_tick % 60) != 0:
+            self._cache_tick += 1
+            return
+        self._cache_tick += 1
+
+        inputs: list[tuple[str, str, str]] = []
+        for hwmon_dir in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+            name_file = os.path.join(hwmon_dir, "name")
+            name = ""
+            if os.path.exists(name_file):
+                try:
+                    with open(name_file, "r") as f:
+                        name = f.read().strip()
+                except Exception:
+                    pass
+            # skip GPU hwmons (especially nouveau) so 1s polling never wakes dGPU from D3cold
+            if name in ("nouveau", "nvidia", "amdgpu"):
+                continue
+            for temp_input in sorted(glob.glob(os.path.join(hwmon_dir, "temp*_input"))):
+                label_file = temp_input.replace("_input", "_label")
+                label = ""
+                if os.path.exists(label_file):
+                    try:
+                        with open(label_file, "r") as f:
+                            label = f.read().strip()
+                    except Exception:
+                        pass
+                inputs.append((name, label, temp_input))
+        self._hwmon_inputs = inputs
+
+        self._cpufreq_paths = sorted(glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq"))
+
+        ac_paths: list[str] = []
+        for ps_dir in sorted(glob.glob("/sys/class/power_supply/*")):
+            try:
+                with open(os.path.join(ps_dir, "type"), "r") as f:
+                    if f.read().strip() == "Mains":
+                        ac_paths.append(os.path.join(ps_dir, "online"))
+            except OSError:
+                continue
+        self._ac_online_paths = ac_paths
+
+        dgpu_dev = None
+        dgpu_drv = ""
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]/device")):
+            try:
+                with open(os.path.join(card, "vendor"), "r") as f:
+                    vendor = f.read().strip().lower()
+                if vendor and vendor != "0x8086":
+                    dgpu_dev = os.path.realpath(card)
+                    drv_link = os.path.join(dgpu_dev, "driver")
+                    if os.path.islink(drv_link):
+                        dgpu_drv = os.path.basename(os.path.realpath(drv_link))
+                    break
+            except OSError:
+                continue
+        self._dgpu_dev = dgpu_dev
+        self._dgpu_driver = dgpu_drv
+        self._dgpu_probed = True
 
     def check_fan_support(self) -> bool:
         return os.path.exists(PROC_FAN)
@@ -52,71 +120,47 @@ class HardwareController:
                 return False
 
     def read_sensors(self) -> dict:
+        self._refresh_sysfs_cache()
         cpu_temps = []
         package_temp = None
         core_temps = []
         nvme_temps = []
         gpu_temp = None
 
-        for hwmon_dir in glob.glob("/sys/class/hwmon/hwmon*"):
-            name_file = os.path.join(hwmon_dir, "name")
-            name = ""
-            if os.path.exists(name_file):
-                try:
-                    with open(name_file, "r") as f:
-                        name = f.read().strip()
-                except Exception:
-                    pass
-
         overheat_seen = False
-        for hwmon_dir in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
-            name_file = os.path.join(hwmon_dir, "name")
-            name = ""
-            if os.path.exists(name_file):
-                try:
-                    with open(name_file, "r") as f:
-                        name = f.read().strip()
-                except Exception:
-                    pass
+        stale = False
+        for name, label, temp_input in self._hwmon_inputs:
+            try:
+                with open(temp_input, "r") as f:
+                    t = float(f.read().strip()) / 1000.0
+                if t >= 120:
+                    overheat_seen = True
+                    continue
+                if t <= 0:
+                    continue
 
-            # skip GPU hwmons (especially nouveau) so 1s polling never wakes dGPU from D3cold
-            if name in ("nouveau", "nvidia", "amdgpu"):
-                continue
-
-            for temp_input in glob.glob(os.path.join(hwmon_dir, "temp*_input")):
-                try:
-                    with open(temp_input, "r") as f:
-                        t = float(f.read().strip()) / 1000.0
-                    if t >= 120:
-                        overheat_seen = True
-                        continue
-                    if t <= 0:
-                        continue
-
-                    label_file = temp_input.replace("_input", "_label")
-                    label = ""
-                    if os.path.exists(label_file):
-                        with open(label_file, "r") as f:
-                            label = f.read().strip()
-
-                    if name == "coretemp":
+                if name == "coretemp":
+                    cpu_temps.append(t)
+                    if "Package" in label:
+                        package_temp = t
+                    elif "Core" in label:
+                        core_temps.append({"label": label, "temp": round(t, 1)})
+                elif name == "thinkpad":
+                    if label == "CPU":
                         cpu_temps.append(t)
-                        if "Package" in label:
-                            package_temp = t
-                        elif "Core" in label:
-                            core_temps.append({"label": label, "temp": round(t, 1)})
-                    elif name == "thinkpad":
-                        if label == "CPU":
-                            cpu_temps.append(t)
-                        elif label == "GPU":
-                            gpu_temp = round(t, 1)
-                    elif name == "nvme":
-                        nvme_label = label if label else "NVMe"
-                        nvme_temps.append({"label": nvme_label, "temp": round(t, 1)})
-                    elif "acpitz" in name or "k10temp" in name:
-                        cpu_temps.append(t)
-                except Exception:
-                    pass
+                    elif label == "GPU":
+                        gpu_temp = round(t, 1)
+                elif name == "nvme":
+                    nvme_label = label if label else "NVMe"
+                    nvme_temps.append({"label": nvme_label, "temp": round(t, 1)})
+                elif "acpitz" in name or "k10temp" in name:
+                    cpu_temps.append(t)
+            except FileNotFoundError:
+                stale = True
+            except Exception:
+                pass
+        if stale:
+            self._refresh_sysfs_cache(force=True)
 
         # fail-safe thermal fallback: force high cooling on sensor failure or >=120C runaway
         if overheat_seen:
@@ -142,8 +186,10 @@ class HardwareController:
         }
 
     def read_cpu_frequencies(self) -> dict:
+        if not self._cpufreq_paths:
+            self._refresh_sysfs_cache(force=True)
         freqs = []
-        for path in glob.glob("/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq"):
+        for path in self._cpufreq_paths:
             try:
                 with open(path, "r") as f:
                     freqs.append(int(f.read().strip()) // 1000)
@@ -174,14 +220,12 @@ class HardwareController:
         }
 
     def read_ac_online(self) -> bool | None:
+        if not self._ac_online_paths:
+            self._refresh_sysfs_cache(force=True)
         mains = []
-        for ps_dir in sorted(glob.glob("/sys/class/power_supply/*")):
+        for online_path in self._ac_online_paths:
             try:
-                with open(os.path.join(ps_dir, "type"), "r") as f:
-                    ptype = f.read().strip()
-                if ptype != "Mains":
-                    continue
-                with open(os.path.join(ps_dir, "online"), "r") as f:
+                with open(online_path, "r") as f:
                     on = f.read().strip() == "1"
                 if on:
                     return True
@@ -191,15 +235,9 @@ class HardwareController:
         return any(mains) if mains else None
 
     def _find_dgpu_device(self) -> str | None:
-        for card in sorted(glob.glob("/sys/class/drm/card[0-9]/device")):
-            try:
-                with open(os.path.join(card, "vendor"), "r") as f:
-                    vendor = f.read().strip().lower()
-                if vendor and vendor != "0x8086":
-                    return os.path.realpath(card)
-            except OSError:
-                continue
-        return None
+        if not self._dgpu_probed:
+            self._refresh_sysfs_cache(force=True)
+        return self._dgpu_dev
 
     def read_dgpu_status(self) -> dict:
         dev = self._find_dgpu_device()
@@ -207,7 +245,7 @@ class HardwareController:
             return {"pci": "", "driver": "", "runtime_status": "", "control": "", "autosuspend_ms": None}
         info = {
             "pci": os.path.basename(dev),
-            "driver": os.path.basename(os.path.realpath(os.path.join(dev, "driver"))) if os.path.islink(os.path.join(dev, "driver")) else "",
+            "driver": self._dgpu_driver,
             "runtime_status": "",
             "control": "",
             "autosuspend_ms": None,

@@ -7,10 +7,7 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 def _cache_path() -> Path:
@@ -67,6 +64,8 @@ def _sanitize_display(val: str) -> str:
 
 
 def _fetch_json(url: str, timeout: int = 6) -> dict:
+    import urllib.request
+
     req = urllib.request.Request(url, headers={"User-Agent": "quickshell-weather/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -106,6 +105,8 @@ def _pick_geocode_match(results: list[dict], region_hint: str = "") -> dict:
 
 
 def _resolve_coords(query: str) -> tuple[float, float, str]:
+    import urllib.parse
+
     q = (query or "").strip()
     if q:
         url = "https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=" + urllib.parse.quote(q)
@@ -200,6 +201,8 @@ def get_weather(location: str = "", force: bool = False) -> dict:
         "cond": _wmo_condition(code),
         "is_day": bool(cur.get("is_day") if cur.get("is_day") is not None else 1),
     }
+
+    import tempfile
 
     tmp = ""
     try:
@@ -304,7 +307,6 @@ def _pretty_weather(w: dict, as_json: bool = False) -> None:
 
 
 def main() -> None:
-    get_style, is_pretty_cli, _, render_help_box, _, _ = _get_ui()
     args = sys.argv[1:]
     if "--" in args:
         dash = args.index("--")
@@ -313,6 +315,7 @@ def main() -> None:
         flag_part, tail_part = args, []
 
     if any(a in ("-h", "--help") for a in flag_part) or (flag_part and flag_part[0] == "help"):
+        get_style, _, _, render_help_box, _, _ = _get_ui()
         st = get_style()
         sections = [
             ("usage", [
@@ -331,7 +334,11 @@ def main() -> None:
             sys.exit(2)
 
     as_json = "--json" in flag_part
-    pretty = is_pretty_cli(sys.argv, ("wx", "weather"), raw_cmds=("fetch",))
+    if "--kv" in flag_part and "--pretty" not in flag_part and not as_json:
+        pretty = False
+    else:
+        get_style, is_pretty_cli, _, _, _, _ = _get_ui()
+        pretty = is_pretty_cli(sys.argv, ("wx", "weather"), raw_cmds=("fetch",))
     force = "--force" in flag_part or "-f" in flag_part
     pos_args = [a for a in flag_part if a not in known_flags] + tail_part
     if pos_args and not tail_part and pos_args[0].lower() in ("fetch", "status", "show"):

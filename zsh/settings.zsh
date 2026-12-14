@@ -31,6 +31,7 @@ typeset -ga DEFAULT_PREFS=(
     "SHOW_PROMPT_BANTER=true"
     "SHOW_TIMESTAMP=true"
     "TRANSIENT_PROMPT=false"
+    "SYNC_SUDO_PROMPT=true"
     "PROMPT_CUSTOM_LEFT=\$'{nl}{id} {out}in {dir}{context} {face}{nl}{sym} '"
     "PROMPT_CUSTOM_RIGHT=''"
     "PROMPT_CUSTOM_NAME=''"
@@ -45,6 +46,7 @@ typeset -ga _SETTINGS_ALLOWED_KEYS=(
     PROMPT_SLOW_MIN PROMPT_BANTER_MIN_COLS PROMPT_SHLVL_MIN CMD_TIMER_MIN
     VI_CURSOR_SHAPE KEY_BIND_MODE AUTO_LS KAOMOJI_SET PREFERRED_EDITOR
     PREFERRED_FILE_MANAGER SHOW_PROMPT_BANTER SHOW_TIMESTAMP TRANSIENT_PROMPT
+    SYNC_SUDO_PROMPT
     PROMPT_CUSTOM_LEFT PROMPT_CUSTOM_RIGHT PROMPT_CUSTOM_NAME
     SHOW_GREETING_ROAST ENABLE_PSYCHO_ROASTS
 )
@@ -456,6 +458,27 @@ _prompt_preview() {
             # prompt_subst is explicitly off here so branch names or templates cannot execute commands
             print -P -- "${_GP_LEFT}ls -la"
             [[ -n "${_GP_RIGHT-}" ]] && print -P -- "%F{8}rprompt:%f ${_GP_RIGHT}"
+            if [[ "${(L)SYNC_SUDO_PROMPT:-true}" == true && -n "${SUDO_PROMPT-}" ]]; then
+                local _sp_u="${(%):-%n}" _sp_h="${(%):-%m}" _sp_disp="${SUDO_PROMPT}"
+                _sp_disp="${_sp_disp//\%p/$_sp_u}"
+                _sp_disp="${_sp_disp//\%U/root}"
+                _sp_disp="${_sp_disp//\%u/$_sp_u}"
+                _sp_disp="${_sp_disp//\%h/$_sp_h}"
+                _sp_disp="${_sp_disp//\%H/$_sp_h}"
+                _sp_disp="${_sp_disp//\%\%/%}"
+                if [[ "$_sp_disp" == *$'\n'* ]]; then
+                    if (( ${+_GP_NO_COLOR} && _GP_NO_COLOR )); then
+                        print -r -- "sudo:"
+                    else
+                        print -r -- $'\x1b[90msudo:\x1b[0m'
+                    fi
+                    print -r -- "${_sp_disp}"
+                elif (( ${+_GP_NO_COLOR} && _GP_NO_COLOR )); then
+                    print -r -- "sudo:    ${_sp_disp}"
+                else
+                    print -r -- $'\x1b[90msudo:    \x1b[0m'"${_sp_disp}"
+                fi
+            fi
         fi
     )
 }
@@ -948,7 +971,7 @@ settings() {
             print -r -- "usage: settings [subcommand] [value]"
             print -r -- "  modules: dots | nvim | zsh | hypr | qs | nix | matugen | micro | btop | kitty"
             print -r -- "  prompt:  prompt | custom | presets | save-prompt | symbol | accent | kaomoji"
-            print -r -- "  toggles: git | timer | blankline | shortpath | shlvl | nixshell | hideid | transient | banter | clock | autols | fastfetch | checkin | critic | vicursor"
+            print -r -- "  toggles: git | timer | blankline | shortpath | shlvl | nixshell | hideid | transient | sudoprompt | banter | clock | autols | fastfetch | checkin | critic | vicursor"
             print -r -- "  numbers: timermin | slowmin | branchmax | bantermin"
             print -r -- "  other:   ascii <auto|true|false> | editor [name] | fm [name] | focus | expressive | list | reset"
             return 0
@@ -1197,6 +1220,7 @@ settings() {
         critic|roasts|roast)         _settings_bool_cli ENABLE_SYNTAX_CRITIC "syntax critic" "$arg"; return $? ;;
         checkin|greeting)            _settings_bool_cli SHOW_SESSION_CHECKIN "session check-in on open" "$arg"; return $? ;;
         transient)                   _settings_bool_cli TRANSIENT_PROMPT "transient prompt collapse" "$arg"; return $? ;;
+        sudoprompt|sudo-prompt)      _settings_bool_cli SYNC_SUDO_PROMPT "sync sudo prompt with zsh" "$arg"; return $? ;;
         fastfetch)                   _settings_bool_cli SHOW_FASTFETCH "fastfetch on open" "$arg"; return $? ;;
         autols|auto-ls)              _settings_bool_cli AUTO_LS "auto-ls on cd" "$arg"; return $? ;;
         banter)                      _settings_bool_cli SHOW_PROMPT_BANTER "prompt banter" "$arg"; return $? ;;
@@ -1249,6 +1273,7 @@ settings() {
             "󰏘 prompt symbol accent: [${PROMPT_ACCENT:-primary}]"
             "󰄛 kaomoji mood set: [${KAOMOJI_SET:-reactive}]"
             "󰁕 transient prompt collapse: [${TRANSIENT_PROMPT:-false}]"
+            "󰌾 sync sudo prompt with zsh: [${SYNC_SUDO_PROMPT:-true}]"
             "󰌑 blank line before multi-line prompt: [${PROMPT_BLANK_LINE:-true}]"
             "󰉋 short folder-only path: [${SHOW_PWD_ONLY:-false}]"
             "󰆍 nested shell badge ([lvl:N]): [${SHOW_SHLVL:-true}]"
@@ -1395,6 +1420,7 @@ settings() {
                 [[ -n "$acc_choice" ]] && _save_pref "PROMPT_ACCENT" "${acc_choice%% *}"
                 ;;
             *"transient prompt"*)            _toggle_pref "TRANSIENT_PROMPT" ;;
+            *"sync sudo prompt"*)            _toggle_pref "SYNC_SUDO_PROMPT" ;;
             *"blank line before"*)           _toggle_pref "PROMPT_BLANK_LINE" ;;
             *"short folder-only"*)           _toggle_pref "SHOW_PWD_ONLY" ;;
             *"nested shell badge"*)          _toggle_pref "SHOW_SHLVL" ;;

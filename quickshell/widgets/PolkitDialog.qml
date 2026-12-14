@@ -31,6 +31,7 @@ Scope {
         property string copiedKey: ""
         property bool capsLockActive: false
         property int attemptCount: 0
+        property bool windowActive: false
 
         readonly property var flow: agent.flow
         readonly property bool hasActiveFlow: agent.isActive && flow !== null && !flow.isCompleted && !flow.isCancelled
@@ -87,6 +88,8 @@ Scope {
 
         onHasActiveFlowChanged: {
             if (hasActiveFlow) {
+                polkitLingerTimer.stop();
+                windowActive = true;
                 passwordText = "";
                 feedbackMessage = (flow?.supplementaryMessage ?? "").trim().toLowerCase();
                 isError = Boolean(flow?.supplementaryIsError);
@@ -99,6 +102,7 @@ Scope {
                 root.clearAllInputs();
                 root.pollCapsLock();
             } else {
+                polkitLingerTimer.restart();
                 passwordText = "";
                 feedbackMessage = "";
                 isError = false;
@@ -110,6 +114,15 @@ Scope {
                 attemptCount = 0;
                 root.clearAllInputs();
             }
+        }
+    }
+
+    Timer {
+        id: polkitLingerTimer
+        interval: 350
+        repeat: false
+        onTriggered: {
+            if (!dialogState.hasActiveFlow) dialogState.windowActive = false;
         }
     }
 
@@ -223,7 +236,7 @@ Scope {
     }
 
     Variants {
-        model: Quickshell.screens
+        model: dialogState.windowActive ? Quickshell.screens : []
 
         PanelWindow {
             id: win

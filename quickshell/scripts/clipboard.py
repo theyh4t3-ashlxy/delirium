@@ -3,21 +3,18 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import fcntl
-import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shlex
 import shutil
-import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import time
 from typing import Optional
-import urllib.parse
 
 
 # empty XDG_* env vars should never turn into "." and litter cwd
@@ -387,32 +384,47 @@ def _cliphist_lines() -> list[str]:
         return []
 
 
-def cmd_sweep(ttl_override: int | None = None, dry_run: bool = False) -> int:
+def _sweep_locked(
+    lines: Optional[list[str]] = None,
+    ttl_override: int | None = None,
+    dry_run: bool = False,
+    add_ids: Sequence[str] = (),
+) -> tuple[int, list[str]]:
+    raw_lines = _cliphist_lines() if lines is None else lines
     with _file_lock(META_LOCK_FILE):
         ttl, seen, zero_trust = _load_meta_unlocked()
+        orig_seen = dict(seen)
         if ttl_override is not None:
             ttl = max(0, int(ttl_override))
         now = int(time.time())
+        for cid in add_ids:
+            if _is_valid_clip_id(cid) and cid not in seen:
+                seen[cid] = now
+
         active_ids: set[str] = set()
         expired_lines: list[tuple[str, str]] = []
+        kept_lines: list[str] = []
 
-        for line in _cliphist_lines():
+        for line in raw_lines:
             if "\t" not in line:
                 continue
             cid = line.split("\t", 1)[0].strip()
             if not _is_valid_clip_id(cid):
+                kept_lines.append(line)
                 continue
             ts = seen.get(cid)
             if ts is None:
                 seen[cid] = now
                 active_ids.add(cid)
+                kept_lines.append(line)
             elif ttl > 0 and (now - ts) >= ttl:
                 expired_lines.append((cid, line))
             else:
                 active_ids.add(cid)
+                kept_lines.append(line)
 
         if dry_run:
-            return len(expired_lines)
+            return len(expired_lines), raw_lines
 
         for cid, line in expired_lines:
             subprocess.run(["cliphist", "delete"], input=line + "\n", text=True, timeout=5, capture_output=True)
@@ -421,8 +433,15 @@ def cmd_sweep(ttl_override: int | None = None, dry_run: bool = False) -> int:
                     p.unlink(missing_ok=True)
             seen.pop(cid, None)
 
-        _save_meta_unlocked(ttl, {k: v for k, v in seen.items() if k in active_ids}, zero_trust)
-        return len(expired_lines)
+        new_seen = {k: v for k, v in seen.items() if k in active_ids}
+        if new_seen != orig_seen or expired_lines:
+            _save_meta_unlocked(ttl, new_seen, zero_trust)
+        return len(expired_lines), kept_lines
+
+
+def cmd_sweep(ttl_override: int | None = None, dry_run: bool = False) -> int:
+    count, _ = _sweep_locked(ttl_override=ttl_override, dry_run=dry_run)
+    return count
 
 
 def cmd_ttl(arg: str = "", force_yes: bool = False) -> None:
@@ -478,15 +497,12 @@ def cmd_watch_store() -> None:
     if subprocess.run(["cliphist", "store"], input=raw, capture_output=True, timeout=5).returncode != 0:
         return
     lines = _cliphist_lines()
-    with _file_lock(META_LOCK_FILE):
-        ttl, seen, zt = _load_meta_unlocked()
-        if lines and "\t" in lines[0]:
-            newest = lines[0].split("\t", 1)[0].strip()
-            if _is_valid_clip_id(newest):
-                seen[newest] = int(time.time())
-                _save_meta_unlocked(ttl, seen, zt)
-    if ttl > 0:
-        cmd_sweep(ttl)
+    newest_ids: list[str] = []
+    if lines and "\t" in lines[0]:
+        newest = lines[0].split("\t", 1)[0].strip()
+        if _is_valid_clip_id(newest):
+            newest_ids.append(newest)
+    _sweep_locked(lines=lines, add_ids=newest_ids)
 
 
 def _cached_thumb(cid: str) -> str:
@@ -559,27 +575,79 @@ def parse_clip_row(cid: str, preview: str, decode_thumb: bool) -> dict[str, str]
     return {"id": cid, "kind": "text", "preview": clean_prev, "meta": "text", "thumb": ""}
 
 
+def _scan_thumb_cache() -> dict[str, str]:
+    cache_map: dict[str, str] = {}
+    if not CACHE_DIR.is_dir():
+        return cache_map
+    try:
+        with os.scandir(CACHE_DIR) as it:
+            for entry in it:
+                name = entry.name
+                if name.startswith("."):
+                    continue
+                dot = name.rfind(".")
+                if dot <= 0:
+                    continue
+                stem, ext = name[:dot], name[dot + 1 :].lower()
+                if ext not in ("png", "jpg", "jpeg", "webp"):
+                    continue
+                try:
+                    if entry.is_file() and entry.stat().st_size > 0 and stem not in cache_map:
+                        cache_map[stem] = entry.path
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return cache_map
+
+
 def cmd_list(limit: int = 80) -> None:
     ttl, _ = _load_meta()
-    if ttl > 0:
-        cmd_sweep(ttl)
+    lines = _sweep_locked(ttl_override=ttl)[1] if ttl > 0 else _cliphist_lines()
+    thumb_cache = _scan_thumb_cache()
     records: list[dict[str, str]] = []
+    uncached_imgs: list[tuple[int, str, str]] = []
     img_count = 0
     if limit > 0:
-        for line in _cliphist_lines():
+        for line in lines:
             if "\t" not in line:
                 continue
             cid, preview = line.split("\t", 1)
             cid = cid.strip()
             if not _is_valid_clip_id(cid):
                 continue
-            is_img = bool(BINARY_RE.match(preview.strip()) and IMG_EXT_RE.search(preview))
-            rec = parse_clip_row(cid, preview, decode_thumb=(is_img and img_count < 48))
-            if rec["kind"] == "image":
-                img_count += 1
-            records.append(rec)
+            clean_prev = _sanitize_display(preview)
+            m = BINARY_RE.match(clean_prev.strip())
+            if m:
+                meta = m.group(1).strip()
+                ext_m = IMG_EXT_RE.search(meta)
+                if ext_m:
+                    cached = thumb_cache.get(cid, "")
+                    idx = len(records)
+                    records.append({"id": cid, "kind": "image", "preview": f"image ({meta})", "meta": meta, "thumb": cached})
+                    if not cached and img_count < 48:
+                        uncached_imgs.append((idx, cid, ext_m.group(1).lower()))
+                    img_count += 1
+                else:
+                    records.append({"id": cid, "kind": "binary", "preview": f"binary ({meta})", "meta": meta, "thumb": ""})
+            elif URL_RE.match(clean_prev.strip()):
+                records.append({"id": cid, "kind": "link", "preview": clean_prev, "meta": "url", "thumb": ""})
+            else:
+                records.append({"id": cid, "kind": "text", "preview": clean_prev, "meta": "text", "thumb": ""})
             if len(records) >= limit:
                 break
+
+    if len(uncached_imgs) == 1:
+        idx, cid, ext = uncached_imgs[0]
+        records[idx]["thumb"] = ensure_thumb(cid, ext)
+    elif len(uncached_imgs) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=min(4, len(uncached_imgs))) as pool:
+            thumbs = list(pool.map(lambda item: ensure_thumb(item[1], item[2]), uncached_imgs))
+        for (idx, _, _), thumb in zip(uncached_imgs, thumbs):
+            records[idx]["thumb"] = thumb
+
     emit_records(records, "clip", ["id", "kind", "preview", "meta", "thumb"])
 
 
@@ -759,6 +827,8 @@ _BIDI_RE = re.compile(r"[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]")
 
 
 def _inspect_untrusted_url(raw_text: str) -> tuple[Optional[str], list[str]]:
+    import urllib.parse
+
     candidate = ""
     for tok in raw_text.split():
         stripped = tok.strip("<>{}\"'")
@@ -792,6 +862,9 @@ def _inspect_untrusted_url(raw_text: str) -> tuple[Optional[str], list[str]]:
     if parsed.port and parsed.port not in (80, 443):
         warnings.append(f"non-standard port :{parsed.port}")
 
+    import ipaddress
+    import socket
+
     ip_obj: Optional[ipaddress.IPv4Address | ipaddress.IPv6Address] = None
     try:
         ip_obj = ipaddress.ip_address(host)
@@ -814,6 +887,8 @@ def _inspect_untrusted_url(raw_text: str) -> tuple[Optional[str], list[str]]:
 
 
 def cmd_open_url(cid: str, is_pin: bool = False, force_yes: bool = False) -> None:
+    import urllib.parse
+
     text = ""
     if is_pin:
         if not _is_valid_pin_id(cid):

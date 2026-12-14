@@ -154,7 +154,7 @@ BarPill {
 
     Timer {
         interval: 3500
-        running: true
+        running: popup.open
         repeat: true
         onTriggered: root.refreshLayout()
     }

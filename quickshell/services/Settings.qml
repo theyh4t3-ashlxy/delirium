@@ -318,6 +318,17 @@ QtObject {
         repeat: false
         onTriggered: {
             root._isSaving = false;
+            sddmSyncTimer.restart();
+        }
+    }
+
+    property Timer sddmSyncTimer: Timer {
+        interval: 450
+        repeat: false
+        onTriggered: {
+            if (root.sddmSyncScript) {
+                Quickshell.execDetached(["python3", root.sddmSyncScript]);
+            }
         }
     }
 
@@ -961,6 +972,7 @@ QtObject {
     readonly property string fallbackConfPath: decodeURIComponent(Qt.resolvedUrl("../settings.conf").toString().replace(/^file:\/\//, ""))
     readonly property string welcomeCompletedMarkerPath: stateDir + "/welcome_completed"
     readonly property string writeScript: decodeURIComponent(Qt.resolvedUrl("../scripts/write-file.zsh").toString().replace(/^file:\/\//, ""))
+    readonly property string sddmSyncScript: decodeURIComponent(Qt.resolvedUrl("../scripts/sddm_sync.py").toString().replace(/^file:\/\//, ""))
 
     property FileView fallbackConfFile: FileView {
         path: root.fallbackConfPath

@@ -1236,7 +1236,7 @@ BarPill {
             from: 0
             to: (root.hasLength && root.player) ? root.player.length : 1
             value: (root.hasLength && root.player) ? Math.min(root.trackPosition, root.player.length) : 0
-            playing: root.isPlaying
+            playing: root.isPlaying && popup.open
             audioPeak: (typeof peakMonitor !== "undefined" && peakMonitor.peak !== undefined) ? peakMonitor.peak : 0.0
             interactive: root.canSeekTrack
             onSeekRequested: (pos) => {

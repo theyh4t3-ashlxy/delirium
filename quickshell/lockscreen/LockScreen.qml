@@ -56,6 +56,7 @@ Scope {
     readonly property string currentUser: (Quickshell.env("USER") || Quickshell.env("LOGNAME") || "user")
     readonly property string lockTokenPath: runtimeDir + "/qs_session_locked_" + currentUser + ".token"
     readonly property string remoteArtCachePath: runtimeDir + "/qs_lock_art_" + currentUser + ".img"
+    readonly property string sddmSyncScript: decodeURIComponent(Qt.resolvedUrl("../scripts/sddm_sync.py").toString().replace(/^file:\/\//, ""))
 
     function isSafeRemoteArtUrl(rawUrl: string): bool {
         return (typeof Theme !== "undefined" && Theme?.isSafeRemoteArtUrl) ? Theme.isSafeRemoteArtUrl(rawUrl) : false;
@@ -366,6 +367,10 @@ Scope {
     }
 
     function syncQuantizerArt() {
+        if (!lockRoot.locked) {
+            localQuantizerArtUrl = "";
+            return;
+        }
         if (!coverArtUrl || coverArtUrl === "") {
             localQuantizerArtUrl = "";
             return;
@@ -435,7 +440,7 @@ Scope {
 
     readonly property var defaultSink: (typeof Pipewire !== "undefined") ? Pipewire?.defaultAudioSink : null
     PwObjectTracker {
-        objects: lockRoot.defaultSink ? [lockRoot.defaultSink] : []
+        objects: (lockRoot.locked && lockRoot.defaultSink) ? [lockRoot.defaultSink] : []
     }
 
     PwNodePeakMonitor {
@@ -960,6 +965,9 @@ Scope {
 
     function flushStateToDisk() {
         lockStateFile.setText(serializeStateLines().join("\n") + "\n");
+        if (lockRoot.sddmSyncScript) {
+            Quickshell.execDetached(["python3", lockRoot.sddmSyncScript]);
+        }
     }
 
     property FileView lockTokenFile: FileView {
@@ -1165,6 +1173,7 @@ Scope {
 
     onLockedChanged: {
         if (locked) {
+            syncQuantizerArt();
             if (!sessionPersist.wasLocked) {
                 lockedAtTime = new Date();
                 sessionPersist.lockedAtEpochMs = lockedAtTime.getTime();
@@ -1522,7 +1531,7 @@ Scope {
                     if (lockRoot.activeSurface !== surface) {
                         lockRoot.activeSurface = surface;
                     }
-                    if (optionsCard?.hasInputFocus) return;
+                    if (optionsCardLoader.item?.hasInputFocus) return;
                     if (passwordBlock?.pwInput && !passwordBlock.pwInput.activeFocus) {
                         passwordBlock.pwInput.forceActiveFocus();
                     }
@@ -1894,13 +1903,19 @@ Scope {
                         burstAnim: surpriseBurstAnim
                     }
 
-                    // tabbed lock screen studio drawer (modularized)
-                    LockStudioDrawer {
-                        id: optionsCard
-                        root: lockRoot
-                        lockSurface: surface
-                        statusBarItem: statusBar
-                        burstAnim: surpriseBurstAnim
+                    // tabbed lock screen studio drawer (lazy-loaded on studio open)
+                    Loader {
+                        id: optionsCardLoader
+                        anchors.fill: parent
+                        active: surface.optionsOpen
+                        asynchronous: false
+                        source: "LockStudioDrawer.qml"
+                        onLoaded: {
+                            item.root = lockRoot;
+                            item.lockSurface = surface;
+                            item.statusBarItem = statusBar;
+                            item.burstAnim = surpriseBurstAnim;
+                        }
                     }
 
                     // main movable & reorderable stage

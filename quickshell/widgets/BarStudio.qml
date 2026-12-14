@@ -61,10 +61,10 @@ PopupPanel {
             root.cancelDrag();
         }
         contentRoot.focus = true;
-        if (root.activeTab === "style" && styleTab) styleTab.resetScroll();
-        else if (root.activeTab === "widgets" && widgetsTab) widgetsTab.resetScroll();
-        else if (root.activeTab === "motion" && motionTab) {
-            motionTab.resetScroll();
+        if (root.activeTab === "style" && styleTabLoader.item) styleTabLoader.item.resetScroll();
+        else if (root.activeTab === "widgets" && widgetsTabLoader.item) widgetsTabLoader.item.resetScroll();
+        else if (root.activeTab === "motion" && motionTabLoader.item) {
+            motionTabLoader.item.resetScroll();
             contentRoot.forceActiveFocus();
         }
     }
@@ -382,12 +382,12 @@ PopupPanel {
         focus: true
 
         Keys.onPressed: (event) => {
-            if (root.activeTab === "motion" && !root.showSavePresetInput && motionTab && motionTab.handleKey(event, true)) {
+            if (root.activeTab === "motion" && !root.showSavePresetInput && motionTabLoader.item && motionTabLoader.item.handleKey(event, true)) {
                 event.accepted = true;
             }
         }
         Keys.onReleased: (event) => {
-            if (root.activeTab === "motion" && !root.showSavePresetInput && motionTab && motionTab.handleKey(event, false)) {
+            if (root.activeTab === "motion" && !root.showSavePresetInput && motionTabLoader.item && motionTabLoader.item.handleKey(event, false)) {
                 event.accepted = true;
             }
         }
@@ -1588,26 +1588,41 @@ PopupPanel {
                 }
             }
 
-            // TAB 2: BAR STYLE & GEOMETRY
-            BarStudioStyleTab {
-                id: styleTab
+            // TAB 2: BAR STYLE & GEOMETRY (lazy-loaded on first tab switch)
+            Loader {
+                id: styleTabLoader
                 anchors.fill: parent
-                visible: root.activeTab === "style"
+                active: root.activeTab === "style"
+                visible: active
+                asynchronous: false
+                source: "BarStudioStyleTab.qml"
+                onLoaded: item.resetScroll()
             }
 
             // TAB 3: BAR WIDGETS (clock, workspaces, window title, media)
-            BarStudioWidgetsTab {
-                id: widgetsTab
+            Loader {
+                id: widgetsTabLoader
                 anchors.fill: parent
-                visible: root.activeTab === "widgets"
+                active: root.activeTab === "widgets"
+                visible: active
+                asynchronous: false
+                source: "BarStudioWidgetsTab.qml"
+                onLoaded: item.resetScroll()
             }
 
             // TAB 4: MOTION LAB (merged MotionSandbox + timing/easing curves)
-            BarStudioMotionTab {
-                id: motionTab
+            Loader {
+                id: motionTabLoader
                 anchors.fill: parent
-                visible: root.activeTab === "motion"
-                activeTabOpen: root.open && root.activeTab === "motion"
+                active: root.activeTab === "motion"
+                visible: active
+                asynchronous: false
+                source: "BarStudioMotionTab.qml"
+                onLoaded: {
+                    item.activeTabOpen = Qt.binding(() => root.open && root.activeTab === "motion");
+                    item.resetScroll();
+                    contentRoot.forceActiveFocus();
+                }
             }
         }
     }

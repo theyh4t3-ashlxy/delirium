@@ -5,7 +5,7 @@ zmodload -i zsh/terminfo 2>/dev/null || true
 
 typeset -gi _GP_EXIT=0 _GP_RAN=0 _GP_LAST_RAN=0 _GP_ELAPSED=0
 typeset -gi _GP_DIRTY=0 _GP_CONFLICT=0 _GP_IS_MULTILINE=0
-typeset -gi _GP_ACCEPTED=0 _GP_ZLE_HOOKED=0 _GP_LAST_WAS_130=0
+typeset -gi _GP_ACCEPTED=0 _GP_ZLE_HOOKED=0 _GP_LAST_WAS_130=0 _GP_SUDO_OWNED=0
 typeset -gi _GP_OPT_PSUBST=0 _GP_OPT_PBANG=0
 typeset -gi _GP_NO_COLOR=0 _GP_COLORS_8=0 _GP_ASCII=0
 typeset -gi _GP_TSTP_EXIT=0
@@ -53,8 +53,8 @@ _gp_set_prompts() {
     return 0
 }
 
-# sanitize untrusted text (git branches, venv names, user symbols, banter) before prompt interpolation
-_gp_literal() {
+# strip c0/del controls, 8-bit c1 controls, and unicode bidi overrides
+_gp_strip_ctrl() {
     emulate -L zsh
     unsetopt xtrace
     local s="$1"
@@ -72,9 +72,235 @@ _gp_literal() {
         s="${s//[${c1_lo}-${c1_hi}${b1_lo}-${b1_hi}${b2_lo}-${b2_hi}]/}"
     fi
 
-    s="${s//\%/%%}"
+    REPLY="$s"
+    return 0
+}
+
+# sanitize untrusted text (git branches, venv names, user symbols, banter) before prompt interpolation
+_gp_literal() {
+    emulate -L zsh
+    unsetopt xtrace
+    _gp_strip_ctrl "$1"
+    local s="${REPLY//\%/%%}"
     (( _GP_OPT_PBANG )) && s="${s//!/!!}"
     REPLY="$s"
+    return 0
+}
+
+# sanitize dynamic text for SUDO_PROMPT (% must be doubled so sudo does not expand it)
+_gp_sudo_esc() {
+    emulate -L zsh
+    unsetopt xtrace
+    _gp_strip_ctrl "$1"
+    REPLY="${REPLY//\%/%%}"
+    return 0
+}
+
+# translate zsh %F/%K/%B prompt tokens into raw ANSI SGR sequences (zero forks)
+_gp_to_ansi() {
+    emulate -L zsh
+    unsetopt xtrace
+    (( _GP_NO_COLOR )) && { REPLY=""; return 0; }
+
+    local s="$1" out="" rest body
+    local -i i=0 len=${#s} cnum rr gg bb is_bg=0
+    local esc=$'\x1b'
+
+    while (( i < len )); do
+        if [[ "${s:$i:2}" == '%B' ]]; then
+            out+="${esc}[1m"
+            (( i += 2 ))
+        elif [[ "${s:$i:2}" == '%b' ]]; then
+            out+="${esc}[22m"
+            (( i += 2 ))
+        elif [[ "${s:$i:2}" == '%f' ]]; then
+            out+="${esc}[39m"
+            (( i += 2 ))
+        elif [[ "${s:$i:2}" == '%k' ]]; then
+            out+="${esc}[49m"
+            (( i += 2 ))
+        elif [[ "${s:$i:3}" == '%F{' || "${s:$i:3}" == '%K{' ]]; then
+            is_bg=0
+            [[ "${s:$i:3}" == '%K{' ]] && is_bg=1
+            rest="${s:$(( i + 3 ))}"
+            if [[ "$rest" == *'}'* ]]; then
+                body="${rest%%\}*}"
+                (( i += 3 + ${#body} + 1 ))
+                if [[ "$body" == <-> ]]; then
+                    cnum=$(( 10#$body ))
+                    if (( cnum >= 0 && cnum <= 7 )); then
+                        out+="${esc}[$(( is_bg ? 40 + cnum : 30 + cnum ))m"
+                    elif (( cnum >= 8 && cnum <= 15 )); then
+                        out+="${esc}[$(( is_bg ? 100 + cnum - 8 : 90 + cnum - 8 ))m"
+                    elif (( cnum >= 16 && cnum <= 255 )); then
+                        out+="${esc}[$(( is_bg ? 48 : 38 ));5;${cnum}m"
+                    fi
+                elif [[ "${(L)body}" == \#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] ]]; then
+                    rr=$(( 16#${body:1:2} ))
+                    gg=$(( 16#${body:3:2} ))
+                    bb=$(( 16#${body:5:2} ))
+                    out+="${esc}[$(( is_bg ? 48 : 38 ));2;${rr};${gg};${bb}m"
+                fi
+            else
+                out+="${s:$i:1}"
+                (( i++ ))
+            fi
+        else
+            out+="${s:$i:1}"
+            (( i++ ))
+        fi
+    done
+
+    REPLY="$out"
+    return 0
+}
+
+# export SUDO_PROMPT synced with active prompt style, matugen/accent palette, kaomoji, symbol, and opsec hide-id
+_gp_sync_sudo() {
+    emulate -L zsh
+    unsetopt xtrace
+    local style="$1" acc_spec="$2" raw_sym="$3"
+
+    if [[ "${(L)SYNC_SUDO_PROMPT:-true}" != true ]]; then
+        if (( _GP_SUDO_OWNED )); then
+            unset SUDO_PROMPT 2>/dev/null || true
+            _GP_SUDO_OWNED=0
+        fi
+        return 0
+    fi
+
+    local REPLY
+    _gp_to_ansi "$_GP_OUT";    local a_out="$REPLY"
+    _gp_to_ansi "$_GP_PRI";    local a_pri="$REPLY"
+    _gp_to_ansi "$_GP_SEC";    local a_sec="$REPLY"
+    _gp_to_ansi "$_GP_ERR";    local a_err="$REPLY"
+    _gp_to_ansi "$acc_spec";   local a_acc="$REPLY"
+    _gp_to_ansi "$_GP_BG_PRI"; local a_bg_pri="$REPLY"
+    _gp_to_ansi "$_GP_BG_SEC"; local a_bg_sec="$REPLY"
+    _gp_to_ansi "$_GP_BG_ERR"; local a_bg_err="$REPLY"
+    _gp_to_ansi "$_GP_FG_INV"; local a_fg_inv="$REPLY"
+    _gp_to_ansi "$_GP_BOLD";   local a_bold="$REPLY"
+    _gp_to_ansi "$_GP_NOBOLD"; local a_nobold="$REPLY"
+
+    local rst="" f_rst="" k_rst=""
+    if (( ! _GP_NO_COLOR )); then
+        rst=$'\x1b[0m'
+        f_rst=$'\x1b[39m'
+        k_rst=$'\x1b[49m'
+    fi
+
+    _gp_sudo_esc "$raw_sym"
+    local s_sym="${a_acc}${REPLY}${f_rst}"
+
+    local s_face=""
+    if [[ -n "$_GP_FACE" ]]; then
+        _gp_sudo_esc "$_GP_FACE"
+        s_face="${a_acc}${REPLY}${f_rst}"
+    fi
+
+    local -i hide_id=0
+    [[ "${(L)PROMPT_HIDE_IDENTITY:-false}" == true ]] && hide_id=1
+
+    local s_tgt=""
+    if (( ! hide_id )); then
+        if (( EUID == 0 )); then
+            s_tgt="${a_err}%U${f_rst}"
+        else
+            s_tgt="${a_sec}%U${f_rst}"
+        fi
+    fi
+
+    local sudo_tag="${a_acc}sudo${f_rst}"
+    local nl=$'\n'
+    local s_prompt=""
+
+    case "$style" in
+        single-line)
+            s_prompt="${s_face:+${s_face} }${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}} ${s_sym} password:${rst} "
+            ;;
+        minimal)
+            local min_tgt=""
+            (( ! hide_id )) && min_tgt=" ${a_out}(${s_tgt}${a_out})${f_rst}"
+            s_prompt="${s_face:+${s_face} }${sudo_tag}${min_tgt} ${s_sym} password:${rst} "
+            ;;
+        pure)
+            local pure_tgt=""
+            (( ! hide_id )) && pure_tgt=" ${a_out}· ${s_tgt}"
+            s_prompt="${sudo_tag}${pure_tgt}${s_face:+ ${s_face}}${nl}${s_sym} password:${rst} "
+            ;;
+        bracket)
+            s_prompt="${a_out}[${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${a_out}]${f_rst}${s_face:+ ${s_face}} ${s_sym} password:${rst} "
+            ;;
+        bash)
+            local b_dol='$'
+            (( EUID == 0 )) && b_dol='#'
+            s_prompt="${a_out}[${sudo_tag}${s_tgt:+${a_out}:${s_tgt}}${a_out}]${f_rst}${s_face:+ ${s_face}} ${a_acc}${b_dol}${f_rst} password:${rst} "
+            ;;
+        robby)
+            local r_arrow='➜'
+            (( _GP_ASCII )) && r_arrow='->'
+            s_prompt="${a_acc}${r_arrow}${f_rst} ${a_sec}sudo${f_rst}${s_tgt:+ ${a_out}(${s_tgt}${a_out})${f_rst}}${s_face:+ ${s_face}} password:${rst} "
+            ;;
+        lambda)
+            local l_sym='λ'
+            (( _GP_ASCII )) && l_sym='\'
+            s_prompt="${a_acc}${l_sym}${f_rst} ${a_sec}sudo${f_rst}${s_tgt:+ ${s_tgt}}${s_face:+ ${s_face}} password:${rst} "
+            ;;
+        face-prompt|gremlin)
+            s_prompt="${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${nl}${s_face:-${s_sym}} password:${rst} "
+            ;;
+        kaomoji-speech)
+            if (( _GP_ASCII )); then
+                s_prompt="${s_face:+${s_face} }${a_out}[${sudo_tag}${a_out}]${f_rst}${s_tgt:+ ${s_tgt}}${nl}${a_out}|-${f_rst} ${s_sym} password:${rst} "
+            else
+                s_prompt="${s_face:+${s_face} }${a_out}「${sudo_tag}${a_out}」${f_rst}${s_tgt:+ ${s_tgt}}${nl}${a_out}╰─${f_rst} ${s_sym} password:${rst} "
+            fi
+            ;;
+        schematic|cyberpunk)
+            if (( _GP_ASCII )); then
+                s_prompt="${a_out}+--[ ${sudo_tag}${s_tgt:+ ${a_out}:: ${s_tgt}} ${a_out}]${f_rst}${s_face:+ ${s_face}}${nl}${a_out}+-->${f_rst} ${s_sym} password:${rst} "
+            else
+                s_prompt="${a_out}┌──[ ${sudo_tag}${s_tgt:+ ${a_out}:: ${s_tgt}} ${a_out}]${f_rst}${s_face:+ ${s_face}}${nl}${a_out}└──╼${f_rst} ${s_sym} password:${rst} "
+            fi
+            ;;
+        capsule)
+            if (( _GP_NO_COLOR || _GP_ASCII )); then
+                s_prompt="[sudo]${s_tgt:+ [${s_tgt}]}${s_face:+ ${s_face}}${nl}${s_sym} password:${rst} "
+            else
+                local cap_fg="$a_pri" cap_bg="$a_bg_pri"
+                (( EUID == 0 )) && { cap_fg="$a_err"; cap_bg="$a_bg_err"; }
+                local cap_tgt=""
+                (( ! hide_id )) && cap_tgt=" ${a_sec}${a_bg_sec}${a_fg_inv}%U${f_rst}${k_rst}${a_sec}${f_rst}"
+                s_prompt="${cap_fg}${cap_bg}${a_fg_inv}${a_bold}sudo${a_nobold}${f_rst}${k_rst}${cap_fg}${f_rst}${cap_tgt}${s_face:+ ${s_face}}${nl}${s_sym} password:${rst} "
+            fi
+            ;;
+        two-line)
+            if (( _GP_ASCII )); then
+                s_prompt="${a_out}+-[ ${sudo_tag}${s_tgt:+ ${a_out}| ${s_tgt}} ${a_out}]${f_rst}${s_face:+ ${s_face}}${nl}${a_out}+-${f_rst} ${s_sym} password:${rst} "
+            else
+                s_prompt="${a_out}╭─[ ${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}} ${a_out}]${f_rst}${s_face:+ ${s_face}}${nl}${a_out}╰─${f_rst} ${s_sym} password:${rst} "
+            fi
+            ;;
+        custom)
+            local c_face="$s_face"
+            [[ "${PROMPT_CUSTOM_LEFT-}" == *'{face}'* ]] || c_face=""
+            if [[ "${PROMPT_CUSTOM_LEFT#\{nl\}}" == *'{nl}'* ]]; then
+                s_prompt="${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${c_face:+ ${c_face}}${nl}${s_sym} password:${rst} "
+            else
+                s_prompt="${c_face:+${c_face} }${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}} ${s_sym} password:${rst} "
+            fi
+            ;;
+        open-line|unhinged|*)
+            if (( _GP_ASCII )); then
+                s_prompt="${a_out}+-- ${s_face:+${s_face} }${sudo_tag}${s_tgt:+ ${a_out}| ${s_tgt}}${nl}${a_out}+---${f_rst} ${s_sym} password:${rst} "
+            else
+                s_prompt="${a_out}╭── ${s_face:+${s_face} }${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${nl}${a_out}╰───${f_rst} ${s_sym} password:${rst} "
+            fi
+            ;;
+    esac
+
+    export SUDO_PROMPT="$s_prompt"
+    _GP_SUDO_OWNED=1
     return 0
 }
 
@@ -1328,6 +1554,8 @@ _gp_build() {
 
     # zero-trust invariant: newlines inside rprompt wreck zle cursor math
     _GP_RIGHT="${_GP_RIGHT//$'\n'/ }"
+
+    _gp_sync_sudo "$style" "$acc" "${PROMPT_SYMBOL:-$def_sym}"
     return 0
 }
 

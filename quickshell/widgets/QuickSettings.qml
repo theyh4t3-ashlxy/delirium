@@ -1885,15 +1885,18 @@ BarPill {
                 }
                 TabScrollTrack { target: flickBehavior }
 
-                // 3. keybinds tab
+                // 3. keybinds tab (lazy-loaded when keybinds tab is active)
                 Item {
                     id: tabKeybinds
                     anchors.fill: parent
                     visible: root.activeTab === "keybinds"
 
-                    KeybindsPreview {
+                    Loader {
                         anchors.fill: parent
                         anchors.margins: 4
+                        active: popup.open && root.activeTab === "keybinds"
+                        asynchronous: false
+                        source: "KeybindsPreview.qml"
                     }
                 }
 

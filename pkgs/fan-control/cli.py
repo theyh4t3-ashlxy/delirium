@@ -9,11 +9,6 @@ import subprocess
 # ensure fanctl package is discoverable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import gi
-gi.require_version("Gio", "2.0")
-gi.require_version("GLib", "2.0")
-from gi.repository import Gio, GLib
-
 from fanctl.config import DBUS_NAME, DBUS_PATH, CURVE_PROFILES
 
 # ansi colors
@@ -26,8 +21,71 @@ C_YELLOW = "\033[33m"
 C_BLUE = "\033[34m"
 C_CYAN = "\033[36m"
 
+class _BusctlProxy:
+    """Lightweight busctl-backed D-Bus proxy to avoid ~150ms PyGObject import on CLI calls."""
+
+    def __init__(self, busctl_bin: str):
+        self._busctl = busctl_bin
+
+    def _call(self, method: str, sig: str = "", *args):
+        cmd = [
+            self._busctl,
+            "--system",
+            "--json=short",
+            "call",
+            DBUS_NAME,
+            DBUS_PATH,
+            DBUS_NAME,
+            method,
+        ]
+        if sig:
+            clean_sig = sig.strip("()")
+            cmd.append(clean_sig)
+            for typ, val in zip(clean_sig, args):
+                if typ == "b":
+                    cmd.append("true" if val else "false")
+                else:
+                    cmd.append(str(val))
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=3, check=False)
+        if res.returncode != 0:
+            raise RuntimeError((res.stderr or res.stdout or "busctl failed").strip())
+        data = json.loads(res.stdout).get("data") or []
+        return tuple(data)
+
+    def GetStatus(self):
+        return self._call("GetStatus")
+
+    def SetLevel(self, sig, level):
+        return self._call("SetLevel", sig, level)
+
+    def GetCurveProfile(self):
+        return self._call("GetCurveProfile")
+
+    def SetCurveProfile(self, sig, profile):
+        return self._call("SetCurveProfile", sig, profile)
+
+    def TriggerUnstick(self):
+        return self._call("TriggerUnstick")
+
+    def EnableAutoUnstick(self, sig, enable):
+        return self._call("EnableAutoUnstick", sig, enable)
+
+    def GetAutoPowerPolicy(self):
+        return self._call("GetAutoPowerPolicy")
+
+    def SetAutoPowerPolicy(self, sig, enable):
+        return self._call("SetAutoPowerPolicy", sig, enable)
+
+
 def get_proxy():
+    busctl = shutil.which("busctl")
+    if busctl:
+        return _BusctlProxy(busctl)
     try:
+        import gi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio
+
         proxy = Gio.DBusProxy.new_for_bus_sync(
             Gio.BusType.SYSTEM,
             Gio.DBusProxyFlags.NONE,

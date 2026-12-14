@@ -42,14 +42,18 @@ def _file_lock(lock_path: Path):
 
 def _prune_cache_entries(directory: Path, prefixes: tuple[str, ...], keep: int) -> None:
     try:
-        entries = sorted(
-            (p for p in directory.iterdir() if p.is_file() and p.name.startswith(prefixes)),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-        for old in entries[keep:]:
+        items: list[tuple[float, str]] = []
+        with os.scandir(directory) as it:
+            for entry in it:
+                if entry.name.startswith(prefixes) and entry.is_file(follow_symlinks=False):
+                    try:
+                        items.append((entry.stat(follow_symlinks=False).st_mtime, entry.path))
+                    except OSError:
+                        pass
+        items.sort(reverse=True)
+        for _, old_path in items[keep:]:
             try:
-                old.unlink()
+                os.unlink(old_path)
             except OSError:
                 pass
     except OSError:
@@ -149,6 +153,49 @@ def _safe_magick_input(file_path: str | Path, frame: str = "[0]") -> str | None:
 
 
 def _identify_size(path: str) -> tuple[int, int]:
+    try:
+        with open(path, "rb") as f:
+            head = f.read(32)
+            if len(head) >= 24 and head.startswith(b"\x89PNG\r\n\x1a\n") and head[12:16] == b"IHDR":
+                w, h = struct.unpack_from(">II", head, 16)
+                if w > 0 and h > 0:
+                    return w, h
+            if len(head) >= 10 and head[:6] in (b"GIF87a", b"GIF89a"):
+                w, h = struct.unpack_from("<HH", head, 6)
+                if w > 0 and h > 0:
+                    return w, h
+            if head.startswith(b"\xff\xd8\xff"):
+                f.seek(2)
+                while True:
+                    b = f.read(1)
+                    if not b:
+                        break
+                    if b != b"\xff":
+                        continue
+                    while b == b"\xff":
+                        b = f.read(1)
+                    if not b:
+                        break
+                    marker = b[0]
+                    if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+                        continue
+                    seg_len_b = f.read(2)
+                    if len(seg_len_b) < 2:
+                        break
+                    seg_len = struct.unpack_from(">H", seg_len_b)[0]
+                    if seg_len < 2:
+                        break
+                    if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                        sof = f.read(5)
+                        if len(sof) == 5:
+                            h, w = struct.unpack_from(">HH", sof, 1)
+                            if w > 0 and h > 0:
+                                return w, h
+                        break
+                    f.seek(seg_len - 2, os.SEEK_CUR)
+    except OSError:
+        return 0, 0
+
     safe_in = _safe_magick_input(path, "[0]")
     if not safe_in:
         return 0, 0

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
-import difflib
-import fcntl
 import json
 import os
 import re
@@ -14,11 +11,7 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
-import termios
 import time
-import tty
-from collections import deque
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -105,6 +98,8 @@ def render_box(
 
 
 def _atomic_write_text(path: Path, text: str):
+    import tempfile
+
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     try:
@@ -199,9 +194,6 @@ def _read_settings_conf() -> Dict[str, str]:
 
 def _read_user_prefs() -> Dict[str, str]:
     return _read_kv_file(USER_PREFS_FILE)
-
-
-sanitize_host_dbus()
 
 
 def desktop_env_name() -> str:
@@ -367,8 +359,27 @@ def runtime_by_pid_dir() -> Path:
 
 
 def get_running_pids() -> List[int]:
-    uid = str(os.getuid())
     pids = set()
+    my_uid = os.getuid()
+    try:
+        with os.scandir("/proc") as it:
+            for entry in it:
+                name = entry.name
+                if not name.isdigit():
+                    continue
+                try:
+                    if entry.stat(follow_symlinks=False).st_uid != my_uid:
+                        continue
+                    with open(f"/proc/{name}/comm", "r", encoding="utf-8", errors="ignore") as fh:
+                        if fh.read().strip() in SHELL_PROC_NAMES:
+                            pids.add(int(name))
+                except OSError:
+                    continue
+        return sorted(pids)
+    except OSError:
+        pass
+
+    uid = str(my_uid)
     if shutil.which("pgrep"):
         for name in SHELL_PROC_NAMES:
             try:
@@ -384,22 +395,6 @@ def get_running_pids() -> List[int]:
                         pids.add(int(s))
             except Exception:
                 pass
-        return sorted(pids)
-
-    proc = Path("/proc")
-    my_uid = os.getuid()
-    if proc.is_dir():
-        for entry in proc.iterdir():
-            if not entry.name.isdigit():
-                continue
-            try:
-                if entry.stat().st_uid != my_uid:
-                    continue
-                comm = (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip()
-                if comm in SHELL_PROC_NAMES:
-                    pids.add(int(entry.name))
-            except OSError:
-                continue
     return sorted(pids)
 
 
@@ -557,6 +552,8 @@ def latest_runtime_log(pids: Optional[Sequence[int]] = None) -> Optional[Path]:
 def tail_lines(path: Path, count: int) -> List[str]:
     if count <= 0 or not path.exists():
         return []
+    from collections import deque
+
     try:
         with path.open("r", encoding="utf-8", errors="ignore") as fh:
             return list(deque((ln.rstrip("\r\n") for ln in fh), maxlen=count))
@@ -1058,12 +1055,22 @@ def handle_record(args: Sequence[str]) -> Tuple[bool, str]:
     return ok, f"record -> {method}" if ok else (err or "ipc failed")
 
 
-@dataclasses.dataclass
 class CheckResult:
-    status: str  # ok | warn | fail
-    area: str
-    detail: str
-    fixable: bool = False
+    __slots__ = ("status", "area", "detail", "fixable")
+
+    def __init__(self, status: str, area: str, detail: str, fixable: bool = False):
+        self.status = status
+        self.area = area
+        self.detail = detail
+        self.fixable = fixable
+
+    def to_dict(self) -> dict:
+        return {
+            "status": self.status,
+            "area": self.area,
+            "detail": self.detail,
+            "fixable": self.fixable,
+        }
 
 
 def collect_status() -> dict:
@@ -1082,9 +1089,9 @@ def collect_status() -> dict:
     else:
         wp_label = cfg.get("currentWallpaper", "unknown")
 
-    ptyxis_pal = _get_ptyxis_palette()
-    gnome_theme = _dconf_read("/org/gnome/shell/extensions/user-theme/name")
-    gnome_accent = _dconf_read("/org/gnome/desktop/interface/accent-color")
+    ptyxis_pal = _get_ptyxis_palette() if (in_gnome or shutil.which("ptyxis")) else ""
+    gnome_theme = _dconf_read("/org/gnome/shell/extensions/user-theme/name") if in_gnome else ""
+    gnome_accent = _dconf_read("/org/gnome/desktop/interface/accent-color") if in_gnome else ""
     fp_active = in_flatpak()
     fp_id = flatpak_app_id() if fp_active else ""
 
@@ -1423,19 +1430,37 @@ def collect_doctor() -> List[CheckResult]:
     return checks
 
 
-@dataclasses.dataclass
 class ActionSpec:
-    id: str
-    category: str  # shell | desktop | capture | system
-    icon: str
-    label: str
-    desc: str
-    aliases: Tuple[str, ...] = ()
-    bs_ipc: Optional[Tuple[str, str]] = None
-    qs_ipc: Optional[Tuple[str, str]] = None
-    cli_hint: str = ""
-    in_menu: bool = True
-    kind: str = "ipc"  # ipc | lifecycle | modal | special
+    __slots__ = (
+        "id", "category", "icon", "label", "desc",
+        "aliases", "bs_ipc", "qs_ipc", "cli_hint", "in_menu", "kind",
+    )
+
+    def __init__(
+        self,
+        id: str,
+        category: str,
+        icon: str,
+        label: str,
+        desc: str,
+        aliases: Tuple[str, ...] = (),
+        bs_ipc: Optional[Tuple[str, str]] = None,
+        qs_ipc: Optional[Tuple[str, str]] = None,
+        cli_hint: str = "",
+        in_menu: bool = True,
+        kind: str = "ipc",
+    ):
+        self.id = id
+        self.category = category
+        self.icon = icon
+        self.label = label
+        self.desc = desc
+        self.aliases = aliases
+        self.bs_ipc = bs_ipc
+        self.qs_ipc = qs_ipc
+        self.cli_hint = cli_hint
+        self.in_menu = in_menu
+        self.kind = kind
 
 
 ACTIONS: List[ActionSpec] = [
@@ -1859,6 +1884,8 @@ def dispatch_action(
     if ok:
         return True, f"ipc -> {act}.{method}"
 
+    import difflib
+
     all_keys = sorted(set(ACTION_BY_KEY.keys()) | {"qs", "bs", "ui", "menu", "ipc", "act", "clean", "help", "vol"})
     close = difflib.get_close_matches(act, all_keys, n=3, cutoff=0.6)
     hint = f" (did you mean: {', '.join(close)}?)" if close else ""
@@ -2112,7 +2139,7 @@ def run_doctor(fix: bool = False, as_json: bool = False):
     checks = collect_doctor()
     if as_json:
         payload = {
-            "checks": [dataclasses.asdict(c) for c in checks],
+            "checks": [c.to_dict() for c in checks],
             "summary": {
                 "ok": sum(1 for c in checks if c.status == "ok"),
                 "warn": sum(1 for c in checks if c.status == "warn"),
@@ -2355,6 +2382,9 @@ class ControlHubTUI:
         return items[self.selected]
 
     def _enter_screen(self):
+        import termios
+        import tty
+
         fd = sys.stdin.fileno()
         self._orig_termios = termios.tcgetattr(fd)
         tty.setraw(fd)
@@ -2362,6 +2392,8 @@ class ControlHubTUI:
         sys.stdout.flush()
 
     def _leave_screen(self):
+        import termios
+
         sys.stdout.write("\033[?25h\033[?1049l")
         sys.stdout.flush()
         if self._orig_termios is not None:
@@ -2377,6 +2409,8 @@ class ControlHubTUI:
             self.refresh_telemetry(include_doctor=True)
 
     def _setup_signals(self):
+        import fcntl
+
         r, w = os.pipe()
         for fd in (r, w):
             fl = fcntl.fcntl(fd, fcntl.F_GETFL)
@@ -3009,7 +3043,7 @@ def _wpctl_volume_info(target: str) -> Tuple[Optional[int], bool]:
         return None, False
 
 
-def _pw_audio_snapshot() -> Optional[dict]:
+def _pw_audio_snapshot(include_volumes: bool = True) -> Optional[dict]:
     if not shutil.which("pw-dump"):
         return None
     try:
@@ -3057,30 +3091,27 @@ def _pw_audio_snapshot() -> Optional[dict]:
         name = str(props.get("node.name", ""))
         desc = str(props.get("node.description") or props.get("node.nick") or name)
         if mc == "Audio/Sink":
-            pct, muted = _wpctl_volume_info(str(nid))
             sinks.append({
                 "id": nid,
                 "serial": serial,
                 "name": name,
                 "description": desc,
-                "volume": pct,
-                "muted": muted,
+                "volume": None,
+                "muted": False,
                 "default": name == default_sink_name,
             })
         elif mc == "Audio/Source":
-            pct, muted = _wpctl_volume_info(str(nid))
             sources.append({
                 "id": nid,
                 "serial": serial,
                 "name": name,
                 "description": desc,
-                "volume": pct,
-                "muted": muted,
+                "volume": None,
+                "muted": False,
                 "default": name == default_source_name,
             })
         elif mc in ("Stream/Output/Audio", "Stream/Input/Audio"):
             app_name = str(props.get("application.name") or props.get("media.name") or desc)
-            pct, muted = _wpctl_volume_info(str(nid))
             routed_id = None
             if mc == "Stream/Output/Audio":
                 for out_n, in_n in links:
@@ -3098,10 +3129,39 @@ def _pw_audio_snapshot() -> Optional[dict]:
                 "direction": "playback" if mc == "Stream/Output/Audio" else "capture",
                 "app": app_name,
                 "media": str(props.get("media.name", "")),
-                "volume": pct,
-                "muted": muted,
+                "volume": None,
+                "muted": False,
                 "routed_node_id": routed_id,
             })
+
+    if include_volumes and shutil.which("wpctl"):
+        vol_targets = sinks + sources + streams
+        procs: List[Tuple[dict, subprocess.Popen]] = []
+        for item in vol_targets:
+            try:
+                p = subprocess.Popen(
+                    ["wpctl", "get-volume", str(item["id"])],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                )
+                procs.append((item, p))
+            except Exception:
+                pass
+        for item, p in procs:
+            try:
+                out, _ = p.communicate(timeout=1.5)
+                if p.returncode == 0 and out:
+                    m = re.search(r"Volume:\s*([0-9]+(?:\.[0-9]+)?)", out)
+                    if m:
+                        item["volume"] = int(round(float(m.group(1)) * 100))
+                    item["muted"] = "[MUTED]" in out
+            except Exception:
+                try:
+                    p.kill()
+                    p.communicate()
+                except Exception:
+                    pass
 
     node_by_id = {d["id"]: d for d in sinks + sources}
     for st in streams:
@@ -3218,10 +3278,16 @@ def _print_audio_status(snap: dict, as_json: bool = False) -> None:
 def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
     sub = args[0].lower() if args else "status"
     rest = args[1:] if len(args) > 1 else []
-    max_ratio = _read_max_volume_ratio()
+    _max_ratio_cache: Optional[float] = None
 
-    def _require_snap() -> Optional[dict]:
-        s = _pw_audio_snapshot()
+    def _get_max_ratio() -> float:
+        nonlocal _max_ratio_cache
+        if _max_ratio_cache is None:
+            _max_ratio_cache = _read_max_volume_ratio()
+        return _max_ratio_cache
+
+    def _require_snap(include_volumes: bool = True) -> Optional[dict]:
+        s = _pw_audio_snapshot(include_volumes=include_volumes)
         if s is None:
             print(f"{S.red}󰅚 pw-dump failed or pipewire unavailable.{S.reset}", file=sys.stderr)
         return s
@@ -3231,6 +3297,7 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
         if step is None:
             print(f"{S.red}error:{S.reset} expected numeric step like 5 or 2.5, got '{rest[0]}'", file=sys.stderr)
             return False
+        max_ratio = _get_max_ratio()
         ok, err = _run_wpctl(["set-volume", "-l", f"{max_ratio:.2f}", "@DEFAULT_AUDIO_SINK@", f"{step}%+"])
         if ok:
             _run_wpctl(["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
@@ -3284,6 +3351,7 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
         if not re.fullmatch(r"\d+%?", val_tok):
             print(f"{S.red}error:{S.reset} expected percentage like 50 or 50%, got '{val_tok}'", file=sys.stderr)
             return False
+        max_ratio = _get_max_ratio()
         pct_num = max(0, min(int(round(max_ratio * 100)), int(val_tok.rstrip("%"))))
         ok, err = _run_wpctl(["set-volume", "-l", f"{max_ratio:.2f}", "@DEFAULT_AUDIO_SINK@", f"{pct_num}%"])
         if ok:
@@ -3334,7 +3402,7 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
                 return True
             print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
             return False
-        snap = _require_snap()
+        snap = _require_snap(include_volumes=(m_sub == "status"))
         if snap is None:
             return False
         if m_sub == "status":
@@ -3358,7 +3426,12 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
         print(f"{S.red}󰅚 {err}{S.reset}", file=sys.stderr)
         return False
 
-    snap = _require_snap()
+    need_volumes = (
+        sub in ("status", "get", "list")
+        or (sub in ("sink", "sinks", "out", "output", "outputs", "source", "sources", "inputs") and not rest)
+        or (sub in ("app", "apps", "stream", "streams") and (not rest or len(rest) == 1))
+    )
+    snap = _require_snap(include_volumes=need_volumes)
     if snap is None:
         return False
 
@@ -3471,6 +3544,7 @@ def _handle_audio_cli(args: List[str], as_json: bool = False) -> bool:
             print(f"{S.red}󰅚 {r.stderr.strip() or 'pw-metadata failed'}{S.reset}", file=sys.stderr)
             return False
         if re.fullmatch(r"\d+%?", action):
+            max_ratio = _get_max_ratio()
             pct_num = max(0, min(int(round(max_ratio * 100)), int(action.rstrip("%"))))
             ok, err = _run_wpctl(["set-volume", "-l", f"{max_ratio:.2f}", str(st["id"]), f"{pct_num}%"])
             if ok:
@@ -3555,15 +3629,20 @@ def main():
         return
 
     if cmd in ("-v", "--version", "version"):
-        st = collect_status()
+        in_gnome = in_gnome_session()
+        configured = "gnome" if in_gnome else get_current_shell()
+        pids = [] if in_gnome else get_running_pids()
+        running_sh = "gnome" if in_gnome else detect_running_shell(pids)
+        cfg = _read_settings_conf()
+        fp_active = in_flatpak()
         payload = {
             "cli": "dotfiles-cli",
-            "desktop": st.get("desktop"),
-            "flatpak": st.get("flatpak"),
-            "flatpak_id": st.get("flatpak_id") or None,
-            "shell": st.get("running_shell") or st.get("configured_shell"),
-            "mode": st.get("mode"),
-            "scheme": st.get("scheme"),
+            "desktop": desktop_env_name(),
+            "flatpak": fp_active,
+            "flatpak_id": flatpak_app_id() if fp_active else None,
+            "shell": running_sh or configured,
+            "mode": cfg.get("matugenMode", "dark"),
+            "scheme": cfg.get("matugenScheme", "scheme-tonal-spot"),
         }
         if flags["json"]:
             print(json.dumps(payload, indent=2))
@@ -3578,6 +3657,18 @@ def main():
 
     if cmd in ("doctor", "health", "check"):
         run_doctor(fix=flags["fix"], as_json=flags["json"])
+        return
+
+    if cmd in ("sddm-sync", "sync-sddm"):
+        import sddm_sync
+
+        res = sddm_sync.sync_sddm()
+        if flags["json"]:
+            print(json.dumps(res, indent=2))
+        elif res.get("synced"):
+            print(f"{S.green}󰄲 synced delirium-sddm theme & wallpaper -> {res.get('dir')}{S.reset}")
+        else:
+            print(f"{S.yellow}󰀦 {res.get('reason', 'sddm sync skipped')}{S.reset}")
         return
 
     if cmd in ("clean", "prune"):
