@@ -15,7 +15,7 @@ almost everything in this tree was touched at some point by automated tools that
 - **ai studio:** when a bar popup refuses to open or hyprland rejects a lua key, i paste the traceback into browser chat until gemini stops inventing nonexistent qt properties. usually takes three or four rounds before it quits lying about `QtQuick` methods.
 - **antigravity:** local subagents editing different folders in parallel while chewing through quota. one subagent removes an import while another writes config state nothing reads, and both output a neat green summary swearing everything builds cleanly even when my entire lockscreen refuses to render.
 
-the desktop itself runs `quickshell` under `hyprland` `0.57+` via `uwsm` (since upstream dropped old `.conf` configs for lua). `cli.py` and `_cli_ui.py` exist because bash string quoting kept snapping in half whenever an agent refactored a shell helper, so dumping screenshots, pipewire volume routing, reloads, network menus, and a terminal control hub into plain python turned out way easier to debug. runtime state uses flat `.conf` files instead of json because agents love leaving trailing commas inside json blobs and breaking `settings` on startup. whenever the compositor actually dies, `coredumpctl` gives me the stack trace to paste straight back into chat.
+the desktop itself runs `quickshell` under `hyprland` `0.57+` via `uwsm` (since upstream dropped old `.conf` configs for lua). `cli.py` and `_cli_ui.py` exist because bash string quoting kept snapping in half whenever an agent refactored a shell helper, so dumping screenshots, pipewire volume routing, reloads, network menus, and a terminal control hub into plain python turned out way easier to debug. runtime state uses flat `.conf` files instead of json because `quickshell` made json settings buggy to the point where clicking a toggle either required double-clicking it or just never saved at all. whenever the compositor actually dies, `coredumpctl` gives me the stack trace to paste straight back into chat.
 
 ## how it ended up wiping `/` on every reboot
 
@@ -29,7 +29,7 @@ my arch install was completely fine until i intentionally ran `npm install atomi
 
 ### gentoo
 
-lasted around five hours on gentoo because forum people promised compiling from source teaches you linux internals. the fan screamed through `glibc`, `USE` flag masks annoyed me to death, and i wiped the partition table before even finishing a graphical session.
+tried gentoo until i realized a distro that makes you compile everything from scratch and waste your machine's resources still left me stuck on `gnome 48` instead of shipping the latest gnome. if i am burning cpu and listening to the fan scream for compiles, i expect the latest packages out of it, not falling behind upstream, so i wiped it.
 
 ### nixos (`impermanence` + `4G` `tmpfs`)
 
