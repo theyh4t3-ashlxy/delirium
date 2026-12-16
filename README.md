@@ -1,43 +1,56 @@
 # delirium
 
-if you need your laptop to boot tomorrow, install [ml4w](https://github.com/mylinuxforwork/dotfiles) or [caelestia](https://github.com/caelestia-dots/caelestia). this repository is edited overnight by local agents that break qml anchors and never read the logs.
+do not install this.
+
+if you actually need your laptop to boot cleanly for school or work tomorrow, close this tab right now and go install [ml4w](https://github.com/mylinuxforwork/dotfiles), [caelestia](https://github.com/caelestia-dots/caelestia), [HyDE](https://github.com/HyDE-Project/HyDE), or [Brain_Shell](BRAINSHELL.md). this repo is my personal nixos dotfiles dump that gets edited at 3 am by local agents that break qml anchors, write files nothing imports, and tell me "everything builds cleanly" right before hyprland drops me back onto `tty1`.
+
+there is zero reason for another human being to install this whole desktop. the entire point of publishing it is offsite backup so wiping root on reboot does not delete months of config work, plus a warning label so people see what a terminal addict + two unchaperoned language models end up building.
 
 ## preview
 
-recorded right before hyprland crashed back to `tty1`. if github fails to stream the mp4 or your browser drops the codec, move on. there is only a status bar and a terminal in the video anyway.
+recorded approximately four seconds before something panicked and exited to `tty1`. if github refuses to stream the mp4 or your codec breaks, move along, there is only a status bar and kitty in it anyway.
 
 <div align="center">
   <video src="https://github.com/user-attachments/assets/bbc2284c-7273-48a3-8108-871a036a0b3f" controls="controls" style="max-width: 100%; height: auto;">
   </video>
 </div>
 
-## why you probably want another repo
+## why you should install literally anything else
 
-if you expect audio sliders and bluetooth menus that stay working after system updates, check the table below before cloning anything. delirium exists mostly as an offsite backup so i do not lose my dotfiles when i rebuild or wipe the drive, and the full explanation for why it ended up like this is in [BACKSTORY.md](BACKSTORY.md).
+most dotfiles readmes try to sell you on why their rice is cleaner and faster than everyone else's. this one pulls 77 packages into `environment.systemPackages` before even counting `hyprland`, `gnome`, `obs-studio`, or custom packages, expects a thinkpad ec fan interface, installs `SegoeIcons.ttf` on linux, and wipes anything you forgot to persist when `/` resets on reboot. pick an actual maintained project instead:
 
-| setup | stack | stars | typical user | why pick it | stability |
+| setup | stack | stars | typical user | why you want it over delirium | likelihood of booting monday |
 |---|---|---|---|---|---|
-| **[ml4w](https://github.com/mylinuxforwork/dotfiles)** | quickshell, optional waybar, shell, css, live iso | ~5.1k | former windows users looking for a graphical installer | live iso, tested releases, separate welcome app | very high |
-| **[HyDE](https://github.com/HyDE-Project/HyDE)** | waybar, rofi, `wallbash`, shell, lua, python | ~9.8k | people trying seventy themes before learning what a compositor does | active releases, separate nixos port (`hydenix`) | high |
-| **[caelestia](https://github.com/caelestia-dots/caelestia)** | quickshell, typescript, python (`caelestia-cli`), lua | ~4.8k (~13.5k shell) | `r/unixporn` regulars who post a `fastfetch` screenshot and go back to their browser | active maintainers, official nix flake | high |
-| **[end4-pC](https://github.com/pctrade/end4-pC)** | qml fork on `illogical-impulse`, quickshell | ~3.9k | people who want lyrics overlays and system graphs open next to youtube | active fork, community preset gallery | moderate |
-| **delirium** | quickshell, python, hyprland lua, nixos | n/a | me | copy a script like `cli.py` and leave | none |
+| **[ml4w](https://github.com/mylinuxforwork/dotfiles)** | quickshell, optional waybar, shell, css, live iso | ~5.1k | ex-windows users who want a real installer | tested releases, live iso, doesn't insult your intelligence | very high |
+| **[HyDE](https://github.com/HyDE-Project/HyDE)** | waybar, rofi, `wallbash`, shell, lua, python | ~9.8k | people hopping through seventy themes before learning what a compositor does | active releases, dedicated nixos port (`hydenix`) | high |
+| **[caelestia](https://github.com/caelestia-dots/caelestia)** | quickshell, typescript, python (`caelestia-cli`), lua | ~4.8k (~13.5k shell) | `r/unixporn` regulars posting a `fastfetch` screenshot and closing the lid | active maintainers, official nix flake | high |
+| **[end4-pC](https://github.com/pctrade/end4-pC)** | qml fork on `illogical-impulse`, quickshell | ~3.9k | people who want lyrics overlays and graphs parked next to youtube | active fork, community preset gallery | moderate |
+| **[Brain_Shell](BRAINSHELL.md)** | quickshell, hyprland lua, standalone nix flake | niche | people who want a working shell without writing python helpers themselves | actually works after login (`dev`), see [BRAINSHELL.md](BRAINSHELL.md) | moderate |
+| **delirium** | nixos flake (`impermanence` + `lanzaboote`), `quickshell`, python, hyprland lua, gnome fallback | nobody | me | you enjoy reading `coredumpctl` tracebacks at 2 am | coin flip |
 
-if `cli.py`, `screenshot.py`, `battery.py`, or `pkgs/fan-control` look useful, grab whatever file you need without cloning the whole desktop. `fanctl` and the battery script expect thinkpad hardware interfaces, so copying them onto desktop boards or other laptops will fail looking for controls that do not exist.
+> "but ashley!! if it's that cursed why is there an entire `install.zsh` wizard with `--doctor` and everything?!"
 
-## install
+because i keep a `tmpfs` root partition that deletes everything outside `/persist` when the power goes out, and re-running manual symlinks every time i experiment gets annoying fast. also because it is funny watching `--doctor` scream in red when someone ignores the warning and runs it anyway without installing `Google Sans Flex` by hand first.
 
-clone into `~/.local/share/dotfiles` and run the installer without `sudo`:
+## what you are allowed to steal without feeling bad
+
+if a standalone piece looks mildly useful (`cli.py`, `screenshot.py`, `sddm_sync.py`, `pkgs/fan-control`, `pkgs/delirium-sddm`, `zsh/`), yoink that single folder or script and leave the rest behind. note that `pkgs/fan-control` and `quickshell/scripts/battery.py` assume `/proc/acpi/ibm/fan` and thinkpad power controls, so running them on a desktop motherboard or a gaming laptop will just fail looking for hardware interfaces that do not exist.
+
+## if you ignored all of that anyway
+
+read [INSTALL.md](INSTALL.md) and [BACKSTORY.md](BACKSTORY.md) before running this on bare metal unless you want to debug why half your bar turned into missing-glyph rectangles:
 
 ```zsh
 git clone https://github.com/theyh4t3-ashlxy/delirium.git ~/.local/share/dotfiles && ~/.local/share/dotfiles/install.zsh
 ```
 
-full nixos packages, font quirks, `--doctor` behavior, and installer flags are in [INSTALL.md](INSTALL.md).
+do not run it with `sudo` or pipe `curl` straight into `zsh` like a crypto tutorial.
 
-## other files
+## index
 
-- **installation:** [INSTALL.md](INSTALL.md)
-- **history:** [BACKSTORY.md](BACKSTORY.md)
-- **bugs and pull requests:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **why it should not be installed (technical details):** [INSTALL.md](INSTALL.md)
+- **nixos flake, `lanzaboote`, and wiping root:** [nixos/README.md](nixos/README.md)
+- **how it got this way:** [BACKSTORY.md](BACKSTORY.md)
+- **why i hype `Brain_Shell` while nitpicking it:** [BRAINSHELL.md](BRAINSHELL.md)
+- **issues and prs:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **security:** [SECURITY.md](SECURITY.md)

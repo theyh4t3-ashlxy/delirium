@@ -1,13 +1,12 @@
 # yazi
 
-asynchronous rust terminal file browser, chosen because scrolling through graphical file managers makes auditing neglected folders feel like pushing cold grease across a cafeteria tray.
+terminal file manager in rust so navigating messy folders stays fast without opening `nautilus` or clicking around tiny icons.
 
-directory trees populate in the background without hitching keyboard navigation, source previews highlight inline, archives expose layouts prior to extraction, and images render natively over kitty's graphics protocol so forgotten downloads stay visible without dragging gtk or electron onto screen.
+mapped to `ijkl` like everything else here (`i`/`k` up and down, `j` parent, `l` child, `I`/`K` scroll preview, and `h` unbound to `noop` so wrong muscle memory hits a brick wall), plus kitty image previews and archive inspection.
 
-## structure
+## files
 
-- `yazi.toml`: `[mgr]`, `[preview]`, and opener defaults matching yazi 26+.
-- `theme.toml`: pure kitty ANSI color names (`[mgr]`, `[tabs]`, `[mode]`, `[icon]`) so open yazi sessions recolor live on wallpaper swaps without regeneration.
-- `keymap.toml`: `[[mgr.prepend_keymap]]` direct `ijkl` traversal bindings.
-- `package.toml`: plugin manifest.
-- `plugins/`: extensions including `smart-enter` to descend trees or spawn handlers in a single stroke.
+- `yazi.toml`: `[mgr]`, `[preview]` (`lanczos3`, `1000x1000`), and `nvim` opener defaults.
+- `theme.toml`: uses kitty ANSI slot names (`blue`, `cyan`, `magenta`, etc.) so open `yazi` panes recolor immediately on `matugen` + `USR1` without rewriting `theme.toml`.
+- `keymap.toml`: `ijkl` movement, `<Backspace>` parent dir, `z` zoxide jump, and `h` disabled.
+- `package.toml` & `plugins/`: `smart-enter.yazi` pinned so `<Enter>` descends folders or opens files in one key.

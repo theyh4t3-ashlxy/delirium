@@ -1,59 +1,49 @@
 # nvim
 
-lua-configured neovim running on `lazy.nvim`. leave with `:qa!` or pull ac power from the wall.
+lua config on `lazy.nvim`, mapped to `ijkl` instead of `hjkl` because changing three hundred years of arrow muscle memory is optional and my right hand already sits on `jkl;` when typing anyway.
 
-treesitter ast highlighting, lsp diagnostics, completion, and dynamically compiled `matugen` material tokens inject current wallpaper colors directly into syntax groups so the editor looks calm while you rewrite broken qml anchors at 03:30.
+exit with `:qa!` or pull the charger if you ignore everything below and walk into this blind.
 
-## navigation baseline
+## the `ijkl` remap and `roast.lua`
 
-if muscle memory locks up, `:Help` or `:Cheatsheet` opens a floating reference modal scrolled via `i`/`k` or `Ctrl-u`/`Ctrl-d` and dismissed with `q` or `Esc`. `<leader>?` toggles the same window. native documentation remains intact at `:help`.
+> "wait ashley!! you swapped `i` off insert mode?! how do you even type?!"
 
-## the `ijkl` remap & `roast.lua`
+`h` and `H` take insert (`h` before cursor, `H` start of line), while directional movement sits on an inverted-T like every PC game since 1998:
 
-maintaining `hjkl` exclusively because a 1976 adm-3a terminal painted four arrows onto incompatible keys is anatomical inertia. modal movement here sits on an inverted-t around home row:
-
-- `i` = up
-- `k` = down
-- `j` = left
-- `l` = right
+- `i` = up (`gk`)
+- `k` = down (`gj`)
+- `j` = left (`h`)
+- `l` = right (`l`)
 - `I` / `K` = jump 5 lines up / down
 - `J` / `L` = start / end of line
 
-`h` and `a` inherit insert entry vacated by `i` (`h` inserts before cursor, `H` inserts at start of line).
+if muscle memory blanks out, `:Help`, `:Cheatsheet`, or `<leader>?` pops open a floating cheatsheet (`cheatsheet.lua`), while real `:help` stays untouched. if your hand still wanders over to the physical arrow keys at 2 am, `roast.lua` catches the keypress and sends a desktop notification calling you a lost vscode tourist until you switch back. toggle it off with `:RoastToggle` or `<leader>rt` when it starts annoying you during actual debugging.
 
-### `roast.lua`: behavioral correction on arrow keys
+## default keys (`leader` = space)
 
-reaching across the keyboard for the physical arrow cluster indicates unaddressed conditioning. `roast.lua` intercepts arrow keypresses and fires desktop warning notifications shaming the relapse until your fingers stop straying off home row.
-
-toggle notifications off with `:RoastToggle` or `<leader>rt` if the nagging starts interfering with debugging.
-
-## reference bindings
-
-| keys | action |
+| keys | what it does |
 |---|---|
-| `:Help` / `:Cheatsheet` | open `ijkl` reference modal |
-| `<leader>?` | toggle reference modal |
-| `:RoastToggle` / `<leader>rt` | toggle arrow-key warning notifications |
-| `<leader>e` | toggle `neo-tree` sidebar |
-| `<leader>sv` / `<leader>sh` | vertical / horizontal split |
-| `<leader>sx` | close active split |
-| `Alt-i/k/j/l` | switch split focus |
-| `<leader>mr` | toggle inline markdown rendering |
-| `<leader>mp` | open browser markdown preview |
+| `:Help` / `:Cheatsheet` / `<leader>?` | open or close the `ijkl` modal |
+| `:RoastToggle` / `<leader>rt` | toggle arrow-key insult notifications |
+| `h` / `H` | insert before cursor / start of line |
+| `<leader>e` or `<C-n>` | toggle `neo-tree` sidebar |
+| `<leader>sv` / `<leader>sh` / `<leader>sx` | vertical split / horizontal split / close split |
+| `Alt-i/k/j/l` | switch split focus (and move selected lines up/down in visual mode) |
+| `<leader>mr` / `<leader>mp` | inline markdown rendering / browser preview |
 | `<leader>j` | join current line with next |
 
 ## file tree
 
-- `init.lua`: bootstraps `lazy.nvim` when missing and mounts `lua/config/` and `lua/plugins/`.
-- `lazy-lock.json`: pins exact plugin commits so upstream regressions cannot silently destroy half your bindings between boots.
+- `init.lua`: bootstraps `lazy.nvim` and loads `lua/config/` + `lua/plugins/`.
+- `lazy-lock.json`: pinned plugin commits so an upstream update does not silently break completion overnight.
 - `lua/config/`:
-  - `keybinds.lua`: `ijkl` movement, split control, buffer traversal, write shortcuts.
-  - `options.lua`: relative line numbers, 4-space tab width, persistent undo history surviving restarts.
-  - `lsp-keymaps.lua`: diagnostics, definitions, hover inspection, symbol renames.
-  - `roast.lua`: arrow-key trap and notify spam.
-  - `cheatsheet.lua`: modal overlay.
-  - `statusline.lua`: minimal fallback bar.
-  - `theme.lua`: active ANSI 0–15 palette (`termguicolors = false`) that inherits wallpaper changes live through kitty `SIGUSR1`.
-  - `colors.lua` & `lua/plugins/color.lua`: ANSI `lualine` mapping by default plus `matugen`-generated truecolor fallback/OptionSet support if `:set termguicolors` is enabled.
-  - `lazy.lua`: plugin loader spec.
-- `lua/plugins/`: `lsp/lsp.lua`, `nvim-cmp.lua`, `treesitter.lua`, `telescope.lua`, `neotree.lua`, `render-markdown.lua`, `markdown-preview.lua`, `which-key.lua`, `gitsigns.lua`, `autopairs.lua`, `color.lua`.
+  - `keybinds.lua`: `ijkl` movement, splits, visual line shifting, cheatsheet/roast toggles.
+  - `options.lua`: relative numbers, 4-space tabs, `unnamedplus` clipboard, persistent undo (`swapfile = false`).
+  - `lsp-keymaps.lua`: diagnostics, go-to-definition, hover, rename.
+  - `roast.lua`: arrow-key trap and desktop notification spam.
+  - `cheatsheet.lua`: floating `ijkl` guide.
+  - `statusline.lua`: lightweight fallback statusline.
+  - `theme.lua`: ANSI `0` to `15` highlights (`termguicolors = false`) inheriting wallpaper updates live from `kitty` `SIGUSR1`.
+  - `colors.lua` & `lua/plugins/color.lua`: ANSI `lualine` wiring plus `matugen`-generated truecolor fallback if `:set termguicolors` is turned on (`colors.lua` is gitignored).
+  - `lazy.lua`: plugin manager setup.
+- `lua/plugins/`: `lsp/`, `nvim-cmp.lua`, `treesitter.lua`, `telescope.lua`, `neotree.lua`, `render-markdown.lua`, `markdown-preview.lua`, `which-key.lua`, `gitsigns.lua`, `autopairs.lua`, `color.lua`.

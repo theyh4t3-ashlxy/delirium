@@ -1,24 +1,28 @@
 # matugen
 
-material 3 color generator that updates hyprland, kitty, quickshell, fastfetch, zsh, nvim, yazi, and gtk from a single wallpaper.
+material 3 color generator piping one wallpaper image into `hyprland`, `kitty`, `ptyxis`, `quickshell`, `fastfetch`, `zsh`, `nvim`, `gtk-3.0`, `gtk-4.0`, `gnome-shell`, and `kde`/`qt` so i never have to hand-pick hex codes again.
 
-running `wp random` rewrites theme files across the desktop while open windows stay running. `pkill -USR1 kitty` reloads active terminal colors live, including existing scrollback.
+running `wp random` rewrites every gitignored output file below and runs post-hooks across open windows (`pkill -USR1 kitty` updates active terminal panes and `vim` ANSI slots immediately).
 
 ## layout
 
-- `config.toml`: maps each template to its output path and post-hook command.
-- `templates/`: source templates with `{{ variable }}` placeholders.
-  - `kitty-colors.conf` -> `kitty/colors.conf`: defines ansi slots `color0` to `color15`, cursor, selection, and background.
-  - `fastfetch-colors.jsonc` -> `fastfetch/config.jsonc`: layout and ansi slots. `config.jsonc` is gitignored because matugen overwrites it on every run.
-  - `zsh-colors.zsh` -> `zsh/matugen.zsh`: sets palette variables for `fzf`, `zsh-syntax-highlighting`, and `NEWT_COLORS`.
-  - `palette.css` -> `quickshell/palette.css`: material 3 colors watched on disk by `Theme.qml`.
-  - `ptyxis-colors.palette` -> `~/.local/share/org.gnome.Ptyxis/palettes/matugen.palette`: writes both `[Dark]` (`.dark.hex`) and `[Light]` (`.light.hex`) blocks so ptyxis follows system theme switches.
-  - `gnome-shell.css` -> `~/.local/share/themes/Matugen/gnome-shell/gnome-shell.css`: gnome shell stylesheet paired with `gnome-theme-reload.zsh`.
-  - gtk3, gtk4, hyprland, nvim, and kde use the same template setup.
-- `post-hook-scripts/`: scripts that wait briefly for sibling outputs (`gtk-4.0/matugen.css`, `quickshell/palette.css`), then signal kitty (`USR1`), reload hyprland lua, update ptyxis/dconf/gnome extensions, and apply kde/qt colors.
+- `config.toml`: maps all 11 templates in `templates/` to their generated outputs and `post_hook` scripts.
+- `templates/`: source templates with `{{ ... }}` placeholders:
+  - `hyprland-colors.lua` -> `hypr/colors.lua`
+  - `kitty-colors.conf` -> `kitty/colors.conf`
+  - `fastfetch-colors.jsonc` -> `fastfetch/config.jsonc`
+  - `palette.css` -> `quickshell/palette.css`
+  - `zsh-colors.zsh` -> `zsh/matugen.zsh`
+  - `gtk3.css` -> `gtk-3.0/matugen.css`
+  - `gtk4.css` -> `gtk-4.0/matugen.css`
+  - `nvim-colors.lua` -> `nvim/lua/config/colors.lua`
+  - `kde-colors.colors` -> `~/.local/share/color-schemes/Matugen.colors`
+  - `gnome-shell.css` -> `~/.local/share/themes/Matugen/gnome-shell/gnome-shell.css`
+  - `ptyxis-colors.palette` -> `~/.local/share/org.gnome.Ptyxis/palettes/matugen.palette`
+- `post-hook-scripts/`: waits for sibling files (`gtk-themes-reload.zsh`), reloads `hyprland` borders, sends `USR1` to `kitty`, updates `gnome-shell`/extensions/dconf, updates `ptyxis`, and refreshes qt/kde palettes.
 
-## notes
+## quirks
 
-- pass `--source-color-index 0` in scripts. without it, matugen blocks on stdin waiting for manual input.
-- `ptyxis-colors.palette` writes separate `[Dark]` and `[Light]` sections. other templates branch with `<* if {{is_dark_mode}} *>` and `<* else *>`.
-- hardcoded hex colors are kept out of app configs so `kitty/colors.conf` and `palette.css` hold the only color definitions.
+- pass `--source-color-index 0` in scripts, otherwise `matugen` sits waiting on stdin for someone to pick a seed color interactively.
+- `ptyxis-colors.palette` emits separate `[Dark]` and `[Light]` sections, while templates like `gtk3.css`, `gtk4.css`, `kitty-colors.conf`, `zsh-colors.zsh`, and `gnome-shell.css` branch with `<* if {{is_dark_mode}} *>` / `<* else *>`.
+- static app configs (`btop/btop.conf`, `yazi/theme.toml`, `nvim/lua/config/theme.lua`) avoid hardcoded hex values and reference terminal ANSI colors `0` to `15` so `kitty` redraws them live without restarting anything.

@@ -1,112 +1,58 @@
 # install
 
-after spending [BRAINSHELL.md](BRAINSHELL.md) complaining about `Brain_Shell` pulling dozens of runtime dependencies onto `$PATH`, here is the part where `delirium` asks you to put over 35 packages into nixos just to draw a status bar, pick wallpaper colors, and blur lockscreen images. if you insist on installing this anyway, read [BACKSTORY.md](BACKSTORY.md) first so you are not surprised when something breaks after reboot.
+this page is mostly here to talk you out of installing `delirium`.
 
-## before blaming the script
+if you read [BRAINSHELL.md](BRAINSHELL.md) watching me nitpick another rice for pulling 42 arch packages, welcome to the part where my own repo puts 77 entries inside `environment.systemPackages`, adds `hyprland` with `uwsm`, `gnome` as a fallback session, `obs-studio`, `gpu-screen-recorder`, `trippy`, `joycond`, custom `sddm` + fan-control packages, and still expects you to hunt down a missing font manually before `--doctor` stops yelling at you.
 
-the dotfiles assume nixos running `quickshell` over `hyprland` (`0.57+`, because hyprland dropped `.conf` support for lua and older distro packages stuck behind upstream will choke on the compositor files). if you are on arch or fedora, install the same command binaries with your own package manager, skip `nixos-rebuild`, and wonder why you skipped `ml4w` or `caelestia` when the main readme warned you.
+if you have not read [README.md](README.md) or [BACKSTORY.md](BACKSTORY.md) yet, read those first so you understand why this repo is a personal nixos laptop setup and not a clean turnkey distro installer.
 
-a couple things trip people up before `./install.zsh` even links a file:
+## why this will probably break on your machine
 
-- **thinkpad hardware checks:** `fanctl` (compiled from `pkgs/fan-control`) and `battery.py` expect thinkpad acpi controls. running `--doctor` on a desktop motherboard or another laptop brand fails looking for fan sensors that do not exist.
-- **ephemeral root setups:** if you copied the `tmpfs` root setup from [BACKSTORY.md](BACKSTORY.md) and forgot to keep `~/.config`, `~/.local/share/fonts`, and `~/.local/bin` on persistent storage, every cold reboot wipes your downloaded fonts and symlinked `cli` commands so you get to reinstall your bar every morning.
+1. **hardcoded host flake and thinkpad hardware:** [`flake.nix`](flake.nix) exports `nixosConfigurations.lost` (`x86_64-linux` on `nixos-unstable`) wired to a specific btrfs partition layout in [`nixos/hardware-configuration.nix`](nixos/hardware-configuration.nix), `lanzaboote` secure boot keys in `/var/lib/sbctl`, `impermanence` on a `4G` `tmpfs` `/`, `antigravity-nix`, and a `ThinkPad T16 Gen 1`. `fan-control` and `quickshell/scripts/battery.py` probe `/proc/acpi/ibm/fan` directly, so running `--doctor` on a desktop motherboard or non-thinkpad laptop fails right away.
+2. **hardcoded monitor layout:** [`hypr/monitors.lua`](hypr/monitors.lua) pins `eDP-1` (`1920x1200@60`) and `HDMI-A-1` (`1920x1080@60` on `auto-left`). different monitor names or high-dpi scaling will boot to weird positions until you check `hyprctl monitors`.
+3. **hyprland `0.57+` lua configs:** upstream hyprland moved on to lua configuration (`hypr/hyprland.lua`). older distro packages will stare blankly at `.lua` files and refuse to load binds or window rules.
+4. **ephemeral `/` footgun:** if you copy the `tmpfs` root setup from `hardware-configuration.nix` + `configuration.nix` without keeping `/home` (`subvol=home`), `/nix`, `/persist`, and `/var/log` mounted on disk, every reboot vaporizes your downloads, symlinks, and half your sanity.
 
-## nixos base packages
+## how nixos actually builds this box
 
-drop these into `/etc/nixos/configuration.nix` or a flake module before running `./install.zsh`. without them, `--doctor` yells in red, `quickshell` refuses to launch because `qs` is missing, panel icons turn into empty boxes, and half the widgets stop working when you click clipboard or media controls.
-
-```nix
-  programs.hyprland = {
-    enable = true;
-    withUWSM = true; # install.zsh restarts quickshell through 'uwsm app -- qs -d'
-  };
-  programs.zsh.enable = true; # so chsh does not lock you out of tty1
-  programs.dconf.enable = true; # gtk dark theme toggles fail without this
-
-  environment.systemPackages = with pkgs; [
-    kitty
-    ptyxis # yes --doctor checks for two separate terminals
-    quickshell # provides 'qs'
-    matugen
-    awww
-    mpvpaper
-    hyprpicker
-    wl-clipboard
-    cliphist
-    imagemagick
-    grim
-    slurp
-    wf-recorder
-    wtype
-    tesseract
-    zbar
-    brightnessctl
-    playerctl
-    adw-gtk3
-    glib
-    dconf
-    libnotify
-    ffmpeg
-    rsync
-    curl
-    fontconfig
-
-    micro # panic fallback when neovim config breaks
-    neovim # mapped to ijkl navigation, sorry
-    fastfetch
-    eza
-    zoxide
-    fzf
-    bat
-    ripgrep
-    fd
-    jq
-    yazi
-    git
-    zsh
-
-    python3 # runs cli.py and the other helper scripts
-    python3Packages.pillow # blurs lockscreen wallpapers
-    ouch-rar
-    gh
-  ];
-
-  fonts.packages = with pkgs; [
-    nerd-fonts.jetbrains-mono
-    noto-fonts
-    noto-fonts-cjk-sans
-    noto-fonts-color-emoji
-  ];
-```
-
-`--doctor` also looks for `fanctl` (built from `pkgs/fan-control`) and active session binaries (`Hyprland`/`uwsm` or `gnome-shell`/`gnome-control-center`). apply your generation before running the installer, or pass `--rebuild` later and let the script run `nixos-rebuild switch` itself:
+older versions of this doc told you to copy a trimmed snippet into `/etc/nixos/configuration.nix` and run plain `nixos-rebuild switch`. that was stale. the real system config lives inside this repo ([`nixos/README.md`](nixos/README.md)) and builds directly from [`flake.nix`](flake.nix):
 
 ```zsh
-sudo nixos-rebuild switch
+git clone https://github.com/theyh4t3-ashlxy/delirium.git ~/.local/share/dotfiles
+cd ~/.local/share/dotfiles
+sudo nixos-rebuild switch --flake .#lost
 ```
+
+do **not** run that verbatim on an unconfigured box without replacing [`nixos/hardware-configuration.nix`](nixos/hardware-configuration.nix) (`UUID`s, swap device, and `lanzaboote` `/var/lib/sbctl` keys belong to my drive and secure boot enrollment, and blindly rebuilding someone else's root `tmpfs` + `lanzaboote` config can leave your machine unbootable). if you are on arch or fedora instead, install the matching runtime binaries (`quickshell`, `matugen`, `awww`, `mpvpaper`, `kitty`, `ptyxis`, `hyprpicker`, `wl-clipboard`, `cliphist`, `grim`, `slurp`, `wf-recorder`, `wtype`, `tesseract`, `zbar`, `brightnessctl`, `playerctl`, `imagemagick`, `python3` + `pillow`, `fastfetch`, `neovim`, `yazi`, `zsh`, `fzf`, `eza`, `zoxide`, `bat`, `ripgrep`, `fd`, `jq`, `btop`) with your own package manager and wonder why you ignored `ml4w`.
+
+note two stupid quirks inside [`nixos/configuration.nix`](nixos/configuration.nix) that bite people who skim it:
+
+- `pkgs/delirium-sddm` runs SDDM on Wayland using `kwin` (`services.displayManager.sddm.wayland.compositor = "kwin"`) because `weston`'s kiosk-shell breaks cursor rendering and i2c touch input on cold boot, and [`sddm_sync.py`](quickshell/scripts/sddm_sync.py) mirrors palette/wallpaper state into `/var/lib/delirium-sddm` via `systemd.tmpfiles.rules` + `impermanence`.
+- root gets an immutable copy of [`zsh/`](zsh/README.md) symlinked directly from `/nix/store` via `system.activationScripts.rootZsh` so escalating to `root` does not load user-writable dotfiles out of `/home`.
 
 ## the `--doctor` font trap
 
-`./install.zsh` downloads google material symbols, font awesome 6 free, and `SegoeIcons.ttf` (yes, windows icon glyphs on nixos hyprland) into `~/.local/share/fonts` and runs `fc-cache -f` on its first run. running `./install.zsh --doctor` right after rebuilding nixos complains about missing fonts that the installer itself has not downloaded yet, punishing you for trying to verify dependencies in order. `--doctor` also checks for `Google Sans Flex`, which is not even packaged in `nixpkgs`, so even a clean rebuild fails that check until you hunt the font down and drop it into `~/.local/share/fonts` by hand.
+> "but ashley!! i rebuilt nixos, ran `./install.zsh --doctor`, and it's already screaming in red about six missing fonts!!"
 
-## cloning and running `./install.zsh`
+yep, that order trips everybody. [`nixos/configuration.nix`](nixos/configuration.nix) only declares `nerd-fonts.jetbrains-mono`, `noto-fonts`, `noto-fonts-cjk-sans`, and `noto-fonts-color-emoji`. it does not download the icon fonts `quickshell` relies on.
 
-do not run `./install.zsh` with `sudo`. the script checks your user id on startup and quits immediately before you can turn `~/.config` into folders owned by root and break your own user session. if you already have hyprland or quickshell files you care about, run `--dry-run` first so the symlinks do not pave over them.
+on its first normal run, `./install.zsh` downloads `MaterialSymbolsRounded.ttf`, `MaterialSymbolsOutlined.ttf`, `MaterialSymbolsSharp.ttf`, `FontAwesome6Free-Solid.ttf`, `FontAwesome6Free-Regular.ttf`, and `SegoeIcons.ttf` (yes, windows fluent icon glyphs on nixos hyprland, because icon font coverage matters more than pride) into `~/.local/share/fonts` and runs `fc-cache -f`. running `--doctor` *before* letting `./install.zsh` download those fonts fails its own font scan. even worse, `--doctor` also checks for `Google Sans Flex`, which is not packaged in `nixpkgs` at all, so you get a yellow warning until you track it down and drop it into `~/.local/share/fonts` yourself.
 
-put the repository under `~/.local/share/dotfiles` so you do not leave another directory cluttering `$HOME`:
+## running `./install.zsh`
+
+do not run `./install.zsh` with `sudo`. it checks your user id immediately and exits before you can accidentally `chown root` half of `~/.config` and break your session.
+
+clone into `~/.local/share/dotfiles` (never run it loose from `$HOME` or pipe `curl` into `zsh`, because `install.zsh` resolves config directories relative to where it sits on disk and refuses stdin streaming):
 
 ```zsh
-mkdir -p ~/.local/share
 git clone https://github.com/theyh4t3-ashlxy/delirium.git ~/.local/share/dotfiles
 cd ~/.local/share/dotfiles
-chmod +x install.zsh
-./install.zsh
+./install.zsh --dry-run
 ```
 
-make sure `~/.local/bin` sits on `$PATH`, because the installer symlinks ten helper wrappers (`cli`, `wp`, `shot`, `pick`, `net`, `pwr`, `session`, `wx`, `clip`, `sync-gnome-wallpapers`) and a `qs` logger there. run `./install.zsh --help` to see all flags (`--all`, `--links`, `--gnome`, `--rebuild`, `--update`, `--doctor`, `--reload`, `--fetch-wp`, `--dry-run`, `--dots=...`). if `fzf` is on `$PATH` you get an interactive checkbox menu, and if it is missing you get bumped down to typing numbers separated by commas, which only happens if you skipped the package list above anyway.
+if you have `fzf` on `$PATH`, `./install.zsh` opens a checkbox menu, and without `fzf` you type numbers separated by commas. available modes and flags live in `./install.zsh --help`:
 
-unlike repos that tell you to pipe `curl` straight into `bash`, do not save `install.zsh` loose into `$HOME` or pipe `curl` into `zsh`. the script looks up the repo relative to where `install.zsh` sits on disk and never clones itself, so running it loose inside `$HOME` either breaks path resolution or tries symlinking your existing home folders as dotfiles. if you really want one command that clones into `~/.local/share/dotfiles` and reads prompts from `/dev/tty`, run:
+- `--all` (`-a`), `--custom` / `--interactive` (`-i` / `-c`), `--links` (`-l`), `--gnome` (`-g`), `--rebuild` (`-r`), `--update` (`-u`), `--doctor`, `--reload`, `--fetch-wp`
+- `--dry-run` (`-n`), `--backup` / `--no-backup`, `--dots=d1,d2`, `--host=<name>`, `--no-theme`, `--no-reload`, `--ascii` (`NO_NERD_FONT=1`, `NO_COLOR=1`)
 
-```zsh
-git clone https://github.com/theyh4t3-ashlxy/delirium.git ~/.local/share/dotfiles && ~/.local/share/dotfiles/install.zsh
-```
+make sure `~/.local/bin` is on `$PATH`. the installer symlinks ten scripts there (`cli`, `wp`, `shot`, `pick`, `net`, `pwr`, `session`, `wx`, `clip`, `sync-gnome-wallpapers`) plus writes a tiny `qs` wrapper that sets `TZDIR` and silences noisy qt/dbus logs so `$XDG_RUNTIME_DIR/quickshell` does not fill up with garbage warnings.

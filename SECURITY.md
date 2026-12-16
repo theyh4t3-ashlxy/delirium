@@ -2,10 +2,10 @@
 
 ## supported versions
 
-none. this is a personal dotfiles checkout tracking `main`.
+none. this is my personal laptop checkout tracking `main`, breaking whenever i edit something half-asleep.
 
 ## reporting a vulnerability
 
-if you find a leaked credential, broken permission check, or an installer bug that wipes `$HOME`, open a private security advisory on github.
+if you spot an accidentally leaked token, a broken polkit check, or an installer bug that tries to `rm -rf $HOME`, open a private security advisory on github instead of a public issue.
 
-general breakage, qml crashes, and pull requests belong in [CONTRIBUTING.md](CONTRIBUTING.md).
+regular desktop bugs, broken qml bindings, and normal patches go in [CONTRIBUTING.md](CONTRIBUTING.md).

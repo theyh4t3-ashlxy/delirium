@@ -2,10 +2,10 @@
 
 ## bugs
 
-an empty issue tracker does not mean nothing is broken. either the crash has not happened on my laptop yet, or `quickshell` rotated its logs before anyone opened them.
+if the issue tracker looks empty, assume things are broken and either i have not tripped that code path yet or `quickshell` rotated the crash log before anyone read it.
 
-## patches
+## pull requests
 
-there is no roadmap or maintenance schedule. google froze jules and folded it into antigravity, so no cloud bot monitors issues here.
+there is no roadmap, sprint board, or SLA. google froze jules and folded it into antigravity, so nobody is paying a cloud bot to triage issues here either.
 
-open a pull request if you want a fix merged. overnight local agent runs on `main` may overwrite your changes by morning.
+open a pull request if you genuinely fixed a script (`cli.py`, `fan-control`, `sddm_sync.py`, whatever), just know `sysup` or a late-night local agent run on `main` might pave right over it by morning.
