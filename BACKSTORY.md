@@ -23,17 +23,17 @@ the desktop itself runs `quickshell` under `hyprland` `0.57+` via `uwsm` (since 
 
 left windows because even a supposed administrator hits `SYSTEM` and `TrustedInstaller` permission walls on its own box while background telemetry services wake up and heat the chassis at idle.
 
-### arch and `atomic-lockfile`
+### arch (and `atomic-lockfile` unrelatedly)
 
-my arch install was completely fine until i intentionally ran `npm install atomic-lockfile` on bare metal on my own thinkpad with zero vm or container just to watch what the malware did. i did not run it with `sudo` and had no ssh keys sitting around, though the postinstall script still fired, started digging for local tokens, and tried setting up persistence. rotated my passwords, booted a live usb, wiped the disk, and realized keeping a mutable stateful `/` partition forever was dumb.
+yes, i once ran `npm install atomic-lockfile` on bare metal on my own thinkpad with zero vm or container just to watch what the postinstall script would do, rotated my passwords, and wiped that install. contrary to how people read that story, malware paranoia is not why i moved to nixos. i left arch simply because i wanted to try something different and chase the "linux purist" itch.
 
 ### gentoo
 
-tried gentoo until i realized a distro that makes you compile everything from scratch and waste your machine's resources still left me stuck on `gnome 48` instead of shipping the latest gnome. if i am burning cpu and listening to the fan scream for compiles, i expect the latest packages out of it, not falling behind upstream, so i wiped it.
+tried gentoo next for the purist angle until i realized a distro that makes you compile everything from scratch and waste your machine's resources still left me stuck on `gnome 48` instead of shipping the latest gnome. if i am burning cpu and listening to the fan scream for compiles, i expect the latest packages out of it, not falling behind upstream, so i wiped it.
 
 ### nixos (`impermanence` + `4G` `tmpfs`)
 
-nixos stuck because when a subagent melts `/etc/nixos` or `configuration.nix`, rebooting lets me pick yesterday's generation from the boot menu instead of chrooting out of a live iso at 2 am. after watching other quickshell rices spray random state folders all over `$HOME` and `~/.config`, i asked for an `impermanence` setup where `/` sits on a `4G` `tmpfs` ramdisk and reboots wipe anything outside `/persist`, `/nix`, `/home`, `/var/log`, `/var/lib/flatpak`, and `/boot`.
+tried nixos, hated stock gnome the first time around, left, and ended up coming back to nixos anyway. the second time i decided if i was going to suffer nixos i might as well use the stuff that actually makes it nixos instead of running it like spicy ubuntu, so i prompted an ai for flakes, `lanzaboote`, and an `impermanence` setup where `/` sits on a `4G` `tmpfs` ramdisk and reboots wipe anything outside `/persist`, `/nix`, `/home`, `/var/log`, `/var/lib/flatpak`, and `/boot`. it took a few prompts and a couple rescue shells to stop breaking boot, and now it also doubles as crash insurance whenever a subagent melts `configuration.nix` so i can just boot yesterday's generation instead of chrooting at 2 am.
 
 > "but ashley!! isn't `tmpfs` annoying when you install or save something outside `/persist` and lose it on reboot?!"
 
