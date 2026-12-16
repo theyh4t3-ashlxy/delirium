@@ -1,0 +1,55 @@
+#compdef why bak extract ex take mkcd mkfile ports serve fif fe recent nixs try in fin nrun nix-diff
+
+case "$service" in
+    extract|ex)
+        _files -g "*.{tar,tar.gz,tgz,tar.bz2,tbz2,tar.xz,txz,tar.zst,tzst,gz,bz2,xz,zst,zip,7z,rar}"
+        ;;
+    bak|mkfile)
+        _files
+        ;;
+    fe|recent)
+        _directories
+        ;;
+    ports)
+        _message 'optional port or process filter (regex)'
+        ;;
+    serve)
+        local -a common_ports=(8000 3000 5173 8080 8888)
+        _describe -t common_ports 'listen port' common_ports
+        ;;
+    why)
+        local -a codes=(
+            '0:clean exit'
+            '1:general error'
+            '2:misuse or invalid flag'
+            '126:permission denied'
+            '127:command not found'
+            '130:sigint (ctrl+c)'
+            '137:sigkill / oom'
+            '139:sigsegv'
+            '141:sigpipe'
+            '143:sigterm'
+        )
+        _describe -t codes 'exit code' codes
+        ;;
+    take|mkcd)
+        _directories
+        ;;
+    fif)
+        _message 'initial ripgrep search query'
+        ;;
+    nixs|try|in|fin|nrun)
+        _message 'nixpkgs attribute or query'
+        ;;
+    nix-diff)
+        local -a gens=()
+        local link num
+        for link in /nix/var/nix/profiles/system-*-link(Nn); do
+            num="${${link:t}#system-}"
+            num="${num%-link}"
+            gens+=("${num}:system generation -> ${link:A:t}")
+        done
+        gens+=('/run/current-system:active system closure')
+        _describe -t gens 'nixos generation' gens
+        ;;
+esac

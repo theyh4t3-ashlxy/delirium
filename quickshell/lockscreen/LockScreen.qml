@@ -16,6 +16,7 @@ import Quickshell.Services.Pam
 
 Scope {
     id: lockRoot
+    readonly property var _selfScope: lockRoot
 
     property bool locked: false
     property bool unlocking: false
@@ -72,7 +73,7 @@ Scope {
 
     property bool stateLoaded: false
     property bool studioLocked: false
-    property string studioTab: "layout"        // "layout" | "clock" | "vibe" | "widgets"
+    property string studioTab: "layout"        // "layout" | "clock" | "vibe" | "widgets" | "idle" | "sddm"
 
     // user-controlled layout & geometry
     property string layoutPosition: "center"   // "center" | "top" | "bottom" | "left" | "right" | "custom"
@@ -81,8 +82,12 @@ Scope {
     property real customNormX: 0.5
     property real customNormY: 0.5
     property int stageWidth: 448               // 340 .. 620
-    property string shapePreset: "theme"       // "theme" | "pill" | "squircle" | "sharp"
-    property real cardOpacityBoost: 0.0        // -0.35 .. +0.35
+    property int stageBlockGap: 20             // 4 .. 48
+    property string stageAlign: "center"       // "left" | "center" | "right"
+    property string shapePreset: "theme"       // "theme" | "pill" | "squircle" | "sharp" | "custom"
+    property int customCornerRadius: 18        // 0 .. 44 when shapePreset === "custom"
+    property int cardBorderWidth: 1            // 0 .. 3
+    property real cardOpacityBoost: 0.0        // -0.45 .. +0.45
 
     // user-controlled clock & typography
     property bool syncClockGlobal: false
@@ -95,10 +100,13 @@ Scope {
     property string dateFormat: "dddd, MMMM d" // customizable date format string
     property bool dateAboveClock: false
     property real clockScale: 1.0
+    property real dateScale: 1.0               // 0.70 .. 1.60
+    property real quoteScale: 1.0              // 0.80 .. 1.60
+    property real clockLetterSpacing: 0.0      // -4 .. +12 px
     property string textCase: "lower"          // "lower" | "normal" | "upper"
-    property string pwMaskChar: "•"            // "•" | "*" | "✦" | "▪" | "none"
+    property string pwMaskChar: "•"            // any single char / symbol or "none"
     property bool autoSubmitLength: false
-    property int autoSubmitTargetLen: 0
+    property int autoSubmitTargetLen: 8
 
     // user-controlled vibe & quotes
     property string quoteMode: "smart"         // "smart" | "hyprland" | "delirium" | "quotes" | "actions" | "custom" | "off"
@@ -114,6 +122,10 @@ Scope {
     property real scrimDim: 0.58
     property real vignetteStrength: 0.35
     property real focusZoom: 1.05
+    property real backdropTexOpacity: 0.09     // 0.02 .. 0.40
+    property int backdropTexSpacing: 28        // 12 .. 72
+    property real orbOpacity: 0.85             // 0.0 .. 1.0
+    property real orbScale: 1.0                // 0.50 .. 1.80
 
     // user-controlled widgets & dock (nothing forced, everything optional)
     property bool showMediaCard: true
@@ -128,14 +140,17 @@ Scope {
     property bool ambientOrbs: true
     property bool albumArtBackdrop: false
     property bool autoZenIdle: false
+    property int autoZenSeconds: 30            // 5 .. 300
     property bool wallpaperSync: true
     property string localWallpaperOverride: ""
 
-    // visual redesign, transitions, typography & independent lockscreen matugen palette
+    // visual redesign, transitions, typography & independent lockscreen / custom palette
     property string lockTransition: "blur-dissolve"     // "blur-dissolve" | "slide-up" | "zoom-snap" | "curtain-fade" | "editorial-stagger" | "hyprland"
     property string lockAnimSpeed: "smooth"             // "snappy" | "hyprland" | "smooth" | "cinematic"
-    property string clockFont: "display"                // "display" | "sans" | "mono" | "serif"
+    property string clockFont: "display"                // "display" | "sans" | "mono" | "serif" | "custom"
+    property string customClockFontFamily: ""
     property string clockWeight: "bold"                 // "light" | "bold" | "black"
+    property int clockWeightValue: 0                    // 0 = follow clockWeight preset, else 100..900
     property string backdropTexture: "none"             // "none" | "dots" | "grid"
     property bool syncPaletteWithDesktop: true
     property string lockMatugenScheme: "scheme-tonal-spot"
@@ -148,7 +163,17 @@ Scope {
     property string lockPalContainer: ""
     property string lockPalText: ""
     property string lockPalSubtext: ""
+    property string lockPalError: ""
     property string lockPalSource: ""
+    property string lockScrimColor: ""
+    property string clockColorOverride: ""
+    property string dateColorOverride: ""
+    property string quoteColorOverride: ""
+
+    // SDDM overrides synced via sddm_sync.py
+    property string sddmIdentityLabel: ""
+    property bool sddmShowDateBadge: true
+    property string sddmGreetingOverride: ""
 
     readonly property string spectrumScriptPath: decodeURIComponent(Qt.resolvedUrl("../scripts/spectrum.py").toString().replace(/^file:\/\//, ""))
     property var spectrumBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -156,7 +181,74 @@ Scope {
     readonly property real lockAnimFactor: lockAnimSpeed === "snappy" ? 0.65 : (lockAnimSpeed === "hyprland" ? 0.81 : (lockAnimSpeed === "cinematic" ? 1.45 : 1.0))
     readonly property int unlockDurationMs: Math.round(240 * lockAnimFactor)
 
+    function isValidHex(raw: string): bool {
+        return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test((raw || "").trim());
+    }
+
+    function safeColor(raw: string, fallbackCol: color): color {
+        let s = (raw || "").trim();
+        return isValidHex(s) ? Qt.color(s) : fallbackCol;
+    }
+
+    function colorToHex(c: color): string {
+        let r = Math.max(0, Math.min(255, Math.round(c.r * 255))).toString(16).padStart(2, "0");
+        let g = Math.max(0, Math.min(255, Math.round(c.g * 255))).toString(16).padStart(2, "0");
+        let b = Math.max(0, Math.min(255, Math.round(c.b * 255))).toString(16).padStart(2, "0");
+        return "#" + r + g + b;
+    }
+
+    function copyThemeToCustomPalette() {
+        let baseLight = relLum(Theme.surface) > 0.5;
+        let prim = (!isLight && baseLight && relLum(Theme.inverse_primary) > 0.25)
+            ? Theme.inverse_primary
+            : (isLight && !baseLight ? darkenForLight(Theme.primary, 0.14) : Theme.primary);
+        let tert = (isLight && !baseLight) ? darkenForLight(Theme.tertiary, 0.16) : Theme.tertiary;
+        let onP = isLight && !baseLight
+            ? "#ffffff"
+            : ((!isLight && baseLight) ? Theme.on_primary_container : Theme.on_primary);
+        let surf = isLight && !baseLight
+            ? Theme.blend(Qt.rgba(0.97, 0.96, 0.99, 1.0), prim, 0.05)
+            : Theme.surface;
+        let cont = isLight && !baseLight
+            ? Theme.blend(Qt.rgba(0.95, 0.94, 0.98, 1.0), prim, 0.07)
+            : Theme.surface_container;
+        let fg = isLight && !baseLight
+            ? Theme.blend(Qt.rgba(0.11, 0.10, 0.14, 1.0), prim, 0.08)
+            : ((!isLight && baseLight) ? Theme.inverse_on_surface : Theme.textPrimary);
+        let sub = isLight && !baseLight
+            ? Theme.blend(Qt.rgba(0.30, 0.28, 0.34, 1.0), prim, 0.08)
+            : ((!isLight && baseLight) ? Theme.blend(Theme.inverse_on_surface, surf, 0.28) : Theme.textSecondary);
+        let err = (!isLight || baseLight)
+            ? ((!isLight && baseLight) ? "#ffb4ab" : Theme.error)
+            : "#a61e17";
+
+        lockPalPrimary = colorToHex(prim);
+        lockPalOnPrimary = colorToHex(onP);
+        lockPalTertiary = colorToHex(tert);
+        lockPalSurface = colorToHex(surf);
+        lockPalContainer = colorToHex(cont);
+        lockPalText = colorToHex(fg);
+        lockPalSubtext = colorToHex(sub);
+        lockPalError = colorToHex(err);
+        syncPaletteWithDesktop = false;
+        saveSandbox();
+    }
+
+    function moveStackBlock(name: string, dir: int) {
+        let list = (lockRoot.stackOrder || "clock,media,password").split(",").filter(Boolean);
+        let idx = list.indexOf(name);
+        if (idx < 0) return;
+        let next = idx + dir;
+        if (next < 0 || next >= list.length) return;
+        let tmp = list[idx];
+        list[idx] = list[next];
+        list[next] = tmp;
+        lockRoot.stackOrder = list.join(",");
+        lockRoot.saveSandbox();
+    }
+
     readonly property string resolvedClockFontFamily: {
+        if (clockFont === "custom" && customClockFontFamily.trim() !== "") return customClockFontFamily.trim();
         if (clockFont === "mono") return Theme.fontMono;
         if (clockFont === "sans") return Theme.fontFamily;
         if (clockFont === "serif") return "Georgia";
@@ -164,18 +256,20 @@ Scope {
     }
 
     function resolvedClockAxes(px: real): var {
+        if (clockFont === "custom") return ({});
         if (clockFont === "mono") return Theme.monoAxesFor(px);
         if (clockFont === "serif") return ({});
         return Theme.textAxesFor(px, clockFont !== "sans");
     }
 
     readonly property int resolvedClockWeight: {
+        if (clockWeightValue >= 100 && clockWeightValue <= 900) return clockWeightValue;
         if (clockWeight === "light") return Theme.fontWeightLight;
         if (clockWeight === "black") return Math.min(900, Theme.fontWeightBold + 150);
         return Theme.fontWeightBold;
     }
 
-    readonly property bool useCustomLockPalette: !syncPaletteWithDesktop && !wallpaperSync && localWallpaperOverride !== "" && lockPalPrimary !== ""
+    readonly property bool useCustomLockPalette: !syncPaletteWithDesktop && isValidHex(lockPalPrimary)
 
     property string hyprSplash: ""
     property string rolledQuote: ""
@@ -189,40 +283,58 @@ Scope {
         return s;
     }
 
-    // shape preset overrides so the user can go full sharp brutalist, squircle, or pill
+    // shape preset or full custom corner radius overrides
     readonly property int uiRadiusSm: {
+        if (shapePreset === "custom") return Math.max(0, Math.round(customCornerRadius * 0.45));
         if (shapePreset === "sharp") return 0;
         if (shapePreset === "pill") return 9999;
         if (shapePreset === "squircle") return 10;
         return Theme.radiusSm;
     }
     readonly property int uiRadiusMd: {
+        if (shapePreset === "custom") return Math.max(0, Math.round(customCornerRadius * 0.65));
         if (shapePreset === "sharp") return 2;
         if (shapePreset === "pill") return 9999;
         if (shapePreset === "squircle") return 14;
         return Theme.radiusMd;
     }
     readonly property int uiRadiusLg: {
+        if (shapePreset === "custom") return Math.max(0, customCornerRadius);
         if (shapePreset === "sharp") return 2;
         if (shapePreset === "pill") return 32;
         if (shapePreset === "squircle") return 22;
         return Theme.radiusLg;
     }
     readonly property int uiRadiusXl: {
+        if (shapePreset === "custom") return Math.max(0, Math.round(customCornerRadius * 1.25));
         if (shapePreset === "sharp") return 4;
         if (shapePreset === "pill") return 42;
         if (shapePreset === "squircle") return 28;
         return Theme.radiusXl;
     }
-    readonly property int uiRadiusPill: shapePreset === "sharp" ? 2 : Theme.radiusPill
+    readonly property int uiRadiusPill: {
+        if (shapePreset === "custom") return customCornerRadius <= 3 ? customCornerRadius : (customCornerRadius >= 22 ? 9999 : customCornerRadius);
+        return shapePreset === "sharp" ? 2 : Theme.radiusPill;
+    }
 
     /*
     full light & dark mode palette engine:
     works whether matugen generated light tokens OR dark tokens
     */
+    function relLum(c: color): real {
+        return (0.2126 * c.r) + (0.7152 * c.g) + (0.0722 * c.b);
+    }
+
+    function darkenForLight(c: color, targetLum: real): color {
+        let cur = relLum(c);
+        if (cur <= targetLum) return c;
+        let scale = Math.max(0.28, Math.min(0.88, Math.sqrt(targetLum / Math.max(0.01, cur))));
+        return Qt.rgba(c.r * scale, c.g * scale, c.b * scale, 1.0);
+    }
+
     readonly property real surfaceLuminance: {
-        let sCol = useCustomLockPalette && lockPalSurface !== "" ? Qt.color(lockPalSurface) : Theme.surface;
-        return (0.2126 * sCol.r) + (0.7152 * sCol.g) + (0.0722 * sCol.b);
+        let sCol = useCustomLockPalette && isValidHex(lockPalSurface) ? Qt.color(lockPalSurface) : Theme.surface;
+        return relLum(sCol);
     }
     readonly property bool matugenIsLight: surfaceLuminance > 0.5
     readonly property bool globalCfgLight: (typeof Settings !== "undefined" && Settings)
@@ -231,53 +343,85 @@ Scope {
     readonly property bool isLight: backdropMode === "light" || (backdropMode === "auto" && (matugenIsLight || globalCfgLight))
 
     readonly property color uiAccent: {
-        let raw = useCustomLockPalette && lockPalPrimary !== "" ? Qt.color(lockPalPrimary) : Theme.primary;
-        if (!isLight) return raw;
-        if (matugenIsLight) return raw;
-        let darkened = Qt.rgba(raw.r * 0.62, raw.g * 0.62, raw.b * 0.62, 1.0);
-        return Theme.blend(darkened, Theme.on_primary_container, 0.35);
+        let raw = useCustomLockPalette && isValidHex(lockPalPrimary) ? Qt.color(lockPalPrimary) : Theme.primary;
+        if (!isLight) {
+            if (matugenIsLight && !useCustomLockPalette && relLum(Theme.inverse_primary) > 0.25) {
+                return Theme.inverse_primary;
+            }
+            return raw;
+        }
+        if (matugenIsLight || useCustomLockPalette) return useCustomLockPalette && relLum(raw) > 0.35 ? darkenForLight(raw, 0.16) : raw;
+        if (!useCustomLockPalette && relLum(Theme.inverse_primary) <= 0.22) {
+            return Theme.inverse_primary;
+        }
+        return darkenForLight(raw, 0.14);
     }
-    readonly property color uiTertiary: useCustomLockPalette && lockPalTertiary !== "" ? Qt.color(lockPalTertiary) : Theme.tertiary
+    readonly property color uiTertiary: {
+        let raw = useCustomLockPalette && isValidHex(lockPalTertiary) ? Qt.color(lockPalTertiary) : Theme.tertiary;
+        if (isLight && !matugenIsLight && !useCustomLockPalette) return darkenForLight(raw, 0.16);
+        return raw;
+    }
     readonly property color uiOnAccent: {
         if (!isLight || matugenIsLight) {
-            return (useCustomLockPalette && lockPalOnPrimary !== "") ? Qt.color(lockPalOnPrimary) : Theme.on_primary;
+            if (!isLight && matugenIsLight && !useCustomLockPalette) return Theme.on_primary_container;
+            if (useCustomLockPalette && isValidHex(lockPalOnPrimary)) return Qt.color(lockPalOnPrimary);
+            return useCustomLockPalette ? (relLum(uiAccent) > 0.45 ? "#131317" : "#ffffff") : Theme.on_primary;
         }
         return "#ffffff";
     }
     readonly property color uiAccentOverlay: Theme.alpha(uiAccent, isLight ? 0.16 : 0.18)
+    readonly property color uiError: {
+        if (useCustomLockPalette && isValidHex(lockPalError)) return Qt.color(lockPalError);
+        return (!isLight || matugenIsLight)
+            ? ((!isLight && matugenIsLight) ? "#ffb4ab" : Theme.error)
+            : "#a61e17";
+    }
+    readonly property color uiOnError: (!isLight || matugenIsLight)
+        ? ((!isLight && matugenIsLight) ? "#690005" : Theme.on_error)
+        : "#ffffff"
+    readonly property color uiErrorOverlay: Theme.alpha(uiError, isLight ? 0.14 : 0.22)
+    readonly property color uiWarn: (!isLight || matugenIsLight)
+        ? ((!isLight && matugenIsLight) ? "#f9e2af" : Theme.warn)
+        : "#7d4900"
+    readonly property color uiWarnOverlay: Theme.alpha(uiWarn, isLight ? 0.14 : 0.18)
 
     readonly property color uiSurfaceBase: {
-        let sCol = useCustomLockPalette && lockPalSurface !== "" ? Qt.color(lockPalSurface) : Theme.surface;
+        let sCol = useCustomLockPalette && isValidHex(lockPalSurface) ? Qt.color(lockPalSurface) : Theme.surface;
         if (!isLight) return sCol;
-        if (matugenIsLight) return sCol;
+        if (matugenIsLight || (useCustomLockPalette && relLum(sCol) > 0.5)) return sCol;
         return Theme.blend(Qt.rgba(0.97, 0.96, 0.99, 1.0), uiAccent, 0.05);
     }
     readonly property color uiTextPrimary: {
-        let fg = useCustomLockPalette && lockPalText !== "" ? Qt.color(lockPalText) : Theme.textPrimary;
-        if (!isLight) return matugenIsLight ? Theme.inverse_on_surface : fg;
-        return matugenIsLight ? fg : Theme.blend(Qt.rgba(0.11, 0.10, 0.14, 1.0), uiAccent, 0.08);
+        let fg = useCustomLockPalette && isValidHex(lockPalText) ? Qt.color(lockPalText) : Theme.textPrimary;
+        if (!isLight) return (matugenIsLight && !useCustomLockPalette) ? Theme.inverse_on_surface : fg;
+        return (matugenIsLight || useCustomLockPalette) ? fg : Theme.blend(Qt.rgba(0.11, 0.10, 0.14, 1.0), uiAccent, 0.08);
     }
     readonly property color uiTextSecondary: {
-        let sub = useCustomLockPalette && lockPalSubtext !== "" ? Qt.color(lockPalSubtext) : Theme.textSecondary;
-        if (!isLight) return matugenIsLight ? Theme.alpha(Theme.inverse_on_surface, 0.72) : sub;
-        return matugenIsLight ? sub : Theme.alpha(uiTextPrimary, 0.68);
+        let sub = useCustomLockPalette && isValidHex(lockPalSubtext) ? Qt.color(lockPalSubtext) : Theme.textSecondary;
+        if (!isLight) return (matugenIsLight && !useCustomLockPalette) ? Theme.alpha(Theme.inverse_on_surface, 0.72) : sub;
+        return (matugenIsLight || useCustomLockPalette) ? sub : Theme.alpha(uiTextPrimary, 0.68);
     }
     readonly property color uiTextDisabled: Theme.alpha(uiTextPrimary, 0.40)
 
+    readonly property color uiClockColor: safeColor(clockColorOverride, uiTextPrimary)
+    readonly property color uiDateColor: safeColor(dateColorOverride, uiAccent)
+    readonly property color uiQuoteColor: safeColor(quoteColorOverride, uiTextSecondary)
+    readonly property color uiScrimColor: safeColor(lockScrimColor, isLight ? uiSurfaceBase : Theme.scrim)
+
     function applyAlphaBoost(c: color, boost: real): color {
-        let targetA = Math.max(0.12, Math.min(1.0, c.a + boost));
+        let targetA = Math.max(0.08, Math.min(1.0, c.a + boost));
         return Qt.rgba(c.r, c.g, c.b, targetA);
     }
 
     readonly property color uiPillBg: {
-        let containerC = useCustomLockPalette && lockPalContainer !== "" ? Qt.color(lockPalContainer) : Theme.pillBg;
+        let containerC = useCustomLockPalette && isValidHex(lockPalContainer) ? Qt.color(lockPalContainer) : Theme.pillBg;
         let base = !isLight
             ? (useCustomLockPalette ? Theme.alpha(containerC, Theme.isGlass ? 0.68 : 0.88) : Theme.pillBg)
             : Theme.alpha(matugenIsLight ? (useCustomLockPalette ? containerC : Theme.surface_container_lowest) : Theme.blend(Qt.rgba(0.98, 0.97, 1.0, 1.0), uiAccent, 0.05), Theme.isGlass ? 0.82 : 0.92);
         return applyAlphaBoost(base, cardOpacityBoost);
     }
     readonly property color uiPillHover: {
-        let containerC = useCustomLockPalette && lockPalContainer !== "" ? Qt.color(lockPalContainer) : Theme.pillHover;
+        let containerC = useCustomLockPalette && isValidHex(lockPalContainer) ? Qt.color(lockPalContainer) : Theme.pillHover;
         let base = !isLight
             ? (useCustomLockPalette ? Theme.blend(containerC, uiAccent, 0.12) : Theme.pillHover)
             : Theme.alpha(matugenIsLight ? (useCustomLockPalette ? containerC : Theme.surface_container_high) : Theme.blend(Qt.rgba(0.93, 0.91, 0.96, 1.0), uiAccent, 0.10), 0.94);
@@ -286,7 +430,7 @@ Scope {
     readonly property color uiPillBorder: !isLight ? (useCustomLockPalette ? Theme.alpha(uiAccent, 0.28) : Theme.pillBorder) : Theme.alpha(uiAccent, 0.24)
 
     readonly property color uiCardBg: {
-        let containerC = useCustomLockPalette && lockPalSurface !== "" ? Qt.color(lockPalSurface) : Theme.cardBg;
+        let containerC = useCustomLockPalette && isValidHex(lockPalSurface) ? Qt.color(lockPalSurface) : Theme.cardBg;
         let base = !isLight
             ? (useCustomLockPalette ? Theme.alpha(containerC, Theme.isGlass ? 0.72 : 0.90) : Theme.cardBg)
             : Theme.alpha(matugenIsLight ? (useCustomLockPalette ? containerC : Theme.surface_container_low) : Theme.blend(Qt.rgba(0.97, 0.96, 0.99, 1.0), uiAccent, 0.06), Theme.isGlass ? 0.85 : 0.94);
@@ -295,19 +439,19 @@ Scope {
     readonly property color uiCardBorder: !isLight ? (useCustomLockPalette ? Theme.alpha(uiAccent, 0.26) : Theme.cardBorder) : Theme.alpha(uiAccent, 0.22)
 
     readonly property color uiPopupBg: {
-        if (!isLight) return useCustomLockPalette && lockPalSurface !== "" ? Theme.alpha(Qt.color(lockPalSurface), 0.94) : Theme.popupBg;
+        if (!isLight) return useCustomLockPalette && isValidHex(lockPalSurface) ? Theme.alpha(Qt.color(lockPalSurface), 0.94) : Theme.popupBg;
         let base = matugenIsLight ? Theme.surface_container_lowest : Theme.blend(Qt.rgba(0.98, 0.97, 1.0, 1.0), uiAccent, 0.04);
         return Theme.alpha(base, 0.95);
     }
     readonly property color uiPopupBorder: !isLight ? (useCustomLockPalette ? Theme.alpha(uiAccent, 0.32) : Theme.popupBorderColor) : Theme.alpha(uiAccent, 0.26)
 
     readonly property color uiWidgetBg: {
-        if (!isLight) return useCustomLockPalette && lockPalContainer !== "" ? Theme.alpha(Qt.color(lockPalContainer), 0.82) : Theme.widgetBg;
+        if (!isLight) return useCustomLockPalette && isValidHex(lockPalContainer) ? Theme.alpha(Qt.color(lockPalContainer), 0.82) : Theme.widgetBg;
         let base = matugenIsLight ? Theme.surface_container : Theme.blend(Qt.rgba(0.93, 0.92, 0.96, 1.0), uiAccent, 0.07);
         return Theme.alpha(base, 0.88);
     }
     readonly property color uiWidgetHover: {
-        if (!isLight) return useCustomLockPalette && lockPalContainer !== "" ? Theme.blend(Qt.color(lockPalContainer), uiAccent, 0.16) : Theme.widgetHover;
+        if (!isLight) return useCustomLockPalette && isValidHex(lockPalContainer) ? Theme.blend(Qt.color(lockPalContainer), uiAccent, 0.16) : Theme.widgetHover;
         let base = matugenIsLight ? Theme.surface_container_high : Theme.blend(Qt.rgba(0.89, 0.87, 0.93, 1.0), uiAccent, 0.12);
         return Theme.alpha(base, 0.94);
     }
@@ -581,21 +725,34 @@ Scope {
                     if (["badge", "supersub", "tower", "inline"].includes(v)) lockRoot.secondsStyle = v;
                     break;
                 case "clockFont":
-                    if (["display", "sans", "mono", "serif"].includes(v)) lockRoot.clockFont = v;
+                    if (["display", "sans", "mono", "serif", "custom"].includes(v)) lockRoot.clockFont = v;
                     break;
+                case "customClockFontFamily": lockRoot.customClockFontFamily = v; break;
                 case "clockWeight":
                     if (["light", "bold", "black"].includes(v)) lockRoot.clockWeight = v;
                     break;
+                case "clockWeightValue": lockRoot.clockWeightValue = Math.round(parseClamped(v, 0, 900, 0)); break;
+                case "clockLetterSpacing": lockRoot.clockLetterSpacing = parseClamped(v, -4.0, 12.0, 0.0); break;
+                case "dateScale": lockRoot.dateScale = parseClamped(v, 0.70, 1.60, 1.0); break;
+                case "quoteScale": lockRoot.quoteScale = parseClamped(v, 0.80, 1.60, 1.0); break;
                 case "dateFormat": if (v !== "") lockRoot.dateFormat = v; break;
                 case "textCase":
                     if (["lower", "normal", "upper"].includes(v)) lockRoot.textCase = v;
                     break;
                 case "pwMaskChar": if (v !== "") lockRoot.pwMaskChar = v; break;
+                case "autoSubmitLength": lockRoot.autoSubmitLength = parseBool(v, lockRoot.autoSubmitLength); break;
+                case "autoSubmitTargetLen": lockRoot.autoSubmitTargetLen = Math.round(parseClamped(v, 4, 32, 8)); break;
                 case "stageWidth": lockRoot.stageWidth = Math.round(parseClamped(v, 340, 620, 448)); break;
-                case "shapePreset":
-                    if (["theme", "pill", "squircle", "sharp"].includes(v)) lockRoot.shapePreset = v;
+                case "stageBlockGap": lockRoot.stageBlockGap = Math.round(parseClamped(v, 4, 48, 20)); break;
+                case "stageAlign":
+                    if (["left", "center", "right"].includes(v)) lockRoot.stageAlign = v;
                     break;
-                case "cardOpacityBoost": lockRoot.cardOpacityBoost = parseClamped(v, -0.35, 0.35, 0.0); break;
+                case "shapePreset":
+                    if (["theme", "pill", "squircle", "sharp", "custom"].includes(v)) lockRoot.shapePreset = v;
+                    break;
+                case "customCornerRadius": lockRoot.customCornerRadius = Math.round(parseClamped(v, 0, 44, 18)); break;
+                case "cardBorderWidth": lockRoot.cardBorderWidth = Math.round(parseClamped(v, 0, 3, 1)); break;
+                case "cardOpacityBoost": lockRoot.cardOpacityBoost = parseClamped(v, -0.45, 0.45, 0.0); break;
                 case "layoutPosition":
                     if (["center", "top", "bottom", "left", "right", "custom"].includes(v)) lockRoot.layoutPosition = v;
                     break;
@@ -631,6 +788,10 @@ Scope {
                 case "scrimDim": lockRoot.scrimDim = parseClamped(v, 0.05, 0.98, 0.58); break;
                 case "vignetteStrength": lockRoot.vignetteStrength = parseClamped(v, 0.0, 0.95, 0.35); break;
                 case "focusZoom": lockRoot.focusZoom = parseClamped(v, 1.0, 1.25, 1.05); break;
+                case "backdropTexOpacity": lockRoot.backdropTexOpacity = parseClamped(v, 0.02, 0.40, 0.09); break;
+                case "backdropTexSpacing": lockRoot.backdropTexSpacing = Math.round(parseClamped(v, 12, 72, 28)); break;
+                case "orbOpacity": lockRoot.orbOpacity = parseClamped(v, 0.0, 1.0, 0.85); break;
+                case "orbScale": lockRoot.orbScale = parseClamped(v, 0.50, 1.80, 1.0); break;
                 case "showMedia": lockRoot.showMediaCard = parseBool(v, lockRoot.showMediaCard); break;
                 case "showMediaVisualizer": lockRoot.showMediaVisualizer = parseBool(v, lockRoot.showMediaVisualizer); break;
                 case "showUser": lockRoot.showUserPill = parseBool(v, lockRoot.showUserPill); break;
@@ -643,6 +804,7 @@ Scope {
                 case "ambientOrbs": lockRoot.ambientOrbs = parseBool(v, lockRoot.ambientOrbs); break;
                 case "albumArtBackdrop": lockRoot.albumArtBackdrop = parseBool(v, lockRoot.albumArtBackdrop); break;
                 case "autoZenIdle": lockRoot.autoZenIdle = parseBool(v, lockRoot.autoZenIdle); break;
+                case "autoZenSeconds": lockRoot.autoZenSeconds = Math.round(parseClamped(v, 5, 300, 30)); break;
                 case "wallpaperSync": lockRoot.wallpaperSync = parseBool(v, lockRoot.wallpaperSync); break;
                 case "customWallpaper": lockRoot.localWallpaperOverride = v; break;
                 case "syncPaletteWithDesktop": lockRoot.syncPaletteWithDesktop = parseBool(v, lockRoot.syncPaletteWithDesktop); break;
@@ -655,7 +817,15 @@ Scope {
                 case "lockPalContainer": lockRoot.lockPalContainer = v; break;
                 case "lockPalText": lockRoot.lockPalText = v; break;
                 case "lockPalSubtext": lockRoot.lockPalSubtext = v; break;
+                case "lockPalError": lockRoot.lockPalError = v; break;
                 case "lockPalSource": lockRoot.lockPalSource = v; break;
+                case "lockScrimColor": lockRoot.lockScrimColor = v; break;
+                case "clockColorOverride": lockRoot.clockColorOverride = v; break;
+                case "dateColorOverride": lockRoot.dateColorOverride = v; break;
+                case "quoteColorOverride": lockRoot.quoteColorOverride = v; break;
+                case "sddmIdentityLabel": lockRoot.sddmIdentityLabel = v; break;
+                case "sddmShowDateBadge": lockRoot.sddmShowDateBadge = parseBool(v, lockRoot.sddmShowDateBadge); break;
+                case "sddmGreetingOverride": lockRoot.sddmGreetingOverride = v; break;
             }
         }
     }
@@ -783,13 +953,24 @@ Scope {
         lockRoot.showDate = true;
         lockRoot.clockStyle = "inline";
         lockRoot.clockFont = "display";
+        lockRoot.customClockFontFamily = "";
         lockRoot.clockWeight = "bold";
+        lockRoot.clockWeightValue = 0;
+        lockRoot.clockLetterSpacing = 0.0;
+        lockRoot.dateScale = 1.0;
+        lockRoot.quoteScale = 1.0;
         lockRoot.secondsStyle = "badge";
         lockRoot.dateFormat = "dddd, MMMM d";
         lockRoot.textCase = "lower";
         lockRoot.pwMaskChar = "•";
+        lockRoot.autoSubmitLength = false;
+        lockRoot.autoSubmitTargetLen = 8;
         lockRoot.stageWidth = 448;
+        lockRoot.stageBlockGap = 20;
+        lockRoot.stageAlign = "center";
         lockRoot.shapePreset = "theme";
+        lockRoot.customCornerRadius = 18;
+        lockRoot.cardBorderWidth = 1;
         lockRoot.cardOpacityBoost = 0.0;
         lockRoot.layoutPosition = "center";
         lockRoot.stackOrder = "clock,media,password";
@@ -800,6 +981,10 @@ Scope {
         lockRoot.clockScale = 1.0;
         lockRoot.backdropMode = "auto";
         lockRoot.backdropTexture = "none";
+        lockRoot.backdropTexOpacity = 0.09;
+        lockRoot.backdropTexSpacing = 28;
+        lockRoot.orbOpacity = 0.85;
+        lockRoot.orbScale = 1.0;
         lockRoot.lockTransition = "blur-dissolve";
         lockRoot.lockAnimSpeed = "smooth";
         lockRoot.scrimDim = 0.58;
@@ -824,10 +1009,19 @@ Scope {
         lockRoot.ambientOrbs = true;
         lockRoot.albumArtBackdrop = false;
         lockRoot.autoZenIdle = false;
+        lockRoot.autoZenSeconds = 30;
         lockRoot.wallpaperSync = true;
         lockRoot.localWallpaperOverride = "";
         lockRoot.syncPaletteWithDesktop = true;
         lockRoot.lockMatugenScheme = "scheme-tonal-spot";
+        lockRoot.lockPalError = "";
+        lockRoot.lockScrimColor = "";
+        lockRoot.clockColorOverride = "";
+        lockRoot.dateColorOverride = "";
+        lockRoot.quoteColorOverride = "";
+        lockRoot.sddmIdentityLabel = "";
+        lockRoot.sddmShowDateBadge = true;
+        lockRoot.sddmGreetingOverride = "";
         lockRoot.saveSandbox();
     }
 
@@ -906,13 +1100,24 @@ Scope {
             "showSeconds=" + (lockRoot.showSeconds ? "1" : "0"),
             "clockStyle=" + ConfFmt.escapeField(lockRoot.clockStyle),
             "clockFont=" + ConfFmt.escapeField(lockRoot.clockFont),
+            "customClockFontFamily=" + ConfFmt.escapeField(lockRoot.customClockFontFamily),
             "clockWeight=" + ConfFmt.escapeField(lockRoot.clockWeight),
+            "clockWeightValue=" + lockRoot.clockWeightValue,
+            "clockLetterSpacing=" + Number(lockRoot.clockLetterSpacing).toFixed(1),
+            "dateScale=" + Number(lockRoot.dateScale).toFixed(2),
+            "quoteScale=" + Number(lockRoot.quoteScale).toFixed(2),
             "secondsStyle=" + ConfFmt.escapeField(lockRoot.secondsStyle),
             "dateFormat=" + ConfFmt.escapeField(lockRoot.dateFormat),
             "textCase=" + ConfFmt.escapeField(lockRoot.textCase),
             "pwMaskChar=" + ConfFmt.escapeField(lockRoot.pwMaskChar),
+            "autoSubmitLength=" + (lockRoot.autoSubmitLength ? "1" : "0"),
+            "autoSubmitTargetLen=" + lockRoot.autoSubmitTargetLen,
             "stageWidth=" + lockRoot.stageWidth,
+            "stageBlockGap=" + lockRoot.stageBlockGap,
+            "stageAlign=" + ConfFmt.escapeField(lockRoot.stageAlign),
             "shapePreset=" + ConfFmt.escapeField(lockRoot.shapePreset),
+            "customCornerRadius=" + lockRoot.customCornerRadius,
+            "cardBorderWidth=" + lockRoot.cardBorderWidth,
             "cardOpacityBoost=" + Number(lockRoot.cardOpacityBoost).toFixed(2),
             "layoutPosition=" + ConfFmt.escapeField(lockRoot.layoutPosition),
             "stackOrder=" + ConfFmt.escapeField(lockRoot.stackOrder),
@@ -935,6 +1140,10 @@ Scope {
             "scrimDim=" + Number(lockRoot.scrimDim).toFixed(2),
             "vignetteStrength=" + Number(lockRoot.vignetteStrength).toFixed(2),
             "focusZoom=" + Number(lockRoot.focusZoom).toFixed(3),
+            "backdropTexOpacity=" + Number(lockRoot.backdropTexOpacity).toFixed(2),
+            "backdropTexSpacing=" + lockRoot.backdropTexSpacing,
+            "orbOpacity=" + Number(lockRoot.orbOpacity).toFixed(2),
+            "orbScale=" + Number(lockRoot.orbScale).toFixed(2),
             "showMedia=" + (lockRoot.showMediaCard ? "1" : "0"),
             "showMediaVisualizer=" + (lockRoot.showMediaVisualizer ? "1" : "0"),
             "showUser=" + (lockRoot.showUserPill ? "1" : "0"),
@@ -947,6 +1156,7 @@ Scope {
             "ambientOrbs=" + (lockRoot.ambientOrbs ? "1" : "0"),
             "albumArtBackdrop=" + (lockRoot.albumArtBackdrop ? "1" : "0"),
             "autoZenIdle=" + (lockRoot.autoZenIdle ? "1" : "0"),
+            "autoZenSeconds=" + lockRoot.autoZenSeconds,
             "wallpaperSync=" + (lockRoot.wallpaperSync ? "1" : "0"),
             "customWallpaper=" + ConfFmt.escapeField(lockRoot.localWallpaperOverride),
             "syncPaletteWithDesktop=" + (lockRoot.syncPaletteWithDesktop ? "1" : "0"),
@@ -959,7 +1169,15 @@ Scope {
             "lockPalContainer=" + ConfFmt.escapeField(lockRoot.lockPalContainer),
             "lockPalText=" + ConfFmt.escapeField(lockRoot.lockPalText),
             "lockPalSubtext=" + ConfFmt.escapeField(lockRoot.lockPalSubtext),
-            "lockPalSource=" + ConfFmt.escapeField(lockRoot.lockPalSource)
+            "lockPalError=" + ConfFmt.escapeField(lockRoot.lockPalError),
+            "lockPalSource=" + ConfFmt.escapeField(lockRoot.lockPalSource),
+            "lockScrimColor=" + ConfFmt.escapeField(lockRoot.lockScrimColor),
+            "clockColorOverride=" + ConfFmt.escapeField(lockRoot.clockColorOverride),
+            "dateColorOverride=" + ConfFmt.escapeField(lockRoot.dateColorOverride),
+            "quoteColorOverride=" + ConfFmt.escapeField(lockRoot.quoteColorOverride),
+            "sddmIdentityLabel=" + ConfFmt.escapeField(lockRoot.sddmIdentityLabel),
+            "sddmShowDateBadge=" + (lockRoot.sddmShowDateBadge ? "1" : "0"),
+            "sddmGreetingOverride=" + ConfFmt.escapeField(lockRoot.sddmGreetingOverride)
         ];
     }
 
@@ -1487,67 +1705,67 @@ Scope {
         surface: Component {
             WlSessionLockSurface {
                 id: surface
-                color: lockRoot.uiSurfaceBase
+                color: _selfScope.uiSurfaceBase
 
                 property string pendingPowerAction: ""
                 property bool optionsOpen: false
                 property bool entered: false
                 property bool volumeHudVisible: false
                 property string volumeHudLabel: ""
-                property real trackPosition: lockRoot.activePlayer?.position ?? 0
+                property real trackPosition: _selfScope.activePlayer?.position ?? 0
                 property real stageBurstScale: 1.0
                 property bool snappedX: false
                 property bool snappedY: false
 
                 Component.onCompleted: {
                     entered = true;
-                    lockRoot._lockSurfaces.push(surface);
-                    if (lockRoot.activeSurface === null) {
-                        lockRoot.activeSurface = surface;
+                    _selfScope._lockSurfaces.push(surface);
+                    if (_selfScope.activeSurface === null) {
+                        _selfScope.activeSurface = surface;
                         claimSurfaceFocus();
                     }
                 }
 
                 Connections {
-                    target: lockRoot
+                    target: _selfScope
                     function onUnlockingChanged() {
-                        if (lockRoot.unlocking) surface.entered = false;
-                        else if (lockRoot.locked) surface.entered = true;
+                        if (_selfScope.unlocking) surface.entered = false;
+                        else if (_selfScope.locked) surface.entered = true;
                     }
                 }
 
                 Component.onDestruction: {
-                    let idx = lockRoot._lockSurfaces.indexOf(surface);
-                    if (idx !== -1) lockRoot._lockSurfaces.splice(idx, 1);
-                    if (lockRoot.activeSurface === surface) {
-                        lockRoot.activeSurface = null;
-                        if (lockRoot.locked && lockRoot._lockSurfaces.length > 0 && lockRoot._lockSurfaces[0]?.claimSurfaceFocus) {
-                            lockRoot._lockSurfaces[0].claimSurfaceFocus();
+                    let idx = _selfScope._lockSurfaces.indexOf(surface);
+                    if (idx !== -1) _selfScope._lockSurfaces.splice(idx, 1);
+                    if (_selfScope.activeSurface === surface) {
+                        _selfScope.activeSurface = null;
+                        if (_selfScope.locked && _selfScope._lockSurfaces.length > 0 && _selfScope._lockSurfaces[0]?.claimSurfaceFocus) {
+                            _selfScope._lockSurfaces[0].claimSurfaceFocus();
                         }
                     }
                 }
 
                 function claimSurfaceFocus() {
-                    if (lockRoot.activeSurface !== surface) {
-                        lockRoot.activeSurface = surface;
+                    if (_selfScope.activeSurface !== surface) {
+                        _selfScope.activeSurface = surface;
                     }
-                    if (optionsCardLoader.item?.hasInputFocus) return;
-                    if (passwordBlock?.pwInput && !passwordBlock.pwInput.activeFocus) {
-                        passwordBlock.pwInput.forceActiveFocus();
+                    if (surfaceContent.hasStudioInputFocus) return;
+                    if (surfaceContent.pwInput && !surfaceContent.pwInput.activeFocus) {
+                        surfaceContent.pwInput.forceActiveFocus();
                     }
                 }
 
                 Timer {
                     id: autoZenTimer
-                    interval: 30000
-                    running: lockRoot.locked && lockRoot.autoZenIdle && !lockRoot.zenMode && !surface.optionsOpen && lockRoot.sharedPassword.length === 0
+                    interval: Math.max(5000, _selfScope.autoZenSeconds * 1000)
+                    running: _selfScope.locked && _selfScope.autoZenIdle && !_selfScope.zenMode && !surface.optionsOpen && _selfScope.sharedPassword.length === 0
                     repeat: false
-                    onTriggered: lockRoot.zenMode = true
+                    onTriggered: _selfScope.zenMode = true
                 }
 
                 function wakeFromZen() {
-                    if (lockRoot.zenMode) lockRoot.zenMode = false;
-                    if (lockRoot.autoZenIdle) autoZenTimer.restart();
+                    if (_selfScope.zenMode) _selfScope.zenMode = false;
+                    if (_selfScope.autoZenIdle) autoZenTimer.restart();
                 }
 
                 Timer {
@@ -1563,13 +1781,13 @@ Scope {
                 }
 
                 function showVolumeToast(txt: string) {
-                    surface.volumeHudLabel = lockRoot.fmtText(txt);
+                    surface.volumeHudLabel = _selfScope.fmtText(txt);
                     surface.volumeHudVisible = true;
                     volumeHudTimer.restart();
                 }
 
                 function adjustSystemVolume(delta: real) {
-                    let audio = lockRoot.defaultSink?.audio;
+                    let audio = _selfScope.defaultSink?.audio;
                     if (!audio) return;
                     if (audio.muted && delta > 0) audio.muted = false;
                     let next = Math.max(0.0, Math.min(1.5, (audio.volume ?? 0.5) + delta));
@@ -1578,20 +1796,20 @@ Scope {
                 }
 
                 function toggleSystemMute() {
-                    let audio = lockRoot.defaultSink?.audio;
+                    let audio = _selfScope.defaultSink?.audio;
                     if (!audio) return;
                     audio.muted = !audio.muted;
                     showVolumeToast(audio.muted ? "sys muted" : ("sys " + Math.round((audio.volume ?? 0) * 100) + "%"));
                 }
 
                 function requestPowerAction(action: string, cmd: var) {
-                    if (!lockRoot.confirmPowerActions || surface.pendingPowerAction === action) {
+                    if (!_selfScope.confirmPowerActions || surface.pendingPowerAction === action) {
                         surface.pendingPowerAction = "";
                         powerActionResetTimer.stop();
                         surface.optionsOpen = false;
-                        lockRoot.sharedPassword = "";
-                        lockRoot.revealPassword = false;
-                        lockRoot.clearAllInputs();
+                        _selfScope.sharedPassword = "";
+                        _selfScope.revealPassword = false;
+                        _selfScope.clearAllInputs();
                         Quickshell.execDetached(cmd);
                     } else {
                         surface.pendingPowerAction = action;
@@ -1599,12 +1817,12 @@ Scope {
                     }
                 }
 
-                readonly property var playerList: lockRoot.playerList
-                readonly property var activePlayer: lockRoot.activePlayer
-                readonly property int currentPlayerIdx: lockRoot.currentPlayerIdx
-                readonly property bool playerIsPlaying: lockRoot.playerIsPlaying
-                readonly property string coverArtUrl: lockRoot.coverArtUrl
-                readonly property color artAccent: lockRoot.artAccent
+                readonly property var playerList: _selfScope.playerList
+                readonly property var activePlayer: _selfScope.activePlayer
+                readonly property int currentPlayerIdx: _selfScope.currentPlayerIdx
+                readonly property bool playerIsPlaying: _selfScope.playerIsPlaying
+                readonly property string coverArtUrl: _selfScope.coverArtUrl
+                readonly property color artAccent: _selfScope.artAccent
 
                 readonly property real liveAudioPeak: {
                     if (!surface.playerIsPlaying) return 0.0;
@@ -1616,19 +1834,19 @@ Scope {
                 Connections {
                     target: surface.activePlayer
                     function onPositionChanged() {
-                        if (!(mediaBlock?.isSeeking ?? false)) {
+                        if (!(surfaceContent.mediaBlock?.isSeeking ?? false)) {
                             surface.trackPosition = surface.activePlayer?.position ?? 0;
                         }
                     }
                     function onTrackTitleChanged() {
                         surface.trackPosition = surface.activePlayer?.position ?? 0;
-                        if (lockRoot.quoteMode === "smart") lockRoot.refreshQuotes();
+                        if (_selfScope.quoteMode === "smart") _selfScope.refreshQuotes();
                     }
                 }
 
                 Timer {
                     interval: 500
-                    running: lockRoot.locked && surface.playerIsPlaying && lockRoot.showMediaCard && !lockRoot.zenMode && !(mediaBlock?.isSeeking ?? false)
+                    running: _selfScope.locked && surface.playerIsPlaying && _selfScope.showMediaCard && !_selfScope.zenMode && !(surfaceContent.mediaBlock?.isSeeking ?? false)
                     repeat: true
                     onTriggered: {
                         if (surface.activePlayer) {
@@ -1637,587 +1855,13 @@ Scope {
                     }
                 }
 
-                Rectangle {
-                    id: screenCanvas
+                LockSurfaceContent {
+                    id: surfaceContent
                     anchors.fill: parent
-                    color: lockRoot.uiSurfaceBase
-                    clip: true
-
-                    focus: true
-                    Keys.forwardTo: (passwordBlock && passwordBlock.pwInput) ? [passwordBlock.pwInput] : []
-
-                    readonly property bool isDeepFocused: lockRoot.sharedPassword.length > 0 || surface.optionsOpen || lockRoot.isChecking
-                    readonly property bool activeVisual: surface.entered && !lockRoot.unlocking
-                    readonly property int transMs: Math.round(320 * lockRoot.lockAnimFactor)
-
-                    opacity: activeVisual ? 1.0 : 0.0
-                    Behavior on opacity { NumberAnimation { duration: Math.max(90, screenCanvas.transMs); easing.type: Theme.animEasing } }
-
-                    MouseArea {
-                        id: bgMouseArea
-                        anchors.fill: parent
-                        z: -1
-                        hoverEnabled: true
-                        property real zenAnchorX: -1
-                        property real zenAnchorY: -1
-
-                        Connections {
-                            target: lockRoot
-                            function onZenModeChanged() {
-                                bgMouseArea.zenAnchorX = -1;
-                                bgMouseArea.zenAnchorY = -1;
-                            }
-                        }
-
-                        onEntered: {
-                            if (!lockRoot.zenMode) surface.claimSurfaceFocus();
-                        }
-                        onPositionChanged: mouse => {
-                            if (!lockRoot.zenMode) {
-                                if (lockRoot.autoZenIdle) autoZenTimer.restart();
-                                return;
-                            }
-                            // Ignore synthetic hover-leave/enter events right after hiding UI under the pointer
-                            if (Date.now() - lockRoot._zenEnteredMs < 550) return;
-                            if (zenAnchorX < 0 || zenAnchorY < 0) {
-                                zenAnchorX = mouse.x;
-                                zenAnchorY = mouse.y;
-                                return;
-                            }
-                            if (Math.hypot(mouse.x - zenAnchorX, mouse.y - zenAnchorY) >= 18) {
-                                surface.wakeFromZen();
-                            }
-                        }
-                        onClicked: {
-                            surface.wakeFromZen();
-                            surface.optionsOpen = false;
-                            surface.pendingPowerAction = "";
-                            surface.claimSurfaceFocus();
-                        }
-                    }
-
-                    Image {
-                        id: baseWall
-                        anchors.fill: parent
-                        source: {
-                            let wp = "";
-                            if (!lockRoot.wallpaperSync && lockRoot.localWallpaperOverride !== "") {
-                                wp = lockRoot.localWallpaperOverride;
-                            } else {
-                                wp = (typeof WallpaperService !== "undefined" ? WallpaperService?.currentWallpaperPath : "")
-                                    || lockRoot.localWallpaperOverride || "";
-                            }
-                            if (!wp || wp === "" || /\.(mp4|webm|mkv|mov)$/i.test(wp)) {
-                                wp = (typeof WallpaperService !== "undefined" ? WallpaperService?.currWallStatic : "")
-                                    || (lockRoot.homeDir + "/.curr_wall_static.jpg");
-                            }
-                            if (!wp) return "";
-                            return (wp.startsWith("file://") || wp.startsWith("http://") || wp.startsWith("https://")) ? wp : ("file://" + wp);
-                        }
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        scale: {
-                            if (!surface.entered) {
-                                if (lockRoot.lockTransition === "zoom-snap") return 1.14;
-                                if (lockRoot.lockTransition === "curtain-fade") return 1.06;
-                                return 1.02;
-                            }
-                            return parent.isDeepFocused ? lockRoot.focusZoom : 1.0;
-                        }
-
-                        Behavior on scale {
-                            NumberAnimation {
-                                duration: Math.max(120, Math.round(420 * lockRoot.lockAnimFactor))
-                                easing.type: Theme.animEasing
-                            }
-                        }
-                    }
-
-                    Image {
-                        anchors.fill: parent
-                        source: (lockRoot.albumArtBackdrop && surface.coverArtUrl !== "") ? surface.coverArtUrl : ""
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        opacity: (lockRoot.albumArtBackdrop && surface.playerIsPlaying && status === Image.Ready) ? 0.55 : 0.0
-                        scale: parent.isDeepFocused ? (lockRoot.focusZoom + 0.08) : 1.08
-                        visible: opacity > 0.001
-
-                        Behavior on opacity { NumberAnimation { duration: Theme.expressiveSlow; easing.type: Theme.animEasing } }
-                        Behavior on scale { NumberAnimation { duration: Theme.expressiveSlow; easing.type: Theme.animEasing } }
-                    }
-
-                    // light/dark backdrop scrim
-                    Rectangle {
-                        anchors.fill: parent
-                        color: lockRoot.isLight ? lockRoot.uiSurfaceBase : Theme.scrim
-                        opacity: {
-                            let base = lockRoot.scrimDim + (parent.isDeepFocused ? 0.08 : 0.0);
-                            if (lockRoot.isLight) return Math.min(0.96, Math.max(0.32, base + 0.12));
-                            return Math.min(0.96, base);
-                        }
-                        Behavior on color { ColorAnimation { duration: Theme.animSlow; easing.type: Theme.animColorEasing } }
-                        Behavior on opacity { NumberAnimation { duration: Theme.animSlow; easing.type: Theme.animEasing } }
-                    }
-
-                    // optional tactile architectural texture overlay (dots matrix or fine grid)
-                    Canvas {
-                        id: texCanvas
-                        anchors.fill: parent
-                        visible: lockRoot.backdropTexture !== "none"
-                        opacity: lockRoot.isLight ? 0.12 : 0.09
-                        property string curMode: lockRoot.backdropTexture
-                        property color inkColor: lockRoot.uiTextPrimary
-                        onCurModeChanged: requestPaint()
-                        onInkColorChanged: requestPaint()
-                        onWidthChanged: requestPaint()
-                        onHeightChanged: requestPaint()
-                        onPaint: {
-                            let ctx = getContext("2d");
-                            ctx.clearRect(0, 0, width, height);
-                            if (curMode === "none" || width <= 0 || height <= 0) return;
-                            ctx.fillStyle = inkColor;
-                            ctx.strokeStyle = inkColor;
-                            if (curMode === "dots") {
-                                const step = 22;
-                                for (let y = 11; y < height; y += step) {
-                                    for (let x = 11; x < width; x += step) {
-                                        ctx.fillRect(x, y, 1.5, 1.5);
-                                    }
-                                }
-                            } else if (curMode === "grid") {
-                                const step = 44;
-                                ctx.lineWidth = 1;
-                                ctx.beginPath();
-                                for (let x = 0; x < width; x += step) {
-                                    ctx.moveTo(x + 0.5, 0);
-                                    ctx.lineTo(x + 0.5, height);
-                                }
-                                for (let y = 0; y < height; y += step) {
-                                    ctx.moveTo(0, y + 0.5);
-                                    ctx.lineTo(width, y + 0.5);
-                                }
-                                ctx.stroke();
-                            }
-                        }
-                    }
-
-                    // ambient audio-reactive glow orbs
-                    Item {
-                        anchors.fill: parent
-                        visible: lockRoot.ambientOrbs
-                        opacity: surface.entered ? 1.0 : 0.0
-                        Behavior on opacity { NumberAnimation { duration: Math.max(120, Math.round(380 * lockRoot.lockAnimFactor)) } }
-
-                        Rectangle {
-                            width: Math.min(parent.width, parent.height) * (0.48 + surface.liveAudioPeak * 0.14)
-                            height: width
-                            radius: width / 2
-                            x: centerStage.x - width * 0.25 + Math.sin(lockRoot.wavePhase * 0.25) * 32
-                            y: centerStage.y - height * 0.20 + Math.cos(lockRoot.wavePhase * 0.20) * 24
-                            color: surface.artAccent
-                            opacity: (lockRoot.isLight ? 0.16 : 0.12) + (surface.liveAudioPeak * 0.11)
-                            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
-                            Behavior on color { ColorAnimation { duration: Theme.animSlow } }
-                        }
-
-                        Rectangle {
-                            width: Math.min(parent.width, parent.height) * (0.40 + surface.liveAudioPeak * 0.12)
-                            height: width
-                            radius: width / 2
-                            x: centerStage.x + centerStage.width * 0.35 - Math.cos(lockRoot.wavePhase * 0.22) * 28
-                            y: centerStage.y + centerStage.height * 0.25 + Math.sin(lockRoot.wavePhase * 0.18) * 28
-                            color: lockRoot.uiTertiary
-                            opacity: (lockRoot.isLight ? 0.13 : 0.09) + (surface.liveAudioPeak * 0.08)
-                            Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
-                        }
-                    }
-
-                    // vignette framing
-                    Rectangle {
-                        id: vigRect
-                        anchors.fill: parent
-                        visible: lockRoot.vignetteStrength > 0.01
-                        opacity: lockRoot.vignetteStrength
-
-                        readonly property color vigColor: lockRoot.isLight
-                            ? Theme.blend(Qt.rgba(0.84, 0.82, 0.88, 1.0), lockRoot.uiAccent, 0.16)
-                            : Theme.shadow
-
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: Theme.alpha(vigRect.vigColor, lockRoot.isLight ? 0.65 : 0.75) }
-                            GradientStop { position: 0.22; color: "transparent" }
-                            GradientStop { position: 0.78; color: "transparent" }
-                            GradientStop { position: 1.0; color: Theme.alpha(vigRect.vigColor, lockRoot.isLight ? 0.75 : 0.85) }
-                        }
-                    }
-
-                    // alignment snap crosshairs
-                    Rectangle {
-                        visible: lockRoot.freeDragMode && stageDragMouse.pressed && surface.snappedX
-                        width: 1
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        x: parent.width / 2
-                        color: Theme.alpha(lockRoot.uiAccent, 0.55)
-                    }
-                    Rectangle {
-                        visible: lockRoot.freeDragMode && stageDragMouse.pressed && surface.snappedY
-                        height: 1
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        y: parent.height / 2
-                        color: Theme.alpha(lockRoot.uiAccent, 0.55)
-                    }
-
-                    // top-left user session pill (modularized)
-                    LockSessionPill {
-                        root: lockRoot
-                        lockSurface: surface
-                        lock: sessionLock
-                    }
-
-                    SequentialAnimation {
-                        id: surpriseBurstAnim
-                        NumberAnimation { target: surface; property: "stageBurstScale"; from: 1.0; to: 0.95; duration: 85; easing.type: Easing.OutQuad }
-                        NumberAnimation { target: surface; property: "stageBurstScale"; from: 0.95; to: 1.0; duration: 250; easing.type: Easing.OutBack }
-                    }
-
-                    // subtle corner hover zone so if the user hides statusBar, they can still open the studio!
-                    MouseArea {
-                        id: cornerRevealHover
-                        anchors.top: parent.top
-                        anchors.right: parent.right
-                        width: 160
-                        height: 80
-                        hoverEnabled: true
-                        acceptedButtons: Qt.NoButton
-                        visible: !lockRoot.showStatusBar
-                    }
-
-                    // top-right hardware & studio bar (modularized)
-                    LockStatusBar {
-                        id: statusBar
-                        root: lockRoot
-                        lockSurface: surface
-                        cornerHover: cornerRevealHover
-                        burstAnim: surpriseBurstAnim
-                    }
-
-                    // tabbed lock screen studio drawer (lazy-loaded on studio open)
-                    Loader {
-                        id: optionsCardLoader
-                        anchors.fill: parent
-                        active: surface.optionsOpen
-                        asynchronous: false
-                        source: "LockStudioDrawer.qml"
-                        onLoaded: {
-                            item.root = lockRoot;
-                            item.lockSurface = surface;
-                            item.statusBarItem = statusBar;
-                            item.burstAnim = surpriseBurstAnim;
-                        }
-                    }
-
-                    // main movable & reorderable stage
-                    Item {
-                        id: centerStage
-                        width: lockRoot.stageWidth
-                        height: totalStageHeight
-
-                        readonly property var orderList: (lockRoot.stackOrder || "clock,media,password").split(",")
-                        readonly property int blockGap: 20
-
-                        function blockHeight(name: string): real {
-                            if (name === "clock") return clockBlock.visible ? clockBlock.implicitHeight : 0;
-                            if (name === "media") return mediaBlock.visible ? mediaBlock.implicitHeight : 0;
-                            if (name === "password") return lockRoot.zenMode ? 0 : passwordBlock.implicitHeight;
-                            return 0;
-                        }
-
-                        function blockY(name: string): real {
-                            let yPos = dragHandlePill.visible ? (dragHandlePill.height + 12) : 0;
-                            for (let i = 0; i < orderList.length; i++) {
-                                let cur = orderList[i];
-                                if (cur === name) break;
-                                let h = blockHeight(cur);
-                                if (h > 0) yPos += h + blockGap;
-                            }
-                            return yPos;
-                        }
-
-                        readonly property real totalStageHeight: {
-                            let total = dragHandlePill.visible ? (dragHandlePill.height + 12) : 0;
-                            let count = 0;
-                            for (let i = 0; i < orderList.length; i++) {
-                                let h = blockHeight(orderList[i]);
-                                if (h > 0) {
-                                    total += h;
-                                    count++;
-                                }
-                            }
-                            if (count > 1) total += (count - 1) * blockGap;
-                            return total;
-                        }
-
-                        x: {
-                            let availW = Math.max(1, screenCanvas.width - width);
-                            if (lockRoot.layoutPosition === "left") return 64;
-                            if (lockRoot.layoutPosition === "right") return Math.max(64, screenCanvas.width - width - 64);
-                            if (lockRoot.layoutPosition === "custom") {
-                                return Math.max(24, Math.min(screenCanvas.width - width - 24, lockRoot.customNormX * availW));
-                            }
-                            return availW / 2;
-                        }
-
-                        y: {
-                            let availH = Math.max(1, screenCanvas.height - height);
-                            if (lockRoot.layoutPosition === "top") return 88;
-                            if (lockRoot.layoutPosition === "bottom") return Math.max(88, screenCanvas.height - height - 100);
-                            if (lockRoot.layoutPosition === "custom") {
-                                return Math.max(64, Math.min(screenCanvas.height - height - 88, lockRoot.customNormY * availH));
-                            }
-                            return availH / 2;
-                        }
-
-                        Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                        Behavior on x {
-                            enabled: !stageDragMouse.pressed
-                            NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance }
-                        }
-                        Behavior on y {
-                            enabled: !stageDragMouse.pressed
-                            NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance }
-                        }
-
-                        scale: {
-                            if (surface.entered) return surface.stageBurstScale;
-                            if (lockRoot.lockTransition === "zoom-snap") return 0.84;
-                            if (lockRoot.lockTransition === "curtain-fade") return 0.96;
-                            if (lockRoot.lockTransition === "hyprland") return lockRoot.unlocking ? 0.88 : 0.84;
-                            return 0.93;
-                        }
-                        opacity: surface.entered ? 1.0 : 0.0
-
-                        transform: Translate {
-                            y: {
-                                if (surface.entered) return 0;
-                                if (lockRoot.lockTransition === "slide-up") return 56;
-                                if (lockRoot.lockTransition === "editorial-stagger") return 28;
-                                if (lockRoot.lockTransition === "curtain-fade") return -24;
-                                if (lockRoot.lockTransition === "hyprland") return lockRoot.unlocking ? 10 : 20;
-                                return 12;
-                            }
-                            Behavior on y {
-                                NumberAnimation {
-                                    duration: lockRoot.lockTransition === "hyprland"
-                                        ? Math.round((surface.entered ? 260 : 190) * (lockRoot.lockAnimSpeed === "hyprland" ? 1.0 : lockRoot.lockAnimFactor))
-                                        : Math.max(100, screenCanvas.transMs)
-                                    easing.type: lockRoot.lockTransition === "hyprland"
-                                        ? Easing.BezierSpline
-                                        : (lockRoot.lockTransition === "slide-up" ? Easing.OutBack : Theme.animEasingEntrance)
-                                    easing.bezierCurve: surface.entered
-                                        ? (Theme?.motionHyprlandIn ?? [0.18, 0.00, 0.36, 0.99, 1.0, 1.0])
-                                        : (Theme?.motionHyprlandOut ?? [0.23, 0.83, 0.70, 0.99, 1.0, 1.0])
-                                }
-                            }
-                        }
-
-                        Behavior on scale {
-                            NumberAnimation {
-                                duration: lockRoot.lockTransition === "hyprland"
-                                    ? Math.round((surface.entered ? 260 : 190) * (lockRoot.lockAnimSpeed === "hyprland" ? 1.0 : lockRoot.lockAnimFactor))
-                                    : Math.max(100, screenCanvas.transMs)
-                                easing.type: lockRoot.lockTransition === "hyprland"
-                                    ? Easing.BezierSpline
-                                    : (lockRoot.lockTransition === "zoom-snap" ? Easing.OutBack : Theme.animEasingEntrance)
-                                easing.bezierCurve: surface.entered
-                                    ? (Theme?.motionHyprlandIn ?? [0.18, 0.00, 0.36, 0.99, 1.0, 1.0])
-                                    : (Theme?.motionHyprlandOut ?? [0.23, 0.83, 0.70, 0.99, 1.0, 1.0])
-                            }
-                        }
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: lockRoot.lockTransition === "hyprland"
-                                    ? Math.round((surface.entered ? 260 : 190) * (lockRoot.lockAnimSpeed === "hyprland" ? 1.0 : lockRoot.lockAnimFactor))
-                                    : Math.max(90, Math.round(screenCanvas.transMs * 0.8))
-                                easing.type: lockRoot.lockTransition === "hyprland" ? Easing.BezierSpline : Easing.OutCubic
-                                easing.bezierCurve: surface.entered
-                                    ? (Theme?.motionHyprlandIn ?? [0.18, 0.00, 0.36, 0.99, 1.0, 1.0])
-                                    : (Theme?.motionHyprlandOut ?? [0.23, 0.83, 0.70, 0.99, 1.0, 1.0])
-                            }
-                        }
-
-
-
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: -14
-                            radius: lockRoot.uiRadiusXl
-                            color: stageDragMouse.pressed ? Theme.alpha(lockRoot.uiAccent, 0.08) : "transparent"
-                            border.color: lockRoot.freeDragMode ? Theme.alpha(lockRoot.uiAccent, 0.55) : "transparent"
-                            border.width: lockRoot.freeDragMode ? 1 : 0
-                            visible: lockRoot.freeDragMode && !lockRoot.zenMode
-                        }
-
-                        // drag handle pill with center-snap logic
-                        Rectangle {
-                            id: dragHandlePill
-                            visible: lockRoot.freeDragMode && !lockRoot.zenMode
-                            anchors.top: parent.top
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            height: 28
-                            implicitWidth: dragHandleRow.implicitWidth + 20
-                            radius: lockRoot.uiRadiusPill
-                            color: stageDragMouse.pressed ? lockRoot.uiAccent : lockRoot.uiPillBg
-                            border.color: lockRoot.uiAccent
-                            border.width: 1
-
-                            RowLayout {
-                                id: dragHandleRow
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                Text {
-                                    text: Theme.iconGrid
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: stageDragMouse.pressed ? lockRoot.uiOnAccent : lockRoot.uiAccent
-                                }
-
-                                Text {
-                                    text: lockRoot.fmtText("drag stage (snaps to 50%) • double-click to center")
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: Theme.monoWeightBold
-                                    color: stageDragMouse.pressed ? lockRoot.uiOnAccent : lockRoot.uiTextPrimary
-                                }
-                            }
-
-                            MouseArea {
-                                id: stageDragMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                                property point pressOffset: Qt.point(0, 0)
-
-                                onPressed: (mouse) => {
-                                    let globalPt = mapToItem(screenCanvas, mouse.x, mouse.y);
-                                    pressOffset = Qt.point(globalPt.x - centerStage.x, globalPt.y - centerStage.y);
-                                }
-                                onPositionChanged: (mouse) => {
-                                    if (!pressed) return;
-                                    let globalPt = mapToItem(screenCanvas, mouse.x, mouse.y);
-                                    let availW = Math.max(1, screenCanvas.width - centerStage.width);
-                                    let availH = Math.max(1, screenCanvas.height - centerStage.height);
-                                    let newX = Math.max(24, Math.min(screenCanvas.width - centerStage.width - 24, globalPt.x - pressOffset.x));
-                                    let newY = Math.max(64, Math.min(screenCanvas.height - centerStage.height - 88, globalPt.y - pressOffset.y));
-
-                                    let nx = newX / availW;
-                                    let ny = newY / availH;
-
-                                    if (Math.abs(nx - 0.5) < 0.025) { nx = 0.5; surface.snappedX = true; }
-                                    else { surface.snappedX = false; }
-
-                                    if (Math.abs(ny - 0.5) < 0.025) { ny = 0.5; surface.snappedY = true; }
-                                    else { surface.snappedY = false; }
-
-                                    lockRoot.customNormX = nx;
-                                    lockRoot.customNormY = ny;
-                                    lockRoot.layoutPosition = "custom";
-                                    lockRoot.saveSandbox();
-                                }
-                                onReleased: {
-                                    surface.snappedX = false;
-                                    surface.snappedY = false;
-                                    surface.claimSurfaceFocus();
-                                }
-                                onDoubleClicked: {
-                                    lockRoot.layoutPosition = "center";
-                                    lockRoot.customNormX = 0.5;
-                                    lockRoot.customNormY = 0.5;
-                                    lockRoot.saveSandbox();
-                                }
-                            }
-                        }
-
-                        // clock, date & quote block (modularized)
-                        LockClockCard {
-                            id: clockBlock
-                            root: lockRoot
-                            lockSurface: surface
-                            stage: centerStage
-                        }
-
-                        // media player card with live waveforms (modularized)
-                        LockMediaCard {
-                            id: mediaBlock
-                            root: lockRoot
-                            lockSurface: surface
-                            stage: centerStage
-                            peakMonitor: lockPeakMonitor
-                        }
-
-                        // password input pill (modularized)
-                        LockAuthCard {
-                            id: passwordBlock
-                            root: lockRoot
-                            lockSurface: surface
-                            stage: centerStage
-                        }
-                    }
-
-                    // bottom power dock (modularized)
-                    LockPowerDock {
-                        root: lockRoot
-                        lockSurface: surface
-                    }
-
-                    // concave screen corners
-                    ConcaveCorner {
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        radiusX: Theme.screenCornerRadius
-                        radiusY: Theme.screenCornerRadius
-                        fillColor: Theme.cornerFill
-                        flipX: false
-                        flipY: false
-                        visible: lockRoot.showScreenCorners && Theme.screenCornerRadius > 0
-                    }
-
-                    ConcaveCorner {
-                        anchors.top: parent.top
-                        anchors.right: parent.right
-                        radiusX: Theme.screenCornerRadius
-                        radiusY: Theme.screenCornerRadius
-                        fillColor: Theme.cornerFill
-                        flipX: true
-                        flipY: false
-                        visible: lockRoot.showScreenCorners && Theme.screenCornerRadius > 0
-                    }
-
-                    ConcaveCorner {
-                        anchors.bottom: parent.bottom
-                        anchors.left: parent.left
-                        radiusX: Theme.screenCornerRadius
-                        radiusY: Theme.screenCornerRadius
-                        fillColor: Theme.cornerFill
-                        flipX: false
-                        flipY: true
-                        visible: lockRoot.showScreenCorners && Theme.screenCornerRadius > 0
-                    }
-
-                    ConcaveCorner {
-                        anchors.bottom: parent.bottom
-                        anchors.right: parent.right
-                        radiusX: Theme.screenCornerRadius
-                        radiusY: Theme.screenCornerRadius
-                        fillColor: Theme.cornerFill
-                        flipX: true
-                        flipY: true
-                        visible: lockRoot.showScreenCorners && Theme.screenCornerRadius > 0
-                    }
+                    lockRoot: _selfScope
+                    lockSurface: surface
+                    lock: sessionLock
+                    peakMonitor: lockPeakMonitor
                 }
             }
         }

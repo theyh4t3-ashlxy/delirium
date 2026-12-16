@@ -537,8 +537,8 @@ PanelWindow {
                     spacing: 6
 
                     Rectangle {
-                        width: zoneRoot.vertical ? 10 : 8
-                        height: zoneRoot.vertical ? 10 : 8
+                        Layout.preferredWidth: zoneRoot.vertical ? 10 : 8
+                        Layout.preferredHeight: zoneRoot.vertical ? 10 : 8
                         radius: 5
                         color: recMouseC.pressed ? Theme.on_error : Theme.error
 

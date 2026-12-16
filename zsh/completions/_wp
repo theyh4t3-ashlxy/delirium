@@ -12,12 +12,15 @@ local -a commands=(
     'dark:switch to dark mode'
     'light:switch to light mode'
     'random:roll random wallpaper from library'
-    'pick:open interactive fzf wallpaper picker'
+    'rand:alias for random'
     'roll:roll random wallpaper'
+    'pick:open interactive fzf wallpaper picker'
     'wh:roll random online wallpaper from wallhaven'
+    'wallhaven:alias for wh'
     'online:alias for wh'
     'reload:re-apply current wallpaper & matugen palette'
     'refresh:re-apply current wallpaper'
+    'reapply:re-apply current wallpaper'
     'set:apply specific image or video file'
     'color:apply solid color theme'
     'preview:show current wallpaper preview inline in kitty'
@@ -33,6 +36,7 @@ local -a commands=(
     'awww-toggle:toggle animated gif pause in awww'
     'clear-cache:clear awww image cache'
     'get:print current wallpaper path'
+    'current:alias for get'
 )
 
 _arguments -C \
@@ -68,7 +72,7 @@ case $state in
             set)
                 _files -g "*.{png,jpg,jpeg,webp,avif,gif,mp4,webm,mkv,mov,PNG,JPG,JPEG,WEBP,AVIF,GIF,MP4,WEBM,MKV,MOV}"
                 ;;
-            random|roll)
+            random|rand|roll)
                 local -a cats
                 if [[ -d "$HOME/.wallpapers" ]]; then
                     local d
@@ -76,7 +80,7 @@ case $state in
                         cats+=("${d:t}:wallpaper category")
                     done
                 fi
-                _describe -t cats 'category' cats
+                (( ${#cats} )) && _describe -t cats 'category' cats
                 ;;
             color)
                 _message 'hex color (e.g. #7aa2f7 or 7aa2f7)'

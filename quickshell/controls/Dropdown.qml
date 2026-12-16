@@ -206,8 +206,8 @@ Item {
 
             Rectangle {
                 visible: headerButton.curSwatch !== ""
-                width: 11
-                height: 11
+                Layout.preferredWidth: 11
+                Layout.preferredHeight: 11
                 radius: 6
                 color: headerButton.curSwatch !== "" ? headerButton.curSwatch : "transparent"
                 border.color: Theme.outline_variant
@@ -372,8 +372,8 @@ Item {
 
                                 Rectangle {
                                     visible: itemDelegate.itemSwatch !== ""
-                                    width: 12
-                                    height: 12
+                                    Layout.preferredWidth: 12
+                                    Layout.preferredHeight: 12
                                     radius: 6
                                     color: itemDelegate.itemSwatch !== "" ? itemDelegate.itemSwatch : "transparent"
                                     border.color: Theme.outline_variant

@@ -334,8 +334,8 @@ BarPill {
 
         Rectangle {
             id: pulseDot
-            width: 8
-            height: 8
+            Layout.preferredWidth: 8
+            Layout.preferredHeight: 8
             radius: 4
             color: root.isRecording ? Theme.error : Theme.warn
 
@@ -442,8 +442,8 @@ BarPill {
                 spacing: 8
 
                 Rectangle {
-                    width: 34
-                    height: 34
+                    Layout.preferredWidth: 34
+                    Layout.preferredHeight: 34
                     radius: Theme.radiusMd
                     color: root.isRecording ? Theme.error_overlay : Theme.primary_overlay
                     border.color: root.isRecording ? Theme.error : Theme.alpha(Theme.primary, 0.35)
@@ -599,7 +599,7 @@ BarPill {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 1
+                            Layout.preferredHeight: 1
                             color: Theme.widgetBorder
                         }
 
@@ -653,7 +653,7 @@ BarPill {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 1
+                            Layout.preferredHeight: 1
                             color: Theme.widgetBorder
                         }
 
@@ -739,7 +739,7 @@ BarPill {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 1
+                            Layout.preferredHeight: 1
                             color: Theme.widgetBorder
                         }
 
@@ -1179,8 +1179,8 @@ BarPill {
                             spacing: 8
 
                             Rectangle {
-                                width: 8
-                                height: 8
+                                Layout.preferredWidth: 8
+                                Layout.preferredHeight: 8
                                 radius: 4
                                 color: Theme.error
 

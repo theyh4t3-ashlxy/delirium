@@ -6,17 +6,17 @@ else
 fi
 
 # only fork mkdir if the directory actually doesn't exist
-[[ -d "$_PLUGIN_DIR" ]] || mkdir -p "$_PLUGIN_DIR"
+[[ -d "$_PLUGIN_DIR" ]] || command mkdir -p "$_PLUGIN_DIR"
 
 _load_plugin() {
     local repo="$1"
     local name="${repo:t}"
     local dir="$_PLUGIN_DIR/$name"
 
-    # snatch from git if missing
-    if [[ ! -d "$dir" ]]; then
+    # snatch from git if missing (skip automatically on non-interactive boots)
+    if [[ ! -d "$dir" ]] && [[ -o interactive && -w "${_PLUGIN_DIR}" ]] && (( $+commands[git] )); then
         print -P "%F{cyan}󰄛 grabbing plugin:%f %F{green}$name%f..."
-        git clone --depth 1 "https://github.com/$repo.git" "$dir" >/dev/null 2>&1
+        GIT_TERMINAL_PROMPT=0 timeout 8 git clone --depth 1 "https://github.com/$repo.git" "$dir" >/dev/null 2>&1 || true
     fi
 
     # find entrypoint
@@ -39,7 +39,27 @@ _load_plugin() {
     fi
 }
 
-# the holy trinity in strict load order so syntax highlighting doesn't combust
+# zsh-completions src registration (if missing before compinit, rehash fpath here)
+if [[ -d "$_PLUGIN_DIR/zsh-completions/src" ]] && (( ! ${fpath[(Ie)$_PLUGIN_DIR/zsh-completions/src]} )); then
+    fpath=("$_PLUGIN_DIR/zsh-completions/src" $fpath)
+elif [[ ! -d "$_PLUGIN_DIR/zsh-completions" ]]; then
+    _load_plugin "zsh-users/zsh-completions"
+fi
+
+# fzf-tab must load after compinit and before zsh-autosuggestions / syntax highlighting
+if [[ -o interactive && -t 0 ]] && (( $+commands[fzf] )) && [[ "${TERM-}" != (linux|dumb|vt100|vt220|cons25) ]]; then
+    _load_plugin "Aloxaf/fzf-tab"
+    if (( $+functions[enable-fzf-tab] )); then
+        zstyle ':fzf-tab:*' fzf-flags --height=55% --layout=reverse --border=none --info=inline
+        zstyle ':fzf-tab:*' switch-group 'left' 'right'
+        zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza --tree --level=2 --icons=auto --color=always $realpath 2>/dev/null || ls -la $realpath'
+        zstyle ':fzf-tab:complete:(cat|preview|b|bat|edit|micro|nvim|head|tail):*' fzf-preview 'if [[ -d $realpath ]]; then eza --icons=auto --color=always $realpath; else bat --style=numbers --color=always --line-range :80 $realpath 2>/dev/null || head -n 80 $realpath; fi'
+        zstyle ':fzf-tab:complete:kill:argument-rest' fzf-preview 'ps -p $word -o pid,ppid,user,%cpu,%mem,etime,args 2>/dev/null'
+        zstyle ':fzf-tab:complete:kill:argument-rest' fzf-flags --preview-window=down:3:wrap
+    fi
+fi
+
+# core interactive feedback stack
 _load_plugin "zsh-users/zsh-autosuggestions"
 _load_plugin "zsh-users/zsh-syntax-highlighting"
 _load_plugin "zsh-users/zsh-history-substring-search"

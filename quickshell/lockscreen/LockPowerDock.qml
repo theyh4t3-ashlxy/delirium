@@ -34,10 +34,10 @@ RowLayout {
         implicitWidth: isArmed ? (pRow.implicitWidth + 28) : 40
         radius: isArmed ? (root?.uiRadiusMd ?? Theme.radiusMd) : (root?.uiRadiusPill ?? Theme.radiusPill)
         color: isArmed
-            ? (pMouse.pressed ? Theme.statePress(Theme.error, Theme.on_error) : Theme.error)
+            ? (pMouse.pressed ? Theme.statePress(root?.uiError ?? Theme.error, root?.uiOnError ?? Theme.on_error) : (root?.uiError ?? Theme.error))
             : (pMouse.pressed ? (root?.uiWidgetActive ?? Theme.widgetActive) : (pMouse.containsMouse ? (root?.uiPillHover ?? Theme.pillHover) : (root?.uiPillBg ?? Theme.pillBg)))
         border.color: isArmed
-            ? Theme.error
+            ? (root?.uiError ?? Theme.error)
             : (pMouse.containsMouse ? Theme.alpha(root?.uiAccent ?? Theme.accent, 0.55) : (root?.uiPillBorder ?? "transparent"))
         border.width: (isArmed || pMouse.containsMouse || (root?.uiPillBorder?.a ?? 0) > 0) ? 1 : 0
 
@@ -56,7 +56,7 @@ RowLayout {
                 font.family: Theme.fontIcon
                 font.variableAxes: Theme.iconAxes
                 font.pixelSize: Theme.fontSizeMd
-                color: pRoot.isArmed ? Theme.on_error : (pMouse.containsMouse ? (root?.uiAccent ?? Theme.accent) : (root?.uiTextPrimary ?? Theme.on_surface))
+                color: pRoot.isArmed ? (root?.uiOnError ?? Theme.on_error) : (pMouse.containsMouse ? (root?.uiAccent ?? Theme.accent) : (root?.uiTextPrimary ?? Theme.on_surface))
             }
 
             Text {
@@ -66,7 +66,7 @@ RowLayout {
                 font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs
                 font.weight: Theme.fontWeightBold
-                color: Theme.on_error
+                color: root?.uiOnError ?? Theme.on_error
             }
         }
 

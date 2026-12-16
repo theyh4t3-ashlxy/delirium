@@ -11,31 +11,40 @@ local -a commands=(
     'watchdog:enable or disable auto-unstick watchdog'
     'policy:view or toggle ac/battery auto curve & dgpu policy'
     'json:dump live thermal and fan status as json'
-    '--json:dump live thermal and fan status as json'
     'watch:live updating one-line terminal monitor'
     'ui:launch the gtk4/libadwaita fan control gui'
     'gui:launch the gtk4/libadwaita fan control gui'
     'help:show fanctl usage'
     'auto:shortcut for set auto'
     'full:shortcut for set full-speed'
+    'max:shortcut for set full-speed'
+    'off:shortcut for set 0'
     'quiet:shortcut for curve quiet'
+    'balanced:shortcut for curve balanced'
+    'aggressive:shortcut for curve aggressive'
 )
 
 _arguments -C \
+    '(-s --status)'{-s,--status}'[show live temperatures, fan rpm, and cpu clocks]' \
+    '(-j --json)'{-j,--json}'[dump live thermal and fan status as json]' \
+    '-w[live updating one-line terminal monitor]' \
+    '(-h --help)'{-h,--help}'[show fanctl usage]' \
     '1: :->command' \
     '*: :->args'
 
 case $state in
     command)
         _describe -t commands 'fanctl command' commands
+        local -a raw_levels=(0 1 2 3 4 5 6 7)
+        _describe -t raw_levels 'direct fan level' raw_levels
         ;;
     args)
         case $line[1] in
-            set)
+            set|s)
                 local -a levels=(0 1 2 3 4 5 6 7 auto full-speed disengaged curve)
                 _describe -t levels 'fan level' levels
                 ;;
-            curve)
+            curve|c)
                 local -a curves=(
                     'quiet:whisper-quiet ramp'
                     'balanced:default thinkpad thermal curve'
@@ -43,11 +52,11 @@ case $state in
                 )
                 _describe -t curves 'curve profile' curves
                 ;;
-            watchdog|policy)
+            watchdog|wd|policy|power-policy)
                 local -a modes=(on off)
                 _describe -t modes 'state' modes
                 ;;
-            watch)
+            watch|-w)
                 _message 'poll interval in seconds (e.g. 1.0)'
                 ;;
         esac

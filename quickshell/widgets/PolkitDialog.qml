@@ -421,8 +421,8 @@ Scope {
 
                             // shield / app icon squircle
                             Rectangle {
-                                width: 42
-                                height: 42
+                                Layout.preferredWidth: 42
+                                Layout.preferredHeight: 42
                                 radius: Theme.radiusMd
                                 color: dialogState.isError ? Theme.error_overlay : Theme.primary_overlay
                                 border.color: dialogState.isError
@@ -472,8 +472,8 @@ Scope {
 
                                 // compact actionId + chevron chip that hugs its text width
                                 Rectangle {
-                                    implicitWidth: Math.min(260, actChipRow.implicitWidth + 12)
-                                    height: 20
+                                    Layout.preferredWidth: Math.min(260, actChipRow.implicitWidth + 12)
+                                    Layout.preferredHeight: 20
                                     radius: Theme.radiusSm
                                     color: actSubMouse.containsMouse || dialogState.showDetails
                                         ? Theme.widgetHover
@@ -583,8 +583,8 @@ Scope {
 
                                 // distinct peek button so it doesn't look like a duplicate password eye
                                 Rectangle {
-                                    height: 26
-                                    width: 26
+                                    Layout.preferredWidth: 26
+                                    Layout.preferredHeight: 26
                                     radius: Theme.radiusPill
                                     color: dialogState.peekBehind
                                         ? Theme.primary_overlay
@@ -617,8 +617,8 @@ Scope {
 
                                 // inline settings toggle button (expands popup dynamically)
                                 Rectangle {
-                                    height: 26
-                                    width: 26
+                                    Layout.preferredWidth: 26
+                                    Layout.preferredHeight: 26
                                     radius: Theme.radiusPill
                                     color: dialogState.showSettings
                                         ? Theme.primary_overlay
@@ -872,7 +872,7 @@ Scope {
                     Rectangle {
                         visible: dialogState.waitingForBiometric
                         Layout.fillWidth: true
-                        height: 44
+                        Layout.preferredHeight: 44
                         radius: Theme.radiusMd
                         color: Theme.primary_overlay
                         border.color: Theme.alpha(Theme.primary, 0.55)
@@ -908,7 +908,7 @@ Scope {
                         id: inputContainer
                         visible: !dialogState.waitingForBiometric
                         Layout.fillWidth: true
-                        height: 46
+                        Layout.preferredHeight: 46
                         radius: Theme.radiusMd
                         color: pwInput.activeFocus ? Theme.pillHover : Theme.pillBg
                         border.color: dialogState.isError

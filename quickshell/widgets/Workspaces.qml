@@ -464,8 +464,8 @@ BarPill {
                 spacing: 10
 
                 Rectangle {
-                    width: 34
-                    height: 34
+                    Layout.preferredWidth: 34
+                    Layout.preferredHeight: 34
                     radius: Theme.radiusMd
                     color: Theme.primary_overlay
                     border.color: Theme.alpha(Theme.primary, 0.35)
@@ -492,6 +492,8 @@ BarPill {
                         font.pixelSize: Theme.fontSizeMd
                         font.weight: Theme.fontWeightBold
                         color: Theme.on_surface
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
                     }
 
                     Text {

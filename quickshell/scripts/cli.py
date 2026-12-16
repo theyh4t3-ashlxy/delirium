@@ -771,6 +771,15 @@ def launch_shell(shell_name: str, force: bool = False, quiet: bool = False) -> T
             print(f"{S.red}󰅚 {msg}{S.reset}", file=sys.stderr)
         return False, msg, []
 
+    if in_gnome_session() and not force:
+        msg = (
+            "quickshell / brain_shell require a wlr-layer-shell compositor (hyprland); "
+            "gnome mutter lacks layer-shell and turns panels into white windows. pass --force to override."
+        )
+        if not quiet:
+            print(f"{S.yellow}󰀦 {msg}{S.reset}", file=sys.stderr)
+        return False, msg, []
+
     if has_no_new_privs() and not force:
         msg = (
             f"refusing to launch {shell_name} under nonewprivs=1: "

@@ -90,6 +90,7 @@ PanelWindow {
     FileView {
         id: userPrefsView
         path: (Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "") + "/.config")) + "/zsh/user_prefs.conf"
+        blockLoading: true
         watchChanges: true
         printErrors: false
         onLoaded: {
@@ -104,6 +105,7 @@ PanelWindow {
     FileView {
         id: currentShellView
         path: (Quickshell.env("XDG_CACHE_HOME") || ((Quickshell.env("HOME") || "") + "/.cache")) + "/current_shell"
+        blockLoading: true
         watchChanges: true
         printErrors: false
         onLoaded: {
@@ -245,8 +247,8 @@ PanelWindow {
 
         Rectangle {
             id: dialogCard
-            width: Math.min(860, Math.max(660, (root.screen?.width ?? 1920) - 80))
-            height: Math.min(650, Math.max(520, (root.screen?.height ?? 1080) - 100))
+            width: Math.min(860, Math.max(660, ((typeof root !== "undefined" && root && root.screen) ? root.screen.width : 1920) - 80))
+            height: Math.min(650, Math.max(520, ((typeof root !== "undefined" && root && root.screen) ? root.screen.height : 1080) - 100))
             anchors.centerIn: parent
 
             radius: Theme.radiusLg
@@ -285,8 +287,8 @@ PanelWindow {
                     spacing: 10
 
                     Rectangle {
-                        width: 36
-                        height: 36
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 36
                         radius: Theme.radiusMd
                         color: Theme.primary_overlay
                         border.color: Theme.alpha(Theme.primary, 0.35)
@@ -372,8 +374,8 @@ PanelWindow {
                     }
 
                     Rectangle {
-                        width: 28
-                        height: 28
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
                         radius: Theme.radiusPill
                         color: closeMouse.containsMouse ? Theme.error_overlay : Theme.pillBg
                         border.color: closeMouse.containsMouse ? Theme.error : Theme.widgetBorder
@@ -919,7 +921,7 @@ PanelWindow {
 
                                         Rectangle {
                                             Layout.fillWidth: true
-                                            height: 30
+                                            Layout.preferredHeight: 30
                                             radius: Theme.radiusPill
                                             color: qsCard.isSelected ? Theme.primary : (qsBtnMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
                                             border.color: qsCard.isSelected ? Theme.primary : Theme.widgetBorder
@@ -1014,7 +1016,7 @@ PanelWindow {
 
                                         Rectangle {
                                             Layout.fillWidth: true
-                                            height: 30
+                                            Layout.preferredHeight: 30
                                             radius: Theme.radiusPill
                                             color: bsCard.isSelected ? Theme.primary : (bsBtnMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
                                             border.color: bsCard.isSelected ? Theme.primary : Theme.widgetBorder
@@ -1610,7 +1612,7 @@ PanelWindow {
 
                                     Rectangle {
                                         Layout.fillWidth: true
-                                        height: 36
+                                        Layout.preferredHeight: 36
                                         radius: Theme.radiusSm
                                         color: Theme.widgetBg
                                         border.color: Theme.widgetBorder

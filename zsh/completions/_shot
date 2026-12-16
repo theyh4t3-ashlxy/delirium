@@ -14,15 +14,20 @@ local -a commands=(
     'qr:decode qr / barcode from region or file via zbarimg'
     'pick-color:sample screen pixel hex & copy'
     'clipboard-load:load clipboard image to temp file'
+    'capture:trigger screenshot capture mode'
     'export:composite latest capture'
     'edit:open image in editor'
     'copy:copy image file to clipboard'
     'copy-color:copy hex color to clipboard'
+    'post:post-capture save/copy workflow'
+    'notify:emit capture notification'
 )
 
 _arguments -C \
     '--json[emit json output]' \
+    '--pretty[force boxed terminal output]' \
     '--kv[emit raw k=v output]' \
+    '--no-color[disable ansi colors]' \
     '(-h --help)'{-h,--help}'[show shot help]' \
     '1: :->command' \
     '*: :->args'
@@ -36,10 +41,18 @@ case $state in
             edit|export|copy)
                 _files
                 ;;
+            capture)
+                local -a cmodes=(region window full fullscreen annotate eyedropper)
+                _describe -t cmodes 'capture mode' cmodes
+                ;;
             ocr|qr)
-                local -a targets=(region full)
+                local -a targets=(overlay region full)
                 _describe -t targets 'scan target' targets
                 _files
+                ;;
+            post)
+                local -a pacts=(save copy both)
+                _describe -t pacts 'post action' pacts
                 ;;
             *)
                 return 0

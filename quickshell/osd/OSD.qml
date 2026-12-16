@@ -405,7 +405,7 @@ PanelWindow {
                 Item {
                     id: trackContainer
                     Layout.fillWidth: true
-                    height: 12
+                    Layout.preferredHeight: 12
 
                     Rectangle {
                         id: trackBg

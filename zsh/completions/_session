@@ -17,6 +17,7 @@ local -a actions=(
 
 _arguments -C \
     '--json[emit json output]' \
+    '--pretty[force boxed terminal ui output]' \
     '--no-color[disable ansi color output]' \
     '(-h --help)'{-h,--help}'[show session help]' \
     '1: :->action'

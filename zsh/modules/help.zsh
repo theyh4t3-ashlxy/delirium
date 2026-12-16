@@ -5,7 +5,7 @@ dots_help() {
     local c_cmd="%F{2}" c_dim="%F{8}" c_rst="%f"
 
     print -P "${c_pri}󰄛 hyprland + quickshell + zsh cheat sheet${c_rst}"
-    print -P "${c_dim}streamlined setup. ansi-synced across light and dark mode.${c_rst}\n"
+    print -P "${c_dim}modular zsh + python controls. ansi-synced across light and dark mode.${c_rst}\n"
 
     local -a entries=(
         "HEADER:󰞷 zsh & terminal"
@@ -25,14 +25,13 @@ dots_help() {
         "mkfile <path>            | create file & missing parent directories"
         "extract / ex <archive>   | unpack .tar.*, .zip, .7z, .rar, .zst automatically"
         "ports [filter] / serve   | listening sockets (ss) / quick local http server"
-        "glog / gbr / gdiff       | interactive fzf git log, branch switcher, diff viewer"
         "fif [query] / fe [dir]   | live ripgrep finder / fd file open (kitty image preview)"
         "ctrl+t / alt+c           | fd fuzzy jumper with kitty image / bat preview"
         "calc <expr>              | float & math evaluator (e.g. calc '5/2')"
         "why [code]               | decode last exit code cleanly"
         "sysup / nixup [msg]      | update flake, rebuild nixos, commit lockfile & push"
         "nix-diff [old] [new]     | diff packages across nixos system generations"
-        "critic / banter          | print a developer check or reroll live prompt banter"
+        "critic / banter          | unified developer check, live prompt banter & check-in"
         "yz / yazi / mc / nvim    | yazi cwd sync, micro, neovim"
         "compile-zsh / unzwc      | compile .zwc bytecode cache / reset cache"
         "GAP:"

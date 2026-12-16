@@ -110,7 +110,7 @@ Rectangle {
                     font.family: Theme.fontIcon
                     font.variableAxes: Theme.iconAxes
                     font.pixelSize: Theme.fontSizeMd
-                    color: parent.parent.sinkMuted ? Theme.error : (root?.uiAccent ?? Theme.accent)
+                    color: parent.parent.sinkMuted ? (root?.uiError ?? Theme.error) : (root?.uiAccent ?? Theme.accent)
                 }
 
                 Text {
@@ -194,7 +194,7 @@ Rectangle {
                     font.family: Theme.fontIcon
                     font.variableAxes: Theme.iconAxes
                     font.pixelSize: Theme.fontSizeMd
-                    color: parent.parent.isLow ? Theme.error : (parent.parent.isCharging ? (root?.uiAccent ?? Theme.accent) : (root?.uiTextPrimary ?? Theme.on_surface))
+                    color: parent.parent.isLow ? (root?.uiError ?? Theme.error) : (parent.parent.isCharging ? (root?.uiAccent ?? Theme.accent) : (root?.uiTextPrimary ?? Theme.on_surface))
                 }
 
                 Text {

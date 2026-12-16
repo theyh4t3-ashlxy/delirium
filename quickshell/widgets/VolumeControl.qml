@@ -248,16 +248,40 @@ BarPill {
             // top header with reactive pipewire commentary
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
+
+                Rectangle {
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
+                    radius: Theme.radiusMd
+                    color: volRoot.muted
+                        ? Theme.widgetBg
+                        : (volRoot.isOverdriven ? Theme.warn_overlay : Theme.primary_overlay)
+                    border.color: volRoot.muted
+                        ? Theme.widgetBorder
+                        : Theme.alpha(volRoot.isOverdriven ? Theme.warn : Theme.primary, 0.4)
+                    border.width: 1
+
+                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: Theme.getVolumeIcon(volRoot.vol, volRoot.muted)
+                        font.family: Theme.fontIcon
+                        font.variableAxes: Theme.iconAxes
+                        font.pixelSize: Theme.fontSizeLg
+                        color: volRoot.muted ? Theme.on_surface_variant : (volRoot.isOverdriven ? Theme.warn : Theme.primary)
+                    }
+                }
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: 1
 
                     Text {
                         text: "audio & mixer"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeMd
                         font.weight: Theme.fontWeightBold
                         color: Theme.on_surface
@@ -280,11 +304,42 @@ BarPill {
                     }
                 }
 
+                Rectangle {
+                    height: 24
+                    implicitWidth: headVolTxt.implicitWidth + 14
+                    radius: Theme.radiusPill
+                    color: volRoot.muted
+                        ? Theme.widgetBg
+                        : (volRoot.isOverdriven ? Theme.warn_overlay : Theme.primary_overlay)
+                    border.color: volRoot.muted
+                        ? Theme.widgetBorder
+                        : Theme.alpha(volRoot.isOverdriven ? Theme.warn : Theme.primary, 0.5)
+                    border.width: 1
+
+                    Text {
+                        id: headVolTxt
+                        anchors.centerIn: parent
+                        text: volRoot.muted ? "muted" : (Math.round(volRoot.vol * 100) + "%")
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        font.weight: Theme.monoWeightBold
+                        color: volRoot.muted ? Theme.on_surface_variant : (volRoot.isOverdriven ? Theme.warn : Theme.primary)
+                    }
+                }
+
                 IconButton {
                     icon: Theme.iconSliders
-                    iconSize: Theme.fontSizeMd
+                    iconSize: Theme.fontSizeSm
                     tooltip: "open external mixer"
                     onClicked: Quickshell.execDetached([volRoot.mixerScript])
+                }
+
+                IconButton {
+                    icon: Theme.iconClose
+                    iconSize: Theme.fontSizeXs
+                    tooltip: "close panel"
+                    onClicked: popup.open = false
                 }
             }
 
@@ -394,9 +449,26 @@ BarPill {
                                     color: Theme.on_surface_variant
                                     opacity: 0.45
                                 }
+
+                                Rectangle {
+                                    id: outThumb
+                                    readonly property real frac: Math.min(1.0, Math.max(0.0, volRoot.vol / volRoot.maxVolRatio))
+                                    x: Math.max(0, Math.min(parent.width - width, (parent.width - width) * frac))
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 14
+                                    height: 14
+                                    radius: 7
+                                    color: volRoot.muted ? Theme.on_surface_variant : (volRoot.isOverdriven ? Theme.warn : Theme.primary)
+                                    border.color: Theme.popupBg
+                                    border.width: 2
+                                    scale: outTrackMa.pressed ? 1.18 : (outTrackMa.containsMouse ? 1.08 : 1.0)
+                                    Behavior on scale { NumberAnimation { duration: Theme.animFast } }
+                                    Behavior on x { NumberAnimation { duration: 40 } }
+                                }
                             }
 
                             MouseArea {
+                                id: outTrackMa
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -585,9 +657,25 @@ BarPill {
 
                                     Behavior on width { NumberAnimation { duration: 40 } }
                                 }
+
+                                Rectangle {
+                                    readonly property real frac: Math.min(1.0, Math.max(0.0, (volRoot.source?.audio?.volume ?? 0) / volRoot.micMaxRatio))
+                                    x: Math.max(0, Math.min(parent.width - width, (parent.width - width) * frac))
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 14
+                                    height: 14
+                                    radius: 7
+                                    color: (volRoot.source?.audio?.muted ?? false) ? Theme.on_surface_variant : ((volRoot.source?.audio?.volume ?? 0) > 1.01 ? Theme.warn : Theme.primary)
+                                    border.color: Theme.popupBg
+                                    border.width: 2
+                                    scale: micTrackMa.pressed ? 1.18 : (micTrackMa.containsMouse ? 1.08 : 1.0)
+                                    Behavior on scale { NumberAnimation { duration: Theme.animFast } }
+                                    Behavior on x { NumberAnimation { duration: 40 } }
+                                }
                             }
 
                             MouseArea {
+                                id: micTrackMa
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -766,8 +854,8 @@ BarPill {
                                         spacing: 6
 
                                         Rectangle {
-                                            width: 22
-                                            height: 22
+                                            Layout.preferredWidth: 22
+                                            Layout.preferredHeight: 22
                                             radius: Theme.radiusXs
                                             color: Theme.pillBg
 
@@ -812,8 +900,8 @@ BarPill {
                                         }
 
                                         Rectangle {
-                                            width: 22
-                                            height: 22
+                                            Layout.preferredWidth: 22
+                                            Layout.preferredHeight: 22
                                             radius: Theme.radiusSm
                                             color: streamCard.streamMuted
                                                 ? Theme.error_overlay

@@ -465,8 +465,8 @@ BarPill {
                 spacing: 10
 
                 Rectangle {
-                    width: 34
-                    height: 34
+                    Layout.preferredWidth: 34
+                    Layout.preferredHeight: 34
                     radius: Theme.radiusMd
                     color: root.hotspotActive ? Theme.warn_overlay : (!NetworkService.isConnected ? Theme.widgetBg : Theme.primary_overlay)
                     border.color: root.hotspotActive ? Theme.warn : (!NetworkService.isConnected ? Theme.widgetBorder : Theme.alpha(Theme.primary, 0.35))
@@ -534,6 +534,13 @@ BarPill {
                 ToggleSwitch {
                     checked: NetworkService.wifiEnabled
                     onToggled: NetworkService.toggleWifi()
+                }
+
+                IconButton {
+                    icon: Theme.iconClose
+                    iconSize: Theme.fontSizeXs
+                    tooltip: "close panel"
+                    onClicked: popup.open = false
                 }
             }
 
@@ -687,8 +694,8 @@ BarPill {
 
                     Rectangle {
                         Layout.alignment: Qt.AlignHCenter
-                        width: 216
-                        height: 216
+                        Layout.preferredWidth: 216
+                        Layout.preferredHeight: 216
                         radius: Theme.radiusMd
                         color: "#ffffff"
                         border.color: Theme.outline_variant
@@ -854,34 +861,17 @@ BarPill {
                                 Layout.fillWidth: true
                                 spacing: 1
 
-                                RowLayout {
-                                    spacing: 4
+                                Text {
+                                    text: !NetworkService.isConnected
+                                        ? "not connected"
+                                        : (NetworkService.isWiredConnected ? "ethernet connection" : (root.activeSsidLower || "connected"))
+                                    font.family: Theme.fontFamily
+                                    font.variableAxes: Theme.sansAxes
+                                    font.pixelSize: Theme.fontSizeSm
+                                    font.weight: Theme.fontWeightBold
+                                    color: NetworkService.isConnected ? Theme.primary : Theme.on_surface
                                     Layout.fillWidth: true
-
-                                    Text {
-                                        text: !NetworkService.isConnected
-                                            ? "not connected"
-                                            : (NetworkService.isWiredConnected ? "ethernet connection" : (root.activeSsidLower || "connected"))
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        font.weight: Theme.fontWeightBold
-                                        color: NetworkService.isConnected ? Theme.primary : Theme.on_surface
-                                        Layout.fillWidth: true
-                                        elide: Text.ElideRight
-                                    }
-
-                                    IconButton {
-                                        visible: NetworkService.isWifiConnected
-                                        icon: Theme.iconEdit
-                                        iconSize: Theme.fontSizeXs
-                                        tooltip: "rename display alias"
-                                        onClicked: {
-                                            aliasEditInput.text = Settings?.getNetworkAlias(NetworkService.rawActiveSsid) || "";
-                                            activeCard.isRenamingActive = true;
-                                            aliasEditInput.forceActiveFocus();
-                                        }
-                                    }
+                                    elide: Text.ElideRight
                                 }
 
                                 Text {
@@ -899,12 +889,51 @@ BarPill {
                                 }
                             }
 
-                            IconButton {
+                            RowLayout {
                                 visible: NetworkService.isWifiConnected
-                                icon: Theme.iconGrid
-                                iconSize: Theme.fontSizeXs
-                                tooltip: "show wi-fi qr code"
-                                onClicked: root.fetchWifiQr()
+                                spacing: 4
+
+                                Rectangle {
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    radius: Theme.radiusSm
+                                    color: aliasMa.containsMouse ? Theme.widgetHover : Theme.widgetBg
+                                    border.color: aliasMa.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: Theme.iconEdit
+                                        font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes; font.pixelSize: 11
+                                        color: Theme.textSecondary
+                                    }
+                                    MouseArea {
+                                        id: aliasMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            aliasEditInput.text = Settings?.getNetworkAlias(NetworkService.rawActiveSsid) || "";
+                                            activeCard.isRenamingActive = true;
+                                            aliasEditInput.forceActiveFocus();
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    radius: Theme.radiusSm
+                                    color: qrBtnMa.containsMouse ? Theme.widgetHover : Theme.widgetBg
+                                    border.color: qrBtnMa.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: Theme.iconGrid
+                                        font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes; font.pixelSize: 11
+                                        color: Theme.textSecondary
+                                    }
+                                    MouseArea {
+                                        id: qrBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.fetchWifiQr()
+                                    }
+                                }
                             }
 
                             Rectangle {
@@ -948,10 +977,10 @@ BarPill {
                             spacing: 8
 
                             Text {
-                                text: "ip " + root.ip4Addr + (root.gatewayAddr ? (" • gw " + root.gatewayAddr) : "")
+                                text: "ip " + root.ip4Addr + (root.gatewayAddr ? (" · gw " + root.gatewayAddr) : "")
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
+                                font.pixelSize: 10
                                 color: Theme.on_surface_variant
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -961,7 +990,7 @@ BarPill {
                                 text: "↓" + root.formatSpeed(root.rxRateBps) + "  ↑" + root.formatSpeed(root.txRateBps)
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
+                                font.pixelSize: 10
                                 font.weight: Theme.monoWeightBold
                                 color: Theme.primary
                             }
@@ -976,7 +1005,7 @@ BarPill {
                                 text: "dns " + root.dnsAddr
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
+                                font.pixelSize: 10
                                 color: Theme.on_surface_variant
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -1186,6 +1215,7 @@ BarPill {
                             Layout.fillHeight: true
                             clip: true
                             spacing: 6
+                            bottomMargin: 6
                             boundsBehavior: Flickable.StopAtBounds
                             visible: !root.showSavedManager && NetworkService.wifiEnabled && root.sortedNetworks.length > 0
                             model: root.sortedNetworks
@@ -1673,7 +1703,7 @@ BarPill {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 32
+                        Layout.preferredHeight: 32
                         radius: Theme.radiusSm
                         color: Theme.widgetBg
                         border.color: hsSsidIn.activeFocus ? Theme.primary : Theme.widgetBorder
@@ -1712,7 +1742,7 @@ BarPill {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 32
+                            Layout.preferredHeight: 32
                             radius: Theme.radiusSm
                             color: Theme.widgetBg
                             border.color: hsPassIn.activeFocus ? Theme.primary : Theme.widgetBorder
@@ -1745,7 +1775,7 @@ BarPill {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 32
+                        Layout.preferredHeight: 32
                         radius: Theme.radiusPill
                         color: hsQrMouse.containsMouse ? Theme.primary_overlay : Theme.widgetBg
                         border.color: Theme.widgetBorder

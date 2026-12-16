@@ -4,29 +4,34 @@ local curcontext="$curcontext" state line
 typeset -A opt_args
 
 local -a commands=(
-    'status:show clipboard count, pins, snippets, ttl, and watcher state'
+    'status:show clipboard count, pins, snippets, ttl, zero-trust & watcher state'
+    'info:alias for status'
+    'guard:view or toggle zero-trust confirmation prompts (on|off|status)'
     'list:list clipboard history & pinned items'
     'copy:copy history entry by id'
     'decode:print full raw entry payload'
     'thumb:decode and cache resized thumbnail for id'
     'open:decode full history url and open'
     'open-pin:decode full pinned url and open'
-    'pin:pin history entry by id'
+    'pin:pin history entry by id (--label L)'
     'unpin:remove pin by id'
     'copy-pin:copy pinned item by id'
-    'add-pin:save custom pinned text or snippet'
-    'edit-pin:edit existing pinned text or label'
+    'add-pin:save custom pinned text or snippet (--label L)'
+    'edit-pin:edit existing pinned text or label (--label L)'
     'snippet:manage labeled snippets (list|add|edit)'
-    'ttl:get or set auto-expire ttl (off|15m|1h|24h)'
+    'ttl:get or set auto-expire ttl (off|15m|1h|24h|sec)'
     'sweep:prune expired history items immediately'
     'delete:delete history item by id'
     'wipe:wipe full clipboard history'
 )
 
 _arguments -C \
-    '--json[emit json list output]' \
-    '--kv[emit raw conf record output]' \
+    '--json[emit json output]' \
+    '--pretty[force human-readable terminal table output]' \
+    '--kv[emit raw key=value record output]' \
     '--no-color[disable ansi colors]' \
+    '(-y --yes --force)'{-y,--yes,--force}'[skip zero-trust interactive confirmation prompts]' \
+    '--label[attach label to pinned item or snippet]:label:' \
     '(-h --help)'{-h,--help}'[show clip help]' \
     '1: :->command' \
     '*: :->args'
@@ -37,6 +42,10 @@ case $state in
         ;;
     args)
         case $line[1] in
+            guard)
+                local -a gmodes=(on off status)
+                _describe -t gmodes 'zero-trust guard mode' gmodes
+                ;;
             snippet)
                 local -a scmds=(list add edit)
                 _describe -t scmds 'snippet action' scmds
@@ -44,6 +53,9 @@ case $state in
             ttl)
                 local -a tvals=(off 15m 1h 24h status)
                 _describe -t tvals 'auto-expire ttl' tvals
+                ;;
+            list)
+                _message 'max entries (default: 80)'
                 ;;
         esac
         ;;

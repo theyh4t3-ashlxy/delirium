@@ -13,10 +13,13 @@ ColumnLayout {
 
     visible: root.showClock || root.showDate || root.activeQuoteText !== ""
     width: parent.width
-                            y: stage.blockY("clock")
-                            spacing: 6
+    y: stage.blockY("clock")
+    spacing: 6
 
-                            Behavior on y { NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance } }
+    readonly property int hAlign: root.stageAlign === "left" ? Qt.AlignLeft : (root.stageAlign === "right" ? Qt.AlignRight : Qt.AlignHCenter)
+    readonly property int txtAlign: root.stageAlign === "left" ? Text.AlignLeft : (root.stageAlign === "right" ? Text.AlignRight : Text.AlignHCenter)
+
+    Behavior on y { NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance } }
 
                             readonly property int baseClockPx: Math.round((root.clockStyle === "minimal" ? 56 : 86) * Theme.fontScale * root.clockScale)
                             readonly property int rawHours: root.currentTime.getHours()
@@ -35,16 +38,17 @@ ColumnLayout {
                                 text: clockBlock.formattedDateText
                                 font.family: Theme.fontDisplay
                                 font.variableAxes: Theme.displayAxes
-                                font.pixelSize: Theme.fontSizeMd
+                                font.pixelSize: Math.max(10, Math.round(Theme.fontSizeMd * root.dateScale))
                                 font.weight: Theme.fontWeightDemiBold
-                                color: root.uiAccent
-                                Layout.alignment: Qt.AlignHCenter
+                                color: root.uiDateColor
+                                Layout.alignment: clockBlock.hAlign
+                                horizontalAlignment: clockBlock.txtAlign
                             }
 
                             // style 1 & 2: inline or minimal clock
                             RowLayout {
                                 visible: root.showClock && (root.clockStyle === "inline" || root.clockStyle === "minimal")
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.alignment: clockBlock.hAlign
                                 spacing: 10
 
                                 Text {
@@ -66,7 +70,8 @@ ColumnLayout {
                                         ? Math.round(clockBlock.baseClockPx * 0.76)
                                         : clockBlock.baseClockPx)
                                     font.weight: root.clockStyle === "minimal" ? (root.clockWeight === "black" ? Font.Bold : Font.Light) : root.resolvedClockWeight
-                                    color: root.uiTextPrimary
+                                    font.letterSpacing: root.clockLetterSpacing
+                                    color: root.uiClockColor
                                     Layout.alignment: Qt.AlignVCenter
 
                                     Behavior on font.pixelSize { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
@@ -79,12 +84,12 @@ ColumnLayout {
 
                                     Rectangle {
                                         readonly property int badgeFontPx: Math.max(18, Math.round(clockBlock.baseClockPx * 0.38))
-                                        height: badgeFontPx + 14
+                                        Layout.preferredHeight: badgeFontPx + 14
                                         implicitWidth: secBadgeTxt.implicitWidth + 20
                                         radius: root.uiRadiusMd
                                         color: root.uiAccentOverlay
                                         border.color: Theme.alpha(root.uiAccent, 0.55)
-                                        border.width: 1
+                                        border.width: root.cardBorderWidth
 
                                         Text {
                                             id: secBadgeTxt
@@ -121,6 +126,7 @@ ColumnLayout {
                                         font.pixelSize: Math.max(20, Math.round(clockBlock.baseClockPx * 0.44))
                                         font.variableAxes: root.resolvedClockAxes(Math.max(20, Math.round(clockBlock.baseClockPx * 0.44)))
                                         font.weight: root.resolvedClockWeight
+                                        font.letterSpacing: root.clockLetterSpacing
                                         color: root.uiAccent
                                     }
 
@@ -139,7 +145,7 @@ ColumnLayout {
                             // style 3: stacked m3 expressive clock
                             RowLayout {
                                 visible: root.showClock && root.clockStyle === "stacked"
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.alignment: clockBlock.hAlign
                                 spacing: 14
 
                                 ColumnLayout {
@@ -151,8 +157,9 @@ ColumnLayout {
                                         font.pixelSize: Math.round(92 * Theme.fontScale * root.clockScale)
                                         font.variableAxes: root.resolvedClockAxes(Math.round(92 * Theme.fontScale * root.clockScale))
                                         font.weight: root.resolvedClockWeight
-                                        color: root.uiTextPrimary
-                                        Layout.alignment: Qt.AlignHCenter
+                                        font.letterSpacing: root.clockLetterSpacing
+                                        color: root.uiClockColor
+                                        Layout.alignment: clockBlock.hAlign
                                     }
 
                                     Text {
@@ -161,8 +168,9 @@ ColumnLayout {
                                         font.pixelSize: Math.round(92 * Theme.fontScale * root.clockScale)
                                         font.variableAxes: root.resolvedClockAxes(Math.round(92 * Theme.fontScale * root.clockScale))
                                         font.weight: root.resolvedClockWeight
+                                        font.letterSpacing: root.clockLetterSpacing
                                         color: root.uiAccent
-                                        Layout.alignment: Qt.AlignHCenter
+                                        Layout.alignment: clockBlock.hAlign
                                     }
 
                                     Text {
@@ -172,8 +180,9 @@ ColumnLayout {
                                         font.pixelSize: Math.round(92 * Theme.fontScale * root.clockScale)
                                         font.variableAxes: root.resolvedClockAxes(Math.round(92 * Theme.fontScale * root.clockScale))
                                         font.weight: root.resolvedClockWeight
+                                        font.letterSpacing: root.clockLetterSpacing
                                         color: root.uiTertiary
-                                        Layout.alignment: Qt.AlignHCenter
+                                        Layout.alignment: clockBlock.hAlign
                                     }
                                 }
 
@@ -185,12 +194,12 @@ ColumnLayout {
                                     Rectangle {
                                         visible: !root.effectiveClock24h
                                         readonly property int amPx: Math.max(14, Math.round(22 * Theme.fontScale * root.clockScale))
-                                        height: amPx + 14
+                                        Layout.preferredHeight: amPx + 14
                                         implicitWidth: stackAmTxt.implicitWidth + 18
                                         radius: root.uiRadiusMd
                                         color: root.uiPillBg
                                         border.color: root.uiPillBorder
-                                        border.width: 1
+                                        border.width: root.cardBorderWidth
 
                                         Text {
                                             id: stackAmTxt
@@ -207,12 +216,12 @@ ColumnLayout {
                                     Rectangle {
                                         visible: root.effectiveShowSeconds && root.secondsStyle !== "tower"
                                         readonly property int secPx: Math.max(22, Math.round(38 * Theme.fontScale * root.clockScale))
-                                        height: secPx + 18
+                                        Layout.preferredHeight: secPx + 18
                                         implicitWidth: stackSecTxt.implicitWidth + 22
                                         radius: root.uiRadiusLg
                                         color: root.uiAccentOverlay
                                         border.color: Theme.alpha(root.uiAccent, 0.55)
-                                        border.width: 1
+                                        border.width: root.cardBorderWidth
 
                                         Text {
                                             id: stackSecTxt
@@ -231,51 +240,41 @@ ColumnLayout {
                             // style 4: "split" twin squircle flip-cards
                             RowLayout {
                                 visible: root.showClock && root.clockStyle === "split"
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.alignment: clockBlock.hAlign
                                 spacing: 10
 
                                 readonly property int cardSize: Math.round(108 * Theme.fontScale * root.clockScale)
                                 readonly property int digitPx: Math.round(62 * Theme.fontScale * root.clockScale)
 
                                 Rectangle {
-                                    width: parent.cardSize
-                                    height: parent.cardSize
+                                    Layout.preferredWidth: parent.cardSize
+                                    Layout.preferredHeight: parent.cardSize
                                     radius: root.uiRadiusXl
                                     color: root.uiCardBg
                                     border.color: Theme.alpha(root.uiAccent, 0.38)
-                                    border.width: 1
-
-                                    // frosted inner top rim highlight
-                                    Rectangle {
-                                        anchors.top: parent.top
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.topMargin: 1
-                                        anchors.leftMargin: parent.radius * 0.4
-                                        anchors.rightMargin: parent.radius * 0.4
-                                        height: 1
-                                        color: Theme.alpha("#ffffff", root.isLight ? 0.45 : 0.16)
-                                    }
+                                    border.width: root.cardBorderWidth
 
                                     Text {
                                         anchors.centerIn: parent
+                                        anchors.verticalCenterOffset: -4
                                         text: clockBlock.mainHoursText
                                         font.family: root.resolvedClockFontFamily
                                         font.pixelSize: parent.parent.digitPx
                                         font.variableAxes: root.resolvedClockAxes(parent.parent.digitPx)
                                         font.weight: root.resolvedClockWeight
-                                        color: root.uiTextPrimary
+                                        font.letterSpacing: root.clockLetterSpacing
+                                        color: root.uiClockColor
                                     }
 
                                     Text {
                                         visible: !root.effectiveClock24h
                                         anchors.bottom: parent.bottom
                                         anchors.right: parent.right
-                                        anchors.margins: 8
+                                        anchors.margins: 10
                                         text: clockBlock.amPmText
                                         font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
-                                        font.pixelSize: Theme.fontSizeXs
+                                        font.pixelSize: Math.max(10, Theme.fontSizeXs)
                                         font.weight: Theme.monoWeightBold
                                         color: root.uiAccent
                                     }
@@ -299,31 +298,22 @@ ColumnLayout {
                                 }
 
                                 Rectangle {
-                                    width: parent.cardSize
-                                    height: parent.cardSize
+                                    Layout.preferredWidth: parent.cardSize
+                                    Layout.preferredHeight: parent.cardSize
                                     radius: root.uiRadiusXl
                                     color: Theme.blend(root.uiCardBg, root.uiAccent, 0.14)
                                     border.color: Theme.alpha(root.uiAccent, 0.55)
-                                    border.width: 1
-
-                                    Rectangle {
-                                        anchors.top: parent.top
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.topMargin: 1
-                                        anchors.leftMargin: parent.radius * 0.4
-                                        anchors.rightMargin: parent.radius * 0.4
-                                        height: 1
-                                        color: Theme.alpha("#ffffff", root.isLight ? 0.45 : 0.22)
-                                    }
+                                    border.width: root.cardBorderWidth
 
                                     Text {
                                         anchors.centerIn: parent
+                                        anchors.verticalCenterOffset: -4
                                         text: clockBlock.mainMinutesText
                                         font.family: root.resolvedClockFontFamily
                                         font.pixelSize: parent.parent.digitPx
                                         font.variableAxes: root.resolvedClockAxes(parent.parent.digitPx)
                                         font.weight: root.resolvedClockWeight
+                                        font.letterSpacing: root.clockLetterSpacing
                                         color: root.uiAccent
                                     }
 
@@ -331,11 +321,11 @@ ColumnLayout {
                                         visible: root.effectiveShowSeconds
                                         anchors.bottom: parent.bottom
                                         anchors.right: parent.right
-                                        anchors.margins: 8
+                                        anchors.margins: 10
                                         text: ":" + clockBlock.secondsDigits
                                         font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
-                                        font.pixelSize: Theme.fontSizeXs
+                                        font.pixelSize: Math.max(10, Theme.fontSizeXs)
                                         font.weight: Theme.monoWeightBold
                                         color: root.uiTextSecondary
                                     }
@@ -345,7 +335,7 @@ ColumnLayout {
                             // style 5: "typo" word clock
                             ColumnLayout {
                                 visible: root.showClock && root.clockStyle === "typo"
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.alignment: clockBlock.hAlign
                                 spacing: -6
 
                                 Text {
@@ -354,8 +344,9 @@ ColumnLayout {
                                     font.pixelSize: Math.round(56 * Theme.fontScale * root.clockScale)
                                     font.variableAxes: root.resolvedClockAxes(Math.round(56 * Theme.fontScale * root.clockScale))
                                     font.weight: root.resolvedClockWeight
-                                    color: root.uiTextPrimary
-                                    Layout.alignment: Qt.AlignHCenter
+                                    font.letterSpacing: root.clockLetterSpacing
+                                    color: root.uiClockColor
+                                    Layout.alignment: clockBlock.hAlign
                                 }
 
                                 Text {
@@ -369,21 +360,22 @@ ColumnLayout {
                                     font.variableAxes: root.resolvedClockAxes(Math.round(48 * Theme.fontScale * root.clockScale))
                                     font.italic: true
                                     font.weight: Font.DemiBold
+                                    font.letterSpacing: root.clockLetterSpacing
                                     color: root.uiAccent
-                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.alignment: clockBlock.hAlign
                                 }
                             }
 
                             // style 6: "digital" terminal monospace readout
                             Rectangle {
                                 visible: root.showClock && root.clockStyle === "digital"
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.alignment: clockBlock.hAlign
                                 implicitWidth: digRow.implicitWidth + 36
                                 implicitHeight: digRow.implicitHeight + 24
                                 radius: root.uiRadiusLg
                                 color: root.uiCardBg
                                 border.color: Theme.alpha(root.uiAccent, 0.55)
-                                border.width: 1
+                                border.width: root.cardBorderWidth
 
                                 RowLayout {
                                     id: digRow
@@ -396,7 +388,8 @@ ColumnLayout {
                                         font.variableAxes: Theme.monoAxes
                                         font.pixelSize: Math.round(54 * Theme.fontScale * root.clockScale)
                                         font.weight: Theme.monoWeightBold
-                                        color: root.uiAccent
+                                        font.letterSpacing: root.clockLetterSpacing
+                                        color: root.isValidHex(root.clockColorOverride) ? root.uiClockColor : root.uiAccent
                                     }
 
                                     Text {
@@ -416,7 +409,7 @@ ColumnLayout {
                             // style 7: "editorial" magazine weekday banner + time pill
                             ColumnLayout {
                                 visible: root.showClock && root.clockStyle === "editorial"
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.alignment: clockBlock.hAlign
                                 spacing: 6
 
                                 Text {
@@ -425,12 +418,13 @@ ColumnLayout {
                                     font.pixelSize: Math.round(58 * Theme.fontScale * root.clockScale)
                                     font.variableAxes: root.resolvedClockAxes(Math.round(58 * Theme.fontScale * root.clockScale))
                                     font.weight: root.resolvedClockWeight
-                                    color: root.uiTextPrimary
-                                    Layout.alignment: Qt.AlignHCenter
+                                    font.letterSpacing: root.clockLetterSpacing
+                                    color: root.uiClockColor
+                                    Layout.alignment: clockBlock.hAlign
                                 }
 
                                 RowLayout {
-                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.alignment: clockBlock.hAlign
                                     spacing: 8
 
                                     Rectangle {
@@ -455,22 +449,22 @@ ColumnLayout {
 
                                     Rectangle {
                                         visible: root.showDate
-                                        height: 34
+                                        height: Math.max(30, Math.round(34 * root.dateScale))
                                         implicitWidth: edDateTxt.implicitWidth + 24
                                         radius: root.uiRadiusPill
                                         color: root.uiPillBg
                                         border.color: root.uiPillBorder
-                                        border.width: 1
+                                        border.width: root.cardBorderWidth
 
                                         Text {
                                             id: edDateTxt
                                             anchors.centerIn: parent
-                                            text: root.fmtText(Qt.formatDateTime(root.currentTime, "MMMM d, yyyy"))
+                                            text: clockBlock.formattedDateText
                                             font.family: Theme.fontFamily
                                             font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeSm
+                                            font.pixelSize: Math.max(10, Math.round(Theme.fontSizeSm * root.dateScale))
                                             font.weight: Theme.fontWeightDemiBold
-                                            color: root.uiTextPrimary
+                                            color: root.isValidHex(root.dateColorOverride) ? root.uiDateColor : root.uiTextPrimary
                                         }
                                     }
                                 }
@@ -479,16 +473,16 @@ ColumnLayout {
                             // 60-second animated bar when secondsStyle === "tower"
                             RowLayout {
                                 visible: root.showClock && root.clockStyle !== "stacked" && root.clockStyle !== "editorial" && root.effectiveShowSeconds && (root.secondsStyle === "tower" || root.clockStyle === "typo")
-                                Layout.alignment: Qt.AlignHCenter
+                                Layout.alignment: clockBlock.hAlign
                                 spacing: 10
 
                                 Rectangle {
-                                    width: 150
-                                    height: 8
+                                    Layout.preferredWidth: 150
+                                    Layout.preferredHeight: 8
                                     radius: root.uiRadiusPill
                                     color: root.uiPillBg
                                     border.color: root.uiPillBorder
-                                    border.width: 1
+                                    border.width: root.cardBorderWidth
 
                                     Rectangle {
                                         anchors.left: parent.left
@@ -517,50 +511,74 @@ ColumnLayout {
                                 text: clockBlock.formattedDateText
                                 font.family: Theme.fontDisplay
                                 font.variableAxes: Theme.displayAxes
-                                font.pixelSize: Theme.fontSizeMd
+                                font.pixelSize: Math.max(10, Math.round(Theme.fontSizeMd * root.dateScale))
                                 font.weight: Theme.fontWeightDemiBold
-                                color: root.uiAccent
-                                Layout.alignment: Qt.AlignHCenter
+                                color: root.uiDateColor
+                                Layout.alignment: clockBlock.hAlign
+                                horizontalAlignment: clockBlock.txtAlign
                             }
 
-                            // quote pill
-                            Rectangle {
+                            // quote pill (centered or stage-aligned inside full-width wrapper)
+                            Item {
                                 visible: root.activeQuoteText !== ""
-                                Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 4
-                                Layout.maximumWidth: stage.width - 16
-                                implicitWidth: Math.min(stage.width - 16, Math.max(80, quoteTxt.contentWidth + 24))
-                                implicitHeight: quoteTxt.implicitHeight + 12
-                                radius: root.uiRadiusPill
-                                color: quoteMouse.containsMouse ? root.uiPillHover : "transparent"
-                                border.color: quoteMouse.containsMouse ? root.uiPillBorder : "transparent"
-                                border.width: 1
+                                Layout.fillWidth: true
+                                Layout.topMargin: 6
+                                Layout.preferredHeight: quotePill.height
 
-                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                Text {
-                                    id: quoteTxt
-                                    anchors.centerIn: parent
-                                    width: stage.width - 40
-                                    text: root.activeQuoteText
+                                TextMetrics {
+                                    id: quoteMetrics
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
-                                    font.weight: Theme.fontWeightRegular
-                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Theme.fontWeightMedium
+                                    font.pixelSize: Math.max(10, Math.round(Math.max(11, Theme.fontSizeXs) * root.quoteScale))
                                     font.italic: root.quoteMode === "quotes" || root.quoteMode === "custom"
-                                    color: quoteMouse.containsMouse ? root.uiTextPrimary : root.uiTextSecondary
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.WordWrap
+                                    text: root.activeQuoteText
                                 }
 
-                                MouseArea {
-                                    id: quoteMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.refreshQuotes();
-                                        lockSurface.claimSurfaceFocus();
+                                Rectangle {
+                                    id: quotePill
+                                    x: root.stageAlign === "left"
+                                        ? 0
+                                        : (root.stageAlign === "right"
+                                            ? Math.max(0, parent.width - width)
+                                            : Math.max(0, Math.round((parent.width - width) * 0.5)))
+                                    width: Math.min(parent.width - 16, Math.max(80, quoteMetrics.advanceWidth + 28))
+                                    height: quoteTxt.implicitHeight + 14
+                                    radius: root.uiRadiusPill
+                                    color: quoteMouse.containsMouse
+                                        ? root.uiPillHover
+                                        : Theme.alpha(root.uiPillBg, root.isLight ? 0.72 : 0.52)
+                                    border.color: quoteMouse.containsMouse
+                                        ? root.uiPillBorder
+                                        : Theme.alpha(root.uiPillBorder, 0.55)
+                                    border.width: root.cardBorderWidth
+
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+
+                                    Text {
+                                        id: quoteTxt
+                                        anchors.centerIn: parent
+                                        width: parent.width - 24
+                                        text: root.activeQuoteText
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.weight: Theme.fontWeightMedium
+                                        font.pixelSize: quoteMetrics.font.pixelSize
+                                        font.italic: root.quoteMode === "quotes" || root.quoteMode === "custom"
+                                        color: quoteMouse.containsMouse ? root.uiTextPrimary : root.uiQuoteColor
+                                        horizontalAlignment: clockBlock.txtAlign
+                                        wrapMode: Text.WordWrap
+                                    }
+
+                                    MouseArea {
+                                        id: quoteMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.refreshQuotes();
+                                            lockSurface.claimSurfaceFocus();
+                                        }
                                     }
                                 }
                             }

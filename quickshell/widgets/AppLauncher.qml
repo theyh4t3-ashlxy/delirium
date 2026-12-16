@@ -712,8 +712,8 @@ PopupPanel {
                     spacing: 10
 
                     Rectangle {
-                        width: 28
-                        height: 28
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
                         radius: Theme.radiusPill
                         color: (root.isCommand || root.calcResult !== null || root.isWindowMode || root.isActionMode || root.isWebSearch || root.isPathQuery)
                             ? Theme.primary_overlay
@@ -939,8 +939,8 @@ PopupPanel {
 
                     // list vs bento grid view switcher
                     Rectangle {
-                        width: 30
-                        height: 30
+                        Layout.preferredWidth: 30
+                        Layout.preferredHeight: 30
                         radius: root.gridViewMode ? Theme.radiusMd : Theme.radiusPill
                         color: root.gridViewMode
                             ? Theme.primary_overlay
@@ -978,8 +978,8 @@ PopupPanel {
 
                     // launcher studio gear button
                     Rectangle {
-                        width: 30
-                        height: 30
+                        Layout.preferredWidth: 30
+                        Layout.preferredHeight: 30
                         radius: root.showLauncherStudio ? Theme.radiusMd : Theme.radiusPill
                         color: root.showLauncherStudio
                             ? Theme.primary_overlay
@@ -1375,8 +1375,8 @@ PopupPanel {
                                     spacing: 5
                                     Rectangle {
                                         visible: hasCustomColor
-                                        width: 7
-                                        height: 7
+                                        Layout.preferredWidth: 7
+                                        Layout.preferredHeight: 7
                                         radius: 4
                                         color: chipAccent
                                     }
@@ -1818,7 +1818,8 @@ PopupPanel {
                             spacing: 12
 
                             Rectangle {
-                                width: 32; height: 32
+                                Layout.preferredWidth: 32
+                                Layout.preferredHeight: 32
                                 radius: Theme.radiusSm
                                 color: Theme.primary_overlay
 
@@ -1907,7 +1908,8 @@ PopupPanel {
 
                             Rectangle {
                                 id: winIconBox
-                                width: 34; height: 34
+                                Layout.preferredWidth: 34
+                                Layout.preferredHeight: 34
                                 radius: Theme.radiusMd
                                 color: Theme.widgetBg
                                 readonly property string iconSrc: Theme.resolveAppIcon(winDel.winClass)
@@ -2166,8 +2168,8 @@ PopupPanel {
                             // pin / favorite button
                             Rectangle {
                                 visible: appDelegate.isPinned || appDelegate.isHovered || appDelegate.isSelected
-                                width: 26
-                                height: 26
+                                Layout.preferredWidth: 26
+                                Layout.preferredHeight: 26
                                 radius: Theme.radiusPill
                                 color: pinMouse.containsMouse ? Theme.primary_overlay : "transparent"
 
@@ -2196,8 +2198,8 @@ PopupPanel {
                             // actions & context menu button ("•••")
                             Rectangle {
                                 visible: appDelegate.isHovered || appDelegate.isSelected
-                                width: 26
-                                height: 26
+                                Layout.preferredWidth: 26
+                                Layout.preferredHeight: 26
                                 radius: Theme.radiusPill
                                 color: actMenuMouse.containsMouse ? Theme.widgetActive : Theme.widgetBg
                                 border.color: appDelegate.hasActions ? Theme.alpha(Theme.primary, 0.4) : Theme.widgetBorder
@@ -2345,8 +2347,8 @@ PopupPanel {
 
                                 Rectangle {
                                     Layout.alignment: Qt.AlignHCenter
-                                    width: 42
-                                    height: 42
+                                    Layout.preferredWidth: 42
+                                    Layout.preferredHeight: 42
                                     radius: Theme.radiusMd
                                     color: gridCell.isSelected ? Theme.primary_overlay : Theme.widgetBg
                                     border.color: Theme.isGlass ? Theme.glassHighlight : Theme.widgetBorder
@@ -2792,8 +2794,8 @@ PopupPanel {
                                     spacing: 10
 
                                     Rectangle {
-                                        width: 30
-                                        height: 30
+                                        Layout.preferredWidth: 30
+                                        Layout.preferredHeight: 30
                                         radius: Theme.radiusSm
                                         color: Theme.alpha(catRowCard.catAccent, 0.16)
                                         border.color: Theme.alpha(catRowCard.catAccent, 0.45)
@@ -2826,7 +2828,7 @@ PopupPanel {
                                         Rectangle {
                                             visible: catRowCard.isEditing
                                             Layout.fillWidth: true
-                                            height: 26
+                                            Layout.preferredHeight: 26
                                             radius: Theme.radiusSm
                                             color: Theme.widgetBg
                                             border.color: Theme.primary
@@ -3206,7 +3208,8 @@ PopupPanel {
 
                         Rectangle {
                             id: assignIconBox
-                            width: 34; height: 34
+                            Layout.preferredWidth: 34
+                            Layout.preferredHeight: 34
                             radius: Theme.radiusMd
                             color: Theme.widgetBg
                             readonly property string iconSrc: root.categoryAssignApp ? root.resolveIconSource(root.categoryAssignApp) : ""
@@ -3456,8 +3459,8 @@ PopupPanel {
 
                                 Rectangle {
                                     visible: normCol !== ""
-                                    width: 8
-                                    height: 8
+                                    Layout.preferredWidth: 8
+                                    Layout.preferredHeight: 8
                                     radius: 4
                                     color: tagCol
                                 }

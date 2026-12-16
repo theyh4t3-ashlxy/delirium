@@ -109,6 +109,8 @@ PopupPanel {
                     font.pixelSize: Theme.fontSizeMd
                     font.weight: Theme.fontWeightBold
                     color: Theme.on_surface
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
                 }
 
                 Text {
@@ -120,6 +122,8 @@ PopupPanel {
                     font.weight: Theme.fontWeightRegular
                     font.pixelSize: Theme.fontSizeXs
                     color: !IdleService.enabled ? Theme.primary : Theme.on_surface_variant
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
                 }
             }
 
@@ -232,7 +236,7 @@ PopupPanel {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 26
+                    Layout.preferredHeight: 26
                     radius: Theme.radiusPill
                     color: IdleService.enabled ? Theme.primary_overlay : Theme.widgetBg
                     border.color: IdleService.enabled ? Theme.primary : Theme.widgetBorder

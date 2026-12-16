@@ -7,7 +7,7 @@ dnd() {
     local in_gnome=0
     [[ "${XDG_CURRENT_DESKTOP:l}" == *gnome* ]] && in_gnome=1
 
-    [[ -d "$state_dir" ]] || mkdir -p "$state_dir"
+    [[ -d "$state_dir" ]] || command mkdir -p "$state_dir"
     [[ -f "$conf_file" ]] || touch "$conf_file"
 
     local current_dnd="false"

@@ -28,25 +28,13 @@ ColumnLayout {
                                 radius: root.uiRadiusPill
                                 color: pwInput.activeFocus ? root.uiPillHover : root.uiPillBg
                                 border.color: root.authFailed
-                                    ? Theme.error
+                                    ? root.uiError
                                     : (root.capsLockActive && root.sharedPassword.length > 0
-                                        ? Theme.warn
+                                        ? root.uiWarn
                                         : (root.sharedPassword.length > 0 || root.unlocking
                                             ? root.uiAccent
                                             : (pwInput.activeFocus ? Theme.alpha(root.uiAccent, 0.70) : root.uiPillBorder)))
-                                border.width: (pwInput.activeFocus || root.authFailed || root.capsLockActive) ? 2 : 1
-
-                                // frosted inner top rim highlight
-                                Rectangle {
-                                    anchors.top: parent.top
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.topMargin: 1
-                                    anchors.leftMargin: Math.min(parent.width * 0.2, Math.max(12, parent.radius * 0.4))
-                                    anchors.rightMargin: Math.min(parent.width * 0.2, Math.max(12, parent.radius * 0.4))
-                                    height: 1
-                                    color: Theme.alpha("#ffffff", root.isLight ? 0.45 : 0.16)
-                                }
+                                border.width: (pwInput.activeFocus || root.authFailed || root.capsLockActive) ? Math.max(2, root.cardBorderWidth) : root.cardBorderWidth
 
                                 Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
                                 Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
@@ -106,7 +94,7 @@ ColumnLayout {
                                         font.variableAxes: Theme.iconAxes
                                         font.pixelSize: Theme.fontSizeMd
                                         color: root.authFailed
-                                            ? Theme.error
+                                            ? root.uiError
                                             : (pwInput.activeFocus ? root.uiAccent : root.uiTextSecondary)
 
                                         Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
@@ -166,6 +154,12 @@ ColumnLayout {
                                             root.sharedPassword = pwInput.text;
                                             if (root.authFailed) root.authFailed = false;
                                             keyPulseAnim.restart();
+                                            if (root.autoSubmitLength && root.autoSubmitTargetLen >= 4 && pwInput.text.length >= root.autoSubmitTargetLen && !root.isChecking) {
+                                                const p = pwInput.text;
+                                                root.sharedPassword = "";
+                                                pwInput.text = "";
+                                                root.tryUnlock(p);
+                                            }
                                         }
 
                                         Keys.onPressed: (event) => {
@@ -248,10 +242,10 @@ ColumnLayout {
                                     Rectangle {
                                         visible: root.capsLockActive
                                         height: 22
-                                        implicitWidth: capsTxt.implicitWidth + 10
+                                        implicitWidth: capsTxt.implicitWidth + 12
                                         radius: root.uiRadiusPill
-                                        color: Theme.warn_overlay
-                                        border.color: Theme.alpha(Theme.warn, 0.65)
+                                        color: root.uiWarnOverlay
+                                        border.color: Theme.alpha(root.uiWarn, 0.65)
                                         border.width: 1
 
                                         Text {
@@ -260,9 +254,9 @@ ColumnLayout {
                                             text: root.fmtText("caps")
                                             font.family: Theme.fontMono
                                             font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: Theme.fontSizeXs
+                                            font.pixelSize: Math.max(10, Theme.fontSizeXs)
                                             font.weight: Theme.monoWeightBold
-                                            color: Theme.warn
+                                            color: root.uiWarn
                                         }
                                     }
 
@@ -345,38 +339,45 @@ ColumnLayout {
 
                             Item {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 18
+                                Layout.preferredHeight: feedbackTxt.text !== "" ? Math.max(18, feedbackTxt.implicitHeight + 2) : 0
+                                visible: opacity > 0.01
+                                opacity: feedbackTxt.text !== "" ? 1.0 : 0.0
+                                Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                                Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
 
                                 Text {
+                                    id: feedbackTxt
                                     anchors.centerIn: parent
+                                    width: parent.width
+                                    horizontalAlignment: root.stageAlign === "left" ? Text.AlignLeft : (root.stageAlign === "right" ? Text.AlignRight : Text.AlignHCenter)
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
                                     text: root.fmtText(
                                         root.unlocking
                                             ? (root.unlockedText.trim() !== "" ? root.unlockedText : "welcome back...")
-                                            : (root.noNewPrivsActive
-                                                ? "NoNewPrivs=1 active: unix_chkpwd blocked — run 'cli reload' in a normal terminal"
-                                                : (root.pamFeedback !== ""
-                                                    ? root.pamFeedback
-                                                    : (root.isChecking
-                                                        ? (root.checkingText.trim() !== "" ? root.checkingText : "authenticating...")
-                                                        : (root.authFailed
-                                                            ? (root.faillockTripped
-                                                                ? "account locked by pam_faillock (run 'faillock --reset' in tty)"
-                                                                : ((root.wrongPasswordText.trim() !== "" ? root.wrongPasswordText : "incorrect password, try again")
-                                                                    + (root.showAttemptBadge && root.failedAttempts > 0 ? (" (#" + root.failedAttempts + ")") : "")))
+                                            : (root.pamFeedback !== ""
+                                                ? root.pamFeedback
+                                                : (root.isChecking
+                                                    ? (root.checkingText.trim() !== "" ? root.checkingText : "authenticating...")
+                                                    : (root.authFailed
+                                                        ? (root.faillockTripped
+                                                            ? "account locked by pam_faillock (run 'faillock --reset' in tty)"
+                                                            : ((root.wrongPasswordText.trim() !== "" ? root.wrongPasswordText : "incorrect password, try again")
+                                                                + (root.showAttemptBadge && root.failedAttempts > 0 ? (" (#" + root.failedAttempts + ")") : "")))
+                                                        : (root.noNewPrivsActive
+                                                            ? "NoNewPrivs=1 active: unix_chkpwd blocked — run 'cli reload' in a normal terminal"
                                                             : (root.capsLockActive ? "caps lock is on" : "")))))
                                     )
-                                    opacity: text !== "" ? 1.0 : 0.0
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeXs
+                                    font.pixelSize: Math.max(11, Theme.fontSizeXs)
                                     font.weight: Theme.fontWeightMedium
                                     color: root.unlocking
                                         ? root.uiAccent
                                         : ((root.authFailed || root.pamFeedbackIsError || root.noNewPrivsActive)
-                                            ? Theme.error
-                                            : (root.capsLockActive ? Theme.warn : root.uiTextSecondary))
-
-                                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                                            ? root.uiError
+                                            : (root.capsLockActive ? root.uiWarn : root.uiTextSecondary))
                                 }
                             }
                         }

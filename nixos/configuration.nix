@@ -8,6 +8,32 @@ let
   fanControlPkg = pkgs.callPackage ../pkgs/fan-control { };
   deliriumSddmPkg = pkgs.callPackage ../pkgs/delirium-sddm { };
   rootZshDir = ../zsh;
+  # replace standard hyprland.desktop and hyprland-uwsm.desktop with one uwsm-managed Hyprland session
+  hyprlandUwsmPackage = pkgs.symlinkJoin {
+    name = "hyprland-${pkgs.hyprland.version}";
+    inherit (pkgs.hyprland) pname version;
+    paths = [ pkgs.hyprland ];
+    postBuild = ''
+      if [ -L "$out/share/wayland-sessions" ] || [ -e "$out/share/wayland-sessions" ]; then
+        rm -rf "$out/share/wayland-sessions"
+      fi
+      mkdir -p "$out/share/wayland-sessions"
+      cat > "$out/share/wayland-sessions/hyprland.desktop" <<EOF
+      [Desktop Entry]
+      Name=Hyprland
+      Comment=An intelligent dynamic tiling Wayland compositor managed by UWSM
+      Exec=${pkgs.uwsm}/bin/uwsm start -e -D Hyprland -F -- ${pkgs.hyprland}/bin/start-hyprland
+      TryExec=${pkgs.uwsm}/bin/uwsm
+      DesktopNames=Hyprland
+      Type=Application
+      Keywords=tiling;wayland;compositor;
+      EOF
+    '';
+    passthru = (pkgs.hyprland.passthru or { }) // {
+      providedSessions = [ "hyprland" ];
+      override = { }: hyprlandUwsmPackage;
+    };
+  };
 in
 {
   imports = [
@@ -86,10 +112,10 @@ in
       INTEL_GPU_BOOST_FREQ_ON_AC = 1400;
       INTEL_GPU_BOOST_FREQ_ON_BAT = 1400;
 
-      # let idle dgpu enter runtime suspend; keep usb and mei out of runtime pm
+      # let idle dgpu enter runtime suspend; keep usb, mei, and i2c hid controllers awake so touchpad/touchscreen respond on boot
       RUNTIME_PM_ON_AC = "auto";
       RUNTIME_PM_ON_BAT = "auto";
-      RUNTIME_PM_DRIVER_DENYLIST = "amdgpu mei_me nvidia xhci_hcd";
+      RUNTIME_PM_DRIVER_DENYLIST = "amdgpu mei_me nvidia xhci_hcd intel-lpss i2c_designware_pci";
 
       PCIE_ASPM_ON_AC = "default";
       PCIE_ASPM_ON_BAT = "powersupersave";
@@ -181,10 +207,23 @@ in
 
   # display manager and fallback desktop
   services.xserver.enable = true;
-  services.displayManager.sddm = {
-    enable = true;
-    wayland.enable = true;
-    theme = "delirium";
+  services.displayManager = {
+    defaultSession = "hyprland";
+    sddm = {
+      enable = true;
+      theme = "delirium";
+      wayland = {
+        enable = true;
+        # kwin + layer-shell-qt handles cursor rendering and i2c touch input cleanly on cold boot unlike weston kiosk-shell
+        compositor = "kwin";
+      };
+      settings = {
+        Theme = {
+          CursorTheme = "breeze_cursors";
+          CursorSize = 24;
+        };
+      };
+    };
   };
   services.desktopManager.gnome.enable = true;
 
@@ -235,6 +274,7 @@ in
 
   programs.hyprland = {
     enable = true;
+    package = hyprlandUwsmPackage;
     withUWSM = true;
   };
 

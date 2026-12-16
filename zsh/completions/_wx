@@ -3,6 +3,9 @@
 _arguments -s \
     '(-f --force)'{-f,--force}'[bypass cache and refresh open-meteo]' \
     '--json[emit json output]' \
+    '--pretty[force boxed terminal ui output]' \
+    '--kv[emit raw key=value output]' \
     '--no-color[disable ansi colors]' \
+    '--color[force ansi colors]' \
     '(-h --help)'{-h,--help}'[show wx help]' \
-    '*:target:(status)'
+    '*:target:(status fetch show)'

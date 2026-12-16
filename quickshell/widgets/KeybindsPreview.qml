@@ -185,7 +185,7 @@ Item {
         // Category Filter Chips (Horizontal Scrollable)
         Flickable {
             Layout.fillWidth: true
-            height: 32
+            Layout.preferredHeight: 32
             contentWidth: catRow.implicitWidth
             flickableDirection: Flickable.HorizontalFlick
             boundsBehavior: Flickable.StopAtBounds

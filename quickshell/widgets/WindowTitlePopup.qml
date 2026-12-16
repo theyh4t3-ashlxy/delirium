@@ -166,8 +166,8 @@ PopupPanel {
                     anchors.centerIn: parent
                     width: 20
                     height: 20
-                    source: Theme.resolveAppIcon ? Theme.resolveAppIcon(root.winClass) : ""
-                    visible: source !== "" && status !== Image.Error
+                    source: (root.winClass !== "" && Theme.resolveAppIcon) ? Theme.resolveAppIcon(root.winClass) : ""
+                    visible: source !== "" && status === Image.Ready
                 }
 
                 Text {
@@ -607,9 +607,9 @@ PopupPanel {
 
                             IconImage {
                                 id: rIcon
-                                width: 16
-                                height: 16
-                                source: Theme.resolveAppIcon ? Theme.resolveAppIcon(wRow.wClass) : ""
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                source: (wRow.wClass !== "" && Theme.resolveAppIcon) ? Theme.resolveAppIcon(wRow.wClass) : ""
                                 visible: source !== "" && status !== Image.Error
                             }
 
@@ -653,8 +653,8 @@ PopupPanel {
                             }
 
                             Rectangle {
-                                width: 20
-                                height: 20
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
                                 radius: Theme.radiusSm
                                 color: closeWinMouse.containsMouse ? Theme.error_overlay : "transparent"
 

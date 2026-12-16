@@ -378,8 +378,8 @@ PopupPanel {
                 spacing: 10
 
                 Rectangle {
-                    width: 36
-                    height: 36
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
                     radius: Theme.radiusMd
                     color: Theme.alpha(root.batAccent, 0.16)
                     border.color: Theme.alpha(root.batAccent, 0.4)
@@ -442,11 +442,18 @@ PopupPanel {
                         color: root.batAccent
                     }
                 }
+
+                IconButton {
+                    icon: Theme.iconClose
+                    iconSize: Theme.fontSizeXs
+                    tooltip: "close panel"
+                    onClicked: root.open = false
+                }
             }
 
             Rectangle {
                 Layout.fillWidth: true
-                height: Theme.popupDividerHeight
+                Layout.preferredHeight: Theme.popupDividerHeight
                 color: Theme.widgetBorder
             }
 
@@ -525,49 +532,25 @@ PopupPanel {
                             }
                         }
 
-                        ColumnLayout {
-                            spacing: 2
-                            Layout.alignment: Qt.AlignRight
-
-                            Rectangle {
-                                visible: root.watts > 0
-                                height: 22
-                                implicitWidth: wattTxt.implicitWidth + 12
-                                radius: Theme.radiusPill
-                                color: Theme.pillBg
-                                border.color: Theme.pillBorder
-                                border.width: 1
-                                Layout.alignment: Qt.AlignRight
-
-                                Text {
-                                    id: wattTxt
-                                    anchors.centerIn: parent
-                                    text: (root.isCharging ? "+" : "-") + root.watts + " W"
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: Theme.monoWeightBold
-                                    color: root.batAccent
-                                }
-                            }
+                        Rectangle {
+                            visible: root.watts > 0
+                            height: 24
+                            implicitWidth: wattTxt.implicitWidth + 14
+                            radius: Theme.radiusPill
+                            color: Theme.pillBg
+                            border.color: Theme.pillBorder
+                            border.width: 1
+                            Layout.alignment: Qt.AlignVCenter
 
                             Text {
-                                visible: root.voltageV > 0 || (root.capFull > 0 && root.capDesign > 0)
-                                Layout.alignment: Qt.AlignRight
-                                text: {
-                                    let parts = [];
-                                    if (root.capFull > 0 && root.capDesign > 0) {
-                                        parts.push(root.formatWh(root.capFull) + "/" + root.formatWh(root.capDesign) + "Wh");
-                                    }
-                                    if (root.voltageV > 0) {
-                                        parts.push(root.voltageV.toFixed(1) + "V");
-                                    }
-                                    return parts.join(" • ");
-                                }
+                                id: wattTxt
+                                anchors.centerIn: parent
+                                text: (root.isCharging ? "+" : "-") + root.watts + " W"
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
-                                color: Theme.textSecondary
+                                font.pixelSize: Theme.fontSizeXs
+                                font.weight: Theme.monoWeightBold
+                                color: root.batAccent
                             }
                         }
                     }
@@ -575,7 +558,7 @@ PopupPanel {
                     // pill gauge with charge threshold marker
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 12
+                        Layout.preferredHeight: 12
                         radius: Theme.radiusPill
                         color: Theme.widgetBg
                         border.color: Theme.widgetBorder
@@ -603,6 +586,32 @@ PopupPanel {
                             height: parent.height
                             color: Theme.textPrimary
                             opacity: 0.85
+                        }
+                    }
+
+                    RowLayout {
+                        visible: root.voltageV > 0 || (root.capFull > 0 && root.capDesign > 0)
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            visible: root.capFull > 0 && root.capDesign > 0
+                            text: root.formatWh(root.capFull) + " / " + root.formatWh(root.capDesign) + " Wh"
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: 10
+                            color: Theme.textSecondary
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            visible: root.voltageV > 0
+                            text: root.voltageV.toFixed(2) + " V"
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: 10
+                            color: Theme.textSecondary
                         }
                     }
                 }
@@ -806,7 +815,7 @@ PopupPanel {
                         spacing: 6
 
                         Text {
-                            text: "power profile"
+                            text: "power & cpu"
                             font.family: Theme.fontDisplay
                             font.variableAxes: Theme.displayAxes
                             font.pixelSize: Theme.fontSizeXs
@@ -815,13 +824,33 @@ PopupPanel {
                             Layout.fillWidth: true
                         }
 
-                        Text {
+                        Rectangle {
                             visible: root.eppMode !== ""
-                            text: root.eppMode.replace("balance_", "bal-")
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: 9
-                            color: Theme.primary
+                            height: 20
+                            implicitWidth: eppBadgeTxt.implicitWidth + 10
+                            radius: Theme.radiusPill
+                            color: Theme.primary_overlay
+                            border.color: Theme.alpha(Theme.primary, 0.35)
+                            border.width: 1
+
+                            Text {
+                                id: eppBadgeTxt
+                                anchors.centerIn: parent
+                                text: root.eppMode.replace("balance_", "bal-")
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: 10
+                                color: Theme.primary
+                            }
+                        }
+
+                        MiniActionChip {
+                            visible: root.turboAvailable
+                            fillWidth: false
+                            icon: Theme.iconFlame
+                            label: root.turboEnabled ? "turbo on" : "turbo off"
+                            selected: root.turboEnabled
+                            onClicked: root.runBatteryAction(["set-turbo", root.turboEnabled ? "off" : "on"])
                         }
                     }
 
@@ -854,17 +883,23 @@ PopupPanel {
                         }
                     }
 
-                    // Intel EPP + Turbo boost controls + charge limit presets
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        color: Theme.widgetBorder
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 5
 
-                        MiniActionChip {
-                            visible: root.turboAvailable
-                            icon: Theme.iconFlame
-                            label: root.turboEnabled ? "turbo on" : "turbo off"
-                            selected: root.turboEnabled
-                            onClicked: root.runBatteryAction(["set-turbo", root.turboEnabled ? "off" : "on"])
+                        Text {
+                            text: "charge limit"
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: 10
+                            color: Theme.textSecondary
+                            Layout.rightMargin: 2
                         }
 
                         MiniActionChip {

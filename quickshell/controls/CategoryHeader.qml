@@ -19,8 +19,8 @@ ColumnLayout {
 
         Rectangle {
             visible: catHdr.icon !== ""
-            width: 24
-            height: 24
+            Layout.preferredWidth: 24
+            Layout.preferredHeight: 24
             radius: Theme.radiusSm
             color: Theme.primary_overlay
             border.color: Theme.alpha(Theme.primary, 0.35)

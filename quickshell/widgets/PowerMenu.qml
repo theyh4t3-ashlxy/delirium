@@ -92,12 +92,12 @@ BarPill {
         property int selectedIndex: -1
 
         readonly property var actionModel: [
-            { key: "lock",      label: "lock",      sub: "", icon: Theme.iconLock ?? "\uE899",      span: 2, confirm: false, role: "primary" },
-            { key: "suspend",   label: "sleep",     sub: "", icon: Theme.iconSuspend ?? "\uF159",   span: 2, confirm: false, role: "primary" },
-            { key: "hibernate", label: "hibernate", sub: "", icon: Theme.iconHibernate ?? "\uE046", span: 2, confirm: true,  role: "warn" },
-            { key: "logout",    label: "log out",   sub: "", icon: Theme.iconLogout ?? "\uE9BA",    span: 3, confirm: true,  role: "warn" },
-            { key: "reboot",    label: "restart",   sub: "", icon: Theme.iconReboot ?? "\uF053",    span: 3, confirm: true,  role: "warn" },
-            { key: "poweroff",  label: "shut down", sub: Theme.getVibe(Theme.kaoSleepy + " goodnight", "power off machine", "power off machine"), icon: Theme.iconPower ?? "\uF8C7", span: 6, confirm: true, role: "error" }
+            { key: "lock",      label: "lock",      sub: "lock current session", icon: Theme.iconLock ?? "\uE899",      span: 3, confirm: false, role: "primary" },
+            { key: "suspend",   label: "sleep",     sub: "suspend to ram",       icon: Theme.iconSuspend ?? "\uF159",   span: 3, confirm: false, role: "primary" },
+            { key: "hibernate", label: "hibernate", sub: "suspend to disk",      icon: Theme.iconHibernate ?? "\uE046", span: 3, confirm: true,  role: "warn" },
+            { key: "logout",    label: "log out",   sub: "end wayland session",  icon: Theme.iconLogout ?? "\uE9BA",    span: 3, confirm: true,  role: "warn" },
+            { key: "reboot",    label: "restart",   sub: "reboot machine",       icon: Theme.iconReboot ?? "\uF053",    span: 3, confirm: true,  role: "warn" },
+            { key: "poweroff",  label: "shut down", sub: Theme.getVibe(Theme.kaoSleepy + " goodnight", "power off system", "power off system"), icon: Theme.iconPower ?? "\uF8C7", span: 3, confirm: true, role: "error" }
         ]
 
         onOpenChanged: {
@@ -281,8 +281,9 @@ BarPill {
                         Layout.fillWidth: true
                         Layout.columnSpan: modelData.span
                         Layout.preferredWidth: modelData.span
-                        implicitHeight: modelData.span === 6 ? 62 : 66
+                        implicitHeight: 64
                         radius: Theme.radiusMd
+                        clip: true
 
                         readonly property bool isConfirming: popup.pendingAction === modelData.key
                         readonly property bool isKeyFocus: popup.selectedIndex === index
@@ -309,85 +310,91 @@ BarPill {
                         Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
                         Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
-                        // key number badge
-                        Text {
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.margins: 6
-                            text: String(actionCard.index + 1)
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: 9
-                            color: actionCard.isConfirming ? actionCard.confirmFg : Theme.on_surface_disabled
-                        }
-
-                        ColumnLayout {
-                            visible: actionCard.modelData.span < 6
-                            anchors.centerIn: parent
-                            spacing: 4
-
-                            Text {
-                                text: actionCard.modelData.icon
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeXl
-                                color: actionCard.isConfirming ? actionCard.confirmFg : actionCard.accentColor
-                                Layout.alignment: Qt.AlignHCenter
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
-
-                            Text {
-                                text: actionCard.isConfirming
-                                    ? ("sure? (" + popup.confirmCountdown + "s)")
-                                    : actionCard.modelData.label
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.fontWeightBold
-                                color: actionCard.isConfirming ? actionCard.confirmFg : Theme.on_surface
-                                Layout.alignment: Qt.AlignHCenter
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
+                        // live 3s countdown bar along bottom when armed
+                        Rectangle {
+                            visible: actionCard.isConfirming
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            height: 3
+                            width: Math.max(0, parent.width * (popup.confirmCountdown / 3.0))
+                            color: actionCard.accentColor
+                            Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
                         }
 
                         RowLayout {
-                            visible: actionCard.modelData.span >= 6
-                            anchors.centerIn: parent
-                            spacing: 10
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 9
 
-                            Text {
-                                Layout.alignment: Qt.AlignVCenter
-                                verticalAlignment: Text.AlignVCenter
-                                text: actionCard.modelData.icon
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeTitle
-                                color: actionCard.isConfirming ? actionCard.confirmFg : actionCard.accentColor
+                            Rectangle {
+                                Layout.preferredWidth: 32
+                                Layout.preferredHeight: 32
+                                radius: Theme.radiusSm
+                                color: actionCard.isConfirming
+                                    ? Theme.alpha(actionCard.confirmFg, 0.16)
+                                    : Theme.alpha(actionCard.accentColor, 0.14)
+                                border.color: actionCard.isConfirming
+                                    ? Theme.alpha(actionCard.confirmFg, 0.45)
+                                    : Theme.alpha(actionCard.accentColor, 0.35)
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: actionCard.modelData.icon
+                                    font.family: Theme.fontIcon
+                                    font.variableAxes: Theme.iconAxes
+                                    font.pixelSize: Theme.fontSizeMd
+                                    color: actionCard.isConfirming ? actionCard.confirmFg : actionCard.accentColor
+                                }
                             }
 
                             ColumnLayout {
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 2
+                                Layout.fillWidth: true
+                                spacing: 1
 
                                 Text {
                                     text: actionCard.isConfirming
-                                        ? ("click or press enter to confirm (" + popup.confirmCountdown + "s)")
+                                        ? ("confirm (" + popup.confirmCountdown + "s)")
                                         : actionCard.modelData.label
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
                                     font.pixelSize: Theme.fontSizeSm
                                     font.weight: Theme.fontWeightBold
                                     color: actionCard.isConfirming ? actionCard.confirmFg : Theme.on_surface
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
                                 }
 
                                 Text {
-                                    text: actionCard.modelData.sub
+                                    text: actionCard.isConfirming ? "click again to run" : actionCard.modelData.sub
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
                                     font.weight: Theme.fontWeightRegular
-                                    font.pixelSize: Theme.fontSizeXs
+                                    font.pixelSize: 10
+                                    color: actionCard.isConfirming ? actionCard.confirmFg : Theme.on_surface_variant
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 2
+                                radius: Theme.radiusXs
+                                color: actionCard.isConfirming ? Theme.alpha(actionCard.confirmFg, 0.15) : Theme.widgetBg
+                                border.color: actionCard.isConfirming ? Theme.alpha(actionCard.confirmFg, 0.4) : Theme.widgetBorder
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: String(actionCard.index + 1)
+                                    font.family: Theme.fontMono
+                                    font.variableAxes: Theme.monoAxes
+                                    font.pixelSize: 10
+                                    font.weight: Theme.monoWeightBold
                                     color: actionCard.isConfirming ? actionCard.confirmFg : Theme.on_surface_variant
                                 }
                             }
@@ -405,6 +412,49 @@ BarPill {
                         }
                     }
                 }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Repeater {
+                    model: [
+                        { key: "1–6", act: "run" },
+                        { key: "arrows", act: "move" },
+                        { key: "esc", act: "cancel" }
+                    ]
+                    delegate: RowLayout {
+                        required property var modelData
+                        spacing: 4
+
+                        Rectangle {
+                            height: 18
+                            implicitWidth: kHintTxt.implicitWidth + 10
+                            radius: Theme.radiusXs
+                            color: Theme.widgetBg
+                            border.color: Theme.widgetBorder
+                            border.width: 1
+                            Text {
+                                id: kHintTxt
+                                anchors.centerIn: parent
+                                text: modelData.key
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: 10
+                                color: Theme.textSecondary
+                            }
+                        }
+                        Text {
+                            text: modelData.act
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 10
+                            color: Theme.on_surface_variant
+                        }
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
             }
         }
     }

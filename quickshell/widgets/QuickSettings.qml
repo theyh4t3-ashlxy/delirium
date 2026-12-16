@@ -345,8 +345,8 @@ BarPill {
                 spacing: 8
 
                 Rectangle {
-                    width: 36
-                    height: 36
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
                     radius: Theme.radiusMd
                     color: Theme.primary_overlay
                     border.color: Theme.alpha(Theme.primary, 0.35)
@@ -376,11 +376,11 @@ BarPill {
                     }
 
                     Text {
-                        text: root.activeTabTitle + "  •  " + root.activeTabSubtitle
+                        text: root.activeTabTitle + " · " + root.activeTabSubtitle
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
-                        font.pixelSize: Theme.fontSizeXs
+                        font.pixelSize: 10
                         color: Theme.textSecondary
                         elide: Text.ElideRight
                         Layout.fillWidth: true
@@ -1967,8 +1967,8 @@ BarPill {
                                             spacing: 12
 
                                             Rectangle {
-                                                width: 36
-                                                height: 36
+                                                Layout.preferredWidth: 36
+                                                Layout.preferredHeight: 36
                                                 radius: Theme.radiusSm
                                                 color: root.activeShell === modelData.id ? Theme.primary : Theme.widgetBg
 
@@ -2008,8 +2008,8 @@ BarPill {
                                             }
 
                                             Rectangle {
-                                                height: 26
-                                                width: 66
+                                                Layout.preferredWidth: 66
+                                                Layout.preferredHeight: 26
                                                 radius: Theme.radiusPill
                                                 color: root.activeShell === modelData.id ? Theme.primary : Theme.widgetBg
                                                 border.color: root.activeShell === modelData.id ? "transparent" : Theme.widgetBorder
@@ -2234,8 +2234,8 @@ BarPill {
                                     }
 
                                     Rectangle {
-                                        width: 58
-                                        height: 26
+                                        Layout.preferredWidth: 58
+                                        Layout.preferredHeight: 26
                                         radius: Theme.radiusPill
                                         color: Theme.error
 
@@ -2288,14 +2288,32 @@ BarPill {
                     Layout.fillWidth: true
                 }
 
+                Rectangle {
+                    height: 20
+                    implicitWidth: escKeyTxt.implicitWidth + 12
+                    radius: Theme.radiusXs
+                    color: Theme.widgetBg
+                    border.color: Theme.widgetBorder
+                    border.width: 1
+
+                    Text {
+                        id: escKeyTxt
+                        anchors.centerIn: parent
+                        text: "esc"
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: 10
+                        font.weight: Theme.monoWeightBold
+                        color: Theme.textSecondary
+                    }
+                }
+
                 Text {
-                    text: "esc  close"
-                    font.family: Theme.fontMono
-                    font.variableAxes: Theme.monoAxes
-                    font.weight: Theme.monoWeightRegular
-                    font.pixelSize: Theme.fontSizeXs
+                    text: "close"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 10
                     color: Theme.textSecondary
-                    opacity: 0.75
+                    opacity: 0.8
                 }
             }
         }
@@ -2324,8 +2342,8 @@ BarPill {
 
                 Rectangle {
                     Layout.alignment: Qt.AlignHCenter
-                    width: 56
-                    height: 56
+                    Layout.preferredWidth: 56
+                    Layout.preferredHeight: 56
                     radius: Theme.radiusPill
                     color: Theme.error_overlay
                     border.color: Theme.error

@@ -93,8 +93,8 @@ ColumnLayout {
             spacing: 4
 
             Rectangle {
-                width: root.compact ? 132 : 164
-                height: 24
+                Layout.preferredWidth: root.compact ? 132 : 164
+                Layout.preferredHeight: 24
                 radius: root.inputRadius
                 color: root.chipBg
                 border.color: nameInput.activeFocus ? root.accentColor : root.chipBorder
@@ -163,8 +163,8 @@ ColumnLayout {
             }
 
             Rectangle {
-                width: 24
-                height: 24
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
                 radius: root.pillRadius
                 color: cancelMouse.containsMouse ? Theme.error_overlay : root.chipBg
                 border.color: cancelMouse.containsMouse ? Theme.error : root.chipBorder

@@ -4,9 +4,13 @@ local curcontext="$curcontext" state line
 typeset -A opt_args
 
 local -a commands=(
+    'ui:open pure-python tui control hub'
     'doctor:run desktop, matugen, ansi, btop, and zsh health diagnostics'
     'theme:show active wallpaper, mode/scheme, ansi blocks & kitty preview'
     'palette:alias for theme'
+    'flatpak:inspect flatpak sandbox state & theme sync'
+    'sddm-sync:sync delirium-sddm theme & wallpaper'
+    'sync-sddm:alias for sddm-sync'
     'clean:remove stale quickshell runtime pid dirs'
     'logs:tail active quickshell or brain_shell runtime log'
     'shell:switch or toggle active shell (quickshell <-> brain_shell)'
@@ -34,6 +38,7 @@ local -a commands=(
     'mixer:toggle audio mixer'
     'mic:toggle microphone popup'
     'media:toggle now playing popup'
+    'nowplaying:toggle now playing overlay'
     'wifi:network controls'
     'net:network manager status, qr & vpn cli'
     'bt:bluetooth controls'
@@ -48,6 +53,10 @@ local -a commands=(
     'pick:sample screen pixel hex color and copy'
     'eyedropper:sample screen pixel hex color and copy'
     'record:screen recording controls'
+    'battery:toggle battery popup'
+    'clock:toggle clock widget'
+    'calendar:toggle calendar popup'
+    'layout:toggle hyprland / bar layout switcher'
     'pwr:battery, tlp/fanctl & dgpu power cli'
     'wx:cached open-meteo weather forecast'
     'session:desktop lock, sleep & caffeine cli'
@@ -71,8 +80,11 @@ _arguments -C \
     '--json[emit json output]' \
     '--no-img[skip inline kitty wallpaper preview]' \
     '--no-color[disable ansi colors]' \
+    '--color[force ansi colors]' \
     '--force[bypass nonewprivs reload guard]' \
     '--fix[auto-repair safe issues in doctor]' \
+    '(-h --help)'{-h,--help}'[show cli help]' \
+    '(-v --version)'{-v,--version}'[show desktop & shell runtime summary]' \
     '1: :->command' \
     '*: :->args'
 
@@ -104,25 +116,51 @@ case $state in
             wp|wallpaper|wall|w)
                 local -a wp_cmds=(
                     'status:show active wallpaper & palette'
+                    'info:alias for status'
                     'dark:switch to dark mode'
                     'light:switch to light mode'
                     'toggle:toggle dark/light mode'
-                    'random:roll random local wallpaper'
-                    'wh:roll online wallpaper from wallhaven'
+                    'mode:switch dark/light mode'
                     'scheme:switch matugen scheme'
+                    'pick:open fzf wallpaper picker'
+                    'random:roll random local wallpaper'
+                    'rand:alias for random'
+                    'roll:alias for random'
+                    'wh:roll online wallpaper from wallhaven'
+                    'wallhaven:alias for wh'
+                    'online:alias for wh'
                     'reload:reapply current wallpaper & colors'
-                    'scan:rescan wallpaper folders'
+                    'refresh:reapply current wallpaper'
+                    'reapply:reapply current wallpaper'
+                    'set:apply image or video file'
+                    'color:apply solid color theme'
                     'preview:preview current wallpaper in kitty'
+                    'img:alias for preview'
+                    'scan:rescan wallpaper folders'
+                    'gnome-sync:refresh gnome wallpaper picker'
+                    'download:download url and apply'
+                    'batch-download:batch download urls'
+                    'pause:pause awww gif'
+                    'unpause:resume awww gif'
                     'awww-toggle:toggle awww playback'
+                    'clear-cache:clear awww cache'
+                    'stop:stop live mpvpaper'
+                    'kill:alias for stop'
+                    'get:print current wallpaper path'
+                    'current:alias for get'
                 )
                 _describe -t wp_cmds 'wp action' wp_cmds
                 ;;
-            vol)
+            vol|audio|volume)
                 local -a vol_cmds=(
                     'status:show sink, mic & active streams'
+                    'get:alias for status'
+                    'list:alias for status'
                     'up:raise volume'
                     'down:lower volume'
                     'mute:toggle mute'
+                    'unmute:unmute output'
+                    'set:set exact output percentage'
                     'mic:control microphone volume/mute'
                     'sink:switch default output sink'
                     'source:switch default input source'
@@ -131,11 +169,22 @@ case $state in
                 _describe -t vol_cmds 'vol subcommand' vol_cmds
                 ;;
             clip|clipboard|v)
-                local -a clip_cmds=(status list copy decode thumb open open-pin pin add-pin edit-pin snippet ttl sweep wipe)
+                local -a clip_cmds=(
+                    status info guard list copy decode thumb open open-pin
+                    pin unpin copy-pin add-pin edit-pin snippet ttl sweep delete wipe
+                )
                 _describe -t clip_cmds 'clip subcommand' clip_cmds
                 ;;
+            net)
+                local -a net_cmds=(status list qr hotspot vpn forget)
+                _describe -t net_cmds 'net subcommand' net_cmds
+                ;;
             ss|shot|screenshot)
-                local -a shot_cmds=(open region window full annotate picker ocr qr pin clearpins last clip delay)
+                local -a shot_cmds=(
+                    open close toggle region window full fullscreen annotate
+                    picker eyedropper ocr qr pin pinlast clearpins last edit
+                    delay export copy copy-color clipboard-load pick-color
+                )
                 _describe -t shot_cmds 'shot subcommand' shot_cmds
                 ;;
             ocr|qr)
@@ -144,15 +193,30 @@ case $state in
                 _files
                 ;;
             pwr|battery)
-                local -a pwr_cmds=(status watch ac dgpu profile epp turbo thresholds fan-curve fan-level fan-unstick fan-watchdog fan-policy probe)
+                local -a pwr_cmds=(
+                    status watch ac dgpu probe profile epp turbo thresholds
+                    fan fan-curve fan-level fan-unstick fan-watchdog fan-policy
+                )
                 _describe -t pwr_cmds 'pwr subcommand' pwr_cmds
                 ;;
             fan|fanctl|thermals)
-                local -a fan_cmds=(status set curve unstick watchdog policy json watch ui gui)
+                local -a fan_cmds=(
+                    status -s --status set curve unstick watchdog policy
+                    json -j --json watch -w ui gui help
+                    0 1 2 3 4 5 6 7 auto full max off quiet balanced aggressive
+                )
                 _describe -t fan_cmds 'fanctl subcommand' fan_cmds
                 ;;
+            session)
+                local -a sess_cmds=(status lock is-locked logout suspend hibernate reboot poweroff caffeine)
+                _describe -t sess_cmds 'session action' sess_cmds
+                ;;
+            studio|barstudio)
+                local -a studio_tabs=(layout style widgets motion)
+                _describe -t studio_tabs 'bar studio tab' studio_tabs
+                ;;
             logs|log)
-                local -a log_opts=('-f:follow log stream' '40:last 40 lines' '100:last 100 lines')
+                local -a log_opts=('-f:follow log stream' '-e:show errors and warnings only' '40:last 40 lines' '100:last 100 lines')
                 _describe -t log_opts 'log option' log_opts
                 ;;
             files|fm|e)
@@ -160,18 +224,51 @@ case $state in
                 ;;
             act|action)
                 local -a acts=(
+                    'switch:switch between quickshell and brain_shell'
+                    'reload:reload active shell'
+                    'kill:kill running shells'
+                    'status:shell status'
+                    'doctor:run diagnostics'
+                    'flatpak:flatpak & sandbox status'
+                    'theme:inspect theme & palette'
+                    'logs:runtime shell logs'
                     'launcher:app launcher'
                     'dashboard:quicksettings / dashboard'
                     'notifs:notifications'
                     'dnd:do not disturb'
                     'clipboard:clipboard manager'
-                    'capture:screen capture panel'
+                    'notes:quick notes / kanban'
                     'files:file manager'
                     'wallpaper:roll wallpaper'
+                    'pick:screen color picker'
+                    'audio:audio output popup'
+                    'mixer:audio mixer'
+                    'mic:audio input / mic'
+                    'media:media player popup'
+                    'nowplaying:now playing overlay'
+                    'wifi:network / wi-fi'
+                    'bluetooth:bluetooth popup'
+                    'vpn:vpn toggle'
+                    'hotspot:wireless hotspot'
                     'caffeine:sleep inhibitor'
-                    'powermenu:power menu'
+                    'battery:battery details popup'
+                    'clock:clock widget'
+                    'calendar:calendar popup'
+                    'layout:layout switcher'
+                    'studio:bar customization studio'
+                    'sandbox:motion lab'
+                    'config:shell config panel'
                     'keybinds:cheatsheet'
                     'welcome:welcome wizard'
+                    'capture:screen capture panel'
+                    'screenshot:screenshot studio'
+                    'ocr:screen ocr'
+                    'qr:screen qr scanner'
+                    'record:screen recording'
+                    'stats:system monitor (btop)'
+                    'fan:fan control'
+                    'lock:lock session'
+                    'powermenu:power menu'
                 )
                 _describe -t acts 'action' acts
                 ;;

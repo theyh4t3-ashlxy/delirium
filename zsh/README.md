@@ -6,16 +6,15 @@ oh-my-zsh wastes hundreds of milliseconds parsing dead plugin wrappers so newcom
 
 ## modules
 
-- `prompt.zsh`: reactive prompt reporting git v2 state, command timing, transient line collapse, and layout switching via `settings`.
-- `roast.zsh`: syntax critic hooking `command_not_found_handler` with dry, unrepeating disapproval, pure-zsh spell correction, and nixpkgs package hints whenever fatigue turns two keystrokes into gibberish.
-- `nuke.zsh`: `fzf` process termination selector using live previews, multi-select marking, and batched `sudo` signal escalation to execute unresponsive daemons without offering polite `SIGTERM` negotiation.
-- `dnd.zsh`: writes silence state directly into quickshell's runtime files without waiting on ipc round-trips.
-- `tools.zsh`: integrates `zoxide`, `eza`, `bat`, `rg`, `fd`, `btop`, `yazi`, and `fzf`. redefines `c` to replace `cd` with immediate directory listing so dead folders cannot hide behind silent transitions.
-- `functions.zsh`: interactive git inspection (`glog`, `gbr`, `gdiff`), archive extraction (`extract`), socket auditing (`ports`, `serve`), `calc`, `take`, `fif`, `fe`, and `nixs`.
+- `prompt/{colors,git,mood,render,hooks}.zsh`: reactive prompt reporting git v2 state, command timing, transient line collapse, and layout switching via `settings`.
+- `core/{options,completion,keys,bytecode}.zsh`: history, completion styles (`zsh-completions` + `fzf-tab` hooks), vi/emacs cursor bindings, and recursive `.zwc` compilation.
+- `modules/{critic,dnd,help}.zsh`: unified `critic` + `banter` typo/exit feedback and prompt check-ins, `dnd` quickshell state helper, and `dots_help` cheatsheet.
+- `nuke/{probe,run}.zsh`: `fzf` process termination selector using live previews, multi-select marking, and batched `sudo` signal escalation.
+- `tools/{fs,nav}.zsh`: integrates `zoxide`, `eza`, `bat`, `rg`, `fd`, `btop`, `yazi`, and `fzf`. redefines `c` to replace `cd` with immediate directory listing.
+- `functions/{files,sys}.zsh`: archive extraction (`extract`), socket auditing (`ports`, `serve`), `calc`, `take`, `fif`, `fe`, bookmarks (`mark`/`jump`), and `nixs`/`nix-diff`.
 - `aliases.zsh`: full-flake rebuild pipeline (`sysup` / `nixup`), generation purge (`cleanup`), interactive file guardrails (`rm -I`, `cp -iv`, `mv -iv`), `why`, `please`, and named hashes (`~qs`, `~hypr`, `~nix`).
-- `settings.zsh` & `user_prefs.conf`: live terminal control panel adjusting prompt layout, syntax critic cadence, check-ins, transient prompt cleanup, and `vi`/`emacs` keymaps. `user_prefs.conf` stays gitignored so machine changes never pollute `git status`.
+- `py/settings.py`, `settings.zsh` & `user_prefs.conf`: python settings engine + thin zero-fork zsh wrapper for prompt layouts, custom builder, presets, and config editors. `user_prefs.conf` stays gitignored so machine changes never pollute `git status`.
 - `matugen.zsh`: exports runtime wallpaper colors into `fzf`, `zsh-syntax-highlighting`, and `NEWT_COLORS`.
-- `help.zsh`: cheat sheet printed on `dots_help`, `cheatsheet`, or bare `help`.
 
 ## operations
 

@@ -874,29 +874,63 @@ BarPill {
 
         RowLayout {
           Layout.fillWidth: true
-          spacing: 7
+          spacing: 8
 
-          // subtle live pulse dot when playing
           Rectangle {
-            visible: root.hasActiveMedia
-            width: 7; height: 7; radius: 4
-            color: root.isPlaying ? root.artAccent : Theme.textSecondary
-            opacity: root.isPlaying ? 1.0 : 0.45
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+            Layout.preferredWidth: 34
+            Layout.preferredHeight: 34
+            radius: Theme.radiusMd
+            color: root.isPlaying ? Theme.alpha(root.artAccent, 0.20) : Theme.widgetBg
+            border.color: root.isPlaying ? Theme.alpha(root.artAccent, 0.45) : Theme.widgetBorder
+            border.width: 1
+            Behavior on color { ColorAnimation { duration: Theme.animNormal } }
 
-            SequentialAnimation on opacity {
-              running: root.isPlaying && popup.open
-              loops: Animation.Infinite
-              NumberAnimation { from: 1.0; to: 0.35; duration: 900; easing.type: Easing.InOutSine }
-              NumberAnimation { from: 0.35; to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+            Text {
+              anchors.centerIn: parent
+              text: Theme.iconMusic
+              font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
+              font.pixelSize: Theme.fontSizeMd
+              color: root.isPlaying ? root.artAccent : Theme.textSecondary
             }
           }
 
-          Text {
-            text: root.isPlaying && Theme.iconSet === "kaomoji" ? "media " + Theme.kaoDJ : "media"
-            font.family: Theme.fontDisplay; font.variableAxes: Theme.displayAxes
-            font.pixelSize: Theme.fontSizeLg; font.weight: Theme.fontWeightBold
-            color: Theme.textPrimary; Layout.fillWidth: true
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 1
+
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              Text {
+                text: root.isPlaying && Theme.iconSet === "kaomoji" ? "media " + Theme.kaoDJ : "media"
+                font.family: Theme.fontDisplay; font.variableAxes: Theme.displayAxes
+                font.pixelSize: Theme.fontSizeMd; font.weight: Theme.fontWeightBold
+                color: Theme.textPrimary
+              }
+              Rectangle {
+                visible: root.hasActiveMedia
+                Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3
+                color: root.isPlaying ? root.artAccent : Theme.textSecondary
+                opacity: root.isPlaying ? 1.0 : 0.45
+                SequentialAnimation on opacity {
+                  running: root.isPlaying && popup.open
+                  loops: Animation.Infinite
+                  NumberAnimation { from: 1.0; to: 0.35; duration: 900; easing.type: Easing.InOutSine }
+                  NumberAnimation { from: 0.35; to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+                }
+              }
+            }
+
+            Text {
+              text: !root.hasActiveMedia
+                ? "no active mpris player"
+                : (root.isPlaying ? "playing live stream" : "playback paused")
+              font.family: Theme.fontFamily; font.variableAxes: Theme.sansAxes
+              font.pixelSize: 10
+              color: Theme.textSecondary
+              elide: Text.ElideRight
+              Layout.fillWidth: true
+            }
           }
         }
 
@@ -1014,6 +1048,13 @@ BarPill {
               }
             }
           }
+        }
+
+        IconButton {
+          icon: Theme.iconClose
+          iconSize: Theme.fontSizeXs
+          tooltip: "close panel"
+          onClicked: { popup.pinned = false; popup.open = false; }
         }
       }
 
@@ -1302,7 +1343,7 @@ BarPill {
           Rectangle {
             readonly property bool supported: root.canControl && (root.player?.shuffleSupported ?? false)
             readonly property bool active: root.player?.shuffle ?? false
-            width: Theme.popupActionHeight; height: Theme.popupActionHeight
+            Layout.preferredWidth: Theme.popupActionHeight; Layout.preferredHeight: Theme.popupActionHeight
             radius: active ? Theme.radiusMd : Theme.radiusPill
             opacity: supported ? 1.0 : 0.0; enabled: supported
             color: active ? Theme.alpha(root.artAccent, 0.22) : (shufMouse.containsMouse ? Theme.widgetHover : "transparent")
@@ -1334,13 +1375,13 @@ BarPill {
               (root.player?.canTogglePlaying ?? false)
               || (root.isPlaying ? (root.player?.canPause ?? false) : (root.player?.canPlay ?? false))
             )
-            width: root.isPlaying ? 58 : 46; height: 40
+            Layout.preferredWidth: root.isPlaying ? 58 : 46; Layout.preferredHeight: 40
             radius: root.isPlaying ? Theme.radiusMd : Theme.radiusPill
             opacity: canPlayToggle ? 1.0 : 0.45
             color: playMouse.pressed
               ? Theme.statePress(root.artAccent, root.onArtAccent)
               : (playMouse.containsMouse ? Theme.stateHover(root.artAccent, root.onArtAccent) : root.artAccent)
-            Behavior on width { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
+            Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
             Behavior on radius { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
             Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
@@ -1370,7 +1411,7 @@ BarPill {
           Rectangle {
             readonly property bool supported: root.canControl && (root.player?.loopSupported ?? false)
             readonly property bool active: (root.player?.loopState ?? MprisLoopState.None) !== MprisLoopState.None
-            width: Theme.popupActionHeight; height: Theme.popupActionHeight
+            Layout.preferredWidth: Theme.popupActionHeight; Layout.preferredHeight: Theme.popupActionHeight
             radius: active ? Theme.radiusMd : Theme.radiusPill
             opacity: supported ? 1.0 : 0.0; enabled: supported
             color: active ? Theme.alpha(root.artAccent, 0.22) : (loopMouse.containsMouse ? Theme.widgetHover : "transparent")
@@ -1944,28 +1985,43 @@ BarPill {
 
       // empty state card
       Rectangle {
-        Layout.fillWidth: true; implicitHeight: emptyCol.implicitHeight + 28
+        Layout.fillWidth: true; implicitHeight: emptyCol.implicitHeight + 24
         visible: root.activeTab === "player" && !root.hasActiveMedia
         radius: Theme.radiusLg; color: Theme.cardBg; border.color: Theme.cardBorder; border.width: 1
 
         ColumnLayout {
           id: emptyCol
           anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: 14; spacing: 10
+          anchors.margins: 12; spacing: 8
 
-          Text {
-            text: Theme.getVibe(Theme.kaoSilent, Theme.iconHeadphones, Theme.iconHeadphones)
-            font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
-            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXl : Theme.fontSizeTitle
-            color: Theme.textSecondary; Layout.alignment: Qt.AlignHCenter
+          Rectangle {
+            Layout.alignment: Qt.AlignHCenter
+            width: 44; height: 44; radius: 22
+            color: Theme.primary_overlay
+            border.color: Theme.alpha(Theme.primary, 0.35); border.width: 1
+
+            Text {
+              anchors.centerIn: parent
+              text: Theme.getVibe(Theme.kaoSilent, Theme.iconHeadphones, Theme.iconHeadphones)
+              font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
+              font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeMd : Theme.fontSizeLg
+              color: Theme.primary
+            }
           }
 
           Text {
-            text: Theme.getFlavor("media_quiet", Theme.getVibe("quiet right now", "no players active", "nothing playing"))
+            text: "nothing playing"
+            font.family: Theme.fontDisplay; font.variableAxes: Theme.displayAxes
+            font.weight: Theme.fontWeightBold; font.pixelSize: Theme.fontSizeSm
+            color: Theme.textPrimary; Layout.alignment: Qt.AlignHCenter
+          }
+
+          Text {
+            text: Theme.getFlavor("media_quiet", "pick an app below to start playback")
             font.family: Theme.fontFamily; font.variableAxes: Theme.sansAxes
-            font.weight: Theme.fontWeightRegular; font.pixelSize: Theme.fontSizeSm
+            font.weight: Theme.fontWeightRegular; font.pixelSize: Theme.fontSizeXs
             color: Theme.textSecondary; Layout.alignment: Qt.AlignHCenter
-            horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true; wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter; Layout.fillWidth: true; elide: Text.ElideRight
           }
 
           RowLayout {
@@ -2032,10 +2088,10 @@ BarPill {
 
           Rectangle {
             Layout.fillWidth: true
-            height: root.dropdownOpen ? Math.min(drawerCol.implicitHeight + 8, 136) : 0
-            visible: height > 0; clip: true; radius: Theme.radiusMd
+            Layout.preferredHeight: root.dropdownOpen ? Math.min(drawerCol.implicitHeight + 8, 136) : 0
+            visible: Layout.preferredHeight > 0; clip: true; radius: Theme.radiusMd
             color: Theme.widgetBg; border.color: Theme.widgetBorder; border.width: 1
-            Behavior on height { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
+            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
 
             Flickable {
               anchors.fill: parent; anchors.margins: 4

@@ -1,0 +1,31 @@
+#compdef critic banter roast
+
+local curcontext="$curcontext" state line
+typeset -A opt_args
+
+local -a actions
+if [[ "$service" == banter ]]; then
+    actions=(
+        'reroll:reroll wide-screen prompt banter line'
+        'quip:print an editorial quip'
+        'checkin:print time-aware session check-in'
+        'status:show critic & banter toggle state'
+        'on:enable wide-screen banter'
+        'off:disable wide-screen banter'
+    )
+else
+    actions=(
+        'banter:reroll wide-screen prompt banter line'
+        'checkin:print time-aware session check-in'
+        'status:show critic & banter toggle state'
+        'on:enable syntax typo critic'
+        'off:disable syntax typo critic'
+    )
+fi
+
+_arguments -C '1: :->action'
+case $state in
+    action)
+        _describe -t actions 'critic action' actions
+        ;;
+esac

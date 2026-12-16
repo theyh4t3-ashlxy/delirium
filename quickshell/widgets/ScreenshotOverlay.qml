@@ -1522,8 +1522,8 @@ PanelWindow {
                 spacing: 5
 
                 Rectangle {
-                    width: 12
-                    height: 12
+                    Layout.preferredWidth: 12
+                    Layout.preferredHeight: 12
                     radius: 3
                     color: overlayRoot.hoveredHex
                     border.color: Theme.outline_variant

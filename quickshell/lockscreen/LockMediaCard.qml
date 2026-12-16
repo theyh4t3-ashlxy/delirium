@@ -22,7 +22,7 @@ ClippingRectangle {
                             radius: root.uiRadiusLg
                             color: Theme.blend(root.uiCardBg, lockSurface.artAccent, lockSurface.playerIsPlaying ? 0.14 : 0.04)
                             border.color: lockSurface.playerIsPlaying ? Theme.alpha(lockSurface.artAccent, 0.45) : root.uiCardBorder
-                            border.width: 1
+                            border.width: root.cardBorderWidth
                             visible: root.showMediaCard
                                 && lockSurface.activePlayer !== null
                                 && ((lockSurface.activePlayer?.trackTitle ?? "") !== "" || lockSurface.playerIsPlaying)
@@ -208,7 +208,7 @@ ClippingRectangle {
                                             text: root.fmtText(lockSurface.activePlayer?.trackArtist || "Unknown Artist")
                                             font.family: Theme.fontFamily
                                             font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
+                                            font.pixelSize: Math.max(10, Theme.fontSizeXs)
                                             font.weight: Theme.fontWeightDemiBold
                                             color: lockSurface.artAccent
                                             Layout.fillWidth: true
@@ -230,8 +230,8 @@ ClippingRectangle {
                                     }
 
                                     Rectangle {
-                                        width: lockSurface.playerIsPlaying ? 44 : 36
-                                        height: 36
+                                        Layout.preferredWidth: lockSurface.playerIsPlaying ? 44 : 36
+                                        Layout.preferredHeight: 36
                                         radius: lockSurface.playerIsPlaying ? root.uiRadiusMd : root.uiRadiusPill
                                         color: lockPlayMouse.pressed
                                             ? Theme.statePress(lockSurface.artAccent, root.uiOnAccent)
@@ -239,7 +239,7 @@ ClippingRectangle {
                                                 ? Theme.stateHover(lockSurface.artAccent, root.uiOnAccent)
                                                 : lockSurface.artAccent)
 
-                                        Behavior on width { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
+                                        Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
                                         Behavior on radius { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
                                         Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
@@ -288,7 +288,7 @@ ClippingRectangle {
                                         font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
                                         font.weight: Theme.monoWeightRegular
-                                        font.pixelSize: Theme.fontSizeXs
+                                        font.pixelSize: Math.max(10, Theme.fontSizeXs)
                                         color: root.uiTextSecondary
                                     }
 
@@ -350,7 +350,7 @@ ClippingRectangle {
                                         font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
                                         font.weight: Theme.monoWeightRegular
-                                        font.pixelSize: Theme.fontSizeXs
+                                        font.pixelSize: Math.max(10, Theme.fontSizeXs)
                                         color: root.uiTextSecondary
                                     }
                                 }

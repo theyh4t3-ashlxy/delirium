@@ -737,8 +737,8 @@ BarPill {
                                 }
 
                                 Rectangle {
-                                    width: applyBtnText.implicitWidth + 18
-                                    height: 30
+                                    Layout.preferredWidth: applyBtnText.implicitWidth + 18
+                                    Layout.preferredHeight: 30
                                     radius: Theme.radiusPill
                                     color: applyMouse.pressed ? Theme.widgetActive : (applyMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg)
                                     border.color: Theme.primary

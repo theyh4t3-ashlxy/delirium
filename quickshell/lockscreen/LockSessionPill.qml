@@ -21,7 +21,7 @@ Rectangle {
     implicitWidth: userRow.implicitWidth + 24
     radius: root?.uiRadiusPill ?? Theme.radiusSm
     color: root?.uiPillBg ?? Theme.surface
-    border.color: (root?.failedAttempts ?? 0) > 0 ? Theme.alpha(Theme.error, 0.65) : (root?.uiPillBorder ?? "transparent")
+    border.color: (root?.failedAttempts ?? 0) > 0 ? Theme.alpha(root?.uiError ?? Theme.error, 0.65) : (root?.uiPillBorder ?? "transparent")
     border.width: ((root?.failedAttempts ?? 0) > 0 || (root?.uiPillBorder?.a ?? 0) > 0) ? 1 : 0
 
     Behavior on anchors.topMargin { NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance } }
@@ -64,8 +64,8 @@ Rectangle {
             height: 20
             implicitWidth: failBadgeTxt.implicitWidth + 12
             radius: root?.uiRadiusPill ?? Theme.radiusSm
-            color: Theme.error_overlay
-            border.color: Theme.alpha(Theme.error, 0.55)
+            color: root?.uiErrorOverlay ?? Theme.error_overlay
+            border.color: Theme.alpha(root?.uiError ?? Theme.error, 0.55)
             border.width: 1
 
             Text {
@@ -74,9 +74,9 @@ Rectangle {
                 text: root ? root.fmtText(root.failedAttempts + (root.failedAttempts === 1 ? " failed try" : " failed tries")) : ""
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
-                font.pixelSize: Theme.fontSizeXs
+                font.pixelSize: Math.max(10, Theme.fontSizeXs)
                 font.weight: Theme.monoWeightBold
-                color: Theme.error
+                color: root?.uiError ?? Theme.error
             }
         }
     }

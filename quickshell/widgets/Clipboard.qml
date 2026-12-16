@@ -972,7 +972,7 @@ BarPill {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 32
+                        Layout.preferredHeight: 32
                         radius: Theme.radiusSm
                         color: Theme.widgetBg
                         border.color: snippetLabelInput.activeFocus ? Theme.primary : Theme.widgetBorder
@@ -1221,8 +1221,8 @@ BarPill {
 
                                 Rectangle {
                                     visible: clipDelegate.modelData.kind === "link"
-                                    width: 22
-                                    height: 22
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
                                     radius: Theme.radiusSm
                                     color: openLinkMouse.containsMouse ? Theme.primary_overlay : "transparent"
 
@@ -1246,8 +1246,8 @@ BarPill {
 
                                 Rectangle {
                                     visible: clipDelegate.modelData.pinned && clipDelegate.modelData.kind !== "image"
-                                    width: 22
-                                    height: 22
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
                                     radius: Theme.radiusSm
                                     color: editMouse.containsMouse ? Theme.primary_overlay : "transparent"
 
@@ -1270,8 +1270,8 @@ BarPill {
                                 }
 
                                 Rectangle {
-                                    width: 22
-                                    height: 22
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
                                     radius: Theme.radiusSm
                                     color: pinMouse.containsMouse
                                         ? Theme.primary_overlay
@@ -1297,8 +1297,8 @@ BarPill {
                                 }
 
                                 Rectangle {
-                                    width: 22
-                                    height: 22
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
                                     radius: Theme.radiusSm
                                     color: delMouse.containsMouse ? Theme.error_overlay : "transparent"
 

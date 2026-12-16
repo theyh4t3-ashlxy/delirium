@@ -1,5 +1,6 @@
 //@ pragma UseQApplication
 
+import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
@@ -7,51 +8,76 @@ import Quickshell.Services.Mpris
 import "widgets"
 
 ShellRoot {
+    id: rootShell
+
+    readonly property bool _unsupportedGnome: {
+        let desk = ((Quickshell.env("XDG_CURRENT_DESKTOP") || "") + " " + (Quickshell.env("XDG_SESSION_DESKTOP") || "")).toLowerCase();
+        return desk.indexOf("gnome") !== -1 && (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "").trim() === "";
+    }
+
+    Component.onCompleted: {
+        if (_unsupportedGnome) {
+            console.warn("[quickshell] GNOME/Mutter lacks wlr-layer-shell and ext-session-lock; refusing to spawn broken fallback windows. Run inside Hyprland.");
+            Quickshell.execDetached([
+                "notify-send", "-a", "quickshell",
+                "Quickshell skipped on GNOME",
+                "Mutter lacks wlr-layer-shell (which turns panel windows white/broken). Use Hyprland for Quickshell."
+            ]);
+            Qt.callLater(() => Qt.quit());
+        }
+    }
+
     // the bar: dynamic edges, liquid fillets, and zero electron baggage
     Variants {
-        model: Quickshell.screens
+        model: rootShell._unsupportedGnome ? [] : Quickshell.screens
         StatusBar {}
     }
 
     // liquid concave screen corners: sharp 90-degree corners are an illegal felony
     Variants {
-        model: Quickshell.screens
+        model: rootShell._unsupportedGnome ? [] : Quickshell.screens
         ScreenCorners {}
     }
 
     // toast alerts that actually respect physics and dismiss on drag
     Variants {
-        model: Quickshell.screens
+        model: rootShell._unsupportedGnome ? [] : Quickshell.screens
         NotificationToasts {}
     }
 
     // bar studio: layout & presets, bar style, widget options, and motion lab (lazy-loaded on toggle)
     Variants {
-        model: (typeof Settings !== "undefined" && Settings?.showBarStudio) ? Quickshell.screens : []
+        model: (!rootShell._unsupportedGnome && typeof Settings !== "undefined" && Settings?.showBarStudio) ? Quickshell.screens : []
         BarStudio {}
     }
 
     // on-screen volume & brightness pills so you know your keys aren't broken
     Variants {
-        model: Quickshell.screens
+        model: rootShell._unsupportedGnome ? [] : Quickshell.screens
         OSD {}
     }
 
     // first-run onboarding & vibe calibration monolith (lazy-loaded on request)
     Variants {
-        model: (typeof Settings !== "undefined" && Settings?.showWelcomeWizard) ? Quickshell.screens : []
+        model: (!rootShell._unsupportedGnome && typeof Settings !== "undefined" && Settings?.showWelcomeWizard) ? Quickshell.screens : []
         WelcomeWizard {}
     }
 
-    // pam-authenticated layer-shell vault to keep out the uninitiated
-    LockScreen {
-        id: globalLockScreen
+    // pam-authenticated layer-shell vault to keep out the uninitiated (skipped on GNOME)
+    Loader {
+        id: globalLockScreenLoader
+        active: !rootShell._unsupportedGnome
+        sourceComponent: LockScreen {}
     }
+    readonly property var globalLockScreen: globalLockScreenLoader.item
 
-    // native polkit authentication agent dialog
-    PolkitDialog {
-        id: globalPolkitDialog
+    // native polkit authentication agent dialog (skipped on GNOME)
+    Loader {
+        id: globalPolkitDialogLoader
+        active: !rootShell._unsupportedGnome
+        sourceComponent: PolkitDialog {}
     }
+    readonly property var globalPolkitDialog: globalPolkitDialogLoader.item
 
     // notifications IPC: route alerts to dbus or nuke them into the void
     IpcHandler {
@@ -122,17 +148,17 @@ ShellRoot {
 
     // screenshot IPC: digital kleptomania and receipts for the group chat (lazy-mounted while open)
     Variants {
-        model: ScreenshotService.isOpen ? Quickshell.screens : []
+        model: (!rootShell._unsupportedGnome && ScreenshotService.isOpen) ? Quickshell.screens : []
         ScreenshotOverlay {}
     }
 
     Variants {
-        model: Quickshell.screens
+        model: rootShell._unsupportedGnome ? [] : Quickshell.screens
         ScreenshotHud {}
     }
 
     Variants {
-        model: ScreenshotService.pinnedShots
+        model: rootShell._unsupportedGnome ? [] : ScreenshotService.pinnedShots
         ScreenshotPinLayer {}
     }
 

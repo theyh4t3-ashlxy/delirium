@@ -830,7 +830,7 @@ BarPill {
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 1
+                Layout.preferredHeight: 1
                 color: Theme.widgetBorder
                 visible: sCard.title !== ""
             }
@@ -987,8 +987,8 @@ BarPill {
 
             Rectangle {
                 visible: chipRoot.hasSwatch
-                width: 7
-                height: 7
+                Layout.preferredWidth: 7
+                Layout.preferredHeight: 7
                 radius: 4
                 color: chipRoot.chipAccent
             }
@@ -1037,8 +1037,8 @@ BarPill {
 
             Rectangle {
                 Layout.alignment: Qt.AlignHCenter
-                width: 48
-                height: 48
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
                 radius: Theme.radiusPill
                 color: Theme.widgetBg
                 border.color: Theme.widgetBorder
@@ -1328,8 +1328,8 @@ BarPill {
                 }
 
                 Rectangle {
-                    width: 22
-                    height: 22
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
                     radius: Theme.radiusPill
                     color: favMouse.containsMouse || cardRoot.isFavorite ? Theme.alpha(Theme.error, 0.85) : Theme.alpha(Theme.surface, 0.82)
                     border.color: cardRoot.isFavorite ? Theme.error : Theme.widgetBorder
@@ -1361,8 +1361,8 @@ BarPill {
                 }
 
                 Rectangle {
-                    width: 22
-                    height: 22
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
                     radius: Theme.radiusPill
                     readonly property bool hasTags: Array.isArray(cardRoot.customTags) && cardRoot.customTags.length > 0
                     color: wpTagBtnMouse.containsMouse ? Theme.primary : (hasTags ? Theme.alpha(cardRoot.customTags[0].color || Theme.primary, 0.85) : Theme.alpha(Theme.surface, 0.82))
@@ -1396,8 +1396,8 @@ BarPill {
                 }
 
                 Rectangle {
-                    width: 22
-                    height: 22
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
                     radius: Theme.radiusPill
                     color: infoMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.surface, 0.82)
                     border.color: Theme.widgetBorder
@@ -1429,8 +1429,8 @@ BarPill {
                 }
 
                 Rectangle {
-                    width: 22
-                    height: 22
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
                     radius: Theme.radiusPill
                     color: dlMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.surface, 0.82)
                     border.color: Theme.widgetBorder
@@ -1592,8 +1592,8 @@ BarPill {
                     spacing: 10
 
                     Rectangle {
-                        width: 34
-                        height: 34
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
                         radius: Theme.radiusMd
                         color: Theme.primary_overlay
                         border.color: Theme.alpha(Theme.primary, 0.35)
@@ -1610,6 +1610,7 @@ BarPill {
                     }
 
                     ColumnLayout {
+                        Layout.fillWidth: true
                         spacing: 1
 
                         Text {
@@ -1619,6 +1620,8 @@ BarPill {
                             font.pixelSize: Theme.fontSizeMd
                             font.weight: Theme.fontWeightBold
                             color: Theme.on_surface
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
                         }
 
                         Text {
@@ -1639,6 +1642,8 @@ BarPill {
                             font.weight: Theme.fontWeightRegular
                             font.pixelSize: Theme.fontSizeXs
                             color: root.batchStatusText !== "" ? Theme.primary : Theme.on_surface_variant
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
                         }
                     }
 
@@ -2869,8 +2874,8 @@ BarPill {
                                         spacing: 6
 
                                         Rectangle {
-                                            width: 16
-                                            height: 16
+                                            Layout.preferredWidth: 16
+                                            Layout.preferredHeight: 16
                                             radius: Theme.radiusPill
                                             color: modelData.col
                                             border.color: Theme.alpha(Theme.on_surface, 0.25)
@@ -3515,8 +3520,8 @@ BarPill {
                         spacing: 8
 
                         Rectangle {
-                            width: 28
-                            height: 28
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
                             radius: Theme.radiusPill
                             color: Theme.primary_overlay
 
@@ -3991,8 +3996,8 @@ BarPill {
                                     spacing: 8
 
                                     Rectangle {
-                                        width: 12
-                                        height: 12
+                                        Layout.preferredWidth: 12
+                                        Layout.preferredHeight: 12
                                         radius: 6
                                         color: wpTagRowCard.tagAccent
                                     }
@@ -4192,8 +4197,8 @@ BarPill {
                                 spacing: 8
 
                                 Rectangle {
-                                    width: 10
-                                    height: 10
+                                    Layout.preferredWidth: 10
+                                    Layout.preferredHeight: 10
                                     radius: 5
                                     color: tagCol
                                 }
@@ -4208,8 +4213,8 @@ BarPill {
                                 }
 
                                 Rectangle {
-                                    width: 18
-                                    height: 18
+                                    Layout.preferredWidth: 18
+                                    Layout.preferredHeight: 18
                                     radius: Theme.radiusSm
                                     color: isAssigned ? tagCol : "transparent"
                                     border.color: isAssigned ? tagCol : Theme.widgetBorder

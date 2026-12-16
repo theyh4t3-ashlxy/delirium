@@ -541,7 +541,7 @@ BarPill {
                                 text: "click day for offset"
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
+                                font.pixelSize: 10
                                 color: Theme.on_surface_variant
                                 Layout.alignment: Qt.AlignRight
                             }
@@ -608,7 +608,7 @@ BarPill {
                                     }
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: 9
+                                    font.pixelSize: 10
                                     color: Theme.on_surface_variant
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
@@ -617,7 +617,7 @@ BarPill {
 
                             Rectangle {
                                 height: 22
-                                implicitWidth: 26
+                                implicitWidth: 28
                                 radius: Theme.radiusPill
                                 color: Theme.surface_container_highest
                                 border.color: Theme.widgetBorder
@@ -628,7 +628,7 @@ BarPill {
                                     text: "°" + (Settings?.weatherUnit || "F").toUpperCase()
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: 9
+                                    font.pixelSize: 10
                                     font.weight: Theme.monoWeightBold
                                     color: Theme.primary
                                 }
@@ -1068,7 +1068,7 @@ BarPill {
                         // Live timer progress bar
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 6
+                            Layout.preferredHeight: 6
                             radius: 3
                             color: Theme.surface_container_highest
                             visible: !timerSection.showStopwatch && typeof TimerService !== "undefined" && (TimerService?.timerRunning || TimerService?.timerPaused)

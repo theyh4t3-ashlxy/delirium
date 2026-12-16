@@ -1,4 +1,4 @@
-# syntax critic & session check-in — dry terminal feedback without repeating itself
+# syntax critic, prompt banter, and session check-in (unified without repeating itself)
 zmodload -i zsh/datetime 2>/dev/null
 
 typeset -gi _CRITIC_STREAK=0
@@ -63,13 +63,13 @@ _critic_suggest_cmd() {
     local -a pool=(
         ${(k)commands} ${(k)aliases} ${(k)functions} ${(k)builtins}
         git nix rebuild sysup gens try in nshell nrun nixs zoxide bat eza rg fd fzf btop yazi nvim micro kitty ptyxis nautilus cli wp qs fanctl
-        settings dnd nuke glog gbr gdiff ports extract calc clear exit ls cd cat grep bak copyfile copydir prompt-edit prompt-save prompt-load
-        confirm safe-rm safe-push mark unmark marks jump scratch topcpu topmem undo wip diffcopy nix-diff recent banter session weather wx pwr net shot clip pick color
+        settings dnd nuke ports extract calc clear exit ls cd cat grep bak copyfile copydir prompt-edit prompt-save prompt-load
+        confirm safe-rm safe-push mark unmark marks jump scratch topcpu topmem undo wip diffcopy nix-diff recent banter critic session weather wx pwr net shot clip pick color
     )
     typeset -U pool
 
     local len=${#raw}
-    local cand clen d diff=0 i
+    local cand clen diff=0 i
     local -a matches=()
 
     # single-character transposition check (e.g. gti -> git, claer -> clear)
@@ -239,7 +239,7 @@ _critic_precmd() {
                 130)
                     # don't nag when cancelling interactive pickers/pagers/TUIs
                     case "$head_cmd" in
-                        fzf|settings|config|cli|nuke|fkill|btop|top|htop|yazi|yz|y|nvim|micro|less|bat|man|glog|gbr|gdiff|fe|fif|lazygit|lg) ;;
+                        fzf|settings|config|cli|nuke|fkill|btop|top|htop|yazi|yz|y|nvim|micro|less|bat|man|fe|fif|lazygit|lg) ;;
                         *)
                             print -P "\n%F{3}󰀦%f %F{8}sigint (exit 130). clean abort before things got worse.%f"
                             ;;
@@ -280,7 +280,7 @@ session_checkin() {
         "clean prompt, zero warnings. let's try to keep the exit code at 0 this time."
         "new tty ready. reminder that 'cli doctor' checks system & theme state in one shot."
         "terminal online. your dotfiles have lore; your side project still needs actual commits."
-        "opened cleanly. try 'glog' or 'gdiff' if you already forgot what you touched yesterday."
+        "opened cleanly. run 'git log -n 5' or 'git diff' if you already forgot what you touched yesterday."
         "fresh shell. don't run 'clear' five times in a row while thinking—just run something."
         "ready. remember 'nuke' exists instead of grepping ps for rogue PIDs."
         "check-in: check battery percentage before untethering from the desk."
@@ -333,7 +333,7 @@ greeting_roast() {
     session_checkin "$@"
 }
 
-critic() {
+_critic_quip() {
     local -a pool=(
         "your git history reads like a live transcript of mild panic followed by 'final_fix_real'."
         "spent more time tuning prompt padding this week than shipping actual code."
@@ -350,13 +350,64 @@ critic() {
         "half your debugging starts with 'let me tweak one animation curve real quick'."
         "saved five custom presets, still sitting on the first one with twelve manual overrides."
         "calling 'rebuild' while two unrelated experiments sit unstaged is pure extreme sports."
-        "you already wrote 'glog' and 'diffcopy', yet still squint at raw terminal patches."
+        "you already wrote 'diffcopy', yet still squint at raw terminal patches."
         "five terminals open in the exact same directory just with different prompt states."
         "your lockscreen looks better than half the apps you actually open all day."
         "running 'why' on exit 1 hoping the error message secretly apologizes this time."
     )
     _critic_pick ${#pool[@]} _CRITIC_RECENT 8
-    print -P "%F{4}󰅚%f %F{8}${pool[$REPLY]}%f"
+    print -P "%F{4}${_GP_FACE:-󰅚}%f %F{8}${pool[$REPLY]}%f"
+}
+
+_critic_status() {
+    print -P "%F{4}󰄛 critic & banter status%f"
+    print -P "  typo critic   : %F{6}${ENABLE_SYNTAX_CRITIC:-true}%f (streak: ${_CRITIC_STREAK})"
+    print -P "  prompt banter : %F{6}${SHOW_PROMPT_BANTER:-true}%f (mood: ${_GP_MOOD_KEY:-none})"
+    print -P "  kaomoji set   : %F{6}${KAOMOJI_SET:-reactive}%f (${_GP_FACE:-none})"
+    [[ -n "${_GP_BANTER:-}" ]] && print -P "  active line   : %F{8}${_GP_BANTER}%f"
+}
+
+banter() {
+    case "${1:-reroll}" in
+        reroll|"")
+            if (( $+functions[_gp_reload] )); then
+                _gp_reload
+                if [[ -n "${_GP_BANTER:-}" ]]; then
+                    print -P "%F{5}${_GP_FACE:-ᓚᘏᗢ}%f %F{8}${_GP_BANTER}%f"
+                else
+                    _critic_quip
+                fi
+            else
+                _critic_quip
+            fi
+            ;;
+        quip|critic|roast) _critic_quip ;;
+        checkin|greet)     session_checkin ;;
+        status)            _critic_status ;;
+        on|true|off|false)
+            (( $+functions[settings] )) && settings banter "$1"
+            ;;
+        *)
+            print -P "%F{3}󰀦 usage: banter [reroll|quip|checkin|status|on|off]%f" >&2
+            return 1
+            ;;
+    esac
+}
+
+critic() {
+    case "${1:-}" in
+        "")                _critic_quip ;;
+        banter|reroll)     banter reroll ;;
+        checkin|greet)     session_checkin ;;
+        status)            _critic_status ;;
+        on|true|off|false)
+            (( $+functions[settings] )) && settings critic "$1"
+            ;;
+        *)
+            print -P "%F{3}󰀦 usage: critic [banter|checkin|status|on|off]%f" >&2
+            return 1
+            ;;
+    esac
 }
 
 alias roast="critic"

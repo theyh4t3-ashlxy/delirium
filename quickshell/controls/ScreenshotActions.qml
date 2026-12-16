@@ -305,8 +305,8 @@ Item {
 
             Rectangle {
                 visible: !root.isEditingExisting
-                width: 1
-                height: 16
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 16
                 Layout.leftMargin: 2
                 Layout.rightMargin: 2
                 color: Theme.outline_variant
@@ -337,8 +337,8 @@ Item {
 
             Rectangle {
                 visible: !root.isRecordMode && root.activeMode !== "eyedropper"
-                width: 1
-                height: 16
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 16
                 Layout.leftMargin: 2
                 Layout.rightMargin: 2
                 color: Theme.outline_variant
@@ -398,8 +398,8 @@ Item {
             }
 
             Rectangle {
-                width: 1
-                height: 16
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 16
                 Layout.leftMargin: 2
                 Layout.rightMargin: 2
                 color: Theme.outline_variant
@@ -462,8 +462,8 @@ Item {
             }
 
             Rectangle {
-                width: 1
-                height: 16
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 16
                 Layout.leftMargin: 2
                 Layout.rightMargin: 2
                 color: Theme.outline_variant
@@ -476,8 +476,8 @@ Item {
                 delegate: Rectangle {
                     required property var modelData
                     readonly property bool isCurrent: String(root.strokeColor).toLowerCase() === String(modelData).toLowerCase()
-                    width: 16
-                    height: 16
+                    Layout.preferredWidth: 16
+                    Layout.preferredHeight: 16
                     radius: 8
                     color: modelData
                     border.width: isCurrent ? 2 : 1
@@ -496,8 +496,8 @@ Item {
             }
 
             Rectangle {
-                width: 1
-                height: 16
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 16
                 Layout.leftMargin: 2
                 Layout.rightMargin: 2
                 color: Theme.outline_variant
@@ -522,8 +522,8 @@ Item {
             }
 
             Rectangle {
-                width: 1
-                height: 16
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 16
                 Layout.leftMargin: 2
                 Layout.rightMargin: 2
                 color: Theme.outline_variant

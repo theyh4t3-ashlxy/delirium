@@ -267,8 +267,10 @@ BarPill {
     PopupPanel {
         id: popup
         screen: root.barScreen
-        cardWidth: 420
-        cardHeight: 480
+        cardWidth: 424
+        cardHeight: (root.isPowered && root.sortedDevices.length > 0)
+            ? Math.min(500, Math.max(250, 128 + Math.min(330, devCol.implicitHeight)))
+            : 280
 
         onOpenChanged: {
             if (open) root.refreshAudioProfiles();
@@ -284,8 +286,8 @@ BarPill {
                 spacing: 10
 
                 Rectangle {
-                    width: 34
-                    height: 34
+                    Layout.preferredWidth: 34
+                    Layout.preferredHeight: 34
                     radius: Theme.radiusMd
                     color: !root.isPowered ? Theme.widgetBg : Theme.primary_overlay
                     border.color: !root.isPowered ? Theme.widgetBorder : Theme.alpha(Theme.primary, 0.35)
@@ -318,10 +320,10 @@ BarPill {
 
                     Text {
                         text: {
-                            if (!root.isPowered) return "adapter powered down • radio silence";
-                            if (root.isDiscovering) return "scanning nearby airwaves for devices...";
+                            if (!root.isPowered) return "adapter powered down · radio silence";
+                            if (root.isDiscovering) return "scanning nearby airwaves...";
                             if (root.hasConnectedDevice) return "linked to " + root.primaryDeviceName;
-                            return Theme.getFlavor("media_playing", "bluez daemon ready • idle");
+                            return root.sortedDevices.length + " known device" + (root.sortedDevices.length === 1 ? "" : "s");
                         }
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
@@ -358,6 +360,13 @@ BarPill {
                     onToggled: {
                         if (root.adapter) root.adapter.enabled = !root.adapter.enabled;
                     }
+                }
+
+                IconButton {
+                    icon: Theme.iconClose
+                    iconSize: Theme.fontSizeXs
+                    tooltip: "close panel"
+                    onClicked: popup.open = false
                 }
             }
 
@@ -414,7 +423,7 @@ BarPill {
                                 text: "paired"
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
+                                font.pixelSize: 10
                                 font.weight: root.pairedOnlyFilter ? Theme.monoWeightBold : Theme.monoWeightRegular
                                 color: root.pairedOnlyFilter ? Theme.primary : Theme.on_surface_variant
                             }
@@ -441,7 +450,7 @@ BarPill {
                                 text: root.adapter?.discoverable ? "visible" : "hidden"
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
+                                font.pixelSize: 10
                                 color: root.adapter?.discoverable ? Theme.primary : Theme.on_surface_variant
                             }
 
@@ -612,7 +621,7 @@ BarPill {
                                                         text: "• trusted"
                                                         font.family: Theme.fontMono
                                                         font.variableAxes: Theme.monoAxes
-                                                        font.pixelSize: 9
+                                                        font.pixelSize: 10
                                                         color: Theme.on_surface_variant
                                                     }
 
@@ -628,16 +637,36 @@ BarPill {
                                                 }
                                             }
 
-                                            // trust toggle button
-                                            IconButton {
+                                            // uniform framed trust toggle button
+                                            Rectangle {
                                                 visible: modelData.paired || modelData.connected
-                                                icon: Theme.iconShield
-                                                iconSize: 12
-                                                implicitWidth: 26
-                                                implicitHeight: 26
-                                                highlighted: modelData.trusted
-                                                tooltip: modelData.trusted ? "untrust device" : "trust device"
-                                                onClicked: modelData.trusted = !modelData.trusted
+                                                Layout.preferredWidth: 26
+                                                Layout.preferredHeight: 26
+                                                radius: Theme.radiusSm
+                                                color: modelData.trusted
+                                                    ? Theme.primary_overlay
+                                                    : (trustMa.containsMouse ? Theme.widgetHover : Theme.cardBg)
+                                                border.color: modelData.trusted
+                                                    ? Theme.alpha(Theme.primary, 0.55)
+                                                    : (trustMa.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
+                                                border.width: 1
+
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: Theme.iconShield
+                                                    font.family: Theme.fontIcon
+                                                    font.variableAxes: Theme.iconAxes
+                                                    font.pixelSize: 12
+                                                    color: modelData.trusted ? Theme.primary : Theme.on_surface_variant
+                                                }
+
+                                                MouseArea {
+                                                    id: trustMa
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: modelData.trusted = !modelData.trusted
+                                                }
                                             }
 
                                             // connect / pair / disconnect pill
@@ -710,7 +739,7 @@ BarPill {
                                                 text: "codec:"
                                                 font.family: Theme.fontMono
                                                 font.variableAxes: Theme.monoAxes
-                                                font.pixelSize: 9
+                                                font.pixelSize: 10
                                                 color: Theme.on_surface_variant
                                             }
 
@@ -733,7 +762,7 @@ BarPill {
                                                         text: root.shortProfileLabel(modelData.name)
                                                         font.family: Theme.fontMono
                                                         font.variableAxes: Theme.monoAxes
-                                                        font.pixelSize: 9
+                                                        font.pixelSize: 10
                                                         font.weight: isCur ? Theme.monoWeightBold : Theme.monoWeightRegular
                                                         color: isCur ? Theme.on_primary : Theme.on_surface_variant
                                                     }
@@ -769,8 +798,8 @@ BarPill {
 
                             Rectangle {
                                 Layout.alignment: Qt.AlignHCenter
-                                width: 48
-                                height: 48
+                                Layout.preferredWidth: 48
+                                Layout.preferredHeight: 48
                                 radius: Theme.radiusPill
                                 color: Theme.widgetBg
                                 border.color: Theme.widgetBorder

@@ -6,13 +6,18 @@ import ".."
 import "../controls"
 import "../services"
 
-Rectangle {
-    id: optionsCard
+Item {
+    id: drawerOverlay
 
     property var root: null
     property var lockSurface: null
     property var statusBarItem: null
     property var burstAnim: null
+
+    anchors.fill: parent
+    visible: opacity > 0.01 && !(root?.zenMode ?? false)
+    opacity: (lockSurface?.optionsOpen ?? false) ? 1.0 : 0.0
+    Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
 
     function fmtIdleSecs(sec: int): string {
         let s = Math.max(0, Math.round(sec));
@@ -22,16 +27,26 @@ Rectangle {
         return rem === 0 ? (m + "m") : (m + "m " + rem + "s");
     }
 
-    readonly property bool hasInputFocus: customQuoteInput.inputActiveFocus
+    property int extFocusCount: 0
+
+    readonly property bool hasInputFocus: extFocusCount > 0
+        || customQuoteInput.inputActiveFocus
         || lockPresetStrip.inputFocused
+        || customClockFontField.inputActiveFocus
+        || customDateFormatField.inputActiveFocus
+        || customWallpaperField.inputActiveFocus
         || wrongPwField.inputActiveFocus
         || placeholderField.inputActiveFocus
         || unlockedField.inputActiveFocus
         || checkingField.inputActiveFocus
+        || pwMaskField.inputActiveFocus
+        || pamServiceField.inputActiveFocus
         || polkitWrongField.inputActiveFocus
         || polkitTitleField.inputActiveFocus
         || polkitPromptField.inputActiveFocus
         || polkitBtnField.inputActiveFocus
+        || sddmIdentityField.inputActiveFocus
+        || sddmGreetingField.inputActiveFocus
 
                 component OptChip: Rectangle {
                     id: cRoot
@@ -294,39 +309,207 @@ Rectangle {
                     }
                 }
 
-                        anchors.top: statusBarItem ? statusBarItem.bottom : parent.top
-                        anchors.right: statusBarItem ? statusBarItem.right : parent.right
-                        anchors.topMargin: 10
-                        width: 416
-                        height: Math.max(180, Math.min(parent.height - 104, optionsLayout.implicitHeight + (Theme.popupPadding * 2)))
-                        radius: root.uiRadiusLg
-                        color: root.uiPopupBg
-                        border.color: root.uiPopupBorder
-                        border.width: Theme.popupBorderWidth
-                        visible: opacity > 0.01 && !root.zenMode
-                        opacity: lockSurface.optionsOpen ? 1.0 : 0.0
-                        scale: lockSurface.optionsOpen ? 1.0 : 0.95
-                        transformOrigin: Item.TopRight
-                        clip: true
-                        z: 100
+                component HexColorField: RowLayout {
+                    id: hRoot
+                    property string label: ""
+                    property string hexValue: ""
+                    property color fallbackColor: root.uiAccent
+                    property bool allowEmpty: false
+                    signal edited(string newHex)
 
-                        // frosted top rim highlight
-                        Rectangle {
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.topMargin: 1
-                            anchors.leftMargin: 14
-                            anchors.rightMargin: 14
-                            height: 1
-                            color: Theme.alpha("#ffffff", root.isLight ? 0.45 : 0.16)
-                            z: 5
+                    Layout.fillWidth: true
+                    spacing: 6
+                    opacity: root.studioLocked ? 0.55 : 1.0
+
+                    onHexValueChanged: {
+                        if (!hexIn.activeFocus && hexIn.text !== hexValue) hexIn.text = hexValue;
+                    }
+                    Component.onCompleted: hexIn.text = hexValue
+
+                    Rectangle {
+                        width: 22
+                        height: 22
+                        radius: root.uiRadiusSm
+                        color: root.isValidHex(hRoot.hexValue) ? Qt.color(hRoot.hexValue) : hRoot.fallbackColor
+                        border.color: Theme.alpha(root.uiTextPrimary, 0.35)
+                        border.width: 1
+                    }
+
+                    Text {
+                        text: root.fmtText(hRoot.label)
+                        font.family: Theme.fontFamily
+                        font.variableAxes: Theme.sansAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        color: root.uiTextSecondary
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                    }
+
+                    Rectangle {
+                        readonly property string normCur: {
+                            let s = hexIn.text.trim();
+                            if (s === "") return "";
+                            return s.startsWith("#") ? s : ("#" + s);
+                        }
+                        readonly property bool isInvalid: !(hRoot.allowEmpty && normCur === "") && !root.isValidHex(normCur)
+
+                        Layout.preferredWidth: 102
+                        Layout.preferredHeight: 28
+                        radius: root.uiRadiusSm
+                        color: hexIn.activeFocus ? root.uiWidgetHover : root.uiWidgetBg
+                        border.color: isInvalid
+                            ? root.uiError
+                            : (hexIn.activeFocus ? root.uiAccent : root.uiWidgetBorder)
+                        border.width: hexIn.activeFocus || isInvalid ? 2 : 1
+
+                        TextInput {
+                            id: hexIn
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            verticalAlignment: TextInput.AlignVCenter
+                            horizontalAlignment: TextInput.AlignHCenter
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: Theme.fontSizeXs
+                            color: root.uiTextPrimary
+                            selectedTextColor: root.uiOnAccent
+                            selectionColor: root.uiAccent
+                            enabled: !root.studioLocked
+                            selectByMouse: true
+                            maximumLength: 9
+
+                            property bool focusedNow: activeFocus
+                            onFocusedNowChanged: {
+                                drawerOverlay.extFocusCount = Math.max(0, drawerOverlay.extFocusCount + (focusedNow ? 1 : -1));
+                                if (!focusedNow) {
+                                    let s = text.trim();
+                                    if (hRoot.allowEmpty && s === "") {
+                                        hRoot.edited("");
+                                    } else {
+                                        let cand = s.startsWith("#") ? s : ("#" + s);
+                                        if (root.isValidHex(cand)) {
+                                            text = cand.toLowerCase();
+                                            hRoot.edited(text);
+                                        } else {
+                                            text = hRoot.hexValue;
+                                        }
+                                    }
+                                }
+                            }
+
+                            onTextEdited: {
+                                let s = text.trim();
+                                if (hRoot.allowEmpty && s === "") {
+                                    hRoot.edited("");
+                                    return;
+                                }
+                                let cand = s.startsWith("#") ? s : ("#" + s);
+                                if (root.isValidHex(cand)) {
+                                    hRoot.edited(cand.toLowerCase());
+                                }
+                            }
+
+                            Keys.onEscapePressed: {
+                                text = hRoot.hexValue;
+                                if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
+                            }
+
+                            Keys.onReturnPressed: {
+                                if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
+                            }
                         }
 
-                        Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
-                        Behavior on scale { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animEasingEntrance } }
-                        Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Text {
+                            visible: hRoot.allowEmpty && hexIn.text === "" && !hexIn.activeFocus
+                            anchors.centerIn: parent
+                            text: root.fmtText("auto")
+                            font.family: Theme.fontMono
+                            font.pixelSize: Theme.fontSizeXs
+                            color: root.uiTextDisabled
+                        }
+                    }
+
+                    Rectangle {
+                        visible: hRoot.allowEmpty && hRoot.hexValue !== ""
+                        width: 22
+                        height: 22
+                        radius: root.uiRadiusSm
+                        color: clearHexMa.containsMouse ? root.uiWidgetHover : root.uiWidgetBg
+                        border.color: root.uiWidgetBorder
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: Theme.iconClose
+                            font.family: Theme.fontIcon
+                            font.variableAxes: Theme.iconAxes
+                            font.pixelSize: 10
+                            color: root.uiTextSecondary
+                        }
+
+                        MouseArea {
+                            id: clearHexMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: !root.studioLocked
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+                            onClicked: {
+                                hexIn.text = "";
+                                hRoot.edited("");
+                                if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
+                            }
+                        }
+                    }
+                }
+
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.alpha(Theme.scrim, root?.isLight ? 0.08 : 0.22)
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        onClicked: {
+            if (drawerOverlay.lockSurface) {
+                drawerOverlay.lockSurface.optionsOpen = false;
+                if (drawerOverlay.lockSurface.claimSurfaceFocus) drawerOverlay.lockSurface.claimSurfaceFocus();
+            }
+        }
+    }
+
+    Rectangle {
+        id: optionsCard
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: Math.round((statusBarItem ? (statusBarItem.y + statusBarItem.height) : 68) + 10)
+        anchors.rightMargin: 32
+        width: Math.min(438, Math.max(280, parent.width - 48))
+        height: Math.max(180, Math.min(parent.height - anchors.topMargin - 24, optionsLayout.implicitHeight + (Theme.popupPadding * 2)))
+        radius: root.uiRadiusLg
+        color: root.uiPopupBg
+        border.color: root.uiPopupBorder
+        border.width: Theme.popupBorderWidth
+        scale: (lockSurface?.optionsOpen ?? false) ? 1.0 : 0.95
+        transformOrigin: Item.TopRight
+        clip: true
+
+        // frosted top rim highlight
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: 1
+            anchors.leftMargin: 14
+            anchors.rightMargin: 14
+            height: 1
+            color: Theme.alpha("#ffffff", root.isLight ? 0.45 : 0.16)
+            z: 5
+        }
+
+        Behavior on scale { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animEasingEntrance } }
+        Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
 
                         MouseArea {
                             anchors.fill: parent
@@ -458,9 +641,11 @@ Rectangle {
                                     }
                                 }
 
-                                RowLayout {
+                                GridLayout {
                                     Layout.fillWidth: true
-                                    spacing: 4
+                                    columns: 3
+                                    columnSpacing: 4
+                                    rowSpacing: 4
 
                                     Repeater {
                                         model: [
@@ -468,7 +653,8 @@ Rectangle {
                                             { id: "clock",   label: "clock",   icon: Theme.iconClock },
                                             { id: "vibe",    label: "vibe",    icon: Theme.iconPalette },
                                             { id: "widgets", label: "cards",   icon: Theme.iconSettings },
-                                            { id: "idle",    label: "auth",    icon: Theme.iconShield }
+                                            { id: "idle",    label: "auth",    icon: Theme.iconShield },
+                                            { id: "sddm",    label: "sddm",    icon: Theme.iconDistro }
                                         ]
                                         delegate: OptChip {
                                             required property var modelData
@@ -482,7 +668,7 @@ Rectangle {
 
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    height: Theme.popupDividerHeight
+                                    Layout.preferredHeight: Theme.popupDividerHeight
                                     color: root.uiWidgetBorder
                                 }
 
@@ -549,12 +735,14 @@ Rectangle {
                                         }
                                     }
 
-                                    RowLayout {
+                                    GridLayout {
                                         Layout.fillWidth: true
-                                        spacing: 5
+                                        columns: 3
+                                        columnSpacing: 4
+                                        rowSpacing: 4
 
                                         Repeater {
-                                            model: ["left", "top", "center", "bottom", "right"]
+                                            model: ["left", "top", "center", "bottom", "right", "custom"]
                                             delegate: OptChip {
                                                 required property string modelData
                                                 label: modelData
@@ -567,8 +755,38 @@ Rectangle {
                                         }
                                     }
 
+                                    SandboxSlider {
+                                        label: "horizontal anchor (x)"
+                                        icon: Theme.iconExpand
+                                        from: 0.05
+                                        to: 0.95
+                                        stepSize: 0.01
+                                        value: root.customNormX
+                                        displayText: Math.round(root.customNormX * 100) + "%"
+                                        onMoved: (v) => {
+                                            root.customNormX = Number(v.toFixed(2));
+                                            root.layoutPosition = "custom";
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        label: "vertical anchor (y)"
+                                        icon: Theme.iconExpand
+                                        from: 0.08
+                                        to: 0.92
+                                        stepSize: 0.01
+                                        value: root.customNormY
+                                        displayText: Math.round(root.customNormY * 100) + "%"
+                                        onMoved: (v) => {
+                                            root.customNormY = Number(v.toFixed(2));
+                                            root.layoutPosition = "custom";
+                                            root.saveSandbox();
+                                        }
+                                    }
+
                                     Text {
-                                        text: root.fmtText("block stack order")
+                                        text: root.fmtText("text & pill alignment")
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
@@ -581,18 +799,13 @@ Rectangle {
                                         spacing: 4
 
                                         Repeater {
-                                            model: [
-                                                { ord: "clock,media,password", lbl: "clk•med•pw" },
-                                                { ord: "clock,password,media", lbl: "clk•pw•med" },
-                                                { ord: "media,clock,password", lbl: "med•clk•pw" },
-                                                { ord: "password,clock,media", lbl: "pw•clk•med" }
-                                            ]
+                                            model: ["left", "center", "right"]
                                             delegate: OptChip {
-                                                required property var modelData
-                                                label: modelData.lbl
-                                                selected: root.stackOrder === modelData.ord
+                                                required property string modelData
+                                                label: modelData
+                                                selected: root.stageAlign === modelData
                                                 onClicked: {
-                                                    root.stackOrder = modelData.ord;
+                                                    root.stageAlign = modelData;
                                                     root.saveSandbox();
                                                 }
                                             }
@@ -600,7 +813,95 @@ Rectangle {
                                     }
 
                                     Text {
-                                        text: root.fmtText("corner shape style")
+                                        text: root.fmtText("block stack order (all 6 layouts)")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Repeater {
+                                            model: (root.stackOrder || "clock,media,password").split(",").filter(Boolean)
+                                            delegate: Rectangle {
+                                                id: stackBlockRow
+                                                required property string modelData
+                                                required property int index
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: 30
+                                                radius: root.uiRadiusSm
+                                                color: root.uiWidgetBg
+                                                border.color: root.uiWidgetBorder
+                                                border.width: 1
+                                                opacity: root.studioLocked ? 0.55 : 1.0
+
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 10
+                                                    anchors.rightMargin: 6
+                                                    spacing: 6
+
+                                                    Text {
+                                                        text: (stackBlockRow.index + 1) + ". " + root.fmtText(
+                                                            stackBlockRow.modelData === "clock" ? "clock & quote"
+                                                            : (stackBlockRow.modelData === "media" ? "media player" : "password prompt")
+                                                        )
+                                                        font.family: Theme.fontFamily
+                                                        font.variableAxes: Theme.sansAxes
+                                                        font.pixelSize: Theme.fontSizeXs
+                                                        font.weight: Theme.fontWeightDemiBold
+                                                        color: root.uiTextPrimary
+                                                        Layout.fillWidth: true
+                                                    }
+
+                                                    IconButton {
+                                                        icon: Theme.iconChevronUp
+                                                        iconSize: 12
+                                                        iconColor: root.uiTextPrimary
+                                                        enabled: !root.studioLocked && stackBlockRow.index > 0
+                                                        tooltip: "move up"
+                                                        onClicked: {
+                                                            root.moveStackBlock(stackBlockRow.modelData, -1);
+                                                            lockSurface.claimSurfaceFocus();
+                                                        }
+                                                    }
+
+                                                    IconButton {
+                                                        icon: Theme.iconChevronDown
+                                                        iconSize: 12
+                                                        iconColor: root.uiTextPrimary
+                                                        enabled: !root.studioLocked && stackBlockRow.index < 2
+                                                        tooltip: "move down"
+                                                        onClicked: {
+                                                            root.moveStackBlock(stackBlockRow.modelData, 1);
+                                                            lockSurface.claimSurfaceFocus();
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        label: "block spacing"
+                                        icon: Theme.iconGrid
+                                        from: 4
+                                        to: 48
+                                        stepSize: 2
+                                        value: root.stageBlockGap
+                                        displayText: Math.round(root.stageBlockGap) + "px"
+                                        onMoved: (v) => {
+                                            root.stageBlockGap = Math.round(v);
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.fmtText("corner shape & border")
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
@@ -610,10 +911,10 @@ Rectangle {
 
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        spacing: 5
+                                        spacing: 4
 
                                         Repeater {
-                                            model: ["theme", "pill", "squircle", "sharp"]
+                                            model: ["theme", "pill", "squircle", "sharp", "custom"]
                                             delegate: OptChip {
                                                 required property string modelData
                                                 label: modelData
@@ -623,6 +924,35 @@ Rectangle {
                                                     root.saveSandbox();
                                                 }
                                             }
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        visible: root.shapePreset === "custom"
+                                        label: "custom corner radius"
+                                        icon: Theme.iconRect
+                                        from: 0
+                                        to: 44
+                                        stepSize: 1
+                                        value: root.customCornerRadius
+                                        displayText: Math.round(root.customCornerRadius) + "px"
+                                        onMoved: (v) => {
+                                            root.customCornerRadius = Math.round(v);
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        label: "card border thickness"
+                                        icon: Theme.iconFrame
+                                        from: 0
+                                        to: 3
+                                        stepSize: 1
+                                        value: root.cardBorderWidth
+                                        displayText: Math.round(root.cardBorderWidth) + "px"
+                                        onMoved: (v) => {
+                                            root.cardBorderWidth = Math.round(v);
+                                            root.saveSandbox();
                                         }
                                     }
 
@@ -788,16 +1118,19 @@ Rectangle {
                                         color: root.uiTextSecondary
                                     }
 
-                                    RowLayout {
+                                    GridLayout {
                                         Layout.fillWidth: true
-                                        spacing: 4
+                                        columns: 3
+                                        columnSpacing: 4
+                                        rowSpacing: 4
 
                                         Repeater {
                                             model: [
                                                 { id: "display", lbl: "display" },
                                                 { id: "sans",    lbl: "sans" },
                                                 { id: "mono",    lbl: "mono" },
-                                                { id: "serif",   lbl: "serif" }
+                                                { id: "serif",   lbl: "serif" },
+                                                { id: "custom",  lbl: "custom" }
                                             ]
                                             delegate: OptChip {
                                                 required property var modelData
@@ -805,6 +1138,38 @@ Rectangle {
                                                 selected: root.clockFont === modelData.id
                                                 onClicked: {
                                                     root.clockFont = modelData.id;
+                                                    root.saveSandbox();
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    LockStudioField {
+                                        id: customClockFontField
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
+                                        visible: root.clockFont === "custom"
+                                        text: root.customClockFontFamily
+                                        placeholder: "installed font family (e.g. JetBrains Mono)..."
+                                        onEdited: newText => {
+                                            root.customClockFontFamily = newText;
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        visible: root.clockFont === "custom"
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Repeater {
+                                            model: ["Space Grotesk", "JetBrains Mono", "Inter", "Instrument Serif"]
+                                            delegate: OptChip {
+                                                required property string modelData
+                                                label: modelData
+                                                selected: root.customClockFontFamily === modelData
+                                                onClicked: {
+                                                    root.customClockFontFamily = modelData;
                                                     root.saveSandbox();
                                                 }
                                             }
@@ -820,12 +1185,41 @@ Rectangle {
                                             delegate: OptChip {
                                                 required property string modelData
                                                 label: modelData
-                                                selected: root.clockWeight === modelData
+                                                selected: root.clockWeight === modelData && root.clockWeightValue < 100
                                                 onClicked: {
+                                                    root.clockWeightValue = 0;
                                                     root.clockWeight = modelData;
                                                     root.saveSandbox();
                                                 }
                                             }
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        label: "fine numeric weight"
+                                        icon: Theme.iconText
+                                        from: 0
+                                        to: 900
+                                        stepSize: 100
+                                        value: root.clockWeightValue
+                                        displayText: root.clockWeightValue >= 100 ? ("" + Math.round(root.clockWeightValue)) : "preset"
+                                        onMoved: (v) => {
+                                            root.clockWeightValue = Math.round(v);
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        label: "clock letter spacing"
+                                        icon: Theme.iconSliders
+                                        from: -4.0
+                                        to: 12.0
+                                        stepSize: 0.5
+                                        value: root.clockLetterSpacing
+                                        displayText: (root.clockLetterSpacing >= 0 ? "+" : "") + Number(root.clockLetterSpacing).toFixed(1) + "px"
+                                        onMoved: (v) => {
+                                            root.clockLetterSpacing = Number(v.toFixed(1));
+                                            root.saveSandbox();
                                         }
                                     }
 
@@ -916,6 +1310,34 @@ Rectangle {
                                                     root.saveSandbox();
                                                 }
                                             }
+                                        }
+                                    }
+
+                                    LockStudioField {
+                                        id: customDateFormatField
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
+                                        text: root.dateFormat
+                                        placeholder: "custom qt date format (e.g. ddd MMM d, yyyy)..."
+                                        onEdited: newText => {
+                                            if (newText.trim() !== "") {
+                                                root.dateFormat = newText.trim();
+                                                root.saveSandbox();
+                                            }
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        label: "date label scale"
+                                        icon: Theme.iconCalendar
+                                        from: 0.70
+                                        to: 1.60
+                                        stepSize: 0.05
+                                        value: root.dateScale
+                                        displayText: Math.round(root.dateScale * 100) + "%"
+                                        onMoved: (v) => {
+                                            root.dateScale = Number(v.toFixed(2));
+                                            root.saveSandbox();
                                         }
                                     }
 
@@ -1048,9 +1470,39 @@ Rectangle {
                                         }
                                     }
 
-                                    // built-in lockscreen wallpaper picker + custom matugen palette
+                                    SandboxSlider {
+                                        visible: root.backdropTexture !== "none"
+                                        label: "texture opacity"
+                                        icon: Theme.iconBlur
+                                        from: 0.02
+                                        to: 0.40
+                                        stepSize: 0.01
+                                        value: root.backdropTexOpacity
+                                        displayText: Math.round(root.backdropTexOpacity * 100) + "%"
+                                        onMoved: (v) => {
+                                            root.backdropTexOpacity = Number(v.toFixed(2));
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        visible: root.backdropTexture !== "none"
+                                        label: "texture grid pitch"
+                                        icon: Theme.iconGrid
+                                        from: 12
+                                        to: 72
+                                        stepSize: 2
+                                        value: root.backdropTexSpacing
+                                        displayText: Math.round(root.backdropTexSpacing) + "px"
+                                        onMoved: (v) => {
+                                            root.backdropTexSpacing = Math.round(v);
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    // built-in lockscreen wallpaper picker + custom hex palette engine
                                     Text {
-                                        text: root.fmtText("lock wallpaper & matugen palette")
+                                        text: root.fmtText("lock wallpaper source")
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
@@ -1068,7 +1520,6 @@ Rectangle {
                                             selected: root.wallpaperSync
                                             onClicked: {
                                                 root.wallpaperSync = true;
-                                                root.syncPaletteWithDesktop = true;
                                                 root.saveSandbox();
                                             }
                                         }
@@ -1082,11 +1533,24 @@ Rectangle {
                                                     let wp = root.pickRandomWallpaperInMemory();
                                                     if (wp) root.localWallpaperOverride = wp;
                                                 }
-                                                if (!root.syncPaletteWithDesktop && root.localWallpaperOverride !== "") {
+                                                if (!root.syncPaletteWithDesktop && !root.isValidHex(root.lockPalPrimary) && root.localWallpaperOverride !== "") {
                                                     root.extractLockPalette(root.localWallpaperOverride);
                                                 }
                                                 root.saveSandbox();
                                             }
+                                        }
+                                    }
+
+                                    LockStudioField {
+                                        id: customWallpaperField
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
+                                        visible: !root.wallpaperSync
+                                        text: root.localWallpaperOverride
+                                        placeholder: "/path/to/custom/wallpaper.png..."
+                                        onEdited: newText => {
+                                            root.localWallpaperOverride = newText.trim();
+                                            root.saveSandbox();
                                         }
                                     }
 
@@ -1147,17 +1611,53 @@ Rectangle {
                                         }
                                     }
 
-                                    SandboxToggleRow {
-                                        visible: !root.wallpaperSync && root.localWallpaperOverride !== ""
-                                        icon: Theme.iconPalette
-                                        label: root.isExtractingPalette ? "extracting matugen palette..." : "matugen colors from lock wallpaper"
-                                        checked: !root.syncPaletteWithDesktop
-                                        onToggled: {
-                                            root.syncPaletteWithDesktop = !root.syncPaletteWithDesktop;
-                                            if (!root.syncPaletteWithDesktop && root.localWallpaperOverride !== "") {
-                                                root.extractLockPalette(root.localWallpaperOverride);
+                                    Text {
+                                        text: root.fmtText(root.isExtractingPalette ? "color palette (extracting matugen...)" : "color palette mode")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        OptChip {
+                                            label: "sync desktop"
+                                            icon: Theme.iconWallpaper
+                                            selected: root.syncPaletteWithDesktop
+                                            onClicked: {
+                                                root.syncPaletteWithDesktop = true;
+                                                root.saveSandbox();
                                             }
-                                            root.saveSandbox();
+                                        }
+
+                                        OptChip {
+                                            label: "from wall"
+                                            icon: Theme.iconSparkles
+                                            selected: !root.syncPaletteWithDesktop && root.lockPalSource === "matugen"
+                                            onClicked: {
+                                                root.syncPaletteWithDesktop = false;
+                                                let wp = (!root.wallpaperSync && root.localWallpaperOverride !== "")
+                                                    ? root.localWallpaperOverride
+                                                    : (WallpaperService?.currentWallpaper ?? "");
+                                                if (wp !== "") root.extractLockPalette(wp);
+                                                root.saveSandbox();
+                                            }
+                                        }
+
+                                        OptChip {
+                                            label: "custom hexes"
+                                            icon: Theme.iconEyedropper
+                                            selected: !root.syncPaletteWithDesktop && (root.lockPalSource === "custom" || (root.useCustomLockPalette && root.lockPalSource !== "matugen"))
+                                            onClicked: {
+                                                if (!root.isValidHex(root.lockPalPrimary)) root.copyThemeToCustomPalette();
+                                                root.lockPalSource = "custom";
+                                                root.syncPaletteWithDesktop = false;
+                                                root.saveSandbox();
+                                            }
                                         }
                                     }
 
@@ -1202,13 +1702,118 @@ Rectangle {
                                             delegate: Rectangle {
                                                 required property string modelData
                                                 Layout.fillWidth: true
-                                                Layout.preferredHeight: 16
+                                                Layout.preferredHeight: 14
                                                 radius: root.uiRadiusPill
-                                                color: modelData !== "" ? modelData : "transparent"
+                                                color: root.isValidHex(modelData) ? modelData : "transparent"
                                                 border.color: Theme.alpha(root.uiTextPrimary, 0.25)
                                                 border.width: 1
                                             }
                                         }
+                                    }
+
+                                    OptChip {
+                                        visible: !root.syncPaletteWithDesktop
+                                        label: "copy desktop theme into custom hexes"
+                                        icon: Theme.iconCopy
+                                        selected: false
+                                        onClicked: {
+                                            root.copyThemeToCustomPalette();
+                                            root.lockPalSource = "custom";
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        visible: !root.syncPaletteWithDesktop
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        HexColorField {
+                                            label: "accent / primary"
+                                            hexValue: root.lockPalPrimary
+                                            fallbackColor: root.uiAccent
+                                            onEdited: h => { root.lockPalSource = "custom"; root.lockPalPrimary = h; root.saveSandbox(); }
+                                        }
+                                        HexColorField {
+                                            label: "text on accent"
+                                            hexValue: root.lockPalOnPrimary
+                                            fallbackColor: root.uiOnAccent
+                                            onEdited: h => { root.lockPalSource = "custom"; root.lockPalOnPrimary = h; root.saveSandbox(); }
+                                        }
+                                        HexColorField {
+                                            label: "tertiary / glow"
+                                            hexValue: root.lockPalTertiary
+                                            fallbackColor: root.uiTertiary
+                                            onEdited: h => { root.lockPalSource = "custom"; root.lockPalTertiary = h; root.saveSandbox(); }
+                                        }
+                                        HexColorField {
+                                            label: "surface base"
+                                            hexValue: root.lockPalSurface
+                                            fallbackColor: root.uiSurfaceBase
+                                            onEdited: h => { root.lockPalSource = "custom"; root.lockPalSurface = h; root.saveSandbox(); }
+                                        }
+                                        HexColorField {
+                                            label: "widget container"
+                                            hexValue: root.lockPalContainer
+                                            fallbackColor: root.uiWidgetBg
+                                            onEdited: h => { root.lockPalSource = "custom"; root.lockPalContainer = h; root.saveSandbox(); }
+                                        }
+                                        HexColorField {
+                                            label: "primary text"
+                                            hexValue: root.lockPalText
+                                            fallbackColor: root.uiTextPrimary
+                                            onEdited: h => { root.lockPalSource = "custom"; root.lockPalText = h; root.saveSandbox(); }
+                                        }
+                                        HexColorField {
+                                            label: "secondary text"
+                                            hexValue: root.lockPalSubtext
+                                            fallbackColor: root.uiTextSecondary
+                                            onEdited: h => { root.lockPalSource = "custom"; root.lockPalSubtext = h; root.saveSandbox(); }
+                                        }
+                                        HexColorField {
+                                            label: "error / danger"
+                                            hexValue: root.lockPalError
+                                            fallbackColor: root.uiError
+                                            allowEmpty: true
+                                            onEdited: h => { root.lockPalSource = "custom"; root.lockPalError = h; root.saveSandbox(); }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.fmtText("per-element color overrides (optional)")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    HexColorField {
+                                        label: "clock color override"
+                                        hexValue: root.clockColorOverride
+                                        fallbackColor: root.uiClockColor
+                                        allowEmpty: true
+                                        onEdited: h => { root.clockColorOverride = h; root.saveSandbox(); }
+                                    }
+                                    HexColorField {
+                                        label: "date color override"
+                                        hexValue: root.dateColorOverride
+                                        fallbackColor: root.uiDateColor
+                                        allowEmpty: true
+                                        onEdited: h => { root.dateColorOverride = h; root.saveSandbox(); }
+                                    }
+                                    HexColorField {
+                                        label: "quote color override"
+                                        hexValue: root.quoteColorOverride
+                                        fallbackColor: root.uiQuoteColor
+                                        allowEmpty: true
+                                        onEdited: h => { root.quoteColorOverride = h; root.saveSandbox(); }
+                                    }
+                                    HexColorField {
+                                        label: "scrim tint override"
+                                        hexValue: root.lockScrimColor
+                                        fallbackColor: root.uiScrimColor
+                                        allowEmpty: true
+                                        onEdited: h => { root.lockScrimColor = h; root.saveSandbox(); }
                                     }
 
                                     SandboxSlider {
@@ -1267,36 +1872,33 @@ Rectangle {
                                         }
                                     }
 
-                                    Text {
-                                        text: root.fmtText("password mask character")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: root.uiTextSecondary
+                                    SandboxSlider {
+                                        visible: root.ambientOrbs
+                                        label: "ambient orb opacity"
+                                        icon: Theme.iconSparkles
+                                        from: 0.0
+                                        to: 1.0
+                                        stepSize: 0.05
+                                        value: root.orbOpacity
+                                        displayText: Math.round(root.orbOpacity * 100) + "%"
+                                        onMoved: (v) => {
+                                            root.orbOpacity = Number(v.toFixed(2));
+                                            root.saveSandbox();
+                                        }
                                     }
 
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 4
-
-                                        Repeater {
-                                            model: [
-                                                { ch: "•",    lbl: "dot •" },
-                                                { ch: "*",    lbl: "star *" },
-                                                { ch: "✦",    lbl: "spark ✦" },
-                                                { ch: "▪",    lbl: "block ▪" },
-                                                { ch: "none", lbl: "stealth" }
-                                            ]
-                                            delegate: OptChip {
-                                                required property var modelData
-                                                label: modelData.lbl
-                                                selected: root.pwMaskChar === modelData.ch
-                                                onClicked: {
-                                                    root.pwMaskChar = modelData.ch;
-                                                    root.saveSandbox();
-                                                }
-                                            }
+                                    SandboxSlider {
+                                        visible: root.ambientOrbs
+                                        label: "ambient orb scale"
+                                        icon: Theme.iconExpand
+                                        from: 0.50
+                                        to: 1.80
+                                        stepSize: 0.05
+                                        value: root.orbScale
+                                        displayText: Math.round(root.orbScale * 100) + "%"
+                                        onMoved: (v) => {
+                                            root.orbScale = Number(v.toFixed(2));
+                                            root.saveSandbox();
                                         }
                                     }
 
@@ -1345,14 +1947,28 @@ Rectangle {
                                     // custom quote input box when quoteMode === "custom"
                                     LockStudioField {
                                         id: customQuoteInput
-                                        lockRoot: optionsCard.root
-                                        lockSurface: optionsCard.lockSurface
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
                                         visible: root.quoteMode === "custom"
                                         Layout.preferredHeight: 34
                                         text: root.customQuoteText
                                         placeholder: "custom status quote..."
                                         onEdited: newText => {
                                             root.customQuoteText = newText;
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        label: "quote pill scale"
+                                        icon: Theme.iconText
+                                        from: 0.80
+                                        to: 1.60
+                                        stepSize: 0.05
+                                        value: root.quoteScale
+                                        displayText: Math.round(root.quoteScale * 100) + "%"
+                                        onMoved: (v) => {
+                                            root.quoteScale = Number(v.toFixed(2));
                                             root.saveSandbox();
                                         }
                                     }
@@ -1523,9 +2139,24 @@ Rectangle {
 
                                     SandboxToggleRow {
                                         icon: Theme.iconMoon
-                                        label: "auto-zen screensaver after 30s idle"
+                                        label: "auto-zen screensaver when idle"
                                         checked: root.autoZenIdle
                                         onToggled: { root.autoZenIdle = !root.autoZenIdle; root.saveSandbox(); }
+                                    }
+
+                                    SandboxSlider {
+                                        visible: root.autoZenIdle
+                                        label: "idle before auto-zen"
+                                        icon: Theme.iconClock
+                                        from: 5
+                                        to: 300
+                                        stepSize: 5
+                                        value: root.autoZenSeconds
+                                        displayText: drawerOverlay.fmtIdleSecs(root.autoZenSeconds)
+                                        onMoved: (v) => {
+                                            root.autoZenSeconds = Math.round(v);
+                                            root.saveSandbox();
+                                        }
                                     }
                                 }
 
@@ -1580,8 +2211,8 @@ Rectangle {
 
                                     LockStudioField {
                                         id: wrongPwField
-                                        lockRoot: optionsCard.root
-                                        lockSurface: optionsCard.lockSurface
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
                                         text: root.wrongPasswordText
                                         placeholder: "incorrect password, try again"
                                         onEdited: newText => {
@@ -1606,8 +2237,8 @@ Rectangle {
                                             }
                                             LockStudioField {
                                                 id: placeholderField
-                                                lockRoot: optionsCard.root
-                                                lockSurface: optionsCard.lockSurface
+                                                lockRoot: drawerOverlay.root
+                                                lockSurface: drawerOverlay.lockSurface
                                                 text: root.passwordPlaceholder
                                                 placeholder: "enter password to unlock..."
                                                 onEdited: newText => {
@@ -1629,8 +2260,8 @@ Rectangle {
                                             }
                                             LockStudioField {
                                                 id: unlockedField
-                                                lockRoot: optionsCard.root
-                                                lockSurface: optionsCard.lockSurface
+                                                lockRoot: drawerOverlay.root
+                                                lockSurface: drawerOverlay.lockSurface
                                                 text: root.unlockedText
                                                 placeholder: "welcome back..."
                                                 onEdited: newText => {
@@ -1651,8 +2282,8 @@ Rectangle {
 
                                     LockStudioField {
                                         id: checkingField
-                                        lockRoot: optionsCard.root
-                                        lockSurface: optionsCard.lockSurface
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
                                         text: root.checkingText
                                         placeholder: "authenticating..."
                                         onEdited: newText => {
@@ -1668,11 +2299,110 @@ Rectangle {
                                         onToggled: { root.showAttemptBadge = !root.showAttemptBadge; root.saveSandbox(); }
                                     }
 
+                                    Text {
+                                        text: root.fmtText("password mask character")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Repeater {
+                                            model: [
+                                                { ch: "•",    lbl: "dot •" },
+                                                { ch: "*",    lbl: "star *" },
+                                                { ch: "✦",    lbl: "spark ✦" },
+                                                { ch: "▪",    lbl: "block ▪" },
+                                                { ch: "none", lbl: "stealth" }
+                                            ]
+                                            delegate: OptChip {
+                                                required property var modelData
+                                                label: modelData.lbl
+                                                selected: root.pwMaskChar === modelData.ch
+                                                onClicked: {
+                                                    root.pwMaskChar = modelData.ch;
+                                                    root.saveSandbox();
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    LockStudioField {
+                                        id: pwMaskField
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
+                                        text: root.pwMaskChar
+                                        placeholder: "any custom character or 'none' for stealth..."
+                                        onEdited: newText => {
+                                            let s = newText.trim();
+                                            if (s.toLowerCase() === "none") {
+                                                root.pwMaskChar = "none";
+                                                root.saveSandbox();
+                                            } else if (s.length > 0) {
+                                                root.pwMaskChar = Array.from(s)[0];
+                                                root.saveSandbox();
+                                            }
+                                        }
+                                    }
+
+                                    SandboxToggleRow {
+                                        icon: Theme.iconArrow
+                                        label: "auto-submit at target length"
+                                        checked: root.autoSubmitLength
+                                        onToggled: {
+                                            root.autoSubmitLength = !root.autoSubmitLength;
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    SandboxSlider {
+                                        visible: root.autoSubmitLength
+                                        label: "auto-submit password length"
+                                        icon: Theme.iconKeyboard
+                                        from: 4
+                                        to: 32
+                                        stepSize: 1
+                                        value: root.autoSubmitTargetLen
+                                        displayText: Math.round(root.autoSubmitTargetLen) + " chars"
+                                        onMoved: (v) => {
+                                            root.autoSubmitTargetLen = Math.round(v);
+                                            root.saveSandbox();
+                                        }
+                                    }
+
                                     ColumnLayout {
                                         enabled: !root.locked
                                         opacity: root.locked ? 0.55 : 1.0
                                         Layout.fillWidth: true
                                         spacing: 8
+
+                                        Rectangle {
+                                            visible: root.locked
+                                            Layout.fillWidth: true
+                                            implicitHeight: lockHintTxt.implicitHeight + 12
+                                            radius: root.uiRadiusSm
+                                            color: root.uiWarnOverlay
+                                            border.color: Theme.alpha(root.uiWarn, 0.45)
+                                            border.width: 1
+
+                                            Text {
+                                                id: lockHintTxt
+                                                anchors.centerIn: parent
+                                                width: parent.width - 16
+                                                text: root.fmtText("unlock screen to edit polkit, idle & pam settings")
+                                                font.family: Theme.fontMono
+                                                font.variableAxes: Theme.monoAxes
+                                                font.pixelSize: Math.max(10, Theme.fontSizeXs)
+                                                color: root.uiWarn
+                                                horizontalAlignment: Text.AlignHCenter
+                                                wrapMode: Text.WordWrap
+                                            }
+                                        }
 
                                         Text {
                                             text: root.fmtText("polkit dialog messages")
@@ -1721,8 +2451,8 @@ Rectangle {
 
                                         LockStudioField {
                                             id: polkitWrongField
-                                            lockRoot: optionsCard.root
-                                            lockSurface: optionsCard.lockSurface
+                                            lockRoot: drawerOverlay.root
+                                            lockSurface: drawerOverlay.lockSurface
                                             text: Settings?.polkitWrongPasswordText ?? ""
                                             placeholder: "authentication failed (leave blank for default)"
                                             onEdited: newText => {
@@ -1749,8 +2479,8 @@ Rectangle {
                                                 }
                                                 LockStudioField {
                                                     id: polkitTitleField
-                                                    lockRoot: optionsCard.root
-                                                    lockSurface: optionsCard.lockSurface
+                                                    lockRoot: drawerOverlay.root
+                                                    lockSurface: drawerOverlay.lockSurface
                                                     text: Settings?.polkitTitleText ?? ""
                                                     placeholder: "authentication required"
                                                     onEdited: newText => {
@@ -1774,8 +2504,8 @@ Rectangle {
                                                 }
                                                 LockStudioField {
                                                     id: polkitBtnField
-                                                    lockRoot: optionsCard.root
-                                                    lockSurface: optionsCard.lockSurface
+                                                    lockRoot: drawerOverlay.root
+                                                    lockSurface: drawerOverlay.lockSurface
                                                     text: Settings?.polkitButtonText ?? ""
                                                     placeholder: "authenticate"
                                                     onEdited: newText => {
@@ -1798,8 +2528,8 @@ Rectangle {
 
                                         LockStudioField {
                                             id: polkitPromptField
-                                            lockRoot: optionsCard.root
-                                            lockSurface: optionsCard.lockSurface
+                                            lockRoot: drawerOverlay.root
+                                            lockSurface: drawerOverlay.lockSurface
                                             text: Settings?.polkitPromptPlaceholder ?? ""
                                             placeholder: "enter password... (leave blank for polkit prompt)"
                                             onEdited: newText => {
@@ -1839,7 +2569,7 @@ Rectangle {
                                         to: 600
                                         stepSize: 30
                                         value: Settings?.idleDimSeconds ?? 150
-                                        displayText: optionsCard.fmtIdleSecs(Settings?.idleDimSeconds ?? 150)
+                                        displayText: drawerOverlay.fmtIdleSecs(Settings?.idleDimSeconds ?? 150)
                                         onMoved: (v) => {
                                             if (Settings) {
                                                 Settings.idleDimSeconds = Math.round(v);
@@ -1868,7 +2598,7 @@ Rectangle {
                                         to: 1800
                                         stepSize: 30
                                         value: Settings?.idleLockSeconds ?? 300
-                                        displayText: optionsCard.fmtIdleSecs(Settings?.idleLockSeconds ?? 300)
+                                        displayText: drawerOverlay.fmtIdleSecs(Settings?.idleLockSeconds ?? 300)
                                         onMoved: (v) => {
                                             if (Settings) {
                                                 Settings.idleLockSeconds = Math.round(v);
@@ -1897,7 +2627,7 @@ Rectangle {
                                         to: 2400
                                         stepSize: 30
                                         value: Settings?.idleDpmsSeconds ?? 330
-                                        displayText: optionsCard.fmtIdleSecs(Settings?.idleDpmsSeconds ?? 330)
+                                        displayText: drawerOverlay.fmtIdleSecs(Settings?.idleDpmsSeconds ?? 330)
                                         onMoved: (v) => {
                                             if (Settings) {
                                                 Settings.idleDpmsSeconds = Math.round(v);
@@ -1926,7 +2656,7 @@ Rectangle {
                                         to: 3600
                                         stepSize: 60
                                         value: Settings?.idleSuspendSeconds ?? 600
-                                        displayText: optionsCard.fmtIdleSecs(Settings?.idleSuspendSeconds ?? 600)
+                                        displayText: drawerOverlay.fmtIdleSecs(Settings?.idleSuspendSeconds ?? 600)
                                         onMoved: (v) => {
                                             if (Settings) {
                                                 Settings.idleSuspendSeconds = Math.round(v);
@@ -1961,8 +2691,200 @@ Rectangle {
                                             }
                                         }
                                     }
+
+                                    LockStudioField {
+                                        id: pamServiceField
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
+                                        text: root.pamService
+                                        placeholder: "custom pam service (e.g. login, system-auth)..."
+                                        onEdited: newText => {
+                                            if (newText.trim() !== "") {
+                                                root.pamService = newText.trim();
+                                                root.saveSandbox();
+                                            }
+                                        }
+                                    }
+                                    }
+                                }
+
+                                // tab 6: sddm greeter sync & theme overrides
+                                ColumnLayout {
+                                    id: sddmTabCol
+                                    visible: root.studioTab === "sddm"
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    property bool sddmJustSynced: false
+
+                                    Timer {
+                                        id: sddmSyncedResetTimer
+                                        interval: 2400
+                                        onTriggered: sddmTabCol.sddmJustSynced = false
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: sddmInfoTxt.implicitHeight + 14
+                                        radius: root.uiRadiusSm
+                                        color: root.uiWidgetBg
+                                        border.color: root.uiWidgetBorder
+                                        border.width: 1
+
+                                        Text {
+                                            id: sddmInfoTxt
+                                            anchors.centerIn: parent
+                                            width: parent.width - 18
+                                            text: root.fmtText("delirium-sddm inherits your clock style, custom fonts, colors, layout alignment, and wallpaper automatically whenever lockscreen changes save.")
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Math.max(10, Theme.fontSizeXs)
+                                            color: root.uiTextSecondary
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: Theme.popupActionHeight + 2
+                                        radius: root.uiRadiusMd
+                                        opacity: root.studioLocked ? 0.5 : 1.0
+                                        color: syncSddmMa.pressed
+                                            ? root.uiAccent
+                                            : (syncSddmMa.containsMouse ? root.uiAccentOverlay : root.uiWidgetBg)
+                                        border.color: Theme.alpha(root.uiAccent, 0.55)
+                                        border.width: 1
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
+                                            spacing: 8
+
+                                            Text {
+                                                text: sddmTabCol.sddmJustSynced ? Theme.iconCheck : Theme.iconRefresh
+                                                font.family: Theme.fontIcon
+                                                font.variableAxes: Theme.iconAxes
+                                                font.pixelSize: Theme.fontSizeMd
+                                                color: syncSddmMa.pressed ? root.uiOnAccent : root.uiAccent
+                                            }
+
+                                            Text {
+                                                text: root.fmtText(sddmTabCol.sddmJustSynced ? "synced to /var/lib/delirium-sddm" : "sync lockscreen settings to sddm now")
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                font.weight: Theme.fontWeightDemiBold
+                                                color: syncSddmMa.pressed ? root.uiOnAccent : root.uiTextPrimary
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: syncSddmMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: !root.studioLocked
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+                                            onClicked: {
+                                                root.flushStateToDisk();
+                                                sddmTabCol.sddmJustSynced = true;
+                                                sddmSyncedResetTimer.restart();
+                                                if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.fmtText("greeter user pill label")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    LockStudioField {
+                                        id: sddmIdentityField
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
+                                        text: root.sddmIdentityLabel
+                                        placeholder: "custom user label (leave blank for username)..."
+                                        onEdited: newText => {
+                                            root.sddmIdentityLabel = newText;
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.fmtText("greeter greeting / subtitle override")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    LockStudioField {
+                                        id: sddmGreetingField
+                                        lockRoot: drawerOverlay.root
+                                        lockSurface: drawerOverlay.lockSurface
+                                        text: root.sddmGreetingOverride
+                                        placeholder: "custom greeter quote/subtitle (blank = sync lock quote)..."
+                                        onEdited: newText => {
+                                            root.sddmGreetingOverride = newText;
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    SandboxToggleRow {
+                                        icon: Theme.iconCalendar
+                                        label: "show date badge in greeter"
+                                        checked: root.sddmShowDateBadge
+                                        onToggled: {
+                                            root.sddmShowDateBadge = !root.sddmShowDateBadge;
+                                            root.saveSandbox();
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.fmtText("shared lock + sddm surface widgets")
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: root.uiTextSecondary
+                                    }
+
+                                    SandboxToggleRow {
+                                        icon: Theme.iconUser
+                                        label: "show top-left user badge"
+                                        checked: root.showUserPill
+                                        onToggled: { root.showUserPill = !root.showUserPill; root.saveSandbox(); }
+                                    }
+
+                                    SandboxToggleRow {
+                                        icon: Theme.iconSliders
+                                        label: "show top-right session & status bar"
+                                        checked: root.showStatusBar
+                                        onToggled: { root.showStatusBar = !root.showStatusBar; root.saveSandbox(); }
+                                    }
+
+                                    SandboxToggleRow {
+                                        icon: Theme.iconPower
+                                        label: "show bottom power dock"
+                                        checked: root.showPowerDock
+                                        onToggled: { root.showPowerDock = !root.showPowerDock; root.saveSandbox(); }
+                                    }
+
+                                    SandboxToggleRow {
+                                        icon: Theme.iconSparkles
+                                        label: "ambient audio/theme glow orbs"
+                                        checked: root.ambientOrbs
+                                        onToggled: { root.ambientOrbs = !root.ambientOrbs; root.saveSandbox(); }
                                     }
                                 }
                             }
                         }
-                    }
+    }
+}

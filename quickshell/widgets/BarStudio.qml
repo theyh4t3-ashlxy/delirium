@@ -435,6 +435,7 @@ PopupPanel {
                 spacing: 1
 
                 RowLayout {
+                    Layout.fillWidth: true
                     spacing: 8
                     Text {
                         text: "bar layout studio"
@@ -812,8 +813,8 @@ PopupPanel {
                                 spacing: 5
 
                                 Rectangle {
-                                    width: 170
-                                    height: 24
+                                    Layout.preferredWidth: 170
+                                    Layout.preferredHeight: 24
                                     radius: Theme.radiusSm
                                     color: Theme.widgetBg
                                     border.color: presetNameInput.activeFocus ? Theme.primary : Theme.widgetBorder
@@ -879,8 +880,8 @@ PopupPanel {
                                 }
 
                                 Rectangle {
-                                    height: 24
-                                    width: 24
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
                                     radius: Theme.radiusPill
                                     color: cancelSaveMouse.containsMouse ? Theme.error_overlay : Theme.widgetBg
                                     border.color: cancelSaveMouse.containsMouse ? Theme.error : Theme.widgetBorder

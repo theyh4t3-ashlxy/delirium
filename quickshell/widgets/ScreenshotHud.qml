@@ -217,8 +217,8 @@ PanelWindow {
                 spacing: 10
 
                 Rectangle {
-                    width: 84
-                    height: 58
+                    Layout.preferredWidth: 84
+                    Layout.preferredHeight: 58
                     radius: Theme.radiusMd
                     color: Theme.surface_container_highest
                     border.color: thumbMouse.containsMouse ? Theme.primary : Theme.outline_variant
@@ -388,8 +388,8 @@ PanelWindow {
                 spacing: 10
 
                 Rectangle {
-                    width: 34
-                    height: 34
+                    Layout.preferredWidth: 34
+                    Layout.preferredHeight: 34
                     radius: Theme.radiusMd
                     color: ScreenshotService.pickedColorHex || Theme.primary
                     border.color: Theme.outline_variant

@@ -1,14 +1,35 @@
-# master dotfiles wiring
+# master modular dotfiles wiring
 local zdir="${0:A:h}"
 
-# preferences & path exports must load first
+# preferences & path exports load first
 [[ -f "$zdir/user_prefs.conf" ]] && source "$zdir/user_prefs.conf"
 [[ -f "$zdir/exports.zsh" ]]     && source "$zdir/exports.zsh"
 
-# modular components in optimized dependency order
+# modular components in dependency order
 local -a _mods=(
-    core matugen plugins aliases tools functions
-    nuke dnd roast settings help local prompt
+    core/options
+    core/completion
+    core/keys
+    core/bytecode
+    matugen
+    plugins
+    aliases
+    tools/fs
+    tools/nav
+    functions/files
+    functions/sys
+    nuke/probe
+    nuke/run
+    modules/dnd
+    modules/critic
+    settings
+    modules/help
+    prompt/colors
+    prompt/git
+    prompt/mood
+    prompt/render
+    prompt/hooks
+    local
 )
 
 local mod f

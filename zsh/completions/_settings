@@ -5,9 +5,10 @@ typeset -A opt_args
 
 local -a commands=(
     'custom:open interactive custom prompt builder'
-    'builder:open interactive custom prompt builder'
+    'builder:alias for custom prompt builder'
+    'prompt-edit:alias for custom prompt builder'
     'prompts:manage saved named .prompt profiles'
-    'presets:manage saved named .prompt profiles'
+    'presets:alias for prompts'
     'save-prompt:save current prompt as a named .prompt profile'
     'load-prompt:load a saved .prompt profile'
     'prompt:set prompt layout style'
@@ -16,14 +17,21 @@ local -a commands=(
     'accent:set prompt accent color'
     'kaomoji:set kaomoji mood set'
     'mood:set kaomoji mood set'
+    'ascii:set ascii fallback mode (auto|true|false)'
     'blankline:toggle blank line before multi-line prompts'
     'shortpath:toggle folder-only path (%1~ vs %~)'
     'shlvl:toggle nested shell level badge'
-    'timermin:set minimum seconds before command timer displays'
-    'vicursor:toggle bar/block cursor shape in vi mode'
+    'nixshell:toggle nix-shell [nix] badge'
+    'hideid:toggle hiding user@host in prompt'
     'transient:toggle transient prompt collapse'
+    'sudoprompt:toggle sassy sudo password prompt'
     'git:toggle git status in prompt'
     'timer:toggle command execution timer'
+    'timermin:set minimum seconds before command timer displays'
+    'slowmin:set minimum seconds for slow mood face'
+    'branchmax:set git branch truncation width'
+    'bantermin:set minimum terminal columns for wide banter'
+    'vicursor:toggle bar/block cursor shape in vi mode'
     'critic:toggle typo syntax critic'
     'banter:toggle wide-screen banter'
     'clock:toggle right prompt clock'
@@ -34,14 +42,18 @@ local -a commands=(
     'fm:switch preferred file manager'
     'focus:enable distraction-free preset'
     'expressive:enable reactive expressive preset'
+    'aesthetic:alias for expressive preset'
+    'rice:alias for expressive preset'
     'reset:reset user_prefs.conf to defaults'
     'list:print active user_prefs.conf'
+    'show:alias for list'
     'nvim:edit neovim config module'
     'hypr:edit hyprland config module'
     'zsh:edit zsh config module'
     'qs:edit quickshell config module'
-    'matugen:edit matugen config or template'
+    'nix:edit nixos config or flake'
     'nixos:edit nixos config or flake'
+    'matugen:edit matugen config or template'
     'btop:edit btop.conf'
     'kitty:edit kitty.conf'
     'micro:edit micro settings.json'
@@ -49,6 +61,8 @@ local -a commands=(
 )
 
 _arguments -C \
+    '--json[emit json preferences output (with list/show)]' \
+    '(-h --help)'{-h,--help}'[show settings help]' \
     '1: :->command' \
     '*: :->args'
 
@@ -67,12 +81,24 @@ case $state in
                 _describe -t styles 'prompt style' styles
                 ;;
             kaomoji|mood)
-                local -a sets=(none reactive cats cute deadpan angry ascii)
+                local -a sets=(none reactive feral cats void cute bear deadpan angry ascii)
                 _describe -t sets 'kaomoji set' sets
                 ;;
             accent)
-                local -a accents=(primary secondary tertiary cyan green magenta yellow white)
+                local -a accents=(primary secondary tertiary cyan green magenta red yellow blue white)
                 _describe -t accents 'prompt accent' accents
+                ;;
+            ascii)
+                local -a amodes=(auto true false)
+                _describe -t amodes 'ascii fallback' amodes
+                ;;
+            editor)
+                local -a eds=(micro nvim hx nano vim)
+                _describe -t eds 'preferred editor' eds
+                ;;
+            fm|files|filemanager)
+                local -a fms=(yazi dolphin nautilus thunar)
+                _describe -t fms 'preferred file manager' fms
                 ;;
             prompts|presets|load-prompt)
                 local pdir="${XDG_STATE_HOME:-$HOME/.local/state}/zsh/prompts"
@@ -85,11 +111,34 @@ case $state in
                 fi
                 (( ${#pnames} )) && _describe -t pnames 'saved prompt' pnames
                 ;;
+            zsh)
+                local -a zmods=(sources aliases plugins exports core prompt tools functions critic nuke settings help prefs directory)
+                _describe -t zmods 'zsh module' zmods
+                ;;
+            nvim|neovim)
+                local -a nvmods=(init keybinds options roast cheatsheet theme colors color-plugin lazy lsp treesitter telescope markdown preview gitsigns directory)
+                _describe -t nvmods 'nvim module' nvmods
+                ;;
+            hypr|hyprland)
+                local -a hmods=(binds anims config monitors rules startup colors gestures main directory)
+                _describe -t hmods 'hyprland module' hmods
+                ;;
+            qs|quickshell)
+                local -a qmods=(shell theme settings widgets scripts bar lockscreen directory)
+                _describe -t qmods 'quickshell module' qmods
+                ;;
+            nix|nixos)
+                local -a nmods=(config hardware flake fan sddm directory)
+                _describe -t nmods 'nixos module' nmods
+                ;;
             matugen)
                 local -a mmods=(config ptyxis gnome-shell gtk4 gtk3 kitty zsh nvim hypr palette hooks directory)
                 _describe -t mmods 'matugen module' mmods
                 ;;
-            blankline|shortpath|shlvl|vicursor|transient|git|timer|critic|banter|clock|autols|fastfetch|checkin)
+            timermin|slowmin|branchmax|bantermin)
+                _message 'integer value'
+                ;;
+            blankline|shortpath|shlvl|nixshell|hideid|transient|sudoprompt|vicursor|git|timer|critic|banter|clock|autols|fastfetch|checkin)
                 local -a bools=(true false)
                 _describe -t bools 'boolean' bools
                 ;;

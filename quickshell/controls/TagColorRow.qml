@@ -84,8 +84,8 @@ RowLayout {
             spacing: 4
 
             Rectangle {
-                width: 9
-                height: 9
+                Layout.preferredWidth: 9
+                Layout.preferredHeight: 9
                 radius: 5
                 color: ConfFmt.normalizeTagColor(root.selectedColor) !== ""
                     ? ConfFmt.normalizeTagColor(root.selectedColor)

@@ -247,8 +247,8 @@ BarPill {
                 spacing: 10
 
                 Rectangle {
-                    width: 36
-                    height: 36
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
                     radius: Theme.radiusMd
                     color: root.isDnd ? Theme.tertiary_overlay : Theme.primary_overlay
                     border.color: Theme.alpha(root.isDnd ? Theme.tertiary : Theme.primary, 0.45)
@@ -277,6 +277,8 @@ BarPill {
                         font.pixelSize: Theme.fontSizeMd
                         font.weight: Theme.fontWeightBold
                         color: Theme.textPrimary
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
                     }
 
                     Text {
@@ -290,6 +292,8 @@ BarPill {
                         font.weight: Theme.monoWeightRegular
                         font.pixelSize: Theme.fontSizeXs
                         color: root.isDnd ? Theme.tertiary : Theme.textSecondary
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
                     }
                 }
 
@@ -434,7 +438,7 @@ BarPill {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 30
+                    Layout.preferredHeight: 30
                     radius: Theme.radiusSm
                     color: Theme.surface_container_highest
                     border.color: notifSearchIn.activeFocus ? Theme.primary : Theme.widgetBorder
@@ -519,7 +523,7 @@ BarPill {
                                     text: modelData === "" ? ("all (" + root.rawNotifs.length + ")") : modelData
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: 9
+                                    font.pixelSize: 10
                                     font.weight: isSel ? Theme.monoWeightBold : Theme.monoWeightRegular
                                     color: isSel ? Theme.primary : Theme.on_surface_variant
                                 }
@@ -548,7 +552,7 @@ BarPill {
                 ListView {
                     id: notifListView
                     anchors.fill: parent
-                    anchors.rightMargin: 6
+                    anchors.rightMargin: notifScrollTrack.visible ? 8 : 0
                     clip: true
                     spacing: 8
                     boundsBehavior: Flickable.StopAtBounds
@@ -803,6 +807,7 @@ BarPill {
                 }
 
                 Rectangle {
+                    id: notifScrollTrack
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
@@ -839,8 +844,8 @@ BarPill {
 
                         Rectangle {
                             Layout.alignment: Qt.AlignHCenter
-                            width: 52
-                            height: 52
+                            Layout.preferredWidth: 52
+                            Layout.preferredHeight: 52
                             radius: Theme.radiusPill
                             color: root.isDnd ? Theme.tertiary_overlay : Theme.widgetBg
                             border.color: root.isDnd ? Theme.alpha(Theme.tertiary, 0.45) : Theme.widgetBorder

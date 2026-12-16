@@ -704,8 +704,8 @@ BarPill {
                 spacing: 10
 
                 Rectangle {
-                    width: 36
-                    height: 36
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
                     radius: Theme.radiusMd
                     color: Theme.primary_overlay
                     border.color: Theme.alpha(Theme.primary, 0.35)
@@ -967,8 +967,8 @@ BarPill {
 
                                         Rectangle {
                                             visible: noteTabPill.showClose
-                                            width: 16
-                                            height: 16
+                                            Layout.preferredWidth: 16
+                                            Layout.preferredHeight: 16
                                             radius: 8
                                             color: delTabMouse.containsMouse ? (Theme.error ?? "#ff5449") : Theme.alpha(Theme.primary, 0.2)
 
@@ -1362,8 +1362,8 @@ BarPill {
                                 spacing: 5
 
                                 Rectangle {
-                                    width: 6
-                                    height: 6
+                                    Layout.preferredWidth: 6
+                                    Layout.preferredHeight: 6
                                     radius: 3
                                     color: {
                                         if (root.newPriority === "urgent") return Theme.error;
@@ -1505,8 +1505,8 @@ BarPill {
                         }
 
                         Rectangle {
-                            width: 64
-                            height: 6
+                            Layout.preferredWidth: 64
+                            Layout.preferredHeight: 6
                             radius: 3
                             color: Theme.widgetBg
                             border.color: Theme.widgetBorder
