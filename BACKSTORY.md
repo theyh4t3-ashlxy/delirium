@@ -4,7 +4,7 @@ if you are looking for an inspiring "clean engineering journey," read someone el
 
 ## hardware and boot quirks
 
-this lives on a thinkpad (`ThinkPad T16 Gen 1`, even though [`fastfetch/README.md`](fastfetch/README.md) still pretends it is a `T480` for fun). out of the box, lenovo ships embedded controller fan curves tuned so quiet for office cubicles that the laptop stays silent while warming up your wrists under load, and the boot splash flickered before hitting the login screen.
+this lives on a thinkpad. out of the box, lenovo ships embedded controller fan curves tuned so quiet for office cubicles that the laptop stays silent while warming up your wrists under load, and the boot splash flickered before hitting the login screen.
 
 reading fifty pages of kernel parameter docs sounded awful, so i fed symptoms into chat until it gave me `lanzaboote` secure boot signing, `bgrt` plymouth tweaks, and a python ec fan daemon under [`pkgs/fan-control/`](pkgs/fan-control/README.md). i barely touch the low-level hardware parts now. as long as the fan ramps when it gets hot and `bootctl` stops blinking on boot, i leave those files alone.
 
