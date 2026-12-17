@@ -317,46 +317,6 @@ is_valid_font() {
     [[ "$hx" == (00010000|4f54544f|74727565|74746366) ]]
 }
 
-is_valid_image() {
-    local f="$1"
-    [[ -s "$f" ]] || return 1
-
-    # Make sure Cloudflare didn't serve us an HTML captcha disguised as a png.
-    if (( $+commands[python3] )); then
-        python3 - "$f" <<'PY' 2>/dev/null
-import sys
-with open(sys.argv[1], "rb") as fp:
-    h = fp.read(16)
-ok = (
-    h.startswith(b"\x89PNG\r\n\x1a\n")
-    or h.startswith(b"\xff\xd8\xff")
-    or (len(h) >= 12 and h[:4] == b"RIFF" and h[8:12] == b"WEBP")
-)
-sys.exit(0 if ok else 1)
-PY
-    elif (( $+commands[file] )); then
-        [[ "$(file -b --mime-type -- "$f" 2>/dev/null)" == image/(png|jpeg|webp) ]]
-    else
-        return 0
-    fi
-}
-
-is_valid_font() {
-    local f="$1"
-    [[ -s "$f" ]] || return 1
-
-    if (( $+commands[python3] )); then
-        python3 - "$f" <<'PY' 2>/dev/null
-import sys
-with open(sys.argv[1], "rb") as fp:
-    h = fp.read(4)
-sys.exit(0 if h in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf") else 1)
-PY
-    else
-        return 0
-    fi
-}
-
 # Fetch a random SFW wallpaper from Wallhaven (only when explicitly requested) and return path in $REPLY.
 fetch_wallhaven_wallpaper() {
     REPLY=""
