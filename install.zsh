@@ -1,9 +1,10 @@
 #!/usr/bin/env zsh
 # Bootstrap and manage Quickshell dotfiles on NixOS without lighting anything on fire.
 #
-# Output niceties:
-#   NO_COLOR=1        plain text (also automatic when stdout/stderr isn't a terminal)
-#   NO_NERD_FONT=1    ascii icons instead of Nerd Font glyphs (also: --ascii, TERM=linux/dumb, non-UTF-8 locale)
+# Settings (persistent, in ~/.config/dotfiles-installer.conf; change with `--set KEY=VALUE`):
+#   icons = auto | nerd | ascii     auto = Nerd Font glyphs unless TERM=linux/dumb or the locale isn't UTF-8
+#   color = auto | never            auto = colour only on a terminal
+# Precedence: --icons=/--ascii/--nerd  >  NO_NERD_FONT / NO_COLOR env  >  settings file  >  auto-detect.
 
 REPO_URL="https://github.com/theyh4t3-ashlxy/delirium"
 
@@ -59,6 +60,9 @@ CACHE_DIR="${XDG_CACHE_HOME:-}";   [[ "$CACHE_DIR" == /* ]]  || CACHE_DIR="$HOME
 DATA_DIR="${XDG_DATA_HOME:-}";     [[ "$DATA_DIR" == /* ]]   || DATA_DIR="$HOME/.local/share"
 WALLPAPER_DIR="$HOME/.wallpapers"
 BACKUP_DIR="$CACHE_DIR/dotfiles-backups"
+# separate from quickshell's own ~/.local/state/quickshell/settings.conf, which the QML reads
+SETTINGS_FILE="$CONFIG_DIR/dotfiles-installer.conf"
+TRUST_FILE="$DATA_DIR/dotfiles-installer/trusted-hosts"
 
 # Catches `zsh -c "$(curl ...)"` or someone yeeting install.zsh straight into ~/.config.
 if [[ ! -f "${0:A}" || "${DOTS_DIR:A}" == "${CONFIG_DIR:A}" ]] \
@@ -74,21 +78,66 @@ DRY_RUN=false
 FETCH_WP=false
 APPLY_GNOME=false
 OPT_HOST=""
-OPT_ASCII=false
+OPT_ICONS=""          # set by --icons/--ascii/--nerd; beats the settings file
+CFG_ICONS=auto
+CFG_COLOR=auto
+SETTINGS_WARN=""
 
 # ── icons + colours ──────────────────────────────────────────────────────────
 # Glyphs are written as UTF-8 byte escapes (not literal private-use characters) so editors,
 # `git diff`, copy/paste and LLM tooling can't silently strip them. Codepoints were checked against
 # Nerd Fonts v3.5 glyphnames.json. ICON[...] = nerd font glyph, or an ascii stand-in.
+_read_setting_str() {
+    local conf="$1" key="$2" fallback="$3"
+    [[ -f "$conf" ]] || { print -r -- "$fallback"; return 0; }
+    local line="" v=""
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        (( ${#line} > 1024 )) && continue     # real settings lines are short; a huge one makes the globs below quadratic
+        line="${line##[[:space:]]#}"
+        [[ "$line" == (\#*|"") ]] && continue
+        if [[ "$line" == ${key}[[:space:]]#=* ]]; then
+            v="${line#*=}"
+            v="${v##[[:space:]]#}"; v="${v%%[[:space:]]#}"
+            v="${v#\"}"; v="${v%\"}"
+            [[ -n "$v" ]] && { print -r -- "$v"; return 0; }
+        fi
+    done < "$conf"
+    print -r -- "$fallback"
+}
+
+# Settings are parsed key by key and validated, never sourced: the file is data, not code.
+_load_settings() {
+    local v
+    v="$(_read_setting_str "$SETTINGS_FILE" icons auto)"; v="${(L)v}"
+    case "$v" in
+        auto|nerd|ascii) CFG_ICONS="$v" ;;
+        *) SETTINGS_WARN+="icons='$v' in $SETTINGS_FILE isn't auto|nerd|ascii; using auto."$'\n' ;;
+    esac
+    v="$(_read_setting_str "$SETTINGS_FILE" color auto)"; v="${(L)v}"
+    case "$v" in
+        auto|never) CFG_COLOR="$v" ;;
+        *) SETTINGS_WARN+="color='$v' in $SETTINGS_FILE isn't auto|never; using auto."$'\n' ;;
+    esac
+}
+_load_settings
+
 typeset -gA ICON CO CE
 _init_styling() {
-    local nerd=true want_color=true k
-    [[ -n "${NO_NERD_FONT:-}" || "$OPT_ASCII" == "true" || "${TERM:-dumb}" == (linux|dumb) ]] && nerd=false
-    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
-        *[Uu][Tt][Ff]-#8*) ;;
-        *) nerd=false ;;
+    local nerd=true want_color=true k mode="$CFG_ICONS"
+    [[ -n "${NO_NERD_FONT:-}" ]] && mode=ascii
+    [[ -n "$OPT_ICONS" ]] && mode="$OPT_ICONS"
+    case "$mode" in
+        nerd)  nerd=true ;;       # forced: you know your terminal better than we do
+        ascii) nerd=false ;;
+        *)
+            [[ "${TERM:-dumb}" == (linux|dumb) ]] && nerd=false
+            case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+                *[Uu][Tt][Ff]-#8*) ;;
+                *) nerd=false ;;
+            esac
+            ;;
     esac
-    [[ -n "${NO_COLOR:-}" || "${TERM:-dumb}" == dumb ]] && want_color=false
+    [[ -n "${NO_COLOR:-}" || "$CFG_COLOR" == never || "${TERM:-dumb}" == dumb ]] && want_color=false
 
     if [[ "$nerd" == "true" ]]; then
         ICON=(
@@ -130,6 +179,47 @@ _init_styling() {
     done
 }
 _init_styling
+
+# Replace (or append) one key in the settings file, keeping every other line and comment.
+_write_setting() {
+    local key="$1" val="$2" dest="${SETTINGS_FILE:A}" tmp line found=false
+    if [[ "$DRY_RUN" == "true" ]]; then
+        log_dry "set $key=$val in $SETTINGS_FILE"
+        return 0
+    fi
+    mkdir -p "${dest:h}"
+    tmp=$(mktemp "${dest:h}/.settings.XXXXXX")
+    _TMP_PATHS+=( "$tmp" )
+    if [[ -f "$dest" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "${line##[[:space:]]#}" == ${key}[[:space:]]#=* ]]; then
+                if [[ "$found" == "false" ]]; then print -r -- "$key=$val"; fi
+                found=true
+            else
+                print -r -- "$line"
+            fi
+        done < "$dest" > "$tmp"
+    fi
+    if [[ "$found" == "false" ]]; then print -r -- "$key=$val" >> "$tmp"; fi
+    chmod --reference="$dest" -- "$tmp" 2>/dev/null || chmod 644 -- "$tmp"
+    mv -f -- "$tmp" "$dest"
+}
+
+apply_setting() {
+    local kv="$1" key val
+    if [[ "$kv" != *=* ]]; then
+        log_err "--set wants KEY=VALUE (keys: icons, color)."
+        return 1
+    fi
+    key="${kv%%=*}"; val="${(L)kv#*=}"
+    case "$key" in
+        icons) [[ "$val" == (auto|nerd|ascii) ]] || { log_err "icons must be auto, nerd or ascii (got '$val')."; return 1 } ;;
+        color) [[ "$val" == (auto|never) ]] || { log_err "color must be auto or never (got '$val')."; return 1 } ;;
+        *)     log_err "unknown setting '$key' (known: icons, color)."; return 1 ;;
+    esac
+    _write_setting "$key" "$val"
+    log_did "saved $key=$val -> $SETTINGS_FILE"
+}
 
 # Track temp files so failed downloads don't linger like ghosts.
 typeset -ga _TMP_PATHS=()
@@ -315,6 +405,46 @@ is_valid_font() {
     [[ -s "$f" ]] || return 1
     hx="$(_head_hex "$f" 4)"
     [[ "$hx" == (00010000|4f54544f|74727565|74746366) ]]
+}
+
+is_valid_image() {
+    local f="$1"
+    [[ -s "$f" ]] || return 1
+
+    # Make sure Cloudflare didn't serve us an HTML captcha disguised as a png.
+    if (( $+commands[python3] )); then
+        python3 - "$f" <<'PY' 2>/dev/null
+import sys
+with open(sys.argv[1], "rb") as fp:
+    h = fp.read(16)
+ok = (
+    h.startswith(b"\x89PNG\r\n\x1a\n")
+    or h.startswith(b"\xff\xd8\xff")
+    or (len(h) >= 12 and h[:4] == b"RIFF" and h[8:12] == b"WEBP")
+)
+sys.exit(0 if ok else 1)
+PY
+    elif (( $+commands[file] )); then
+        [[ "$(file -b --mime-type -- "$f" 2>/dev/null)" == image/(png|jpeg|webp) ]]
+    else
+        return 0
+    fi
+}
+
+is_valid_font() {
+    local f="$1"
+    [[ -s "$f" ]] || return 1
+
+    if (( $+commands[python3] )); then
+        python3 - "$f" <<'PY' 2>/dev/null
+import sys
+with open(sys.argv[1], "rb") as fp:
+    h = fp.read(4)
+sys.exit(0 if h in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf") else 1)
+PY
+    else
+        return 0
+    fi
 }
 
 # Fetch a random SFW wallpaper from Wallhaven (only when explicitly requested) and return path in $REPLY.
@@ -1072,22 +1202,6 @@ run_gnome_apply() {
     log_did "gnome dconf profile applied."
 }
 
-_read_setting_str() {
-    local conf="$1" key="$2" fallback="$3"
-    [[ -f "$conf" ]] || { print -r -- "$fallback"; return 0; }
-    local line="" v=""
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        line="${line##[[:space:]]#}"
-        [[ "$line" == (\#*|"") ]] && continue
-        if [[ "$line" == ${key}[[:space:]]#=* ]]; then
-            v="${line#*=}"
-            v="${v##[[:space:]]#}"; v="${v%%[[:space:]]#}"
-            v="${v#\"}"; v="${v%\"}"
-            [[ -n "$v" ]] && { print -r -- "$v"; return 0; }
-        fi
-    done < "$conf"
-    print -r -- "$fallback"
-}
 
 initial_theming() {
     local preserve_existing="${1:-false}"
@@ -1352,6 +1466,70 @@ reload_shell() {
     fi
 }
 
+# A hostname is not identity: any machine can be called 'lost' (a fresh NixOS install is called
+# 'nixos'). Switching to somebody else's host config replaces bootloader, filesystems and users, so a
+# name match alone never counts as consent. The user types the name once; we then remember it keyed on
+# a hash of /etc/machine-id (never the raw id), so the trust follows the machine, not the name.
+_machine_fingerprint() {
+    local mid=""
+    if [[ -r /etc/machine-id ]]; then mid="$(<"/etc/machine-id")"; fi
+    [[ -n "$mid" ]] || return 1
+    print -rn -- "dotfiles-installer:${mid}" | sha256sum | cut -d' ' -f1
+}
+
+_host_is_trusted() {
+    local fp
+    fp="$(_machine_fingerprint)" || return 1
+    [[ -f "$TRUST_FILE" ]] && grep -qxF -- "$1 $fp" "$TRUST_FILE" 2>/dev/null
+}
+
+_trust_host() {
+    local fp
+    fp="$(_machine_fingerprint)" || return 1
+    mkdir -p "${TRUST_FILE:h}"
+    ( umask 077; print -r -- "$1 $fp" >> "$TRUST_FILE" )
+}
+
+# Answer lands in $REPLY. Fails (returns 1) when there is nobody to ask.
+_prompt_line() {
+    REPLY=""
+    has_tty || return 1
+    print -rnP -- "${CE[info]}${ICON[ask]}${CE[off]} ${1//\%/%%} " >&2
+    if [[ -t 0 ]]; then
+        read -r REPLY || { print "" >&2; return 1 }
+    else
+        read -r REPLY </dev/tty || { print "" >&2; return 1 }
+    fi
+}
+
+confirm_host_match() {
+    local host="$1"
+    if _host_is_trusted "$host"; then
+        log_info "host '$host' was confirmed for this machine earlier."
+        return 0
+    fi
+    log_warn "this machine is named '$host', and so is a host in $DOTS_DIR/flake.nix."
+    log_warn "that is only a name match. anyone's machine can carry that name, and switching to someone else's host config replaces the bootloader, filesystems and users (it can leave a machine unbootable)."
+    if [[ "$DRY_RUN" == "true" ]]; then
+        log_dry "would ask you to type '$host' to confirm (or pass --host=$host)"
+        return 0
+    fi
+    if ! _prompt_line "type '$host' to confirm this really is that machine (anything else cancels):"; then
+        log_err "no terminal to confirm on. pass --host=$host if you are sure."
+        return 1
+    fi
+    if [[ "$REPLY" != "$host" ]]; then
+        log_info "not confirmed; leaving this host alone."
+        return 1
+    fi
+    if _trust_host "$host"; then
+        log_ok "remembered for this machine (hash of its machine-id) in $TRUST_FILE"
+    else
+        log_warn "no /etc/machine-id to pin this to; you'll be asked again next time."
+    fi
+    return 0
+}
+
 # Sets $REPLY to the chosen flake target, or returns 1 if the user declines a mismatched host.
 pick_flake_host() {
     REPLY=""
@@ -1385,6 +1563,7 @@ except Exception:
 
     if (( ${#flake_hosts} > 0 )); then
         if (( ${flake_hosts[(Ie)$guess]} )); then
+            confirm_host_match "$guess" || return 1
             REPLY="$guess"
             return 0
         fi
@@ -1414,6 +1593,8 @@ except Exception:
         return 1
     fi
 
+    # couldn't read the flake's host list, so this is a pure guess from the hostname: same rule applies
+    confirm_host_match "$guess" || return 1
     REPLY="$guess"
     return 0
 }
@@ -1718,7 +1899,10 @@ flags:
   --host=<name>                    override flake host target for nixos-rebuild
   --no-theme                       skip wallpaper and matugen step
   --no-reload                      skip compositor and shell reload
-  --ascii                          ascii icons instead of Nerd Font glyphs (also: NO_NERD_FONT=1; NO_COLOR=1 for no colour)
+  --icons=auto|nerd|ascii          icon set for this run (--ascii / --nerd are shortcuts)
+  --set KEY=VALUE                  save a default in ~/.config/dotfiles-installer.conf, then exit
+                                     icons=auto|nerd|ascii   color=auto|never
+                                   (env: NO_NERD_FONT=1, NO_COLOR=1)
 EOF
 }
 
@@ -1729,6 +1913,7 @@ main() {
     local opt_reload=""
     local opt_dots_set=false
     local -a opt_dots=()
+    local -a opt_sets=()
 
     while (( $# > 0 )); do
         case "$1" in
@@ -1746,7 +1931,14 @@ main() {
             --no-backup)                  opt_backup=false; shift ;;
             --no-theme)                   opt_theme=false; shift ;;
             --no-reload)                  opt_reload=false; shift ;;
-            --ascii)                      OPT_ASCII=true; shift ;;
+            --ascii)                      OPT_ICONS=ascii; shift ;;
+            --nerd)                       OPT_ICONS=nerd; shift ;;
+            --icons=*)                    OPT_ICONS="${(L)1#*=}"; shift ;;
+            --set=*)                      opt_sets+=( "${1#*=}" ); shift ;;
+            --set)
+                if (( $# < 2 )); then log_err "--set needs KEY=VALUE."; exit 1; fi
+                opt_sets+=( "$2" ); shift 2
+                ;;
             --host=*)                     OPT_HOST="${1#*=}"; shift ;;
             --host)
                 if (( $# < 2 )); then log_err "--host needs a hostname."; exit 1; fi
@@ -1773,12 +1965,25 @@ main() {
         esac
     done
 
-    _init_styling     # --ascii may have changed the icon set
+    case "$OPT_ICONS" in
+        ""|auto|nerd|ascii) ;;
+        *) OPT_ICONS=""; _init_styling; log_err "--icons must be auto, nerd or ascii."; exit 1 ;;
+    esac
+    _init_styling     # --icons/--ascii/--nerd may have changed the icon set
+    if [[ -n "$SETTINGS_WARN" ]]; then log_warn "${SETTINGS_WARN%$'\n'}"; fi
 
     # checked after parsing so `--help` still works for everyone (including root)
     if (( EUID == 0 )); then
         log_err "put the root badge away — run this as your normal user (we'll ask for sudo only when nixos needs it)."
         exit 1
+    fi
+
+    if (( ${#opt_sets} > 0 )); then
+        local kv
+        for kv in "${opt_sets[@]}"; do
+            apply_setting "$kv" || exit 1
+        done
+        if [[ "$opt_mode" == "menu" ]]; then exit 0; fi     # `--set` on its own just saves and leaves
     fi
 
     if [[ "$opt_dots_set" == "true" ]]; then
