@@ -341,19 +341,10 @@ in
     SystemMaxUse = "100M";
   };
 
-  services.joycond.enable = true;
-
   documentation.nixos.enable = false;
   documentation.doc.enable = false;
 
   # media capture and portals
-  programs.obs-studio = {
-    enable = true;
-    enableVirtualCamera = true;
-    plugins = with pkgs.obs-studio-plugins; [
-      obs-pipewire-audio-capture
-    ];
-  };
   security.polkit.enable = true;
 
   programs.gpu-screen-recorder = {
@@ -492,6 +483,6 @@ in
     ];
   };
 
-  system.stateVersion = "26.05";
+  system.stateVersion = "27.05";
   system.configurationRevision = inputs.self.rev or inputs.self.dirtyRev or null;
 }
