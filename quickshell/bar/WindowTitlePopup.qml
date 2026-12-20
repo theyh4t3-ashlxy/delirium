@@ -253,8 +253,6 @@ PopupPanel {
                     font.weight: Theme.fontWeightMedium
                     color: root.activeTop ? Theme.on_surface : Theme.on_surface_variant
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
                 }
             }
         }
@@ -311,12 +309,12 @@ PopupPanel {
                     opacity: modelData.enabled ? 1.0 : 0.42
 
                     readonly property color baseBg: {
-                        if (modelData.danger) return Theme.error_container;
+                        if (modelData.danger) return Theme.blend(Theme.pillBg, Theme.error, 0.20);
                         if (modelData.active) return Theme.primary;
                         return Theme.pillBg;
                     }
                     readonly property color fgColor: {
-                        if (modelData.danger) return Theme.on_error_container;
+                        if (modelData.danger) return Theme.error;
                         if (modelData.active) return Theme.on_primary;
                         return Theme.on_surface;
                     }
@@ -328,8 +326,8 @@ PopupPanel {
                         return baseBg;
                     }
 
-                    border.color: (modelData.danger || modelData.active) ? "transparent" : Theme.pillBorder
-                    border.width: (modelData.danger || modelData.active || border.color === "transparent") ? 0 : 1
+                    border.color: modelData.danger ? Theme.alpha(Theme.error, 0.45) : (modelData.active ? "transparent" : Theme.pillBorder)
+                    border.width: (modelData.active || border.color === "transparent") ? 0 : 1
 
                     scale: (btnMouse.pressed && modelData.enabled) ? 0.96 : 1.0
 

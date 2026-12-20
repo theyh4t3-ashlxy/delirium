@@ -39,7 +39,7 @@ QtObject {
             summary: "glass · snappy · expressive",
             isBuiltin: true,
             lockPreset: "expressive",
-            raw: 'barPosition="top"\nbarFloating=true\nbarMargin=8\nbarHeight=34\nbarStyle="glass"\nbarGrouping="clusters"\nbarWidgetChrome="grouped"\nbarDividers="dot"\ncornerStyle="cubic"\nscoopRadius=16\nwidgetRadius=10\npopupRadius=18\npopupOpacity=0.95\nadaptiveTransparency=true\nanimSpeed="snappy"\nanimCurve="cubic"\nflavorMode="delirium"\nvibeStyle="icon"\n'
+            raw: 'barPosition="top"\nbarFloating=true\nbarMargin=8\nbarHeight=34\nbarOpacity=1\nbarStyle="glass"\nbarGrouping="clusters"\nbarWidgetChrome="grouped"\nbarDividers="dot"\nbarIslandMode=true\nscreenBorderWidth=0\nscreenCornerRadius=16\ncornerStyle="cubic"\nscoopRadius=16\nscoopBorderEnabled=true\nscoopBorderWidth=1\nscoopBorderColor="auto"\nwidgetRadius=10\npopupRadius=18\npopupOpacity=0.92\npopupBorderWidth=1\ncardOpacity=0.88\nsurfaceOpacity=0.92\nadaptiveTransparency=true\nanimSpeed="snappy"\nanimCurve="cubic"\nflavorMode="delirium"\nvibeStyle="icon"\n'
         },
         {
             id: "terminal_sharp",
@@ -48,7 +48,7 @@ QtObject {
             summary: "outlined · hyper · cyber",
             isBuiltin: true,
             lockPreset: "cyber",
-            raw: 'barPosition="top"\nbarFloating=false\nbarMargin=0\nbarHeight=32\nbarStyle="outlined"\nbarGrouping="clusters"\nbarWidgetChrome="underline"\nbarDividers="line"\ncornerStyle="sharp"\nscoopRadius=10\nwidgetRadius=4\npopupRadius=8\npopupOpacity=0.98\nadaptiveTransparency=false\nanimSpeed="hyper"\nanimCurve="snappy"\nflavorMode="actions"\nvibeStyle="kaomoji"\n'
+            raw: 'barPosition="top"\nbarFloating=false\nbarMargin=0\nbarHeight=32\nbarOpacity=1\nbarStyle="outlined"\nbarGrouping="clusters"\nbarWidgetChrome="underline"\nbarDividers="line"\nbarIslandMode=false\nscreenBorderWidth=2\nscreenCornerRadius=0\ncornerStyle="sharp"\nscoopRadius=0\nscoopBorderEnabled=true\nscoopBorderWidth=2\nscoopBorderColor="accent"\nwidgetRadius=4\npopupRadius=8\npopupOpacity=0.98\npopupBorderWidth=1\ncardOpacity=0.96\nsurfaceOpacity=1\nadaptiveTransparency=false\nanimSpeed="hyper"\nanimCurve="snappy"\nflavorMode="actions"\nvibeStyle="kaomoji"\n'
         },
         {
             id: "daylight_editorial",
@@ -57,7 +57,7 @@ QtObject {
             summary: "frosted · chill · editorial",
             isBuiltin: true,
             lockPreset: "editorial",
-            raw: 'barPosition="top"\nbarFloating=false\nbarMargin=0\nbarHeight=36\nbarStyle="frosted"\nbarGrouping="zones"\nbarWidgetChrome="pills"\nbarDividers="none"\ncornerStyle="continuous-bezier"\nscoopRadius=18\nwidgetRadius=12\npopupRadius=20\npopupOpacity=0.96\nadaptiveTransparency=true\nmatugenMode="light"\nanimSpeed="chill"\nanimCurve="smooth"\nflavorMode="quotes"\n'
+            raw: 'barPosition="top"\nbarFloating=false\nbarMargin=0\nbarHeight=36\nbarOpacity=1\nbarStyle="frosted"\nbarGrouping="zones"\nbarWidgetChrome="pills"\nbarDividers="none"\nbarIslandMode=false\nscreenBorderWidth=0\nscreenCornerRadius=18\ncornerStyle="continuous-bezier"\nscoopRadius=18\nscoopBorderEnabled=false\nscoopBorderWidth=1\nscoopBorderColor="auto"\nwidgetRadius=12\npopupRadius=20\npopupOpacity=0.96\npopupBorderWidth=1\ncardOpacity=0.92\nsurfaceOpacity=0.95\nadaptiveTransparency=true\nmatugenMode="light"\nanimSpeed="chill"\nanimCurve="smooth"\nflavorMode="quotes"\n'
         }
     ]
 
@@ -70,7 +70,7 @@ QtObject {
         { id: "translucent", name: "translucent", desc: "slim floating translucent strip with borderless widgets",  barStyle: "translucent", barFloating: true,  barGrouping: "none",     barWidgetChrome: "ghost",     isBuiltin: true },
         { id: "tinted",      name: "tinted",      desc: "floating accent-washed zones with full-pill buttons",      barStyle: "tinted",      barFloating: true,  barGrouping: "zones",    barWidgetChrome: "pills",     isBuiltin: true },
         { id: "outlined",    name: "outlined",    desc: "crisp docked high-contrast frame with underline indicators",barStyle: "outlined",    barFloating: false, barGrouping: "clusters", barWidgetChrome: "underline", isBuiltin: true },
-        { id: "oled",        name: "oled",        desc: "high-contrast monochrome black dock with ghost controls",  barStyle: "oled",        barFloating: false, barGrouping: "none",     barWidgetChrome: "ghost",     isBuiltin: true },
+        { id: "oled",        name: "oled",        desc: "deep matugen-tinted low-luminance dock with ghost controls", barStyle: "oled",        barFloating: false, barGrouping: "none",     barWidgetChrome: "ghost",     isBuiltin: true },
         { id: "monochrome",  name: "monochrome",  desc: "flat tonal dock with subtle underline indicators",         barStyle: "monochrome",  barFloating: false, barGrouping: "clusters", barWidgetChrome: "underline", isBuiltin: true },
         { id: "islands",     name: "islands",     desc: "detached zone capsules with wide floating spacing",        barStyle: "islands",     barFloating: true,  barGrouping: "zones",    barWidgetChrome: "grouped",   isBuiltin: true }
     ]

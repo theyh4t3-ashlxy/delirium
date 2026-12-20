@@ -152,6 +152,10 @@ ports() {
 # quick local static web server
 serve() {
     local port="${1:-8000}"
+    if [[ ! "$port" =~ '^[0-9]+$' ]] || (( port < 1 || port > 65535 )); then
+        print -P "%F{1}󰅚 invalid port:%f $port (expected 1-65535)"
+        return 1
+    fi
     print -P "%F{4}󰄛 serving $(pwd) at %Bhttp://127.0.0.1:${port}%b%f"
     python3 -m http.server "$port" --bind 127.0.0.1
 }
@@ -259,6 +263,10 @@ topmem() { ps -eo pid,comm,%mem,%cpu --sort=-%mem | head -n "${1:-11}"; }
 undo() {
     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         print -P "%F{5}󰅚 not inside a git repository%f"
+        return 1
+    fi
+    if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+        print -P "%F{3}󰀦 no parent commit to undo%f"
         return 1
     fi
     local msg

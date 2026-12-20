@@ -14,7 +14,7 @@ lenovo tunes stock embedded controller curves so timidly for quiet office floors
 
 ## files
 
-- `default.nix`: nix package bundling python3, `pygobject3`, `gtk4`, and `libadwaita` with `wrapGAppsHook4`.
+- `default.nix`: nix package bundling python3, `pygobject3`, `gtk4`, and `libadwaita` (`pyproject = false`, wrapping only the gtk gui with `wrapGAppsHook4` so `fanctl` stays fast).
 - `app.py` (`fan-control`): gtk4/libadwaita gui styled by `matugen`, polling temperatures/rpm over async d-bus with editable curve steps, sliders, and watchdog toggles.
 - `cli.py` (`fanctl`): lightweight cli using a `busctl` proxy (avoiding ~150ms of `PyGObject` startup lag on terminal calls) to inspect thermals, swap curves, dump `--json`, or open `fanctl ui`.
 - `daemon.py` & `fanctl/daemon.py` (`fan-control-daemon`): root daemon polling `hwmon` + `cpufreq` sysfs and writing levels to `/proc/acpi/ibm/fan`.

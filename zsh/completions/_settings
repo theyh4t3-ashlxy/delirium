@@ -31,6 +31,8 @@ local -a commands=(
     'slowmin:set minimum seconds for slow mood face'
     'branchmax:set git branch truncation width'
     'bantermin:set minimum terminal columns for wide banter'
+    'cleanup:set default nix cleanup retention days'
+    'cleanup-days:alias for cleanup retention days'
     'vicursor:toggle bar/block cursor shape in vi mode'
     'critic:toggle typo syntax critic'
     'banter:toggle wide-screen banter'

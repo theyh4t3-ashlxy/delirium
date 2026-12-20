@@ -1,0 +1,9 @@
+#compdef cleanup
+
+_arguments \
+    '(-h --help)'{-h,--help}'[show cleanup usage and current retention]' \
+    '(-s --settings)'{-s,--settings}'[pick and save default retention days]' \
+    '--save[persist the provided day count as default]' \
+    '(-n --dry-run)'{-n,--dry-run}'[preview nix-collect-garbage without deleting]' \
+    '--days[override retention days (0/none = -d)]:days:(none 3 7 14 30 60 90)' \
+    '1:retention days:(none 3d 7d 14d 30d 60d 90d)'

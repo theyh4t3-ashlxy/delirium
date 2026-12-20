@@ -166,7 +166,7 @@ export function getPaddingScaleMult(ps) {
 export function getCornerFill(mode, primary, isLightMode, surfaceContainerHigh, barBg) {
     const cm = normalizeCornerColorMode(mode);
     if (cm === "accent") return primary;
-    if (cm === "oled") return isLightMode ? "#ffffff" : "#000000";
+    if (cm === "oled") return isLightMode ? "#f5f5f5" : "#0a0a0a";
     if (cm === "theme") return surfaceContainerHigh;
     return barBg;
 }
@@ -272,7 +272,7 @@ export const BAR_STYLES = Object.freeze([
     { id: "translucent", label: "translucent", desc: "balanced semi-transparent panel over wallpaper" },
     { id: "tinted",      label: "tinted",      desc: "primary container fill with subtle accent halo" },
     { id: "outlined",    label: "outlined",    desc: "high-contrast backing with primary accent strokes" },
-    { id: "oled",        label: "oled",        desc: "neutral pitch dark or pure white monochrome contrast" },
+    { id: "oled",        label: "oled",        desc: "deep tinted low-luminance surfaces without dead pitch black" },
     { id: "monochrome",  label: "monochrome",  desc: "flat matte tonal surface with subtle rules" },
     { id: "islands",     label: "islands",     desc: "detached floating zone capsules with gap spacing" }
 ]);
@@ -294,20 +294,20 @@ export function normalizeCornerColorMode(cm) {
     return (s === "bar" || s === "theme" || s === "accent" || s === "oled") ? s : "bar";
 }
 
-const OLED_PALETTE = {
-    barBg:            ["#ffffff", "#000000"],
-    barBorderColor:   ["#e0e0e0", "#1f1f1f"],
-    widgetBg:         ["#f2f2f2", "#0a0a0a"],
-    widgetHover:      ["#e6e6e6", "#181818"],
-    widgetActive:     ["#d9d9d9", "#242424"],
-    widgetBorder:     ["#dcdcdc", "#1f1f1f"],
-    popupBg:          ["#ffffff", "#000000"],
-    popupBorderColor: ["#dcdcdc", "#1f1f1f"],
-    cardBg:           ["#f7f7f7", "#080808"],
-    cardBorder:       ["#e2e2e2", "#1c1c1c"],
-    pillBg:           ["#f2f2f2", "#0a0a0a"],
-    pillHover:        ["#e6e6e6", "#181818"],
-    pillBorder:       ["#dddddd", "#222222"]
+const OLED_RULES = {
+    barBg:            (t, a) => t.isLightMode ? blend(t.surface_container_lowest, "#fafafa", 0.55, t.rgba) : blend(t.surface_container_lowest, "#060606", 0.55, t.rgba),
+    barBorderColor:   (t, a) => a(t.outline_variant, t.isLightMode ? 0.55 : 0.34),
+    widgetBg:         (t, a) => t.isLightMode ? blend(t.surface_container_low, "#f2f2f2", 0.50, t.rgba) : blend(t.surface_container_low, "#0e0e0e", 0.50, t.rgba),
+    widgetHover:      (t, a) => t.isLightMode ? blend(t.surface_container, "#e6e6e6", 0.45, t.rgba) : blend(t.surface_container, "#181818", 0.45, t.rgba),
+    widgetActive:     (t, a) => a(t.primary_container, t.isLightMode ? 0.72 : 0.68),
+    widgetBorder:     (t, a) => a(t.outline_variant, t.isLightMode ? 0.48 : 0.30),
+    popupBg:          (t, a) => t.isLightMode ? blend(t.surface_container_lowest, "#fafafa", 0.50, t.rgba) : blend(t.surface_container_lowest, "#080808", 0.50, t.rgba),
+    popupBorderColor: (t, a) => a(t.outline_variant, t.isLightMode ? 0.60 : 0.38),
+    cardBg:           (t, a) => t.isLightMode ? blend(t.surface_container_low, "#f3f3f3", 0.50, t.rgba) : blend(t.surface_container_low, "#101010", 0.50, t.rgba),
+    cardBorder:       (t, a) => a(t.outline_variant, t.isLightMode ? 0.45 : 0.28),
+    pillBg:           (t, a) => t.isLightMode ? blend(t.surface_container_low, "#f2f2f2", 0.50, t.rgba) : blend(t.surface_container_low, "#121212", 0.50, t.rgba),
+    pillHover:        (t, a) => t.isLightMode ? blend(t.surface_container_high, "#e6e6e6", 0.45, t.rgba) : blend(t.surface_container_high, "#1c1c1c", 0.45, t.rgba),
+    pillBorder:       (t, a) => a(t.outline_variant, t.isLightMode ? 0.50 : 0.32)
 };
 
 const ROLE_RULES = {
@@ -461,10 +461,9 @@ export function getStyleColor(role, bs, t) {
     const rules = ROLE_RULES[role];
     if (!rules) return t.surface_container_low;
 
-    if (style === "oled" && OLED_PALETTE[role]) {
-        const pair = OLED_PALETTE[role];
-        const hex = t.isLightMode ? pair[0] : pair[1];
-        return parseHexColor(hex, t.rgba);
+    if (style === "oled" && OLED_RULES[role]) {
+        const a = (hex, op) => alpha(hex, op, t.rgba);
+        return OLED_RULES[role](t, a);
     }
 
     const gl = Number.isFinite(Number(t.glassmorphismLevel)) ? Math.max(0.1, Math.min(1.0, Number(t.glassmorphismLevel))) : 0.85;

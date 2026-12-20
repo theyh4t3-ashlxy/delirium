@@ -32,19 +32,31 @@ mkfile() {
     mkdir -p -- "${1:h}" && touch -- "$1" && print -P "%F{2}󰄲 created:%f $1"
 }
 
-# climb out of nested directories
+# climb out of nested directories by level count or ancestor name
 up() {
-    local count="${1:-1}"
-    if ! [[ "$count" =~ ^[0-9]+$ ]]; then
-        print -P "%F{1}󰅚 usage: up [levels]%f"
-        return 1
+    local arg="${1:-1}"
+    if [[ "$arg" =~ ^[0-9]+$ ]]; then
+        local p=""
+        local -i i
+        for (( i=0; i<arg; i++ )); do
+            p="../$p"
+        done
+        cd -- "${p:-.}"
+        return $?
     fi
-    local p=""
-    for (( i=0; i<count; i++ )); do
-        p="../$p"
+    local cur="$PWD" needle="${arg:l}"
+    while [[ "$cur" != "/" && -n "$cur" ]]; do
+        cur="${cur:h}"
+        if [[ "${cur:t:l}" == *"$needle"* ]]; then
+            cd -- "$cur"
+            return $?
+        fi
     done
-    cd "${p:-.}"
+    print -P "%F{1}󰅚 no ancestor matching:%f $arg"
+    return 1
 }
+
+..() { up "$@"; }
 
 # audit PATH entries
 path() {

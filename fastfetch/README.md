@@ -2,7 +2,7 @@
 
 the hardware stats in the ascii block below are a fake `ThinkPad T480` mockup of what the layout looks like without leaking real laptop specs, and `zsh/sources.zsh` keeps `SHOW_FASTFETCH` off by default anyway unless you turn it on in `settings`.
 
-the real config at `fastfetch/config.jsonc` is gitignored and generated from [`matugen/templates/fastfetch-colors.jsonc`](../matugen/templates/fastfetch-colors.jsonc) whenever `matugen` runs. module colors follow kitty ANSI registers (`0` to `15`), updated live via `pkill -USR1 kitty`, and disk usage points at `/home` (`btrfs`) because `/` sits on a `4G` `tmpfs` ramdisk. do not hand-edit `config.jsonc` unless you enjoy watching the next wallpaper roll pave right over it.
+the live config at `fastfetch/config.jsonc` stays gitignored and static (the old zero-token `matugen/templates/fastfetch-colors.jsonc` template got deleted). module colors follow kitty ANSI registers (`0` to `15`), updated live via `pkill -USR1 kitty`, and disk usage points at `/home` (`btrfs`) because `/` sits on a `4G` `tmpfs` ramdisk.
 
 ## fake screenshot
 

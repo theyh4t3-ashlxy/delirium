@@ -1,6 +1,6 @@
 # btop
 
-terminal monitor kept around mostly to catch browser tabs or leaked qml objects eating through `15.29 gib` of ram (`7.65 gib` `zram0` + `16.82 gib` nvme swap) before the laptop locks up. (`CTRL + SHIFT + ESCAPE` or `cli stats` opens it directly, or `nvtop` for gpu mode via `sysmon.zsh`.)
+terminal monitor kept around mostly to catch browser tabs or leaked qml objects chewing through ram and `zram` before the laptop locks up. (`CTRL + SHIFT + ESCAPE` or `cli stats` opens it directly, or `nvtop` for gpu mode via `sysmon.zsh`.)
 
 ## settings
 

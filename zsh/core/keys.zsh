@@ -30,6 +30,15 @@ _toggle_sudo_line() {
     fi
 }
 
+_expand_dots_accept_line() {
+    local trimmed="${BUFFER#"${BUFFER%%[![:space:]]*}"}"
+    trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+    if [[ -z "${PREBUFFER-}" && "$trimmed" =~ '^\.{2,}$' ]]; then
+        BUFFER="up $(( ${#trimmed} - 1 ))"
+    fi
+    zle .accept-line
+}
+
 autoload -Uz add-zsh-hook
 add-zsh-hook -d preexec _vi_cursor_preexec 2>/dev/null
 add-zsh-hook preexec _vi_cursor_preexec
@@ -41,6 +50,7 @@ autoload -Uz edit-command-line && zle -N edit-command-line
 zle -N zle-keymap-select _vi_cursor_keymap_select
 zle -N zle-line-init _vi_cursor_line_init
 zle -N _toggle_sudo_line
+zle -N accept-line _expand_dots_accept_line
 
 [[ -o interactive ]] && _apply_key_binds() {
     if [[ "${KEY_BIND_MODE:-vi}" == "vi" ]]; then

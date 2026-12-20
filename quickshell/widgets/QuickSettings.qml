@@ -562,6 +562,7 @@ BarPill {
 
                         SettingCard {
                             PresetStrip {
+                                width: parent ? parent.width : implicitWidth
                                 Layout.fillWidth: true
                                 title: "full shell presets"
                                 placeholder: "shell preset name..."
@@ -576,6 +577,7 @@ BarPill {
                             RowDivider {}
 
                             PresetStrip {
+                                width: parent ? parent.width : implicitWidth
                                 Layout.fillWidth: true
                                 title: "lockscreen presets"
                                 placeholder: "lock preset name..."

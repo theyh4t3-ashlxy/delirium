@@ -124,14 +124,14 @@ if (( $+commands[bat] )); then
         emulate -L zsh
         unsetopt xtrace
         # stay lossless and unbuffered for pipes, redirects, and gnu-only flags
-        if [[ ! -t 1 ]] || (( $# == 0 && ! -t 0 )); then
+        if [[ ! -t 1 ]] || { (( $# == 0 )) && [[ ! -t 0 ]]; }; then
             command cat "$@"
             return $?
         fi
         local a
         for a in "$@"; do
             [[ "$a" == -- ]] && break
-            if [[ "$a" == -[!-]* && "$a" == *[bevEtTsu]* ]] || [[ "$a" == --show-* ]]; then
+            if [[ "$a" == -[!-]* && "$a" == *[AbevEtTsu]* ]] || [[ "$a" == --show-* ]]; then
                 command cat "$@"
                 return $?
             fi

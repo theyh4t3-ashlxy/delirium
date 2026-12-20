@@ -47,6 +47,7 @@ DEFAULT_PREFS: List[Tuple[str, str]] = [
     ("SHOW_TIMESTAMP", "true"),
     ("TRANSIENT_PROMPT", "false"),
     ("SYNC_SUDO_PROMPT", "true"),
+    ("CLEANUP_DAYS", "7"),
     ("PROMPT_CUSTOM_LEFT", "{nl}{id} {out}in {dir}{context} {face}{nl}{sym} "),
     ("PROMPT_CUSTOM_RIGHT", ""),
     ("PROMPT_CUSTOM_NAME", ""),
@@ -62,7 +63,7 @@ ALLOWED_KEYS: Tuple[str, ...] = (
     "PROMPT_SLOW_MIN", "PROMPT_BANTER_MIN_COLS", "PROMPT_SHLVL_MIN", "CMD_TIMER_MIN",
     "VI_CURSOR_SHAPE", "KEY_BIND_MODE", "AUTO_LS", "KAOMOJI_SET", "PREFERRED_EDITOR",
     "PREFERRED_FILE_MANAGER", "SHOW_PROMPT_BANTER", "SHOW_TIMESTAMP", "TRANSIENT_PROMPT",
-    "SYNC_SUDO_PROMPT",
+    "SYNC_SUDO_PROMPT", "CLEANUP_DAYS",
     "PROMPT_CUSTOM_LEFT", "PROMPT_CUSTOM_RIGHT", "PROMPT_CUSTOM_NAME",
 )
 
@@ -111,6 +112,8 @@ INT_SPECS: Dict[str, Tuple[str, str, int, int, str]] = {
     "branch-max": ("PROMPT_GIT_BRANCH_MAX", "max git branch length (0 = unlimited)", 0, 256, ""),
     "bantermin": ("PROMPT_BANTER_MIN_COLS", "banter min terminal columns", 0, 500, " cols"),
     "banter-min": ("PROMPT_BANTER_MIN_COLS", "banter min terminal columns", 0, 500, " cols"),
+    "cleanup": ("CLEANUP_DAYS", "nix cleanup retention", 0, 365, "d"),
+    "cleanup-days": ("CLEANUP_DAYS", "nix cleanup retention", 0, 365, "d"),
 }
 
 FOCUS_PRESET: Dict[str, str] = {
@@ -1337,17 +1340,23 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
         if cmd in INT_SPECS:
             key, label, lo, hi, suffix = INT_SPECS[cmd]
             if not arg:
-                msg("warn", f"usage: settings {cmd} <{lo}..{hi}> (current: {prefs.get(key, '')}{suffix})", ascii_mode)
+                cur = prefs.get(key, "")
+                cur_disp = "none (-d)" if (key == "CLEANUP_DAYS" and cur == "0") else f"{cur}{suffix}"
+                msg("warn", f"usage: settings {cmd} <{lo}..{hi}{' or none' if key == 'CLEANUP_DAYS' else ''}> (current: {cur_disp})", ascii_mode)
                 return 2
-            if not re.fullmatch(r"\d{1,6}", arg):
+            raw_arg = "0" if (key == "CLEANUP_DAYS" and arg.lower() == "none") else arg
+            if key == "CLEANUP_DAYS" and raw_arg.lower().endswith("d"):
+                raw_arg = raw_arg[:-1]
+            if not re.fullmatch(r"\d{1,6}", raw_arg):
                 msg("err", f"expected integer ({lo}..{hi}) for {label}, got '{arg}'", ascii_mode)
                 return 1
-            n = int(arg, 10)
+            n = int(raw_arg, 10)
             if n < lo or n > hi:
                 msg("err", f"out of range ({lo}..{hi}) for {label}: {n}", ascii_mode)
                 return 1
             save_prefs(prefs_path, {key: str(n)}, actions=actions)
-            msg("ok", f"{label} -> {n}{suffix}", ascii_mode)
+            done_disp = "none (-d)" if (key == "CLEANUP_DAYS" and n == 0) else f"{n}{suffix}"
+            msg("ok", f"{label} -> {done_disp}", ascii_mode)
             return 0
         if cmd == "ascii":
             if not arg:

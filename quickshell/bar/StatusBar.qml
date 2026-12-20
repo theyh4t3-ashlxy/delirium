@@ -326,7 +326,7 @@ PanelWindow {
         id: launcherLoader
         active: false
         asynchronous: false
-        source: "../widgets/AppLauncher.qml"
+        source: "../launcher/AppLauncher.qml"
         onLoaded: {
             item.screen = Qt.binding(() => root.screen);
             if (root._pendingLauncherOpen) {

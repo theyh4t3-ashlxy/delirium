@@ -19,6 +19,7 @@ ColumnLayout {
     property string userShell: "zsh"
 
     readonly property bool cmdCardVisible: cmdCard.visible
+    readonly property bool hasAnyCard: calcCard.visible || pathCard.visible || cmdCard.visible
 
     signal copyCalcRequested()
     signal openPathRequested(string targetPath)
@@ -28,6 +29,7 @@ ColumnLayout {
     signal runCommandRequested(string command)
 
     Layout.fillWidth: true
+    Layout.preferredHeight: hasAnyCard ? implicitHeight : 0
     spacing: Theme.popupSpacing
 
     // inline calculator hero card

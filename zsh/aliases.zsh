@@ -80,15 +80,164 @@ alias nixup="sysup"
 # sudo with trailing space for alias expansion
 alias sudo="sudo "
 
-# purge old dead nix store paths while keeping 7 days of rollbacks
-cleanup() {
-    print -P "%F{cyan}󰄛 killing my own generations because i want my 512gb back ..%f"
-    nix-collect-garbage --delete-older-than 7d
-    if (( $+commands[sudo] )); then
-        print -P "%F{cyan}󰄛 purging dead system generations older than 7d...%f"
-        sudo nix-collect-garbage --delete-older-than 7d
+_cleanup_pick_days() {
+    local current="${1:-7}"
+    local cur_label="${current}d"
+    [[ "$current" == "0" || "$current" == "none" ]] && cur_label="none (-d)"
+    local -a opts=(
+        "none   | keep 0 old generations (-d)"
+        "3d     | keep 3 days (matches auto-gc)"
+        "7d     | keep 1 week"
+        "14d    | keep 2 weeks"
+        "30d    | keep 1 month"
+        "60d    | keep 2 months"
+        "90d    | keep 3 months"
+        "custom | enter any number of days (0-365, 0 = -d)"
+    )
+    local choice="" raw=""
+    if (( $+commands[fzf] )); then
+        choice=$(printf '%s\n' "${opts[@]}" | fzf --height=45% --layout=reverse --border --prompt="cleanup retention (current: ${cur_label}) ❯ " --color=16) || return 1
+        raw="${choice%% *}"
+    else
+        print -P "%F{6}󰄛 cleanup retention%f (current: ${cur_label})"
+        local i
+        for (( i=1; i<=${#opts[@]}; i++ )); do
+            print -P "  %F{8}[$i]%f ${opts[$i]}"
+        done
+        print -Pn "pick [1-${#opts[@]}], none, or days (0-365) ❯ "
+        IFS= read -r choice || return 1
+        choice="${choice//[[:space:]]/}"
+        if [[ "$choice" =~ '^[1-8]$' ]]; then
+            raw="${opts[$choice]%% *}"
+        else
+            raw="$choice"
+        fi
     fi
-    print -P "%F{green}󰄲 nix store cleanup complete%f"
+
+    if [[ "$raw" == "custom" ]]; then
+        print -Pn "days to keep (0-365, or 'none' for -d) ❯ "
+        IFS= read -r raw || return 1
+    fi
+    raw="${raw//[[:space:]]/}"
+    raw="${raw:l}"
+    [[ "$raw" == "none" || "$raw" == "all" ]] && raw="0"
+    raw="${raw%d}"
+    if [[ ! "$raw" =~ '^[0-9]+$' ]] || (( raw < 0 || raw > 365 )); then
+        print -P "%F{1}󰅚 invalid retention:%f ${raw:-<empty>} (expected none or 0-365)"
+        return 1
+    fi
+    REPLY="$raw"
+}
+
+# purge dead nix store paths with remembered retention days (0 / none = -d)
+cleanup() {
+    local prefs_file="${PREFS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/zsh/user_prefs.conf}"
+    local saved_days="" open_settings=false save_override=false dry_run=false days=""
+    local has_saved=false REPLY=""
+
+    if [[ -f "$prefs_file" && -r "$prefs_file" ]]; then
+        saved_days=$(awk -F= '/^[[:space:]]*CLEANUP_DAYS[[:space:]]*=/{v=$2; gsub(/[[:space:]"\r'\'']/, "", v); print v; exit}' "$prefs_file")
+        [[ "${saved_days:l}" == "none" ]] && saved_days="0"
+        [[ "$saved_days" =~ '^[0-9]+$' ]] && (( saved_days >= 0 && saved_days <= 365 )) && has_saved=true
+    fi
+    local active_days="${saved_days:-${CLEANUP_DAYS:-7}}"
+    [[ "${active_days:l}" == "none" ]] && active_days="0"
+    local active_label="${active_days}d"
+    [[ "$active_days" == "0" ]] && active_label="none (-d)"
+
+    while (( $# > 0 )); do
+        case "$1" in
+            -h|--help)
+                print -P "%F{6}󰄛 cleanup%f - purge old nix generations (current default: %F{2}${active_label}%f)"
+                print -P "  cleanup                   run using remembered retention (${active_label})"
+                print -P "  cleanup <none|n|nd>       one-off override (none/0 = -d, or 1-365 days)"
+                print -P "  cleanup --save            with an override, persist it as default"
+                print -P "  cleanup --settings|-s     pick & remember default retention"
+                print -P "  cleanup --dry-run|-n      preview gc without deleting"
+                return 0
+                ;;
+            -s|--settings)
+                open_settings=true
+                shift
+                ;;
+            --save)
+                save_override=true
+                shift
+                ;;
+            -n|--dry-run)
+                dry_run=true
+                shift
+                ;;
+            --days)
+                [[ -n "${2:-}" ]] || { print -P "%F{1}󰅚 missing value for --days%f"; return 1; }
+                local dval="${2:l}"
+                [[ "$dval" == "none" ]] && dval="0"
+                days="${dval%d}"
+                shift 2
+                ;;
+            *)
+                local tok="${1:l}"
+                [[ "$tok" == "none" ]] && tok="0"
+                tok="${tok%d}"
+                if [[ "$tok" =~ '^[0-9]+$' ]] && (( tok >= 0 && tok <= 365 )); then
+                    days="$tok"
+                    shift
+                else
+                    print -P "%F{1}󰅚 unknown cleanup arg:%f $1 (try 'cleanup --help')"
+                    return 1
+                fi
+                ;;
+        esac
+    done
+
+    if [[ -n "$days" ]] && { [[ ! "$days" =~ '^[0-9]+$' ]] || (( days < 0 || days > 365 )); }; then
+        print -P "%F{1}󰅚 invalid retention:%f $days (expected none or 0-365)"
+        return 1
+    fi
+
+    if $open_settings || { [[ -z "$days" ]] && ! $has_saved && [[ -t 0 && -t 1 ]]; }; then
+        _cleanup_pick_days "$active_days" || return 1
+        days="$REPLY"
+        settings cleanup "$days" || return 1
+        CLEANUP_DAYS="$days"
+        if $open_settings && ! $dry_run; then
+            local ask_label="${days}d"
+            [[ "$days" == "0" ]] && ask_label="none (-d, drops all old rollbacks)"
+            print -Pn "run cleanup (${ask_label}) now? [y/N] ❯ "
+            local run_now=""
+            IFS= read -r run_now || return 0
+            [[ "${run_now:l}" == y* ]] || return 0
+        fi
+    elif [[ -n "$days" ]] && $save_override; then
+        settings cleanup "$days" || return 1
+        CLEANUP_DAYS="$days"
+    fi
+
+    local eff="${days:-$active_days}" rc=0
+    local -a gc_args
+    local label msg
+    if (( eff == 0 )); then
+        gc_args=(-d)
+        label="none (-d)"
+        msg="dropping all old generations (-d) because you like living dangerously .."
+    else
+        gc_args=(--delete-older-than "${eff}d")
+        label="${eff}d"
+        msg="killing generations older than ${eff}d because i want my disk space back .."
+    fi
+    $dry_run && gc_args+=(--dry-run)
+
+    print -P "%F{cyan}󰄛 ${msg}%f"
+    nix-collect-garbage "${gc_args[@]}" || rc=$?
+    if (( $+commands[sudo] )); then
+        print -P "%F{cyan}󰄛 purging system generations (${label})...%f"
+        sudo nix-collect-garbage "${gc_args[@]}" || rc=$?
+    fi
+    if (( rc != 0 )); then
+        print -P "%F{1}󰅚 nix store cleanup failed (exit $rc)%f"
+        return $rc
+    fi
+    $dry_run && print -P "%F{3}󰀦 dry run complete (nothing deleted)%f" || print -P "%F{green}󰄲 nix store cleanup complete (${label})%f"
 }
 
 # safe file operations with speed bumps
@@ -144,12 +293,8 @@ alias netstat-ui="net"
 if (( ! $+commands[ocr] )); then alias ocr="shot ocr"; fi
 if (( ! $+commands[qr] )); then alias qr="shot qr"; fi
 
-# directory stack & jumps
+# directory stack & jumps (dynamic .. / ... / .... handled via accept-line + up())
 alias d="dirs -v"
-alias ..='cd ..'
-alias ...='cd ../..'
-alias ....='cd ../../..'
-alias .....='cd ../../../..'
 alias -- -='cd -'
 alias dots="cd '$_dotfiles_dir'"
 
@@ -201,6 +346,10 @@ alias sz="source \${XDG_CONFIG_HOME:-\$HOME/.config}/zsh/sources.zsh"
 # explain last exit code (falls back to $_GP_EXIT recorded by prompt hook)
 why() {
     local code="${1:-${_GP_EXIT:-$?}}"
+    if [[ ! "$code" =~ '^[0-9]+$' ]]; then
+        print -P "%F{1}󰅚 usage: why [exit-code]%f"
+        return 1
+    fi
     case "$code" in
         0)   print -P "%F{2}󰄲 exit 0:%f nothing failed. clean run." ;;
         1)   print -P "%F{5}󰅚 exit 1:%f general failure. something exited non-zero without specifics." ;;

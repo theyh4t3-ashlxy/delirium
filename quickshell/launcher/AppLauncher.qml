@@ -914,7 +914,7 @@ PopupPanel {
 
             AppLauncherQueryCards {
                 id: queryCards
-                visible: !root.showCategoryManager
+                visible: !root.showCategoryManager && queryCards.hasAnyCard
                 textCase: root.textCase
                 calcResult: root.calcResult
                 isPathQuery: root.isPathQuery
