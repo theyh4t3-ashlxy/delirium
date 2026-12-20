@@ -435,6 +435,9 @@ in
     fanControlPkg
     deliriumSddmPkg
 
+    # adb
+    android-tools
+
     # gnome fallback extensions
     gnome-tweaks
     morewaita-icon-theme
