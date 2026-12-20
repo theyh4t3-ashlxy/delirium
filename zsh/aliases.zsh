@@ -1,5 +1,5 @@
 # nixos system rebuild & package management (flake-driven)
-_dotfiles_dir="${DOTFILES_DIR:-/home/ashley/.local/share/dotfiles}"
+_dotfiles_dir="${DOTFILES_DIR:-$HOME/.local/share/dotfiles}"
 alias rebuild="sudo nixos-rebuild switch --flake '$_dotfiles_dir#lost'"
 alias test-build="sudo nixos-rebuild test --flake '$_dotfiles_dir#lost'"
 alias boot-build="sudo nixos-rebuild boot --flake '$_dotfiles_dir#lost'"
@@ -25,7 +25,7 @@ alias neovim="nvim"
 
 # all-in-one nixos flake update -> rebuild -> commit flake.lock -> push
 sysup() {
-    local dir="${DOTFILES_DIR:-/home/ashley/.local/share/dotfiles}"
+    local dir="${DOTFILES_DIR:-$HOME/.local/share/dotfiles}"
     local custom_msg="$*"
 
     if [[ ! -d "$dir" ]]; then
@@ -102,22 +102,23 @@ alias chgrp="chgrp --preserve-root"
 
 # launch file manager respecting PREFERRED_FILE_MANAGER without hijacking stdout
 fm() {
+    [[ "${1:-}" == -- ]] && shift
     local target="${1:-.}"
     local pref="${PREFERRED_FILE_MANAGER:-}"
     if [[ "$pref" == yazi ]]; then
-        yz "$target"
+        yz -- "$target"
         return $?
     elif [[ -n "$pref" ]] && (( $+commands[$pref] )); then
-        command "$pref" "$target" >/dev/null 2>&1 &!
+        command "$pref" -- "$target" >/dev/null 2>&1 &!
         return 0
     elif [[ "${XDG_CURRENT_DESKTOP:l}" == *gnome* ]] && (( $+commands[nautilus] )); then
-        nautilus "$target" >/dev/null 2>&1 &!
+        nautilus -- "$target" >/dev/null 2>&1 &!
     elif (( $+commands[dolphin] )); then
-        dolphin "$target" >/dev/null 2>&1 &!
+        dolphin -- "$target" >/dev/null 2>&1 &!
     elif (( $+commands[nautilus] )); then
-        nautilus "$target" >/dev/null 2>&1 &!
+        nautilus -- "$target" >/dev/null 2>&1 &!
     else
-        yz "$target"
+        yz -- "$target"
     fi
 }
 
@@ -195,7 +196,7 @@ fi
 
 # shell reload
 alias reload="exec zsh"
-alias sz="source \${ZDOTDIR:-\$HOME/.config/zsh}/sources.zsh"
+alias sz="source \${XDG_CONFIG_HOME:-\$HOME/.config}/zsh/sources.zsh"
 
 # explain last exit code (falls back to $_GP_EXIT recorded by prompt hook)
 why() {

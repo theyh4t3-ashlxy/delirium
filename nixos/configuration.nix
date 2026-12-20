@@ -3,7 +3,7 @@
 { config, pkgs, lib, inputs, ... }:
 
 let
-  # keep host-specific identity in one place (or split into a gitignored local.nix if publishing this repo)
+  # host-specific identity; keep inline because gitignored files break pure flake eval
   user = "ashley";
   fanControlPkg = pkgs.callPackage ../pkgs/fan-control { };
   deliriumSddmPkg = pkgs.callPackage ../pkgs/delirium-sddm { };
@@ -392,7 +392,7 @@ in
     tesseract
     zbar
 
-    # editors and modern cli tools (wired into tools.zsh)
+    # editors and modern cli tools (wired into tools/fs.zsh and tools/nav.zsh)
     micro
     neovim
     fastfetch

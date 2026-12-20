@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "../controls"
+import "../theme/barHelpers.mjs" as BarHelpers
 import "../theme/confFormat.mjs" as ConfFmt
 import Quickshell
 import Quickshell.Wayland
@@ -154,9 +155,6 @@ BarPill {
             const s = text().trim();
             if (s === "brain_shell" || s === "quickshell") {
                 root.activeShell = s;
-            } else if (s === "oxytocin") {
-                root.activeShell = "brain_shell";
-                switchProc.switchShell("brain_shell");
             }
         }
     }
@@ -191,25 +189,11 @@ BarPill {
     }
 
     function isTargetMonitorActive() {
-        return !root.barScreen
-            || Quickshell.screens.length <= 1
-            || (root.barMonitor && Hyprland.focusedMonitor && root.barMonitor.id === Hyprland.focusedMonitor.id);
+        return BarHelpers.isTargetMonitorActive(root.barScreen, root.barMonitor, Quickshell.screens.length, Hyprland.focusedMonitor);
     }
 
     function updatePopupPos() {
-        const p = root.mapToItem(null, 0, 0);
-        if (p && root.visible) {
-            if (Theme.isVertical) {
-                popup.targetRelativeX = 0;
-                popup.targetRelativeY = p.y + (root.implicitHeight / 2) + root.effectiveBarMargin;
-            } else {
-                popup.targetRelativeX = p.x + (root.implicitWidth / 2) + root.effectiveBarMargin;
-                popup.targetRelativeY = 0;
-            }
-        } else {
-            popup.targetRelativeX = 0;
-            popup.targetRelativeY = 0;
-        }
+        BarHelpers.syncPopupAnchor(root, popup, Theme.isVertical, root.effectiveBarMargin);
     }
 
     // bar pill content

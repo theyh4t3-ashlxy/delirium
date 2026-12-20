@@ -12,17 +12,119 @@ export function parsePaletteCss(raw) {
     return Object.keys(next).length > 0 ? next : null;
 }
 
-/** Validate remote HTTP(S) artwork URLs while blocking localhost and private network ranges. */
+function parseIpv4Part(part) {
+    if (/^0x[0-9a-f]+$/i.test(part)) return parseInt(part, 16);
+    if (/^0[0-7]+$/.test(part)) return parseInt(part, 8);
+    if (/^\d+$/.test(part)) return parseInt(part, 10);
+    return NaN;
+}
+
+function parseIpv4Int(host) {
+    const parts = host.split(".");
+    if (parts.length < 1 || parts.length > 4) return null;
+    if (!parts.every((p) => /^(?:0x[0-9a-f]+|\d+)$/i.test(p))) return null;
+    const nums = parts.map(parseIpv4Part);
+    if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null;
+    if (nums.length === 1) return nums[0] <= 0xffffffff ? (nums[0] >>> 0) : null;
+    if (nums.length === 2) {
+        return (nums[0] <= 0xff && nums[1] <= 0xffffff) ? (((nums[0] << 24) | nums[1]) >>> 0) : null;
+    }
+    if (nums.length === 3) {
+        return (nums[0] <= 0xff && nums[1] <= 0xff && nums[2] <= 0xffff)
+            ? (((nums[0] << 24) | (nums[1] << 16) | nums[2]) >>> 0)
+            : null;
+    }
+    return nums.every((n) => n <= 0xff)
+        ? (((nums[0] << 24) | (nums[1] << 16) | (nums[2] << 8) | nums[3]) >>> 0)
+        : null;
+}
+
+function isBlockedIpv4Int(ip) {
+    const b0 = ip >>> 24;
+    const b1 = (ip >>> 16) & 0xff;
+    if (b0 === 0 || b0 === 10 || b0 === 127 || b0 >= 224) return true;
+    if (b0 === 100 && b1 >= 64 && b1 <= 127) return true;
+    if (b0 === 169 && b1 === 254) return true;
+    if (b0 === 172 && b1 >= 16 && b1 <= 31) return true;
+    if (b0 === 192 && b1 === 168) return true;
+    return false;
+}
+
+function isBlockedIpv6(rawHost) {
+    const h = rawHost.split("%")[0];
+    const halves = h.split("::");
+    if (halves.length > 2) return true;
+    const parseSide = (side) => {
+        if (!side) return [];
+        const items = side.split(":");
+        const out = [];
+        for (let i = 0; i < items.length; i++) {
+            const tok = items[i];
+            if (tok.includes(".")) {
+                if (i !== items.length - 1) return null;
+                const v4 = parseIpv4Int(tok);
+                if (v4 === null) return null;
+                out.push((v4 >>> 16) & 0xffff, v4 & 0xffff);
+            } else if (/^[0-9a-f]{1,4}$/i.test(tok)) {
+                out.push(parseInt(tok, 16));
+            } else {
+                return null;
+            }
+        }
+        return out;
+    };
+    const left = parseSide(halves[0]);
+    const right = halves.length === 2 ? parseSide(halves[1]) : [];
+    if (!left || !right) return true;
+    let groups;
+    if (halves.length === 2) {
+        const missing = 8 - (left.length + right.length);
+        if (missing < 1) return true;
+        groups = left.concat(new Array(missing).fill(0), right);
+    } else {
+        if (left.length !== 8) return true;
+        groups = left;
+    }
+    const allZeroPrefix6 = groups.slice(0, 6).every((g) => g === 0);
+    const allZeroPrefix5 = groups.slice(0, 5).every((g) => g === 0);
+    if (allZeroPrefix6 && groups[6] === 0 && (groups[7] === 0 || groups[7] === 1)) return true;
+    if ((groups[0] & 0xfe00) === 0xfc00) return true; // fc00::/7
+    if ((groups[0] & 0xffc0) === 0xfe80) return true; // fe80::/10
+    if ((groups[0] & 0xff00) === 0xff00) return true; // multicast
+    if (allZeroPrefix5 && (groups[5] === 0xffff || groups[5] === 0)) {
+        const v4 = ((groups[6] << 16) | groups[7]) >>> 0;
+        if (isBlockedIpv4Int(v4)) return true;
+    }
+    return false;
+}
+
+/** Validate remote HTTPS artwork URLs while blocking localhost and private network ranges. */
 export function isSafeRemoteArtUrl(rawUrl) {
     const u = String(rawUrl ?? "").trim();
-    const m = u.match(/^https?:\/\/([^/:?#]+)/i);
+    const m = u.match(/^https:\/\/([^/?#]+)/i);
     if (!m) return false;
-    const host = m[1].toLowerCase().replace(/^\[|\]$/g, "");
-    if (!host || host === "localhost" || host.endsWith(".localhost") || host === "::1") return false;
-    if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(host)) return false;
-    if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)) return false;
-    if (/^(fe80:|fc|fd|::ffff:127\.|::ffff:10\.|::ffff:192\.168\.)/.test(host)) return false;
-    if (/^(\d+|0x[0-9a-f]+)$/i.test(host)) return false;
+    const rawAuthority = m[1];
+    if (!rawAuthority || rawAuthority.includes("@")) return false;
+    let host = rawAuthority.toLowerCase();
+    if (host.startsWith("[")) {
+        const end = host.indexOf("]");
+        if (end < 0) return false;
+        const rest = host.slice(end + 1);
+        if (rest && !/^:\d+$/.test(rest)) return false;
+        host = host.slice(1, end);
+    } else {
+        const colon = host.indexOf(":");
+        if (colon >= 0) {
+            const port = host.slice(colon + 1);
+            if (!/^\d+$/.test(port)) return false;
+            host = host.slice(0, colon);
+        }
+    }
+    host = host.replace(/\.+$/, "");
+    if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false;
+    if (host.includes(":")) return !isBlockedIpv6(host);
+    const v4 = parseIpv4Int(host);
+    if (v4 !== null) return !isBlockedIpv4Int(v4);
     return true;
 }
 
@@ -117,7 +219,7 @@ function parseHexColor(str, rgbaFn) {
     return null;
 }
 
-export function resolveColor(c, rgbaFn) {
+function resolveColor(c, rgbaFn) {
     if (c !== undefined && c !== null && c.r !== undefined) return c;
     return parseHexColor(c, rgbaFn);
 }

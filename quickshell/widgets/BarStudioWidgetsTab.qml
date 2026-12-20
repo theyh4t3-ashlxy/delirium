@@ -59,7 +59,6 @@ Item {
                             let is12 = /ap/i.test(value);
                             let hasSec = /:ss/i.test(value);
                             Settings.clockMilitary = !is12;
-                            Settings.clock24h = !is12;
                             Settings.clockShowSeconds = hasSec;
                         }
                     }

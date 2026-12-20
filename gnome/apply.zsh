@@ -4,7 +4,6 @@ setopt ERR_EXIT NO_UNSET PIPE_FAIL
 
 SCRIPT_DIR="${0:A:h}"
 DCONF_FILE="$SCRIPT_DIR/dconf.ini"
-RELOAD_HOOK="$HOME/.local/share/dotfiles/matugen/post-hook-scripts/gnome-theme-reload.zsh"
 
 if ! (( $+commands[dconf] )); then
     print -u2 "dconf binary not found"
@@ -33,7 +32,7 @@ if [[ ! -f "$THEME_CSS" ]] && (( $+commands[matugen] )) && [[ -e "$HOME/.curr_wa
     matugen image "$(readlink -f "$HOME/.curr_wall_static.jpg")" -m dark -t scheme-tonal-spot --source-color-index 0 >/dev/null 2>&1 || true
 fi
 
-HOOK_DIR="$HOME/.local/share/dotfiles/matugen/post-hook-scripts"
+HOOK_DIR="${SCRIPT_DIR:h}/matugen/post-hook-scripts"
 for hook in gtk-themes-reload.zsh qt-kde-theme-reload.zsh gnome-theme-reload.zsh; do
     if [[ -x "$HOOK_DIR/$hook" ]]; then
         "$HOOK_DIR/$hook" || true

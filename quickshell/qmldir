@@ -16,7 +16,6 @@ singleton PresetService    services/PresetService.qml
 StatusBar                bar/StatusBar.qml
 ScreenCorners            corners/ScreenCorners.qml
 ConcaveCorner            corners/ConcaveCorner.qml
-ConcaveCurves            components/ConcaveCurves.qml
 NotificationToasts       notifications/NotificationToasts.qml
 NotificationCard         notifications/NotificationCard.qml
 OSD                      osd/OSD.qml
@@ -45,6 +44,7 @@ SliderRow                controls/SliderRow.qml
 PresetStrip              controls/PresetStrip.qml
 TabScrollTrack           controls/TabScrollTrack.qml
 FrameCornersCard         controls/FrameCornersCard.qml
+WavyProgress             controls/WavyProgress.qml
 
 # widgets
 Workspaces               widgets/Workspaces.qml
@@ -85,4 +85,9 @@ KeybindsPreview          widgets/KeybindsPreview.qml
 WelcomeWizard            widgets/WelcomeWizard.qml
 ScreenCapture            widgets/ScreenCapture.qml
 PolkitDialog             widgets/PolkitDialog.qml
+PolkitHeader             widgets/PolkitHeader.qml
+PolkitCommandCard        widgets/PolkitCommandCard.qml
+PolkitDetailsCard        widgets/PolkitDetailsCard.qml
+PolkitStudioPanel        widgets/PolkitStudioPanel.qml
+LayoutSwitcher           widgets/LayoutSwitcher.qml
 

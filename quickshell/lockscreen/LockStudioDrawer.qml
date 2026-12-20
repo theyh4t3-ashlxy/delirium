@@ -1642,7 +1642,7 @@ Item {
                                                 root.syncPaletteWithDesktop = false;
                                                 let wp = (!root.wallpaperSync && root.localWallpaperOverride !== "")
                                                     ? root.localWallpaperOverride
-                                                    : (WallpaperService?.currentWallpaper ?? "");
+                                                    : (Settings?.currentWallpaper ?? "");
                                                 if (wp !== "") root.extractLockPalette(wp);
                                                 root.saveSandbox();
                                             }

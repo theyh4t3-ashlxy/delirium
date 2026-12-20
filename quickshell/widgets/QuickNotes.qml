@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import ".."
 import "../controls"
+import "../theme/barHelpers.mjs" as BarHelpers
 import "../theme/confFormat.mjs" as ConfFmt
 import Quickshell
 import Quickshell.Io
@@ -92,9 +93,7 @@ BarPill {
     }
 
     function isTargetMonitorActive() {
-        return !root.barScreen
-            || Quickshell.screens.length <= 1
-            || (root.barMonitor && Hyprland.focusedMonitor && root.barMonitor.id === Hyprland.focusedMonitor.id);
+        return BarHelpers.isTargetMonitorActive(root.barScreen, root.barMonitor, Quickshell.screens.length, Hyprland.focusedMonitor);
     }
 
     function updatePosition() {

@@ -94,6 +94,7 @@ class FanControlWindow(Adw.ApplicationWindow):
         self._active_toast: Adw.Toast | None = None
 
         self.dbus_proxy: Gio.DBusProxy | None = None
+        self._connect_inflight = False
         self._poll_inflight = False
         self.last_status_text = "daemon offline"
 
@@ -101,7 +102,7 @@ class FanControlWindow(Adw.ApplicationWindow):
         self.toast_overlay.set_child(toolbar)
 
         header = Adw.HeaderBar()
-        self.title_widget = Adw.WindowTitle(title="fan control", subtitle="thinkpad t16 gen 1")
+        self.title_widget = Adw.WindowTitle(title="fan control", subtitle="thinkpad fan control")
         header.set_title_widget(self.title_widget)
 
         btn_copy = Gtk.Button(icon_name="edit-copy-symbolic")
@@ -161,7 +162,7 @@ class FanControlWindow(Adw.ApplicationWindow):
         if not display:
             return
         provider = Gtk.CssProvider()
-        provider.load_from_data(UI_CSS.encode("utf-8"))
+        provider.load_from_string(UI_CSS)
         Gtk.StyleContext.add_provider_for_display(
             display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
@@ -174,6 +175,9 @@ class FanControlWindow(Adw.ApplicationWindow):
         self.toast_overlay.add_toast(toast)
 
     def _connect_dbus_async(self):
+        if self._connect_inflight:
+            return
+        self._connect_inflight = True
         Gio.DBusProxy.new_for_bus(
             Gio.BusType.SYSTEM,
             Gio.DBusProxyFlags.NONE,
@@ -186,6 +190,7 @@ class FanControlWindow(Adw.ApplicationWindow):
         )
 
     def _on_proxy_ready(self, _source, res):
+        self._connect_inflight = False
         try:
             self.dbus_proxy = Gio.DBusProxy.new_for_bus_finish(res)
             self.poll_status()
@@ -301,7 +306,7 @@ class FanControlWindow(Adw.ApplicationWindow):
     def on_copy_vitals(self, _button):
         display = Gdk.Display.get_default()
         if display:
-            display.get_clipboard().set(f"thinkpad vitals: {self.last_status_text}")
+            display.get_clipboard().set(f"fan vitals: {self.last_status_text}")
             self._show_toast("copied vitals to clipboard")
 
     def poll_status(self):

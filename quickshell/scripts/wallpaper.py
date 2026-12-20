@@ -15,6 +15,8 @@ import threading
 import time
 from typing import List, Optional, Tuple
 
+from _cli_ui import xdg_dir as _xdg_dir
+
 
 # disable ansi paint when piped or NO_COLOR is set so logs and scripts stay clean
 def _use_color() -> bool:
@@ -55,12 +57,6 @@ def log_err(msg: str):
   sys.stderr.write(f"{C_RED}( ;´Д` ) {msg.lower()}{C_RESET}\n")
 
 
-# empty XDG_* env vars should never turn into Path(".") and litter cwd
-def _xdg_dir(env_key: str, default: Path) -> Path:
-  raw = os.environ.get(env_key, "").strip()
-  return Path(raw).expanduser() if raw else default
-
-
 XDG_CACHE_HOME = _xdg_dir("XDG_CACHE_HOME", Path.home() / ".cache")
 XDG_RUNTIME_DIR = _xdg_dir("XDG_RUNTIME_DIR", Path(f"/run/user/{os.getuid()}"))
 XDG_CONFIG_HOME = _xdg_dir("XDG_CONFIG_HOME", Path.home() / ".config")
@@ -84,7 +80,11 @@ STATE_LOCK_FILE = APP_STATE_DIR / ".wp_state.lock"
 def _ensure_state_dirs() -> None:
   for _d in (APP_CACHE_DIR, APP_STATE_DIR, THUMB_DIR, WALLPAPERS_DIR):
     try:
-      _d.mkdir(parents=True, exist_ok=True)
+      if _d == APP_STATE_DIR:
+        _d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(_d, 0o700)
+      else:
+        _d.mkdir(parents=True, exist_ok=True)
     except OSError:
       pass
   # keep saved_wp on disk when state is initialized so quickshell's FileView has an inode to watch
@@ -102,7 +102,6 @@ GLOBAL_CACHE_WALLPAPER = XDG_CACHE_HOME / "current_wallpaper"
 # fallback wallpaper lives in ~/.wallpapers/hyprland/ and gets copied from /run/current-system/sw/share/hypr
 FALLBACK_WALLPAPER_DIR = WALLPAPERS_DIR / "hyprland"
 FALLBACK_WALLPAPER = FALLBACK_WALLPAPER_DIR / "wall0.png"
-LEGACY_FALLBACK_WALLPAPER = FALLBACK_WALLPAPER_DIR / "hyprland.png"
 SYSTEM_HYPR_SHARE_DIRS = [
     Path("/run/current-system/sw/share/hypr"),
     Path(f"/etc/profiles/per-user/{os.environ.get('USER', '')}/share/hypr"),
@@ -167,11 +166,7 @@ VALID_GRAVITIES = {
 }
 BEZIER_RE = re.compile(r"-?(?:\d+(?:\.\d+)?|\.\d+)(?:,-?(?:\d+(?:\.\d+)?|\.\d+)){3}")
 POS_PAIR_RE = re.compile(r"^\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*$")
-FZF_COLORS = (
-    "fg:#cdd6f4,bg:-1,hl:#c6a0f6,fg+:#ffffff,bg+:#313244,hl+:#89dceb,"
-    "info:#a6e3a1,prompt:#c6a0f6,pointer:#89dceb,marker:#a6e3a1,"
-    "spinner:#f9e2af,header:#cba6f7,border:#585b70"
-)
+FZF_COLORS = "16"
 
 
 _LOCK_TLS = threading.local()
@@ -247,8 +242,6 @@ def ensure_fallback_wallpaper(copy_all_walls: bool = False) -> Optional[Path]:
   """Ensure a local writable fallback wallpaper exists, copied from /run/current-system/sw/share/hypr."""
   if _is_nonempty_file(FALLBACK_WALLPAPER):
     return FALLBACK_WALLPAPER
-  if _is_nonempty_file(LEGACY_FALLBACK_WALLPAPER):
-    return LEGACY_FALLBACK_WALLPAPER
 
   src = _find_system_hypr_wallpaper()
   if not src:
@@ -453,7 +446,11 @@ def _sync_sddm_greeter() -> None:
 def update_settings(updates: dict):
   with state_lock():
     try:
-      SETTINGS_CONF.parent.mkdir(parents=True, exist_ok=True)
+      SETTINGS_CONF.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+      try:
+        os.chmod(SETTINGS_CONF.parent, 0o700)
+      except OSError:
+        pass
       if SETTINGS_CONF.exists() or SETTINGS_CONF.is_symlink():
         resolved = SETTINGS_CONF.resolve()
         # if home-manager symlinked settings.conf into /nix/store, break it into a writable local copy
@@ -497,6 +494,10 @@ def update_settings(updates: dict):
 
       # write in-place so Settings.qml's FileView keeps its inotify watch glued to the inode
       real_conf.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+      try:
+        os.chmod(real_conf, 0o600)
+      except OSError:
+        pass
     except Exception as e:
       log_warn(f"failed to update settings.conf: {e}")
 
@@ -755,18 +756,32 @@ def _find_cached_download(dest_path: Path) -> Optional[Path]:
   return None
 
 
-def stream_download(url: str, dest_path: Path, timeout: int = 30, max_bytes: int = MAX_DOWNLOAD_BYTES) -> Optional[Path]:
-  """Download url atomically with byte/deadline limits and strict media Content-Type checks."""
+def stream_download(url: str, dest_path: Path, timeout: int = 30, max_bytes: int = MAX_DOWNLOAD_BYTES, allow_http: bool = False) -> Optional[Path]:
+  """Download url atomically with byte/deadline limits, scheme checks, and media Content-Type checks."""
   import urllib.parse
   import urllib.request
 
+  allowed_schemes = ("https", "http") if allow_http else ("https",)
+  scheme = urllib.parse.urlsplit(url).scheme.lower()
+  if scheme not in allowed_schemes:
+    log_err(f"refusing non-https download url: {url}")
+    return None
+
+  class _SchemeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+      target_scheme = urllib.parse.urlsplit(newurl).scheme.lower()
+      if target_scheme not in allowed_schemes:
+        raise ValueError(f"redirect to disallowed scheme '{target_scheme}': {newurl}")
+      return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+  opener = urllib.request.build_opener(_SchemeRedirectHandler())
   dest_path.parent.mkdir(parents=True, exist_ok=True)
   uniq = f"{os.getpid()}_{threading.get_ident()}"
   temp_dest = dest_path.with_name(f".part_{uniq}_{dest_path.name}")
   req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) quickshell/1.0"})
   deadline = time.monotonic() + max(90, timeout * 4)
   try:
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with opener.open(req, timeout=timeout) as resp:
       ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
       if ct and not (ct.startswith(("image/", "video/")) or ct == "application/octet-stream"):
         log_err(f"server returned non-media Content-Type '{ct}' for {url}")
@@ -1133,7 +1148,6 @@ def resolve_wallpaper_path(path_str: Optional[str] = None, allow_fallback: bool 
   for c in (
       seeded_fallback,
       FALLBACK_WALLPAPER,
-      LEGACY_FALLBACK_WALLPAPER,
       WALLPAPERS_DIR / "windows" / "10" / "win10-1809-img0_3840x2160.jpg",
       WALLPAPERS_DIR / "windows" / "xp" / "bliss.png",
   ):
@@ -1894,9 +1908,14 @@ def set_scheme(args) -> bool:
 
 def download(args) -> bool:
   if not args:
-    log_err("usage: wp download <url>")
+    log_err("usage: wp download [--allow-http] <url>")
     return False
-  raw_url, rest = args[0].strip(), args[1:]
+  allow_http = "--allow-http" in args
+  clean_args = [a for a in args if a != "--allow-http"]
+  if not clean_args:
+    log_err("usage: wp download [--allow-http] <url>")
+    return False
+  raw_url, rest = clean_args[0].strip(), clean_args[1:]
 
   if raw_url.startswith(("/", "~", "file://")):
     local_path = _normalize_local_path(raw_url)
@@ -1907,8 +1926,9 @@ def download(args) -> bool:
     log_err(f"local file not found: {local_path}")
     return False
 
-  if not raw_url.startswith(("http://", "https://")):
-    log_err(f"unsupported url or missing file: {raw_url}")
+  allowed_prefixes = ("https://", "http://") if allow_http else ("https://",)
+  if not raw_url.startswith(allowed_prefixes):
+    log_err(f"unsupported url scheme (https required unless --allow-http): {raw_url}")
     return False
 
   if "wallhaven.cc/w/" in raw_url:
@@ -1925,7 +1945,7 @@ def download(args) -> bool:
     return set_wallpaper([str(cached)] + rest)
 
   log_info("downloading wallpaper...", raw_url)
-  saved = stream_download(raw_url, dest)
+  saved = stream_download(raw_url, dest, allow_http=allow_http)
   if saved:
     scan()
     if in_gnome_session():
@@ -1935,14 +1955,18 @@ def download(args) -> bool:
 
 
 def batch_download(args) -> bool:
+  allow_http = "--allow-http" in args
+  allowed_prefixes = ("https://", "http://") if allow_http else ("https://",)
   seen, urls = set(), []
   for u in args:
+    if u == "--allow-http":
+      continue
     u = (u or "").strip()
-    if u.startswith(("http://", "https://")) and u not in seen:
+    if u.startswith(allowed_prefixes) and u not in seen:
       seen.add(u)
       urls.append(u)
   if not urls:
-    log_err("usage: wp batch-download <url1> [url2 ...]")
+    log_err("usage: wp batch-download [--allow-http] <https-url1> [url2 ...]")
     return False
 
   def _dl(url: str) -> str:
@@ -1954,7 +1978,7 @@ def batch_download(args) -> bool:
     dest = WALLPAPERS_DIR / ("live" if live else "wallhaven") / extract_filename(url, live)
     if _find_cached_download(dest):
       return "skipped"
-    return "ok" if stream_download(url, dest) else "failed"
+    return "ok" if stream_download(url, dest, allow_http=allow_http) else "failed"
 
   from concurrent.futures import ThreadPoolExecutor
 

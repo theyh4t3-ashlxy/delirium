@@ -76,6 +76,7 @@ PanelWindow {
 
     readonly property string brainShellSrc: (Quickshell.env("HOME") || "") + "/.local/src/Brain_Shell"
     readonly property string brainShellConf: (Quickshell.env("HOME") || "") + "/.config/Brain_Shell"
+    readonly property string brainShellCommit: "6b0c3e04d619130da94d684d05490d4a5b66f69f"
     readonly property string detectScript: Qt.resolvedUrl("../scripts/detect-brainshell.zsh").toString().replace(/^file:\/\//, "")
     readonly property string cliPath: (Quickshell.env("HOME") || "") + "/.local/bin/cli"
 
@@ -125,7 +126,23 @@ PanelWindow {
 
     Process {
         id: brainInstallProc
-        command: ["git", "clone", "-b", "dev", "https://github.com/Brainitech/Brain_Shell.git", root.brainShellSrc]
+        command: [
+            "sh", "-eu", "-c",
+            "dest=$1; pin=$2; repo='https://github.com/Brainitech/Brain_Shell.git'; " +
+            "[ -n \"$dest\" ] && [ \"$dest\" != \"/\" ] || exit 1; " +
+            "[ ! -e \"$dest\" ] || exit 1; " +
+            "cleanup() { rm -rf -- \"$dest\"; }; " +
+            "trap cleanup EXIT; " +
+            "mkdir -p -- \"$(dirname -- \"$dest\")\"; " +
+            "git clone --no-checkout -- \"$repo\" \"$dest\"; " +
+            "git -C \"$dest\" checkout --detach \"$pin\"; " +
+            "head=$(git -C \"$dest\" rev-parse HEAD); " +
+            "[ \"$head\" = \"$pin\" ] || { echo \"brain_shell pin mismatch: $head != $pin\" >&2; exit 1; }; " +
+            "trap - EXIT",
+            "brain-install",
+            root.brainShellSrc,
+            root.brainShellCommit
+        ]
         running: false
         onExited: (code) => {
             root.isInstallingBrainShell = false;
@@ -140,17 +157,17 @@ PanelWindow {
 
     function saveEditor(choice) {
         root.prefEditor = choice;
-        Quickshell.execDetached(["zsh", "-c", "source ~/.local/share/dotfiles/zsh/settings.zsh; settings editor \"$1\"", "--", String(choice ?? "")]);
+        Quickshell.execDetached(["zsh", "-c", "source \"${XDG_CONFIG_HOME:-$HOME/.config}/zsh/settings.zsh\"; settings editor \"$1\"", "--", String(choice ?? "")]);
     }
 
     function saveFileManager(choice) {
         root.prefFm = choice;
-        Quickshell.execDetached(["zsh", "-c", "source ~/.local/share/dotfiles/zsh/settings.zsh; settings fm \"$1\"", "--", String(choice ?? "")]);
+        Quickshell.execDetached(["zsh", "-c", "source \"${XDG_CONFIG_HOME:-$HOME/.config}/zsh/settings.zsh\"; settings fm \"$1\"", "--", String(choice ?? "")]);
     }
 
     function selectShell(shellName) {
         root.activeShellName = shellName;
-        Quickshell.execDetached(["cli", "shell", shellName]);
+        Quickshell.execDetached([root.cliPath, "shell", shellName]);
     }
 
     anchors {
@@ -331,7 +348,7 @@ PanelWindow {
                                 Text {
                                     id: sysTag
                                     anchors.centerIn: parent
-                                    text: "thinkpad t16 • nixos"
+                                    text: "delirium • nixos"
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: Theme.fontSizeXs

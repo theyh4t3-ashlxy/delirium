@@ -61,7 +61,9 @@ class HardwareController:
 
         dgpu_dev = None
         dgpu_drv = ""
-        for card in sorted(glob.glob("/sys/class/drm/card[0-9]/device")):
+        for card in sorted(glob.glob("/sys/class/drm/card*/device")):
+            if not re.fullmatch(r"card[0-9]+", os.path.basename(os.path.dirname(card))):
+                continue
             try:
                 with open(os.path.join(card, "vendor"), "r") as f:
                     vendor = f.read().strip().lower()
@@ -100,7 +102,7 @@ class HardwareController:
                                 info["speed_rpm"] = 0
                         elif k == "level":
                             info["level"] = v
-        except Exception as e:
+        except Exception:
             # ibm acpi being finicky as usual
             pass
         return info
@@ -115,7 +117,7 @@ class HardwareController:
                 with open(PROC_FAN, "w") as f:
                     f.write(f"level {level}\n")
                 return True
-            except Exception as e:
+            except Exception:
                 # permissions or acpi refusing to cooperate
                 return False
 
@@ -165,7 +167,7 @@ class HardwareController:
         # fail-safe thermal fallback: force high cooling on sensor failure or >=120C runaway
         if overheat_seen:
             primary_temp = 100.0
-        elif package_temp:
+        elif package_temp is not None:
             primary_temp = package_temp
         elif cpu_temps:
             primary_temp = max(cpu_temps)
@@ -178,7 +180,7 @@ class HardwareController:
 
         return {
             "cpu_temp": round(primary_temp, 1),
-            "package_temp": round(package_temp, 1) if package_temp else None,
+            "package_temp": round(package_temp, 1) if package_temp is not None else None,
             "core_temps": sorted(core_temps, key=_core_sort_key),
             "nvme_temps": nvme_temps,
             "gpu_temp": gpu_temp,

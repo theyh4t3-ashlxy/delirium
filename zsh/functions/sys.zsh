@@ -7,24 +7,130 @@ _calc() {
         return 1
     fi
     local expr="$*"
-    if (( $+commands[python3] )); then
-        local out
-        if out=$(python3 -c "import math, sys
-from math import *
-val = eval(sys.argv[1], {'__builtins__': {}}, {k: getattr(math, k) for k in dir(math) if not k.startswith('_')} | {'hex': hex, 'bin': bin, 'oct': oct, 'round': round, 'abs': abs, 'min': min, 'max': max})
+    if ! (( $+commands[python3] )); then
+        print -P "%F{1}󰅚 python3 required for calc%f"
+        return 1
+    fi
+    local out
+    if out=$(python3 -c '
+import ast, math, operator, sys
+
+MAX_EXP = 1000
+MAX_INT_BITS = 4096
+BIN_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+}
+UNARY_OPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+CONSTS = {
+    k: getattr(math, k)
+    for k in dir(math)
+    if not k.startswith("_")
+    and isinstance(getattr(math, k), (int, float))
+    and not isinstance(getattr(math, k), bool)
+}
+SAFE_MATH = (
+    "sin", "cos", "tan", "asin", "acos", "atan", "atan2",
+    "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+    "sqrt", "cbrt", "exp", "expm1", "log", "log1p", "log2", "log10",
+    "ceil", "floor", "trunc", "fabs", "degrees", "radians",
+    "hypot", "gcd", "lcm", "isqrt", "fmod", "remainder", "copysign",
+    "erf", "erfc", "gamma", "lgamma", "isnan", "isinf", "isfinite",
+)
+FUNCS = {name: getattr(math, name) for name in SAFE_MATH if hasattr(math, name)}
+
+def _check_num(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError("expected real number")
+    return v
+
+def _safe_pow(a, b):
+    a, b = _check_num(a), _check_num(b)
+    if not (abs(b) <= MAX_EXP):
+        raise ValueError("exponent too large")
+    if isinstance(a, int) and isinstance(b, int) and b > 0 and abs(a) > 1:
+        if b * abs(a).bit_length() > MAX_INT_BITS:
+            raise ValueError("result too large")
+    return _check_num(a ** b)
+
+def _safe_factorial(n):
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0 or n > MAX_EXP:
+        raise ValueError("factorial argument out of range")
+    return math.factorial(n)
+
+def _safe_int_str(fn):
+    def _wrap(n):
+        if isinstance(n, bool) or not isinstance(n, int):
+            raise ValueError("expected integer")
+        return fn(n)
+    return _wrap
+
+FUNCS.update({
+    "pow": _safe_pow,
+    "factorial": _safe_factorial,
+    "hex": _safe_int_str(hex),
+    "bin": _safe_int_str(bin),
+    "oct": _safe_int_str(oct),
+    "round": round,
+    "abs": abs,
+    "min": min,
+    "max": max,
+})
+
+def _eval(node):
+    if isinstance(node, ast.Expression):
+        return _eval(node.body)
+    if isinstance(node, ast.Constant):
+        return _check_num(node.value)
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+        if node.id in CONSTS:
+            return CONSTS[node.id]
+        raise ValueError(f"unknown name: {node.id}")
+    if isinstance(node, ast.UnaryOp) and type(node.op) in UNARY_OPS:
+        return UNARY_OPS[type(node.op)](_check_num(_eval(node.operand)))
+    if isinstance(node, ast.BinOp):
+        left = _check_num(_eval(node.left))
+        right = _check_num(_eval(node.right))
+        if isinstance(node.op, ast.Pow):
+            return _safe_pow(left, right)
+        op = BIN_OPS.get(type(node.op))
+        if op is None:
+            raise ValueError("operator not allowed")
+        return _check_num(op(left, right))
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+        fn = FUNCS.get(node.func.id)
+        if fn is None:
+            raise ValueError(f"function not allowed: {node.func.id}")
+        args = [_check_num(_eval(a)) for a in node.args]
+        if node.func.id in ("min", "max") and not args:
+            raise ValueError("expected at least one argument")
+        return fn(*args)
+    raise ValueError("unsupported expression")
+
+try:
+    tree = ast.parse(sys.argv[1], mode="eval")
+    val = _eval(tree)
+except (SyntaxError, ValueError, ZeroDivisionError, OverflowError, TypeError) as e:
+    print(f"calc: {e}", file=sys.stderr)
+    sys.exit(1)
+
 if isinstance(val, float) and val.is_integer():
     print(int(val))
 else:
     print(val)
-" "$expr" 2>/dev/null); then
-            print -Pn "%F{2}󰄲%f "
-            print -r -- "$out"
-            return 0
-        fi
+' "$expr"); then
+        print -Pn "%F{2}󰄲%f "
+        print -r -- "$out"
+        return 0
     fi
-    zmodload -i zsh/mathfunc 2>/dev/null
-    print -Pn "%F{2}󰄲%f "
-    print -r -- $(( $expr ))
+    return 1
 }
 alias calc="noglob _calc"
 
@@ -47,7 +153,7 @@ ports() {
 serve() {
     local port="${1:-8000}"
     print -P "%F{4}󰄛 serving $(pwd) at %Bhttp://127.0.0.1:${port}%b%f"
-    python3 -m http.server "$port"
+    python3 -m http.server "$port" --bind 127.0.0.1
 }
 
 # nix search shortcut

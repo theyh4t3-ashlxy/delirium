@@ -522,5 +522,3 @@ nuke() {
 
     return $had_failure
 }
-
-alias fkill="nuke"

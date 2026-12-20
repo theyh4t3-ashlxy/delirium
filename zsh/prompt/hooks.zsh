@@ -99,8 +99,6 @@ if [[ -o interactive ]]; then
     setopt PROMPT_SUBST PROMPT_PERCENT
     unsetopt PROMPT_BANG
 
-    add-zsh-hook -d preexec _cmd_timer_start 2>/dev/null || true
-    add-zsh-hook -d precmd _prompt_precmd 2>/dev/null || true
     add-zsh-hook -d preexec _gp_preexec 2>/dev/null || true
     add-zsh-hook -d precmd _gp_precmd 2>/dev/null || true
 

@@ -166,23 +166,6 @@ BarPill {
     Process {
         id: setProc
         running: false
-        stdout: StdioCollector {
-            id: setOut
-            onStreamFinished: {
-                let out = (setOut.text || "").toLowerCase();
-                if (out.includes("error") || out.includes("unknown") || out.includes("invalid")) {
-                    legacyProc.command = ["hyprctl", "keyword", "general:layout", root.currentLayout];
-                    legacyProc.running = true;
-                } else {
-                    root.refreshLayout();
-                }
-            }
-        }
-    }
-
-    Process {
-        id: legacyProc
-        running: false
         onExited: root.refreshLayout()
     }
 
@@ -193,26 +176,20 @@ BarPill {
         root.currentLayout = target;
 
         if (setProc.running) setProc.running = false;
-        if (legacyProc.running) legacyProc.running = false;
 
         let safeTarget = target.replace(/[^a-z0-9_:-]/gi, "");
         if (!safeTarget) return;
 
-        if (Hyprland?.usingLua ?? true) {
-            let luaCode = `
-                hl.config({ general = { layout = "${safeTarget}" } })
-                local ws = hl.get_active_special_workspace() or hl.get_active_workspace()
-                if ws then
-                    local sel = ws.special and tostring(ws.name) or (ws.id > 0 and tostring(ws.id) or ("name:" .. tostring(ws.name)))
-                    hl.workspace_rule({ workspace = sel, layout = "${safeTarget}" })
-                end
-            `.trim().replace(/\s+/g, " ");
-            setProc.command = ["hyprctl", "eval", luaCode];
-            setProc.running = true;
-        } else {
-            legacyProc.command = ["hyprctl", "keyword", "general:layout", safeTarget];
-            legacyProc.running = true;
-        }
+        let luaCode = `
+            hl.config({ general = { layout = "${safeTarget}" } })
+            local ws = hl.get_active_special_workspace() or hl.get_active_workspace()
+            if ws then
+                local sel = ws.special and tostring(ws.name) or (ws.id > 0 and tostring(ws.id) or ("name:" .. tostring(ws.name)))
+                hl.workspace_rule({ workspace = sel, layout = "${safeTarget}" })
+            end
+        `.trim().replace(/\s+/g, " ");
+        setProc.command = ["hyprctl", "eval", luaCode];
+        setProc.running = true;
     }
 
     function addCustomLayout(layoutName: string) {

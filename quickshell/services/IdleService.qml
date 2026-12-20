@@ -38,25 +38,6 @@ QtObject {
         }
     }
 
-    // Must be assigned to a property inside QtObject!
-    property IpcHandler ipc: IpcHandler {
-        target: "idle_internal"
-
-        function toggle(): bool {
-            root.enabled = !root.enabled;
-            return root.enabled;
-        }
-
-        function status(): bool {
-            return root.enabled;
-        }
-
-        function set(state: bool): bool {
-            root.enabled = state;
-            return root.enabled;
-        }
-    }
-
     // dim screen on idle
     property IdleMonitor dimMonitor: IdleMonitor {
         enabled: root.enabled && (Settings?.idleDimEnabled ?? true) && (Settings?.idleDimSeconds ?? 150) > 0

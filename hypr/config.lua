@@ -4,13 +4,12 @@
 
 -- fallback colors in case matugen hasn't run yet and our desktop looks like a sad concrete slab
 local colors = {
-	active_border_1 = "rgba(95CDF7ff)",
-	active_border_2 = "rgba(2BB0F6ff)",
-	inactive_border = "rgba(41474Dff)",
-	surface = "rgba(101417ff)",
-	surface_container = "rgba(1C2024ff)",
-	on_primary = "rgba(00344Eff)",
-	on_surface = "rgba(E0E3E8ff)",
+	active_border_1 = "rgba(D0BCFFff)",
+	inactive_border = "rgba(49454Fff)",
+	surface = "rgba(141218ff)",
+	surface_container = "rgba(211F26ff)",
+	on_primary = "rgba(381E72ff)",
+	on_surface = "rgba(E6E0E9ff)",
 }
 
 -- do not touch. do not breathe near this. do not make sudden eye contact.
@@ -24,16 +23,13 @@ end
 
 -- swap the "ff" alpha channel on any "rgba(rrggbbaa)" string
 local function alpha(rgba, hex_a)
-	return rgba:sub(1, 11) .. hex_a .. ")"
+	local rgb = rgba:match("^rgba%((%x%x%x%x%x%x)%x%x%)$")
+	if not rgb then return rgba end
+	return "rgba(" .. rgb .. hex_a .. ")"
 end
 
--- cursor & system environment fixes
-hl.env("XCURSOR_THEME", "Windows-Aero")
-hl.env("HYPRCURSOR_THEME", "Windows-Aero")
-hl.env("XCURSOR_SIZE", "24")
-hl.env("TZDIR", "/etc/zoneinfo")
-hl.env("TZ", "America/Chicago")
-hl.env("QT_LOGGING_RULES", "quickshell.dbus.warning=false;quickshell.dbus.properties.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false")
+-- qt logging and theme environment (cursor env lives in hyprmod.lua, timezone comes from /etc/localtime)
+hl.env("QT_LOGGING_RULES", "quickshell.dbus.warning=false;quickshell.dbus.properties.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false")
 hl.env("QT_QPA_PLATFORMTHEME", "kde")
 hl.env("QT_STYLE_OVERRIDE", "Breeze")
 
@@ -74,8 +70,8 @@ hl.config({
 			color = alpha(colors.surface, "cc"),
 		},
 		blur = {
-			-- look, hyprmod enabled blur. so yes we are doing blur now. if my thinkpad explodes because of 2 passes of blur, so be it
-			enabled = true,
+			-- kept off to match hyprmod.lua; tweak params here if you ever flip it back on
+			enabled = false,
 			size = 4,
 			passes = 2,
 			new_optimizations = true,

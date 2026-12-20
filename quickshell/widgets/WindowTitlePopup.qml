@@ -49,18 +49,17 @@ PopupPanel {
     }
 
     function normalizeAddr(w) {
-        let addr = w?.address || w?.lastIpcObject?.address || "";
+        let addr = String(w?.address || w?.lastIpcObject?.address || "").trim();
         if (!addr) return "";
-        return addr.startsWith("0x") ? addr : ("0x" + addr);
+        if (!addr.startsWith("0x")) addr = "0x" + addr;
+        return /^0x[0-9a-fA-F]+$/.test(addr) ? addr : "";
     }
 
     function focusWindow(w) {
         if (!w) return;
         let addr = normalizeAddr(w);
-        if (Hyprland?.usingLua && addr) {
+        if (addr) {
             Hyprland.dispatch(`hl.dsp.focus({ window = "${addr}" })`);
-        } else if (addr) {
-            Hyprland.dispatch("focuswindow address:" + addr);
         } else if (w.activate) {
             w.activate();
         }
@@ -77,48 +76,31 @@ PopupPanel {
         }
         let addr = normalizeAddr(w);
         if (!addr) return;
-        if (Hyprland?.usingLua) {
-            Hyprland.dispatch(`hl.dsp.focus({ window = "${addr}" })`);
-            Hyprland.dispatch("hl.dsp.window.close()");
-        } else {
-            Hyprland.dispatch("closewindow address:" + addr);
-        }
+        Hyprland.dispatch(`hl.dsp.focus({ window = "${addr}" })`);
+        Hyprland.dispatch("hl.dsp.window.close()");
         Hyprland.refreshToplevels();
     }
 
     function moveActiveToWorkspace(wsId: int, follow: bool) {
         if (!root.activeTop) return;
-        if (Hyprland?.usingLua) {
-            Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${wsId}, follow = ${follow ? "true" : "false"} })`);
-        } else {
-            Hyprland.dispatch((follow ? "movetoworkspace " : "movetoworkspacesilent ") + wsId);
-        }
+        Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${wsId}, follow = ${follow ? "true" : "false"} })`);
         Hyprland.refreshToplevels();
     }
 
-    /*
-    hyprland 0.55+ switched to lua so sending legacy strings when usingLua is true
-    just gets eaten by the void. also hl.dsp.window.kill() murders the whole pid
-    tree, so we use close() unless we want all 40 browser tabs to evaporate
-    */
+    // hl.dsp.window.kill() murders the whole pid tree, so keep close() here
     function dispatchWindowAction(action: string) {
-        let lua = Boolean(Hyprland?.usingLua);
         if (action === "float") {
-            if (lua) Hyprland.dispatch("hl.dsp.window.float({ action = 'toggle' })");
-            else if (Settings?.dispatchToggleFloat) Settings.dispatchToggleFloat();
-            else Hyprland.dispatch("togglefloating");
+            if (Settings?.dispatchToggleFloat) Settings.dispatchToggleFloat();
+            else Hyprland.dispatch("hl.dsp.window.float({ action = 'toggle' })");
         } else if (action === "fullscreen") {
-            if (lua) Hyprland.dispatch("hl.dsp.window.fullscreen()");
-            else if (Settings?.dispatchToggleFullscreen) Settings.dispatchToggleFullscreen();
-            else Hyprland.dispatch("fullscreen 0");
+            if (Settings?.dispatchToggleFullscreen) Settings.dispatchToggleFullscreen();
+            else Hyprland.dispatch("hl.dsp.window.fullscreen({ action = 'toggle' })");
         } else if (action === "pin") {
-            if (lua) Hyprland.dispatch("hl.dsp.window.pin()");
-            else if (Settings?.dispatchPinWindow) Settings.dispatchPinWindow();
-            else Hyprland.dispatch("pin");
+            if (Settings?.dispatchPinWindow) Settings.dispatchPinWindow();
+            else Hyprland.dispatch("hl.dsp.window.pin()");
         } else if (action === "close") {
-            if (lua) Hyprland.dispatch("hl.dsp.window.close()");
-            else if (Settings?.dispatchCloseWindow) Settings.dispatchCloseWindow();
-            else Hyprland.dispatch("killactive");
+            if (Settings?.dispatchCloseWindow) Settings.dispatchCloseWindow();
+            else Hyprland.dispatch("hl.dsp.window.close()");
         }
         Hyprland.refreshToplevels();
     }
@@ -188,6 +170,7 @@ PopupPanel {
                 Text {
                     Layout.fillWidth: true
                     text: (root.winClass.length > 0 ? root.winClass : "desktop").toLowerCase()
+                    textFormat: Text.PlainText
                     font.family: Theme.fontFamily
                     font.variableAxes: Theme.sansAxes
                     font.pixelSize: Theme.fontSizeMd
@@ -263,6 +246,7 @@ PopupPanel {
                     text: (root.winTitle.length > 0
                         ? root.winTitle
                         : Theme.getFlavor("system", "no window focused")).toLowerCase()
+                    textFormat: Text.PlainText
                     font.family: Theme.fontFamily
                     font.variableAxes: Theme.sansAxes
                     font.pixelSize: Theme.fontSizeSm
@@ -624,6 +608,7 @@ PopupPanel {
 
                             Text {
                                 text: wRow.wTitle.toLowerCase()
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs

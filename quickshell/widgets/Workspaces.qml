@@ -36,15 +36,20 @@ BarPill {
     function dispatchWs(target) {
         if (Settings?.dispatchWorkspace) {
             Settings.dispatchWorkspace(target);
+        } else if (typeof target === "number") {
+            if (!Number.isFinite(target)) return;
+            Hyprland.dispatch(`hl.dsp.focus({ workspace = ${Math.trunc(target)} })`);
         } else {
-            let arg = typeof target === "number" ? target : `"${target}"`;
-            Hyprland.dispatch(`hl.dsp.focus({ workspace = ${arg} })`);
+            let clean = String(target).replace(/[^a-zA-Z0-9_.:-]/g, "");
+            if (!clean) return;
+            Hyprland.dispatch(`hl.dsp.focus({ workspace = "${clean}" })`);
         }
     }
 
     // hl.dsp.workspace.toggle_special() applies the "special:" prefix itself
     function toggleSpecialWs(name) {
-        let cleanName = String(name || "scratchpad").replace(/^special:/, "");
+        let cleanName = String(name || "scratchpad").replace(/^special:/, "").replace(/[^a-zA-Z0-9_.:-]/g, "");
+        if (!cleanName) return;
         if (Settings?.dispatchToggleSpecial) {
             Settings.dispatchToggleSpecial(cleanName);
         } else {
@@ -55,7 +60,15 @@ BarPill {
     // send active window to a regular or special workspace (right-click action in popup)
     function moveWindowToWs(target, followWindow) {
         let follow = followWindow ?? false;
-        let arg = typeof target === "number" ? target : `"${target}"`;
+        let arg;
+        if (typeof target === "number") {
+            if (!Number.isFinite(target)) return;
+            arg = Math.trunc(target);
+        } else {
+            let clean = String(target).replace(/[^a-zA-Z0-9_.:-]/g, "");
+            if (!clean) return;
+            arg = `"${clean}"`;
+        }
         Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${arg}, follow = ${follow ? "true" : "false"} })`);
     }
 

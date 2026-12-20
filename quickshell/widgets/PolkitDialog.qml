@@ -340,7 +340,7 @@ Scope {
                     }
                 }
                 Behavior on height {
-                    enabled: !settingsHeightAnim.running
+                    enabled: !settingsPanel.heightAnimating
                     NumberAnimation {
                         duration: Theme.animCurve === "hyprland" ? 220 : Theme.animFast
                         easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
@@ -390,265 +390,43 @@ Scope {
                     spacing: card.compactCard ? 10 : 14
 
                     // draggable header bar
-                    Item {
+                    PolkitHeader {
                         Layout.fillWidth: true
-                        implicitHeight: headerRow.implicitHeight
-
-                        MouseArea {
-                            id: dragHeaderMouse
-                            anchors.fill: parent
-                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                            property point startPt: Qt.point(0, 0)
-
-                            onPressed: (mouse) => {
-                                startPt = Qt.point(mouse.x, mouse.y);
-                            }
-                            onPositionChanged: (mouse) => {
-                                if (!pressed) return;
-                                win.dragOffsetX += (mouse.x - startPt.x);
-                                win.dragOffsetY += (mouse.y - startPt.y);
-                            }
-                            onDoubleClicked: {
-                                win.dragOffsetX = 0;
-                                win.dragOffsetY = 0;
-                            }
+                        isError: dialogState.isError
+                        resolvedActionIcon: dialogState.resolvedActionIcon
+                        actionId: (dialogState.flow && dialogState.flow.actionId) ? dialogState.flow.actionId : ""
+                        showDetails: dialogState.showDetails
+                        activeIdentityName: dialogState.activeIdentityName
+                        identityCount: dialogState.flow?.identities?.length ?? 0
+                        peekBehind: dialogState.peekBehind
+                        showSettings: dialogState.showSettings
+                        onDragDelta: (dx, dy) => {
+                            win.dragOffsetX += dx;
+                            win.dragOffsetY += dy;
                         }
-
-                        RowLayout {
-                            id: headerRow
-                            anchors.fill: parent
-                            spacing: 12
-
-                            // shield / app icon squircle
-                            Rectangle {
-                                Layout.preferredWidth: 42
-                                Layout.preferredHeight: 42
-                                radius: Theme.radiusMd
-                                color: dialogState.isError ? Theme.error_overlay : Theme.primary_overlay
-                                border.color: dialogState.isError
-                                    ? Theme.alpha(Theme.error, 0.55)
-                                    : Theme.alpha(Theme.primary, 0.45)
-                                border.width: 1
-                                Layout.alignment: Qt.AlignTop
-
-                                Image {
-                                    anchors.centerIn: parent
-                                    width: 24
-                                    height: 24
-                                    source: dialogState.resolvedActionIcon
-                                    sourceSize: Qt.size(24, 24)
-                                    visible: status === Image.Ready && dialogState.resolvedActionIcon !== ""
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    visible: dialogState.resolvedActionIcon === ""
-                                    text: dialogState.isError ? Theme.iconFlame : Theme.iconShield
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeLg
-                                    color: dialogState.isError ? Theme.error : Theme.primary
-                                }
-                            }
-
-                            // title + hugging actionId chip (no more floating chevron on the right!)
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 4
-
-                                Text {
-                                    text: (Settings.polkitTitleText ?? "").trim() !== ""
-                                        ? Settings.polkitTitleText.trim()
-                                        : "authentication required"
-                                    font.family: Theme.fontDisplay
-                                    font.variableAxes: Theme.displayAxes
-                                    font.pixelSize: Theme.fontSizeMd
-                                    font.weight: Theme.fontWeightBold
-                                    color: Theme.textPrimary
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                }
-
-                                // compact actionId + chevron chip that hugs its text width
-                                Rectangle {
-                                    Layout.preferredWidth: Math.min(260, actChipRow.implicitWidth + 12)
-                                    Layout.preferredHeight: 20
-                                    radius: Theme.radiusSm
-                                    color: actSubMouse.containsMouse || dialogState.showDetails
-                                        ? Theme.widgetHover
-                                        : "transparent"
-
-                                    RowLayout {
-                                        id: actChipRow
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        anchors.left: parent.left
-                                        anchors.leftMargin: 4
-                                        spacing: 5
-
-                                        Text {
-                                            text: (dialogState.flow && dialogState.flow.actionId)
-                                                ? dialogState.flow.actionId
-                                                : "org.freedesktop.policykit.exec"
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.weight: Theme.monoWeightRegular
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: (actSubMouse.containsMouse || dialogState.showDetails)
-                                                ? Theme.primary
-                                                : Theme.textSecondary
-                                            elide: Text.ElideMiddle
-                                            Layout.maximumWidth: 225
-                                        }
-
-                                        Text {
-                                            text: dialogState.showDetails ? Theme.iconChevronUp : Theme.iconChevronDown
-                                            font.family: Theme.fontIcon
-                                            font.variableAxes: Theme.iconAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: (actSubMouse.containsMouse || dialogState.showDetails)
-                                                ? Theme.primary
-                                                : Theme.textSecondary
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: actSubMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            dialogState.showDetails = !dialogState.showDetails;
-                                            pwInput.forceActiveFocus();
-                                        }
-                                    }
-                                }
-                            }
-
-                            // top-right pills: user identity + labeled peek chip (no duplicate floating eye!)
-                            RowLayout {
-                                Layout.alignment: Qt.AlignTop
-                                spacing: 6
-
-                                // authenticating user badge
-                                Rectangle {
-                                    height: 26
-                                    implicitWidth: idRow.implicitWidth + 14
-                                    radius: Theme.radiusPill
-                                    color: idMouse.containsMouse ? Theme.widgetHover : Theme.pillBg
-                                    border.color: Theme.pillBorder
-                                    border.width: 1
-
-                                    readonly property int idCount: dialogState.flow?.identities?.length ?? 0
-
-                                    RowLayout {
-                                        id: idRow
-                                        anchors.centerIn: parent
-                                        spacing: 5
-
-                                        Text {
-                                            text: Theme.iconUser
-                                            font.family: Theme.fontIcon
-                                            font.variableAxes: Theme.iconAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.primary
-                                        }
-
-                                        Text {
-                                            text: dialogState.activeIdentityName
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.monoWeightBold
-                                            color: Theme.textPrimary
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: idMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        enabled: parent.idCount > 1
-                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: {
-                                            let list = dialogState.flow?.identities;
-                                            if (!list || list.length <= 1) return;
-                                            let curIdx = list.indexOf(dialogState.flow.selectedIdentity);
-                                            let nextIdx = (curIdx + 1) % list.length;
-                                            dialogState.flow.selectedIdentity = list[nextIdx];
-                                            pwInput.forceActiveFocus();
-                                        }
-                                    }
-                                }
-
-                                // distinct peek button so it doesn't look like a duplicate password eye
-                                Rectangle {
-                                    Layout.preferredWidth: 26
-                                    Layout.preferredHeight: 26
-                                    radius: Theme.radiusPill
-                                    color: dialogState.peekBehind
-                                        ? Theme.primary_overlay
-                                        : (peekMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                                    border.color: dialogState.peekBehind
-                                        ? Theme.alpha(Theme.primary, 0.55)
-                                        : Theme.pillBorder
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: Theme.iconExpand
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: dialogState.peekBehind ? Theme.primary : Theme.textSecondary
-                                    }
-
-                                    MouseArea {
-                                        id: peekMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            dialogState.peekBehind = !dialogState.peekBehind;
-                                            if (!dialogState.showSettings) pwInput.forceActiveFocus();
-                                        }
-                                    }
-                                }
-
-                                // inline settings toggle button (expands popup dynamically)
-                                Rectangle {
-                                    Layout.preferredWidth: 26
-                                    Layout.preferredHeight: 26
-                                    radius: Theme.radiusPill
-                                    color: dialogState.showSettings
-                                        ? Theme.primary_overlay
-                                        : (settingsBtnMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                                    border.color: dialogState.showSettings
-                                        ? Theme.alpha(Theme.primary, 0.55)
-                                        : Theme.pillBorder
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: Theme.iconSettings
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: dialogState.showSettings ? Theme.primary : Theme.textSecondary
-                                    }
-
-                                    MouseArea {
-                                        id: settingsBtnMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            dialogState.showSettings = !dialogState.showSettings;
-                                            if (!dialogState.showSettings) pwInput.forceActiveFocus();
-                                        }
-                                    }
-                                }
-                            }
+                        onDragReset: {
+                            win.dragOffsetX = 0;
+                            win.dragOffsetY = 0;
+                        }
+                        onToggleDetailsRequested: {
+                            dialogState.showDetails = !dialogState.showDetails;
+                            pwInput.forceActiveFocus();
+                        }
+                        onCycleIdentityRequested: {
+                            let list = dialogState.flow?.identities;
+                            if (!list || list.length <= 1) return;
+                            let curIdx = list.indexOf(dialogState.flow.selectedIdentity);
+                            let nextIdx = (curIdx + 1) % list.length;
+                            dialogState.flow.selectedIdentity = list[nextIdx];
+                            pwInput.forceActiveFocus();
+                        }
+                        onTogglePeekRequested: {
+                            dialogState.peekBehind = !dialogState.peekBehind;
+                            if (!dialogState.showSettings) pwInput.forceActiveFocus();
+                        }
+                        onToggleSettingsRequested: {
+                            dialogState.showSettings = !dialogState.showSettings;
+                            if (!dialogState.showSettings) pwInput.forceActiveFocus();
                         }
                     }
 
@@ -665,206 +443,28 @@ Scope {
                     }
 
                     // dedicated terminal command box when pkexec/polkit includes a command path
-                    Rectangle {
+                    PolkitCommandCard {
                         visible: dialogState.extractedCommand !== "" && (Settings.polkitShowCommand ?? true)
                         Layout.fillWidth: true
-                        implicitHeight: cmdBoxCol.implicitHeight + 18
-                        radius: Theme.radiusMd
-                        color: Theme.widgetBg
-                        border.color: Theme.alpha(Theme.primary, 0.28)
-                        border.width: 1
-
-                        ColumnLayout {
-                            id: cmdBoxCol
-                            anchors.fill: parent
-                            anchors.margins: 10
-                            spacing: 4
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Text {
-                                    text: Theme.iconTerminal
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    color: Theme.primary
-                                }
-
-                                Text {
-                                    text: dialogState.shortCommand
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    font.weight: Theme.monoWeightBold
-                                    color: Theme.textPrimary
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-
-                                // copy command chip
-                                Rectangle {
-                                    height: 22
-                                    implicitWidth: copyCmdRow.implicitWidth + 12
-                                    radius: Theme.radiusPill
-                                    color: dialogState.copiedKey === "cmd" ? Theme.primary_overlay : Theme.pillBg
-                                    border.color: Theme.alpha(Theme.primary, 0.40)
-                                    border.width: 1
-
-                                    RowLayout {
-                                        id: copyCmdRow
-                                        anchors.centerIn: parent
-                                        spacing: 4
-
-                                        Text {
-                                            text: dialogState.copiedKey === "cmd" ? Theme.iconCheck : Theme.iconCopy
-                                            font.family: Theme.fontIcon
-                                            font.variableAxes: Theme.iconAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.primary
-                                        }
-                                        Text {
-                                            text: dialogState.copiedKey === "cmd" ? "copied" : "copy cmd"
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.monoWeightBold
-                                            color: Theme.primary
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            root.copyToClipboard("cmd", dialogState.extractedCommand);
-                                            pwInput.forceActiveFocus();
-                                        }
-                                    }
-                                }
-                            }
-
-                            Text {
-                                visible: dialogState.extractedCommand !== dialogState.shortCommand
-                                text: dialogState.extractedCommand
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.weight: Theme.monoWeightRegular
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.on_surface_disabled
-                                elide: Text.ElideMiddle
-                                Layout.fillWidth: true
-                            }
+                        shortCommand: dialogState.shortCommand
+                        extractedCommand: dialogState.extractedCommand
+                        copied: dialogState.copiedKey === "cmd"
+                        onCopyRequested: {
+                            root.copyToClipboard("cmd", dialogState.extractedCommand);
+                            pwInput.forceActiveFocus();
                         }
                     }
 
-                    // expandable Polkit rule inspector card (properly padded!)
-                    Rectangle {
+                    // expandable Polkit rule inspector card
+                    PolkitDetailsCard {
                         visible: dialogState.showDetails
                         Layout.fillWidth: true
-                        implicitHeight: detailsCol.implicitHeight + 20
-                        radius: Theme.radiusMd
-                        color: Theme.widgetBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
-
-                        ColumnLayout {
-                            id: detailsCol
-                            anchors.fill: parent
-                            anchors.margins: 10
-                            spacing: 6
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Text {
-                                    text: "action id:"
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: Theme.monoWeightBold
-                                    color: Theme.textSecondary
-                                }
-
-                                Text {
-                                    text: dialogState.flow?.actionId || "n/a"
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.weight: Theme.monoWeightRegular
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: Theme.textPrimary
-                                    elide: Text.ElideMiddle
-                                    Layout.fillWidth: true
-                                }
-
-                                Rectangle {
-                                    height: 22
-                                    implicitWidth: copyIdRow.implicitWidth + 12
-                                    radius: Theme.radiusPill
-                                    color: dialogState.copiedKey === "id" ? Theme.primary_overlay : Theme.pillBg
-                                    border.color: Theme.alpha(Theme.primary, 0.45)
-                                    border.width: 1
-
-                                    RowLayout {
-                                        id: copyIdRow
-                                        anchors.centerIn: parent
-                                        spacing: 4
-
-                                        Text {
-                                            text: dialogState.copiedKey === "id" ? Theme.iconCheck : Theme.iconCopy
-                                            font.family: Theme.fontIcon
-                                            font.variableAxes: Theme.iconAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.primary
-                                        }
-                                        Text {
-                                            text: dialogState.copiedKey === "id" ? "copied" : "copy id"
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.monoWeightBold
-                                            color: Theme.primary
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            root.copyToClipboard("id", dialogState.flow?.actionId ?? "");
-                                            pwInput.forceActiveFocus();
-                                        }
-                                    }
-                                }
-                            }
-
-                            RowLayout {
-                                visible: (dialogState.flow?.cookie ?? "") !== ""
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Text {
-                                    text: "cookie:"
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: Theme.monoWeightBold
-                                    color: Theme.textSecondary
-                                }
-
-                                Text {
-                                    text: dialogState.flow?.cookie ?? ""
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.weight: Theme.monoWeightRegular
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: Theme.on_surface_disabled
-                                    elide: Text.ElideMiddle
-                                    Layout.fillWidth: true
-                                }
-                            }
+                        actionId: dialogState.flow?.actionId ?? ""
+                        cookie: dialogState.flow?.cookie ?? ""
+                        copied: dialogState.copiedKey === "id"
+                        onCopyRequested: {
+                            root.copyToClipboard("id", dialogState.flow?.actionId ?? "");
+                            pwInput.forceActiveFocus();
                         }
                     }
 
@@ -1081,315 +681,16 @@ Scope {
                     }
 
                     // dynamically expanding inline settings drawer (live updates dialog above)
-                    Rectangle {
+                    PolkitStudioPanel {
                         id: settingsPanel
                         Layout.fillWidth: true
-                        implicitHeight: dialogState.showSettings ? (settingsCol.implicitHeight + 22) : 0
-                        opacity: dialogState.showSettings ? 1.0 : 0.0
-                        visible: implicitHeight > 0.5
-                        clip: true
-                        radius: Theme.radiusMd
-                        color: Theme.widgetBg
-                        border.color: Theme.alpha(Theme.primary, 0.35)
-                        border.width: 1
-
-                        Behavior on implicitHeight {
-                            NumberAnimation {
-                                id: settingsHeightAnim
-                                duration: Theme.animCurve === "hyprland" ? (dialogState.showSettings ? 260 : 190) : Theme.expressiveFast
-                                easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
-                                easing.bezierCurve: dialogState.showSettings ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
-                            }
+                        open: dialogState.showSettings
+                        onCloseRequested: {
+                            dialogState.showSettings = false;
+                            pwInput.forceActiveFocus();
                         }
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: Theme.animCurve === "hyprland" ? (dialogState.showSettings ? 220 : 150) : Theme.animFast
-                                easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
-                                easing.bezierCurve: dialogState.showSettings ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
-                            }
-                        }
-
-                        ColumnLayout {
-                            id: settingsCol
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 11
-                            spacing: 10
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-
-                                Text {
-                                    text: Theme.iconSettings
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    color: Theme.primary
-                                }
-
-                                Text {
-                                    text: "polkit settings"
-                                    font.family: Theme.fontDisplay
-                                    font.variableAxes: Theme.displayAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: Theme.fontWeightBold
-                                    color: Theme.textPrimary
-                                    Layout.fillWidth: true
-                                }
-
-                                Rectangle {
-                                    height: 22
-                                    implicitWidth: resetRow.implicitWidth + 12
-                                    radius: Theme.radiusPill
-                                    color: resetMouse.pressed
-                                        ? Theme.widgetActive
-                                        : (resetMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                                    border.color: Theme.pillBorder
-                                    border.width: 1
-
-                                    RowLayout {
-                                        id: resetRow
-                                        anchors.centerIn: parent
-                                        spacing: 4
-
-                                        Text {
-                                            text: Theme.iconRefresh
-                                            font.family: Theme.fontIcon
-                                            font.variableAxes: Theme.iconAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.textSecondary
-                                        }
-                                        Text {
-                                            text: "reset"
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.textSecondary
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: resetMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            Settings.polkitTitleText = "";
-                                            Settings.polkitWrongPasswordText = "";
-                                            Settings.polkitPromptPlaceholder = "";
-                                            Settings.polkitButtonText = "";
-                                            Settings.polkitDefaultDetails = false;
-                                            Settings.polkitShowCommand = true;
-                                            Settings.polkitShowAttempts = true;
-                                            Settings.polkitCompactMode = false;
-                                            if (Settings?.save) Settings.save();
-                                        }
-                                    }
-                                }
-                            }
-
-                            // wrong-password quick presets
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-
-                                Repeater {
-                                    model: [
-                                        { lbl: "default", val: "" },
-                                        { lbl: "???", val: "???" },
-                                        { lbl: "nice try", val: "nice try" },
-                                        { lbl: "access denied", val: "access denied" },
-                                        { lbl: "nope", val: "nope" }
-                                    ]
-                                    delegate: Rectangle {
-                                        id: presetChip
-                                        required property var modelData
-                                        readonly property bool selected: (Settings?.polkitWrongPasswordText ?? "") === presetChip.modelData.val
-                                        Layout.fillWidth: true
-                                        height: 24
-                                        radius: presetChip.selected ? Theme.radiusMd : Theme.radiusPill
-                                        color: presetChip.selected
-                                            ? Theme.primary_overlay
-                                            : (presetChipMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                                        border.color: presetChip.selected ? Theme.alpha(Theme.primary, 0.65) : Theme.pillBorder
-                                        border.width: 1
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: presetChip.modelData.lbl
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: presetChip.selected ? Theme.monoWeightBold : Theme.monoWeightRegular
-                                            color: presetChip.selected ? Theme.primary : Theme.textSecondary
-                                        }
-
-                                        MouseArea {
-                                            id: presetChipMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                Settings.polkitWrongPasswordText = presetChip.modelData.val;
-                                                if (Settings?.save) Settings.save();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // live editable text fields (2x2 grid)
-                            GridLayout {
-                                Layout.fillWidth: true
-                                columns: 2
-                                columnSpacing: 8
-                                rowSpacing: 8
-
-                                Repeater {
-                                    model: [
-                                        { key: "polkitWrongPasswordText", label: "wrong password error", placeholder: "authentication failed" },
-                                        { key: "polkitTitleText", label: "dialog title", placeholder: "authentication required" },
-                                        { key: "polkitPromptPlaceholder", label: "password placeholder", placeholder: "enter password..." },
-                                        { key: "polkitButtonText", label: "button label", placeholder: "authenticate" }
-                                    ]
-                                    delegate: Column {
-                                        id: fieldDelegate
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        spacing: 3
-
-                                        Text {
-                                            width: parent.width
-                                            text: fieldDelegate.modelData.label
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.textSecondary
-                                        }
-
-                                        Rectangle {
-                                            width: parent.width
-                                            height: 30
-                                            radius: Theme.radiusSm
-                                            color: Theme.alpha(Theme.surface_container_highest, 0.72)
-                                            border.color: fieldEditInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                                            border.width: 1
-
-                                            TextInput {
-                                                id: fieldEditInput
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 8
-                                                anchors.rightMargin: 8
-                                                verticalAlignment: TextInput.AlignVCenter
-                                                text: Settings[fieldDelegate.modelData.key] ?? ""
-                                                font.family: Theme.fontMono
-                                                font.variableAxes: Theme.monoAxes
-                                                font.pixelSize: Theme.fontSizeXs
-                                                color: Theme.textPrimary
-                                                selectByMouse: true
-                                                clip: true
-                                                onTextEdited: {
-                                                    Settings[fieldDelegate.modelData.key] = text;
-                                                    if (Settings?.save) Settings.save();
-                                                }
-                                                onAccepted: {
-                                                    dialogState.showSettings = false;
-                                                    pwInput.forceActiveFocus();
-                                                }
-                                                Keys.onEscapePressed: {
-                                                    dialogState.showSettings = false;
-                                                    pwInput.forceActiveFocus();
-                                                }
-
-                                                Text {
-                                                    anchors.fill: parent
-                                                    verticalAlignment: Text.AlignVCenter
-                                                    text: fieldDelegate.modelData.placeholder
-                                                    font.family: Theme.fontMono
-                                                    font.variableAxes: Theme.monoAxes
-                                                    font.pixelSize: Theme.fontSizeXs
-                                                    color: Theme.on_surface_disabled
-                                                    visible: fieldEditInput.text.length === 0
-                                                    elide: Text.ElideRight
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // behavior toggles (2x2 grid)
-                            GridLayout {
-                                Layout.fillWidth: true
-                                columns: 2
-                                columnSpacing: 8
-                                rowSpacing: 6
-
-                                Repeater {
-                                    model: [
-                                        { key: "polkitShowCommand", label: "command preview box", def: true },
-                                        { key: "polkitShowAttempts", label: "attempt counter", def: true },
-                                        { key: "polkitDefaultDetails", label: "expand action id on open", def: false },
-                                        { key: "polkitCompactMode", label: "compact card padding", def: false }
-                                    ]
-                                    delegate: Rectangle {
-                                        id: togPill
-                                        required property var modelData
-                                        readonly property bool active: Settings ? (Settings[togPill.modelData.key] ?? togPill.modelData.def) : togPill.modelData.def
-                                        Layout.fillWidth: true
-                                        height: 28
-                                        radius: Theme.radiusSm
-                                        color: togPill.active
-                                            ? Theme.primary_overlay
-                                            : (togMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                                        border.color: togPill.active ? Theme.alpha(Theme.primary, 0.55) : Theme.pillBorder
-                                        border.width: 1
-
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 8
-                                            anchors.rightMargin: 8
-                                            spacing: 6
-
-                                            Text {
-                                                text: togPill.active ? Theme.iconCheck : Theme.iconCircle
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: Theme.fontSizeXs
-                                                color: togPill.active ? Theme.primary : Theme.on_surface_disabled
-                                            }
-
-                                            Text {
-                                                text: togPill.modelData.label
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
-                                                font.pixelSize: Theme.fontSizeXs
-                                                color: togPill.active ? Theme.textPrimary : Theme.textSecondary
-                                                Layout.fillWidth: true
-                                                elide: Text.ElideRight
-                                            }
-                                        }
-
-                                        MouseArea {
-                                            id: togMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (!Settings) return;
-                                                let next = !(Settings[togPill.modelData.key] ?? togPill.modelData.def);
-                                                Settings[togPill.modelData.key] = next;
-                                                if (togPill.modelData.key === "polkitDefaultDetails") {
-                                                    dialogState.showDetails = next;
-                                                }
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                        onDefaultDetailsChanged: (value) => {
+                            dialogState.showDetails = value;
                         }
                     }
 

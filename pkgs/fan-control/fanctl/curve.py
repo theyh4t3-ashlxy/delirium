@@ -20,9 +20,6 @@ class CurveController:
     def get_profile(self) -> str:
         return self.profile
 
-    def get_available_profiles(self) -> list:
-        return list(CURVE_PROFILES.keys())
-
     def _level_numeric_rank(self, level: str) -> int:
         if level == "auto":
             return -1

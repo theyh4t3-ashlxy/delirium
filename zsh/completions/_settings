@@ -42,8 +42,6 @@ local -a commands=(
     'fm:switch preferred file manager'
     'focus:enable distraction-free preset'
     'expressive:enable reactive expressive preset'
-    'aesthetic:alias for expressive preset'
-    'rice:alias for expressive preset'
     'reset:reset user_prefs.conf to defaults'
     'list:print active user_prefs.conf'
     'show:alias for list'

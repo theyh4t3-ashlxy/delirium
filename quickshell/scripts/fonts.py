@@ -237,17 +237,7 @@ def scan_fonts() -> tuple[dict[str, dict], dict[str, dict], dict[str, str]]:
 def _entry_axes(entry: dict | None, cache: dict[tuple[str, int], list[tuple[str, str, str, str]]]) -> list[tuple[str, str, str, str]]:
     if not entry or not entry["maybeVar"]:
         return []
-    axes = parse_fvar_axes(entry["path"], entry["index"], cache=cache)
-    if axes or entry["isVar"]:
-        return axes
-    # Legacy fontconfig (<2.13.91) fallback: probe non-italic then italic candidates until fvar is found
-    for c_path, c_idx, _ in sorted(entry.get("candidates") or [], key=lambda c: c[2]):
-        if c_path == entry["path"] and c_idx == entry["index"]:
-            continue
-        axes = parse_fvar_axes(c_path, c_idx, cache=cache)
-        if axes:
-            return axes
-    return []
+    return parse_fvar_axes(entry["path"], entry["index"], cache=cache)
 
 
 def emit_records(items: list[dict], prefix: str) -> None:

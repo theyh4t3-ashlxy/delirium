@@ -2,7 +2,7 @@
 _gp_mood() {
     emulate -L zsh
     unsetopt xtrace
-    local set="${(L)KAOMOJI_SET:-reactive}"
+    local set="${(L)KAOMOJI_SET:-cute}"
     (( _GP_ASCII )) && [[ -z "${KAOMOJI_SET-}" ]] && set="ascii"
 
     local -i slow_min=5
@@ -354,6 +354,9 @@ _gp_mood() {
     esac
 
     case "$set" in
+        reactive)
+            # uses per-state faces defined above
+            ;;
         none|off|disabled|false)
             faces=()
             ;;
@@ -379,7 +382,7 @@ _gp_mood() {
                 *)                    faces=('(◕‿◕✿)' '(✿◠‿◠)' '(｡♥‿♥｡)' '(≧◡≦)' '(｡•̀ᴗ-)✧' '(✿╹◡╹)' '(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧') ;;
             esac
             ;;
-        angry|rage)
+        angry)
             case "$state" in
                 error|conflict|crash) faces=('(╯°□°)╯︵ ┻━┻' '(ノಠ益ಠ)ノ' '(╬ಠ益ಠ)' '(ﾒ｀ﾛ´)' '(╯°益°)╯彡┻━┻' '(╬°益°)') ;;
                 notfound)             faces=('(╬ Ò﹏Ó)?' '(ノಠ益ಠ)ノ?' '(ﾒ｀ﾛ´)?') ;;
@@ -390,7 +393,7 @@ _gp_mood() {
                 *)                    faces=('(ง •̀_•́)ง' '┻━┻ ︵ヽ(`Д´)ﾉ︵ ┻━┻' '(•̀_•́)' 'ᕙ(⇀‸↼‶)ᕗ') ;;
             esac
             ;;
-        deadpan|doom)
+        deadpan)
             case "$state" in
                 error|conflict|crash) faces=('(x_x)' '(ಥ_ಥ)' '(－_ლ)' '(✖_✖)' '(×_×;)') ;;
                 notfound)             faces=('(⊙_⊙?)' '(¬_¬;)' '(・_・?)' '(◎_◎?)') ;;
@@ -401,7 +404,7 @@ _gp_mood() {
                 *)                    faces=('(눈_눈)' '(¬_¬ )' '(；一_一)' '(⚆_⚆)' '(￣_￣)') ;;
             esac
             ;;
-        feral|unhinged)
+        feral)
             case "$state" in
                 error|crash)          faces=('(つ◉益◉)つ' '(╯°益°)╯彡┻━┻' '(✖╭╮✖)' '＼(º □ º l|l)/' '((;ﾟДﾟ))') ;;
                 conflict)             faces=('(҂‾ ▵‾)︻デ═一' '(⊙言⊙)' '(ﾟДﾟ;≡;ﾟДﾟ)' '(‡▼益▼)') ;;
@@ -413,7 +416,7 @@ _gp_mood() {
                 *)                    faces=('(◉‿◉)' '(⊙_◎)' '༼ つ ◕_◕ ༽つ' '( ﾟヮﾟ)' 'Ψ(◉‿◉)Ψ') ;;
             esac
             ;;
-        void|eldritch)
+        void)
             case "$state" in
                 error|conflict|crash) faces=('(✖_✖)' '(⏓_⏓)' '(☉_☉)' '((;ﾟДﾟ))' '(ᗒᗣᗕ)') ;;
                 notfound)             faces=('(◎_◎)?' '(⊙_◎)?' '(⏓_⏓)?') ;;
@@ -424,7 +427,7 @@ _gp_mood() {
                 *)                    faces=('(◉_◉)' '(◎_◎)' '(⊙_◎)' '(⏓_⏓)' '†(•_•)†') ;;
             esac
             ;;
-        bear|bears)
+        bear)
             case "$state" in
                 error|conflict|crash) faces=('ʕノ•ᴥ•ʔノ ︵ ┻━┻' 'ʕ´• ᴥ•`ʔ' 'ʕ✖ᴥ✖ʔ' 'ʕノಠᴥಠʔノ') ;;
                 notfound)             faces=('ʕ º ᴥ ºʔ?' 'ʕ •ᴥ•ʔ?' 'ʕ⊙ᴥ⊙ʔ?') ;;

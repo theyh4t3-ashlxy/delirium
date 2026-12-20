@@ -2,7 +2,7 @@
 zrecompile() {
     emulate -L zsh
     setopt extended_glob
-    local zdir="${ZDOTDIR:-$HOME/.config/zsh}"
+    local zdir="${XDG_CONFIG_HOME:-$HOME/.config}/zsh"
     local pdir="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/plugins"
     local cdir="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
     local count=0 f
@@ -22,7 +22,7 @@ zrecompile() {
 # wipe all .zwc bytecode caches if anything gets cursed
 zclean() {
     emulate -L zsh
-    local zdir="${ZDOTDIR:-$HOME/.config/zsh}"
+    local zdir="${XDG_CONFIG_HOME:-$HOME/.config}/zsh"
     local pdir="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/plugins"
     local cdir="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
     rm -f "$zdir"/**/*.zwc(N) "$pdir"/**/*.zwc(N) "$cdir"/zcompdump*.zwc(N)

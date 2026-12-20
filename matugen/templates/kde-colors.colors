@@ -30,9 +30,9 @@ ForegroundActive={{ colors.primary.default.red }},{{ colors.primary.default.gree
 ForegroundInactive={{ colors.outline.default.red }},{{ colors.outline.default.green }},{{ colors.outline.default.blue }}
 ForegroundLink={{ colors.primary.default.red }},{{ colors.primary.default.green }},{{ colors.primary.default.blue }}
 ForegroundNegative={{ colors.error.default.red }},{{ colors.error.default.green }},{{ colors.error.default.blue }}
-ForegroundNeutral={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
+ForegroundNeutral=<* if {{is_dark_mode}} *>240,192,90<* else *>143,95,0<* endif *>
 ForegroundNormal={{ colors.on_surface.default.red }},{{ colors.on_surface.default.green }},{{ colors.on_surface.default.blue }}
-ForegroundPositive={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
+ForegroundPositive=<* if {{is_dark_mode}} *>120,214,132<* else *>36,125,52<* endif *>
 ForegroundVisited={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
 
 [Colors:Complementary]
@@ -44,9 +44,9 @@ ForegroundActive={{ colors.primary.default.red }},{{ colors.primary.default.gree
 ForegroundInactive={{ colors.outline.default.red }},{{ colors.outline.default.green }},{{ colors.outline.default.blue }}
 ForegroundLink={{ colors.primary.default.red }},{{ colors.primary.default.green }},{{ colors.primary.default.blue }}
 ForegroundNegative={{ colors.error.default.red }},{{ colors.error.default.green }},{{ colors.error.default.blue }}
-ForegroundNeutral={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
+ForegroundNeutral=<* if {{is_dark_mode}} *>240,192,90<* else *>143,95,0<* endif *>
 ForegroundNormal={{ colors.on_surface.default.red }},{{ colors.on_surface.default.green }},{{ colors.on_surface.default.blue }}
-ForegroundPositive={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
+ForegroundPositive=<* if {{is_dark_mode}} *>120,214,132<* else *>36,125,52<* endif *>
 ForegroundVisited={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
 
 [Colors:Header]
@@ -58,9 +58,9 @@ ForegroundActive={{ colors.primary.default.red }},{{ colors.primary.default.gree
 ForegroundInactive={{ colors.outline.default.red }},{{ colors.outline.default.green }},{{ colors.outline.default.blue }}
 ForegroundLink={{ colors.primary.default.red }},{{ colors.primary.default.green }},{{ colors.primary.default.blue }}
 ForegroundNegative={{ colors.error.default.red }},{{ colors.error.default.green }},{{ colors.error.default.blue }}
-ForegroundNeutral={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
+ForegroundNeutral=<* if {{is_dark_mode}} *>240,192,90<* else *>143,95,0<* endif *>
 ForegroundNormal={{ colors.on_surface.default.red }},{{ colors.on_surface.default.green }},{{ colors.on_surface.default.blue }}
-ForegroundPositive={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
+ForegroundPositive=<* if {{is_dark_mode}} *>120,214,132<* else *>36,125,52<* endif *>
 ForegroundVisited={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
 
 [Colors:Header][Inactive]
@@ -72,9 +72,9 @@ ForegroundActive={{ colors.primary.default.red }},{{ colors.primary.default.gree
 ForegroundInactive={{ colors.outline.default.red }},{{ colors.outline.default.green }},{{ colors.outline.default.blue }}
 ForegroundLink={{ colors.primary.default.red }},{{ colors.primary.default.green }},{{ colors.primary.default.blue }}
 ForegroundNegative={{ colors.error.default.red }},{{ colors.error.default.green }},{{ colors.error.default.blue }}
-ForegroundNeutral={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
+ForegroundNeutral=<* if {{is_dark_mode}} *>240,192,90<* else *>143,95,0<* endif *>
 ForegroundNormal={{ colors.on_surface.default.red }},{{ colors.on_surface.default.green }},{{ colors.on_surface.default.blue }}
-ForegroundPositive={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
+ForegroundPositive=<* if {{is_dark_mode}} *>120,214,132<* else *>36,125,52<* endif *>
 ForegroundVisited={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
 
 [Colors:Selection]
@@ -86,9 +86,9 @@ ForegroundActive={{ colors.on_primary.default.red }},{{ colors.on_primary.defaul
 ForegroundInactive={{ colors.on_primary.default.red }},{{ colors.on_primary.default.green }},{{ colors.on_primary.default.blue }}
 ForegroundLink={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
 ForegroundNegative={{ colors.error.default.red }},{{ colors.error.default.green }},{{ colors.error.default.blue }}
-ForegroundNeutral={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
+ForegroundNeutral=<* if {{is_dark_mode}} *>122,74,0<* else *>255,214,122<* endif *>
 ForegroundNormal={{ colors.on_primary.default.red }},{{ colors.on_primary.default.green }},{{ colors.on_primary.default.blue }}
-ForegroundPositive={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
+ForegroundPositive=<* if {{is_dark_mode}} *>27,94,32<* else *>165,230,170<* endif *>
 ForegroundVisited={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
 
 [Colors:Tooltip]
@@ -100,9 +100,9 @@ ForegroundActive={{ colors.primary.default.red }},{{ colors.primary.default.gree
 ForegroundInactive={{ colors.outline.default.red }},{{ colors.outline.default.green }},{{ colors.outline.default.blue }}
 ForegroundLink={{ colors.primary.default.red }},{{ colors.primary.default.green }},{{ colors.primary.default.blue }}
 ForegroundNegative={{ colors.error.default.red }},{{ colors.error.default.green }},{{ colors.error.default.blue }}
-ForegroundNeutral={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
+ForegroundNeutral=<* if {{is_dark_mode}} *>240,192,90<* else *>143,95,0<* endif *>
 ForegroundNormal={{ colors.on_surface.default.red }},{{ colors.on_surface.default.green }},{{ colors.on_surface.default.blue }}
-ForegroundPositive={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
+ForegroundPositive=<* if {{is_dark_mode}} *>120,214,132<* else *>36,125,52<* endif *>
 ForegroundVisited={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
 
 [Colors:View]
@@ -114,9 +114,9 @@ ForegroundActive={{ colors.primary.default.red }},{{ colors.primary.default.gree
 ForegroundInactive={{ colors.outline.default.red }},{{ colors.outline.default.green }},{{ colors.outline.default.blue }}
 ForegroundLink={{ colors.primary.default.red }},{{ colors.primary.default.green }},{{ colors.primary.default.blue }}
 ForegroundNegative={{ colors.error.default.red }},{{ colors.error.default.green }},{{ colors.error.default.blue }}
-ForegroundNeutral={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
+ForegroundNeutral=<* if {{is_dark_mode}} *>240,192,90<* else *>143,95,0<* endif *>
 ForegroundNormal={{ colors.on_surface.default.red }},{{ colors.on_surface.default.green }},{{ colors.on_surface.default.blue }}
-ForegroundPositive={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
+ForegroundPositive=<* if {{is_dark_mode}} *>120,214,132<* else *>36,125,52<* endif *>
 ForegroundVisited={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
 
 [Colors:Window]
@@ -128,9 +128,9 @@ ForegroundActive={{ colors.primary.default.red }},{{ colors.primary.default.gree
 ForegroundInactive={{ colors.outline.default.red }},{{ colors.outline.default.green }},{{ colors.outline.default.blue }}
 ForegroundLink={{ colors.primary.default.red }},{{ colors.primary.default.green }},{{ colors.primary.default.blue }}
 ForegroundNegative={{ colors.error.default.red }},{{ colors.error.default.green }},{{ colors.error.default.blue }}
-ForegroundNeutral={{ colors.secondary.default.red }},{{ colors.secondary.default.green }},{{ colors.secondary.default.blue }}
+ForegroundNeutral=<* if {{is_dark_mode}} *>240,192,90<* else *>143,95,0<* endif *>
 ForegroundNormal={{ colors.on_surface.default.red }},{{ colors.on_surface.default.green }},{{ colors.on_surface.default.blue }}
-ForegroundPositive={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
+ForegroundPositive=<* if {{is_dark_mode}} *>120,214,132<* else *>36,125,52<* endif *>
 ForegroundVisited={{ colors.tertiary.default.red }},{{ colors.tertiary.default.green }},{{ colors.tertiary.default.blue }}
 
 [General]

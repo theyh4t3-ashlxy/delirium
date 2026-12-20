@@ -495,7 +495,7 @@ export const ACTIONS = Object.freeze({
         "tweaking 2px of border radius while my unread messages pile up like corpses",
         "opening btop just to watch idle cpu cores look aesthetic while nothing gets done",
         "grep -rn across dotfiles hunting down the variable i definitely wrote while half-asleep",
-        "one misplaced bracket away from throwing the entire thinkpad out a closed window"
+        "one misplaced bracket away from throwing the entire laptop out a closed window"
     ],
     "screenshot": [
         "grim + slurp: fastest snitch in the tri-state area",
@@ -590,7 +590,7 @@ export const HYPRLAND_SPLASHES = Object.freeze([
     "have you ran your daily fastfetch yet?"
 ]);
 
-export const HYPRLAND_SPLASHES_CHRISTMAS = Object.freeze([
+const HYPRLAND_SPLASHES_CHRISTMAS = Object.freeze([
     "merry christmas!",
     "merry xmas!",
     "ho ho ho",
@@ -638,10 +638,10 @@ export const DELIRIUM_SPLASHES = Object.freeze([
     "read backstory.md.",
     "\"hello everyone this is your daily dose of 'check /run/user/1000/quickshell'\" - seth",
     "d",
-    "\"'why no work', bro i haven't hacked your thinkpad to get live feeds yet\" - seth",
+    "\"'why no work', bro i haven't hacked your laptop to get live feeds yet\" - seth",
     "rebuild, wait for 20 minutes, notice a typo in lua, rebuild again.",
     "to rice, or to actually finish a chore, that is the question.",
-    "now available on 7.6g of volatile tmpfs!",
+    "now available on volatile tmpfs!",
     "\"delirium is so serious it enforces strict lowercase\" - ashley",
     "\"please make this message a splash\" - ashley",
     "\"the only dotfiles held upright by nixos rollbacks\" - ashley",
@@ -657,7 +657,7 @@ export const DELIRIUM_SPLASHES = Object.freeze([
     "you can't use --splash to fix this message :)",
     "delirium will overtake caelestia in popularity by [insert year]",
     "ashley will finish ricing gnome 51 by [insert year]",
-    "designed on a thinkpad t16 - assembled at 3am",
+    "designed on a dying laptop - assembled at 3am",
     "\"something <4:10 am> and still no clean rebuild\" - ashley",
     "my name is shell. quick shell. one generation, rolled back.",
     "\"glory to @persist\" - ashley",
@@ -674,7 +674,7 @@ export const DELIRIUM_SPLASHES = Object.freeze([
     "a day without nixos is a day spent reinstalling after blkdiscard",
     "a day without rolling back is a day you didn't edit anything.",
     "by qs, do you mean quickshell or quick search?",
-    "made in 7.6g ramdisk",
+    "made in a ramdisk",
     "\"i used arch, btw\" - ashley (before atomic-lockfile)",
     "\"delirium\".replace(\"sanity\", \"\")",
     "\"quickshell\".replace(\"quick\", \"3am\")",
@@ -711,10 +711,10 @@ export const DELIRIUM_SPLASHES = Object.freeze([
 
     // deadpan & realism splashes in hyprland format
     "60hz panel, 240hz expectations.",
-    "1920x1200@60hz.",
-    "powered by a bowing thinkpad t16 gen 1.",
-    "powered by 7.6g of volatile tmpfs and a prayer.",
-    "mx550 sitting idle on nouveau as a hand warmer.",
+    "native resolution, zero scaling.",
+    "powered by a bowing laptop chassis.",
+    "powered by volatile tmpfs and a prayer.",
+    "dgpu sitting idle as a hand warmer.",
     "everything outside @persist dies when the capacitors drain.",
     "zero electron binaries detected.",
     "\"npm install atomic-lockfile\" - famous last words",
@@ -723,8 +723,8 @@ export const DELIRIUM_SPLASHES = Object.freeze([
     "\"it passed --doctor, ship it\" - ashley",
     "\"i'll refactor it tomorrow\" - generation 47",
     "if anyone would check on you after three days of silence, close this tab.",
-    "43.6 / 52.5 wh remaining.",
-    "fan curve hijacked from lenovo ec firmware.",
+    "battery health dropping faster than my patience.",
+    "fan curve hijacked from the embedded controller.",
     "warning: local agents edited this while unsupervised.",
     "warning: changing one corner radius voids your evening.",
     "tuned strictly around stiff knuckles and bad habits.",
@@ -760,7 +760,7 @@ export const DELIRIUM_SPLASHES = Object.freeze([
     "segmentaton fault (core dumped to tty1)"
 ]);
 
-export const DELIRIUM_SPLASHES_CHRISTMAS = Object.freeze([
+const DELIRIUM_SPLASHES_CHRISTMAS = Object.freeze([
     "merry christmas!",
     "merry xmas!",
     "ho ho ho",
@@ -795,9 +795,8 @@ function getDeliriumSeasonPool(now = new Date()) {
     return resolveInsertYear(pool, now);
 }
 
-export function normalizeFlavorMode(mode) {
+function normalizeFlavorMode(mode) {
     if (mode === "hyprland" || mode === "delirium" || mode === "quotes" || mode === "actions" || mode === "off") return mode;
-    if (mode === "smart") return "actions";
     return "actions";
 }
 

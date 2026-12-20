@@ -9,18 +9,17 @@ from pathlib import Path
 import re
 import shlex
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import time
 from typing import Optional
 
-
-# empty XDG_* env vars should never turn into "." and litter cwd
-def _xdg_dir(env_key: str, default: Path) -> Path:
-    raw = os.environ.get(env_key, "").strip()
-    return Path(raw).expanduser() if raw else default
+from _cli_ui import (
+    detect_image_magic_bytes as _detect_image_magic,
+    escape_field,
+    xdg_dir as _xdg_dir,
+)
 
 
 CACHE_DIR = _xdg_dir("XDG_CACHE_HOME", Path.home() / ".cache") / "quickshell" / "clip_thumbs"
@@ -124,32 +123,6 @@ def _has_terminal_escapes(data: bytes | str) -> bool:
     return any((ord(c) < 32 and c not in ("\t", "\n")) or ord(c) == 127 for c in sample_s)
 
 
-def _detect_image_magic(data: bytes) -> Optional[str]:
-    # verify real image header instead of trusting extension hints or letting magick run svg/mvg coders
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "jpeg"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "gif"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp"
-    if len(data) >= 26 and data.startswith(b"BM") and data[6:10] == b"\x00\x00\x00\x00":
-        bmp_size, = struct.unpack_from("<I", data, 2)
-        dib_size, = struct.unpack_from("<I", data, 14)
-        if bmp_size == len(data) and dib_size in (12, 40, 52, 56, 64, 108, 124):
-            return "bmp"
-    return None
-
-
-def escape_field(raw: object) -> str:
-    s = "" if raw is None else str(raw)
-    return (
-        s.replace("\\", "\\\\").replace("\x00", "\\0").replace("\r", "\\r").replace("\n", "\\n")
-        .replace("=", "\\e").replace(",", "\\c").replace(";", "\\s").replace("|", "\\p")
-    )
-
-
 def unescape_field(raw: str) -> str:
     esc_map = {"0": "\x00", "n": "\n", "r": "\r", "e": "=", "c": ",", "s": ";", "p": "|"}
     out: list[str] = []
@@ -235,10 +208,10 @@ def _get_ui(no_color: bool = False):
         return st, _render_box, _term_size
 
 
-def _load_meta_unlocked() -> tuple[int, dict[str, int], bool]:
+def _load_meta_unlocked() -> tuple[int, dict[str, int]]:
     if not META_CONF.exists():
-        return 0, {}, True
-    ttl, zero_trust, seen = 0, True, {}
+        return 0, {}
+    ttl, seen = 0, {}
     for line in META_CONF.read_text(encoding="utf-8", errors="ignore").splitlines():
         s = line.strip()
         if not s or s.startswith("#") or "=" not in s:
@@ -246,59 +219,45 @@ def _load_meta_unlocked() -> tuple[int, dict[str, int], bool]:
         k, v = (p.strip() for p in s.split("=", 1))
         if k == "ttl_seconds" and v.isdigit():
             ttl = int(v)
-        elif k == "zero_trust":
-            zero_trust = v.lower() not in ("0", "false", "off", "no")
         elif k.startswith("ts.") and v.isdigit():
             seen[k[3:]] = int(v)
-    return ttl, seen, zero_trust
+    return ttl, seen
 
 
 def _load_meta() -> tuple[int, dict[str, int]]:
     with _file_lock(META_LOCK_FILE):
-        ttl, seen, _ = _load_meta_unlocked()
-        return ttl, seen
+        return _load_meta_unlocked()
 
 
-def _save_meta_unlocked(ttl_seconds: int, seen: dict[str, int], zero_trust: bool) -> None:
+def _save_meta_unlocked(ttl_seconds: int, seen: dict[str, int]) -> None:
     lines = [
         "# quickshell clipboard metadata & ttl table",
         f"ttl_seconds={max(0, int(ttl_seconds))}",
-        f"zero_trust={'1' if zero_trust else '0'}",
     ]
     for cid in sorted(seen.keys(), key=lambda x: int(x) if x.isdigit() else 0, reverse=True)[:2000]:
         lines.append(f"ts.{cid}={int(seen[cid])}")
     _atomic_write(META_CONF, "\n".join(lines) + "\n")
 
 
-def _zero_trust_enabled() -> bool:
-    env_override = os.environ.get("CLIP_ZERO_TRUST", "").strip().lower()
-    if env_override in ("0", "false", "off", "no"):
-        return False
-    if env_override in ("1", "true", "on", "yes"):
-        return True
-    with _file_lock(META_LOCK_FILE):
-        return _load_meta_unlocked()[2]
-
-
-def _zero_trust_gate(
+def confirm_action(
     action: str, reason: str, details: list[str] | None = None,
     force_yes: bool = False, require_word: str = "yes",
 ) -> bool:
-    if force_yes or not _zero_trust_enabled():
+    if force_yes:
         return True
 
     st, _, _ = _get_ui()
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
-        sys.stderr.write(f"{st.red}( ;¬_¬ ) blocked by zero-trust guard [{action}]: {reason}{st.reset}\n")
+        sys.stderr.write(f"{st.red}confirmation required [{action}]: {reason}{st.reset}\n")
         for line in (details or []):
             sys.stderr.write(f"  {st.dim}{line}{st.reset}\n")
-        sys.stderr.write(f"  {st.dim}re-run with --yes if you really mean it, or disable via 'clip guard off'{st.reset}\n")
+        sys.stderr.write(f"  {st.dim}re-run with --yes to proceed{st.reset}\n")
         return False
 
-    sys.stderr.write(f"{st.yellow}( ;¬_¬ ) hold up — zero-trust guard [{action}]:{st.reset} {reason}\n")
+    sys.stderr.write(f"{st.yellow}confirmation required [{action}]:{st.reset} {reason}\n")
     for line in (details or []):
         sys.stderr.write(f"  {st.cyan}{line}{st.reset}\n")
-    prompt = f"  type '{require_word}' to run anyway (default=NO, 'clip guard off' disables this): "
+    prompt = f"  type '{require_word}' to continue (default=NO): "
     try:
         ans = input(prompt).strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -307,7 +266,7 @@ def _zero_trust_gate(
 
     ok = ans == require_word
     if not ok:
-        sys.stderr.write(f"{st.dim}blocked — nothing executed.{st.reset}\n")
+        sys.stderr.write(f"{st.dim}cancelled — nothing executed.{st.reset}\n")
     return ok
 
 
@@ -392,7 +351,7 @@ def _sweep_locked(
 ) -> tuple[int, list[str]]:
     raw_lines = _cliphist_lines() if lines is None else lines
     with _file_lock(META_LOCK_FILE):
-        ttl, seen, zero_trust = _load_meta_unlocked()
+        ttl, seen = _load_meta_unlocked()
         orig_seen = dict(seen)
         if ttl_override is not None:
             ttl = max(0, int(ttl_override))
@@ -435,7 +394,7 @@ def _sweep_locked(
 
         new_seen = {k: v for k, v in seen.items() if k in active_ids}
         if new_seen != orig_seen or expired_lines:
-            _save_meta_unlocked(ttl, new_seen, zero_trust)
+            _save_meta_unlocked(ttl, new_seen)
         return len(expired_lines), kept_lines
 
 
@@ -464,13 +423,13 @@ def cmd_ttl(arg: str = "", force_yes: bool = False) -> None:
 
     if new_ttl > 0:
         would_expire = cmd_sweep(new_ttl, dry_run=True)
-        if would_expire > 0 or new_ttl < 60:
-            if not _zero_trust_gate("ttl", f"setting ttl={new_ttl}s would immediately expire {would_expire} items", force_yes=force_yes):
+        if would_expire > 0:
+            if not confirm_action("ttl", f"setting ttl={new_ttl}s would immediately expire {would_expire} items", force_yes=force_yes):
                 sys.exit(1)
 
     with _file_lock(META_LOCK_FILE):
-        _, cur_seen, cur_zt = _load_meta_unlocked()
-        _save_meta_unlocked(new_ttl, cur_seen, cur_zt)
+        _, cur_seen = _load_meta_unlocked()
+        _save_meta_unlocked(new_ttl, cur_seen)
     print(f"ttl_seconds={new_ttl}\nexpired={cmd_sweep(new_ttl)}")
 
 
@@ -690,7 +649,7 @@ def cmd_copy(cid: str, force_yes: bool = False) -> bool:
     if not data:
         return False
     if _detect_image_magic(data) is None and _has_terminal_escapes(data):
-        if not _zero_trust_gate(
+        if not confirm_action(
             "copy", f"clip entry {cid} contains raw terminal control/escape bytes",
             details=[f"sanitized preview: {_sanitize_display(data.decode('utf-8', errors='replace'))[:100]}"],
             force_yes=force_yes,
@@ -699,8 +658,8 @@ def cmd_copy(cid: str, force_yes: bool = False) -> bool:
     return wl_copy_bytes(data)
 
 
-def cmd_delete(cid: str, force_yes: bool = False) -> bool:
-    if not _is_valid_clip_id(cid) or not _zero_trust_gate("delete", f"delete clipboard entry {cid}", force_yes=force_yes):
+def cmd_delete(cid: str) -> bool:
+    if not _is_valid_clip_id(cid):
         return False
     for line in _cliphist_lines():
         if line.startswith(f"{cid}\t"):
@@ -710,16 +669,16 @@ def cmd_delete(cid: str, force_yes: bool = False) -> bool:
         for p in CACHE_DIR.glob(f"{cid}.*"):
             p.unlink(missing_ok=True)
     with _file_lock(META_LOCK_FILE):
-        ttl, seen, zt = _load_meta_unlocked()
+        ttl, seen = _load_meta_unlocked()
         if cid in seen:
             seen.pop(cid, None)
-            _save_meta_unlocked(ttl, seen, zt)
+            _save_meta_unlocked(ttl, seen)
     return True
 
 
 def cmd_wipe(force_yes: bool = False) -> bool:
     count = len(_cliphist_lines())
-    if not _zero_trust_gate(
+    if not confirm_action(
         "wipe", f"permanently wipe all {count} clipboard history entries and cached thumbnails",
         details=["pinned items & snippets will be kept, everything else is gone"],
         force_yes=force_yes,
@@ -730,8 +689,8 @@ def cmd_wipe(force_yes: bool = False) -> bool:
     if CACHE_DIR.exists():
         shutil.rmtree(CACHE_DIR, ignore_errors=True)
     with _file_lock(META_LOCK_FILE):
-        ttl, _, zt = _load_meta_unlocked()
-        _save_meta_unlocked(ttl, {}, zt)
+        ttl, _ = _load_meta_unlocked()
+        _save_meta_unlocked(ttl, {})
     return True
 
 
@@ -914,7 +873,7 @@ def cmd_open_url(cid: str, is_pin: bool = False, force_yes: bool = False) -> Non
         details.append(f"flags: {', '.join(warnings)}")
 
     reason = "launch untrusted clipboard url in browser" if not warnings else f"suspicious clipboard url ({', '.join(warnings)})"
-    if not _zero_trust_gate("open-url", reason, details=details, force_yes=force_yes):
+    if not confirm_action("open-url", reason, details=details, force_yes=force_yes):
         sys.exit(1)
     if not shutil.which("xdg-open"):
         print("error=xdg-open not found in PATH", file=sys.stderr)
@@ -923,8 +882,8 @@ def cmd_open_url(cid: str, is_pin: bool = False, force_yes: bool = False) -> Non
     subprocess.Popen(["xdg-open", candidate], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def cmd_unpin(pin_id: str, force_yes: bool = False) -> bool:
-    if not _is_valid_pin_id(pin_id) or not _zero_trust_gate("unpin", f"remove pinned item {pin_id}", force_yes=force_yes):
+def cmd_unpin(pin_id: str) -> bool:
+    if not _is_valid_pin_id(pin_id):
         return False
     blobs_root = PIN_BLOBS_DIR.resolve()
     with _file_lock(PINS_LOCK_FILE):
@@ -961,7 +920,7 @@ def cmd_copy_pin(pin_id: str, force_yes: bool = False) -> bool:
                 return wl_copy_bytes(thumb.read_bytes(), mime=mime)
             txt = p.get("text", "")
             if _has_terminal_escapes(txt):
-                if not _zero_trust_gate(
+                if not confirm_action(
                     "copy-pin", f"pinned item {pin_id} contains raw terminal control/escape bytes",
                     details=[f"sanitized preview: {_sanitize_display(txt)[:100]}"],
                     force_yes=force_yes,
@@ -1000,21 +959,29 @@ def _build_pretty_rows(limit: int = 80) -> list[dict[str, str]]:
 
 def _render_fzf_preview(is_pin_flag: str, item_id: str, thumb_arg: str) -> None:
     if thumb_arg:
-        tp = Path(thumb_arg)
-        if tp.is_file():
+        try:
+            tp = Path(thumb_arg).resolve()
+            allowed_roots = [CACHE_DIR.resolve()]
+            if is_pin_flag == "1":
+                allowed_roots.append(PIN_BLOBS_DIR.resolve())
+            in_allowed = any(tp.is_relative_to(root) for root in allowed_roots)
+        except OSError:
+            tp = None
+            in_allowed = False
+        if tp is not None and in_allowed and tp.is_file():
             cols = os.environ.get("FZF_PREVIEW_COLUMNS", "50")
             rows = os.environ.get("FZF_PREVIEW_LINES", "20")
             if os.environ.get("KITTY_WINDOW_ID") and shutil.which("kitten"):
                 subprocess.run([
                     "kitten", "icat", "--clear", "--transfer-mode=memory", "--unicode-placeholder",
-                    "--stdin=no", f"--place={cols}x{rows}@0x0", str(tp),
+                    "--stdin=no", f"--place={cols}x{rows}@0x0", "--", str(tp),
                 ])
                 return
             if shutil.which("chafa"):
-                subprocess.run(["chafa", f"--size={cols}x{rows}", "--animate=off", str(tp)])
+                subprocess.run(["chafa", f"--size={cols}x{rows}", "--animate=off", "--", str(tp)])
                 return
             if shutil.which("file"):
-                subprocess.run(["file", "-b", str(tp)])
+                subprocess.run(["file", "-b", "--", str(tp)])
                 return
             print(f"image file: {tp.name} ({tp.stat().st_size} bytes)")
             return
@@ -1053,13 +1020,9 @@ def _interactive_fzf() -> None:
     preview_cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))} _preview {{1}} {{2}} {{3}}"
     env = dict(os.environ)
     env["SHELL"] = "/bin/sh"
-    fzf_colors = (
-        "fg:#cdd6f4,bg:-1,hl:#c6a0f6,fg+:#ffffff,bg+:#313244,hl+:#89dceb,"
-        "info:#a6e3a1,prompt:#c6a0f6,pointer:#89dceb,marker:#a6e3a1,header:#cba6f7,border:#585b70"
-    )
     proc = subprocess.run(
         [
-            "fzf", f"--color={fzf_colors}", "--border=rounded", "--prompt=❯ ", "--pointer=▶",
+            "fzf", "--color=16", "--border=rounded", "--prompt=❯ ", "--pointer=▶",
             "--info=inline-right", "--delimiter=\t", "--with-nth=4", "--reverse", "--height=65%",
             "--header=( ✧_✧ ) clip • enter=copy • ctrl-p=pin • ctrl-d=delete • ctrl-o=open url",
             "--expect=ctrl-p,ctrl-d,ctrl-o", "--preview", preview_cmd, "--preview-window=right:55%:wrap",
@@ -1097,24 +1060,20 @@ def _cmd_status(as_json: bool = False, no_color: bool = False) -> None:
     snippets = sum(1 for r in rows if r.get("pinned") == "1" and r.get("label"))
     history = len(rows) - pinned
     with _file_lock(META_LOCK_FILE):
-        ttl, _, zt = _load_meta_unlocked()
-    zt_eff = _zero_trust_enabled()
+        ttl, _ = _load_meta_unlocked()
     watching = _watcher_running()
     has_cliphist = bool(shutil.which("cliphist"))
     if as_json:
         print(json.dumps({
             "history": history, "pinned": pinned, "snippets": snippets, "total": len(rows),
-            "watcher_active": watching, "ttl_seconds": ttl, "zero_trust": zt_eff,
-            "zero_trust_saved": zt, "cliphist": has_cliphist,
+            "watcher_active": watching, "ttl_seconds": ttl, "cliphist": has_cliphist,
         }, indent=2))
         return
 
     w_lbl = f"{st.green}● active{st.reset}" if watching else f"{st.yellow}○ stopped{st.reset}"
     ttl_lbl = f"{ttl}s" if ttl > 0 else "off"
-    zt_lbl = f"{st.green}● on{st.reset}" if zt_eff else f"{st.yellow}○ off (nanny disabled){st.reset}"
     rows = [
         ("watcher", f"{w_lbl} {st.dim}(cliphist={'ok' if has_cliphist else 'missing'} · ttl={ttl_lbl}){st.reset}"),
-        ("zero-trust", zt_lbl),
         ("history", f"{st.cyan}{history}{st.reset} entries"),
         ("pinned", f"{st.magenta}{pinned}{st.reset} items {st.dim}({snippets} labeled snippets){st.reset}"),
     ]
@@ -1125,26 +1084,6 @@ def _cmd_status(as_json: bool = False, no_color: bool = False) -> None:
         lines = [f" {st.bold}{k + ':':<12}{st.reset} {v}" for k, v in rows]
     cols, _ = term_size()
     print("\n".join(render_box(lines, width=min(cols, 78), title=f"{st.cyan}{st.bold}󰅇 clip · status{st.reset}", style=st, border_color=st.cyan)))
-
-
-def _cmd_guard(sub: str = "status", no_color: bool = False) -> None:
-    st, _, _ = _get_ui(no_color=no_color)
-    s = (sub or "status").strip().lower()
-    if s in ("status", "get", ""):
-        print(f"zero_trust={'true' if _zero_trust_enabled() else 'false'}")
-        return
-    if s in ("on", "enable", "1", "true", "off", "disable", "0", "false"):
-        enable = s in ("on", "enable", "1", "true")
-        with _file_lock(META_LOCK_FILE):
-            ttl, seen, _ = _load_meta_unlocked()
-            _save_meta_unlocked(ttl, seen, enable)
-        if enable:
-            print(f"{st.green}(•̀ᴗ•́)b{st.reset} zero-trust guard enabled (untrusted urls, wipes & escapes will ask first)")
-        else:
-            print(f"{st.yellow}( ;¬_¬ ){st.reset} zero-trust guard disabled — flying without a seatbelt ('clip guard on' restores it)")
-        return
-    print(f"error=unknown guard state '{sub}' (use on|off|status)", file=sys.stderr)
-    sys.exit(1)
 
 
 def _extract_flag(args: list[str], flag: str) -> tuple[list[str], Optional[str]]:
@@ -1182,7 +1121,7 @@ def _detect_pretty(argv: list[str], as_json: bool) -> bool:
             raw_cmds=(
                 "ensure-watch", "watch-store", "list", "copy", "decode", "thumb",
                 "open", "open-pin", "pin", "unpin", "copy-pin", "add-pin",
-                "edit-pin", "ttl", "sweep", "delete", "wipe", "_show-pin", "_preview", "guard",
+                "edit-pin", "ttl", "sweep", "delete", "wipe", "_show-pin", "_preview",
             ),
         )
     except Exception:
@@ -1196,21 +1135,19 @@ def _print_help(no_color: bool = False) -> None:
         sections = [
             ("usage", [
                 ("clip", "interactive fzf picker"),
-                ("clip status [--json]", "show history count, pins, zero-trust & watcher state"),
-                ("clip guard <on|off|status>", "toggle zero-trust confirmation prompts"),
+                ("clip status [--json]", "show history count, pins & watcher state"),
                 ("clip list [N] [--json]", "list entries + pins"),
-                ("clip copy <id> | decode <id>", "copy or dump entry (--yes bypasses escape guard)"),
+                ("clip copy <id> | decode <id>", "copy or dump entry (--yes skips escape prompt)"),
                 ("clip thumb <id>", "decode & resize thumbnail to cache"),
-                ("clip open <id> | open-pin <id>", "inspect url & launch browser (zero-trust gated)"),
+                ("clip open <id> | open-pin <id>", "inspect url & launch browser (prompts first)"),
                 ("clip pin <id> [--label L]", "pin history item"),
                 ("clip add-pin <text> [--label]", "save new pin / snippet"),
                 ("clip snippet list|add|edit ...", "manage labeled snippets"),
                 ("clip ttl [off|15m|1h|24h|sec]", "set auto-expire ttl & sweep"),
                 ("clip sweep | wipe", "prune expired or wipe history cache"),
             ]),
-            ("safety flags", [
-                ("-y, --yes, --force", "confirm guarded operations in scripts/quickshell"),
-                ("CLIP_ZERO_TRUST=0", "env override to disable zero-trust guard"),
+            ("flags", [
+                ("-y, --yes, --force", "skip confirmation prompts in scripts/quickshell"),
             ]),
         ]
         print("\n".join(render_help_box("clip", "clipboard history, pins & snippets", sections, icon="󰅇", max_width=88, border_color=st.cyan, style=st)))
@@ -1219,12 +1156,11 @@ def _print_help(no_color: bool = False) -> None:
             f"{st.cyan}{st.bold}󰅇 clip{st.reset} {st.dim}· clipboard history, pins & snippets{st.reset}\n\n"
             f"{st.bold}usage:{st.reset}\n"
             "  clip                           interactive fzf picker\n"
-            "  clip status [--json]           show history count, pins, zero-trust & watcher state\n"
-            "  clip guard <on|off|status>     toggle zero-trust confirmation prompts\n"
+            "  clip status [--json]           show history count, pins & watcher state\n"
             "  clip list [N] [--json]         list entries + pins\n"
-            "  clip copy <id> | decode <id>   copy or dump entry (--yes bypasses escape guard)\n"
+            "  clip copy <id> | decode <id>   copy or dump entry (--yes skips escape prompt)\n"
             "  clip thumb <id>                decode & resize thumbnail to cache\n"
-            "  clip open <id> | open-pin <id> inspect url & launch browser (zero-trust gated)\n"
+            "  clip open <id> | open-pin <id> inspect url & launch browser (prompts first)\n"
             "  clip pin <id> [--label L]      pin history item\n"
             "  clip add-pin <text> [--label]  save new pin / snippet\n"
             "  clip snippet list|add|edit ... manage labeled snippets\n"
@@ -1289,8 +1225,6 @@ def main() -> None:
 
     if action in ("status", "info"):
         _cmd_status(as_json=as_json, no_color=no_color)
-    elif action == "guard":
-        _cmd_guard(clean_args[1] if len(clean_args) > 1 else "status", no_color=no_color)
     elif action == "_preview" and len(clean_args) >= 4:
         _render_fzf_preview(clean_args[1], clean_args[2], clean_args[3])
     elif action == "_show-pin" and len(clean_args) >= 2:
@@ -1313,7 +1247,7 @@ def main() -> None:
         data = cliphist_decode(clean_args[1])
         if data:
             if sys.stdout.isatty() and _detect_image_magic(data) is None and _has_terminal_escapes(data):
-                if not _zero_trust_gate("decode", f"entry {clean_args[1]} contains raw terminal escape bytes", force_yes=force_yes):
+                if not confirm_action("decode", f"entry {clean_args[1]} contains raw terminal escape bytes", force_yes=force_yes):
                     sys.exit(1)
             sys.stdout.buffer.write(data)
     elif action == "open" and len(clean_args) > 1:
@@ -1386,13 +1320,13 @@ def main() -> None:
             print(f"{st.red}󰅚 usage: clip snippet <list|add <label> [text]|edit <id> [text] [--label L]>{st.reset}", file=sys.stderr)
             sys.exit(1)
     elif action == "unpin" and len(clean_args) > 1:
-        if not cmd_unpin(clean_args[1], force_yes=force_yes):
+        if not cmd_unpin(clean_args[1]):
             sys.exit(1)
     elif action == "copy-pin" and len(clean_args) > 1:
         if not cmd_copy_pin(clean_args[1], force_yes=force_yes):
             sys.exit(1)
     elif action == "delete" and len(clean_args) > 1:
-        if not cmd_delete(clean_args[1], force_yes=force_yes):
+        if not cmd_delete(clean_args[1]):
             sys.exit(1)
     elif action == "wipe":
         if not cmd_wipe(force_yes=force_yes):

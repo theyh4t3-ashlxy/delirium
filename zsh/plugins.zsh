@@ -1,11 +1,7 @@
-# plugin graveyard location (shared with root so root doesn't spam git clone on startup)
-if [[ -d "/home/ashley/.local/share/zsh/plugins" ]]; then
-    typeset -g _PLUGIN_DIR="/home/ashley/.local/share/zsh/plugins"
-else
-    typeset -g _PLUGIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/plugins"
-fi
+# skip user-writable plugins and git cloning when running as root
+(( EUID == 0 )) && return 0
 
-# only fork mkdir if the directory actually doesn't exist
+typeset -g _PLUGIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/plugins"
 [[ -d "$_PLUGIN_DIR" ]] || command mkdir -p "$_PLUGIN_DIR"
 
 _load_plugin() {
@@ -38,13 +34,6 @@ _load_plugin() {
         source "$target"
     fi
 }
-
-# zsh-completions src registration (if missing before compinit, rehash fpath here)
-if [[ -d "$_PLUGIN_DIR/zsh-completions/src" ]] && (( ! ${fpath[(Ie)$_PLUGIN_DIR/zsh-completions/src]} )); then
-    fpath=("$_PLUGIN_DIR/zsh-completions/src" $fpath)
-elif [[ ! -d "$_PLUGIN_DIR/zsh-completions" ]]; then
-    _load_plugin "zsh-users/zsh-completions"
-fi
 
 # fzf-tab must load after compinit and before zsh-autosuggestions / syntax highlighting
 if [[ -o interactive && -t 0 ]] && (( $+commands[fzf] )) && [[ "${TERM-}" != (linux|dumb|vt100|vt220|cons25) ]]; then

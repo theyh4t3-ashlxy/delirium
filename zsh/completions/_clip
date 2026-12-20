@@ -4,9 +4,8 @@ local curcontext="$curcontext" state line
 typeset -A opt_args
 
 local -a commands=(
-    'status:show clipboard count, pins, snippets, ttl, zero-trust & watcher state'
+    'status:show clipboard count, pins, snippets, ttl & watcher state'
     'info:alias for status'
-    'guard:view or toggle zero-trust confirmation prompts (on|off|status)'
     'list:list clipboard history & pinned items'
     'copy:copy history entry by id'
     'decode:print full raw entry payload'
@@ -30,7 +29,7 @@ _arguments -C \
     '--pretty[force human-readable terminal table output]' \
     '--kv[emit raw key=value record output]' \
     '--no-color[disable ansi colors]' \
-    '(-y --yes --force)'{-y,--yes,--force}'[skip zero-trust interactive confirmation prompts]' \
+    '(-y --yes --force)'{-y,--yes,--force}'[skip interactive confirmation prompts on wipe, suspicious urls, or escape bytes]' \
     '--label[attach label to pinned item or snippet]:label:' \
     '(-h --help)'{-h,--help}'[show clip help]' \
     '1: :->command' \
@@ -42,10 +41,6 @@ case $state in
         ;;
     args)
         case $line[1] in
-            guard)
-                local -a gmodes=(on off status)
-                _describe -t gmodes 'zero-trust guard mode' gmodes
-                ;;
             snippet)
                 local -a scmds=(list add edit)
                 _describe -t scmds 'snippet action' scmds

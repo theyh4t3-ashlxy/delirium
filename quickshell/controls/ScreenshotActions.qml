@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import ".."
-import "../components"
+import "../corners"
 
 Item {
     id: root
@@ -241,25 +241,27 @@ Item {
             z: 1
         }
 
-        ConcaveCurves {
+        ConcaveCorner {
             width: 8
             height: 8
             radius: 8
-            color: Theme.surface_container_highest
-            isTop: false
+            fillColor: Theme.surface_container_highest
+            flipY: true
             flipX: false
+            showBorder: false
             visible: headerTab.visible
             anchors.right: headerTab.left
             anchors.bottom: headerTab.bottom
         }
 
-        ConcaveCurves {
+        ConcaveCorner {
             width: 8
             height: 8
             radius: 8
-            color: Theme.surface_container_highest
-            isTop: false
+            fillColor: Theme.surface_container_highest
+            flipY: true
             flipX: true
+            showBorder: false
             visible: headerTab.visible
             anchors.left: headerTab.right
             anchors.bottom: headerTab.bottom

@@ -8,8 +8,8 @@
 --   2  = green  (strings — fixed calibrated)
 --   3  = yellow (types / warnings — fixed calibrated)
 --   4  = blue   = primary accent (follows wallpaper via matugen)
---   5  = magenta = secondary (keywords)
---   6  = cyan   = tertiary (constants, operators)
+--   5  = magenta = tertiary (keywords)
+--   6  = cyan   = secondary (constants, operators)
 --   7  = white  = foreground (on_surface)
 --   8  = bright_black = muted / outline (comments, borders)
 --   9  = bright_red

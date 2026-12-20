@@ -101,61 +101,61 @@ Singleton {
     readonly property real wallpaperVibrancy:  StyleEngine.computeVibrancy(wpQuantizerLoader.item?.colors)
     readonly property real adaptiveAlphaBoost: (cfg?.adaptiveTransparency ?? true) ? (wallpaperVibrancy * 0.08) : 0.0
 
-    // matugen hex tokens
-    readonly property color primary:                   palColor("primary", "#0062a1")
+    // matugen hex tokens (material 3 dark lavender fallback before first matugen run)
+    readonly property color primary:                   palColor("primary", "#d0bcff")
     readonly property color accent:                    primary
-    readonly property color on_primary:                palColor("on-primary", "#ffffff")
-    readonly property color primary_container:         palColor("primary-container", "#d0e4ff")
-    readonly property color on_primary_container:      palColor("on-primary-container", "#001d35")
+    readonly property color on_primary:                palColor("on-primary", "#381e72")
+    readonly property color primary_container:         palColor("primary-container", "#4f378b")
+    readonly property color on_primary_container:      palColor("on-primary-container", "#eaddff")
 
-    readonly property color secondary:                 palColor("secondary", "#515e7d")
-    readonly property color on_secondary:              palColor("on-secondary", "#ffffff")
-    readonly property color secondary_container:       palColor("secondary-container", "#d9e2ff")
-    readonly property color on_secondary_container:    palColor("on-secondary-container", "#0c1b36")
+    readonly property color secondary:                 palColor("secondary", "#ccc2dc")
+    readonly property color on_secondary:              palColor("on-secondary", "#332d41")
+    readonly property color secondary_container:       palColor("secondary-container", "#4a4458")
+    readonly property color on_secondary_container:    palColor("on-secondary-container", "#e8def8")
 
-    readonly property color tertiary:                  palColor("tertiary", "#575a8b")
-    readonly property color on_tertiary:               palColor("on-tertiary", "#ffffff")
-    readonly property color tertiary_container:        palColor("tertiary-container", "#e0e0ff")
-    readonly property color on_tertiary_container:     palColor("on-tertiary-container", "#131644")
+    readonly property color tertiary:                  palColor("tertiary", "#efb8c8")
+    readonly property color on_tertiary:               palColor("on-tertiary", "#492532")
+    readonly property color tertiary_container:        palColor("tertiary-container", "#633b48")
+    readonly property color on_tertiary_container:     palColor("on-tertiary-container", "#ffd8e4")
 
-    readonly property color error:                     palColor("error", "#ba1a1a")
-    readonly property color on_error:                  palColor("on-error", "#ffffff")
-    readonly property color error_container:           palColor("error-container", "#ffdad6")
-    readonly property color on_error_container:        palColor("on-error-container", "#410002")
+    readonly property color error:                     palColor("error", "#ffb4ab")
+    readonly property color on_error:                  palColor("on-error", "#690005")
+    readonly property color error_container:           palColor("error-container", "#93000a")
+    readonly property color on_error_container:        palColor("on-error-container", "#ffdad6")
 
-    readonly property color background:                palColor("background", "#f8f9ff")
-    readonly property color on_background:             palColor("on-background", "#161c24")
+    readonly property color background:                palColor("background", "#141218")
+    readonly property color on_background:             palColor("on-background", "#e6e0e9")
 
-    readonly property color surface:                   palColor("surface", "#f8f9ff")
-    readonly property color on_surface:                palColor("on-surface", "#161c24")
-    readonly property color surface_variant:           palColor("surface-variant", "#dde3ee")
-    readonly property color on_surface_variant:        palColor("on-surface-variant", "#414750")
+    readonly property color surface:                   palColor("surface", "#141218")
+    readonly property color on_surface:                palColor("on-surface", "#e6e0e9")
+    readonly property color surface_variant:           palColor("surface-variant", "#49454f")
+    readonly property color on_surface_variant:        palColor("on-surface-variant", "#cac4d0")
     readonly property color textPrimary:               on_surface
     readonly property color textSecondary:             on_surface_variant
 
-    readonly property color surface_container_lowest:  palColor("surface-container-lowest", "#ffffff")
-    readonly property color surface_container_low:     palColor("surface-container-low", "#eef4ff")
-    readonly property color surface_container:         palColor("surface-container", "#e8eefa")
-    readonly property color surface_container_high:    palColor("surface-container-high", "#e2e8f4")
-    readonly property color surface_container_highest: palColor("surface-container-highest", "#dde3ee")
+    readonly property color surface_container_lowest:  palColor("surface-container-lowest", "#0f0d13")
+    readonly property color surface_container_low:     palColor("surface-container-low", "#1d1b20")
+    readonly property color surface_container:         palColor("surface-container", "#211f26")
+    readonly property color surface_container_high:    palColor("surface-container-high", "#2b2930")
+    readonly property color surface_container_highest: palColor("surface-container-highest", "#36343b")
 
-    readonly property color surface_dim:               palColor("surface-dim", "#d4dae5")
-    readonly property color surface_bright:            palColor("surface-bright", "#f8f9ff")
+    readonly property color surface_dim:               palColor("surface-dim", "#141218")
+    readonly property color surface_bright:            palColor("surface-bright", "#3b383e")
 
-    readonly property color outline:                   palColor("outline", "#717881")
-    readonly property color outline_variant:           palColor("outline-variant", "#c1c7d2")
+    readonly property color outline:                   palColor("outline", "#938f99")
+    readonly property color outline_variant:           palColor("outline-variant", "#49454f")
 
     readonly property color shadow:                    palColor("shadow", "#000000")
     readonly property color scrim:                     palColor("scrim", "#000000")
 
-    readonly property color inverse_surface:           palColor("inverse-surface", "#2a3139")
-    readonly property color inverse_on_surface:        palColor("inverse-on-surface", "#ebf1fc")
-    readonly property color inverse_primary:           palColor("inverse-primary", "#9ccaff")
-    readonly property color source_color:              palColor("source-color", "#0e9bfa")
+    readonly property color inverse_surface:           palColor("inverse-surface", "#e6e0e9")
+    readonly property color inverse_on_surface:        palColor("inverse-on-surface", "#322f35")
+    readonly property color inverse_primary:           palColor("inverse-primary", "#6750a4")
+    readonly property color source_color:              palColor("source-color", "#d0bcff")
 
-    // automatic light mode detection via surface luminance or explicit Settings flag
+    // automatic light mode detection via surface luminance or Settings.matugenMode
     readonly property real surfaceLuminance: (0.2126 * surface.r) + (0.7152 * surface.g) + (0.0722 * surface.b)
-    readonly property bool isLightMode: Boolean(cfg?.matugenMode === "light" || cfg?.lightMode || cfg?.isLight || cfg?.themeMode === "light" || surfaceLuminance > 0.5)
+    readonly property bool isLightMode: Boolean(cfg?.matugenMode === "light" || surfaceLuminance > 0.5)
 
     // --- color & state helpers (delegated to theme/styleEngine.mjs) ---
     function alpha(c: color, a: real): color {
@@ -227,7 +227,7 @@ Singleton {
     }
 
     // --- typography & variable font axes (delegated to theme/fonts.mjs) ---
-    readonly property string fontSans:              cfg?.fontSans ?? cfg?.fontFamily ?? "Noto Sans"
+    readonly property string fontSans:              cfg?.fontFamily ?? "Noto Sans"
     readonly property string fontMono:              cfg?.fontMono ?? "JetBrainsMono Nerd Font"
     readonly property string fontDisplay:           (cfg?.fontDisplay && cfg.fontDisplay.trim() !== "") ? cfg.fontDisplay.trim() : fontSans
     readonly property string fontVibe:              fontSans
@@ -313,8 +313,8 @@ Singleton {
         return Fonts.getFontWeight(weight, Font);
     }
 
-    readonly property int    widgetRadius:          cfg?.widgetRadius ?? 6
-    readonly property int    popupRadius:           cfg?.popupRadius ?? 8
+    readonly property int    widgetRadius:          cfg?.widgetRadius ?? 8
+    readonly property int    popupRadius:           cfg?.popupRadius ?? 16
     readonly property int    barWidgetRadius:       widgetRadius >= 999 ? radiusPill : Math.max(0, widgetRadius)
     readonly property int    radiusXs:              4
     readonly property int    radiusSm:              Math.max(3, Math.round(widgetRadius * 0.75))
@@ -323,7 +323,7 @@ Singleton {
     readonly property int    radiusXl:              Math.max(14, Math.round(popupRadius * 1.75))
     readonly property int    radiusPill:            9999
 
-    readonly property int    barHeight:             cfg?.barHeight ?? 32
+    readonly property int    barHeight:             cfg?.barHeight ?? 34
     readonly property int    barRadius:             cfg?.barRadius ?? 0
     readonly property int    widgetSpacing:         cfg?.widgetSpacing ?? 4
     readonly property int    widgetPaddingH:        cfg?.widgetPaddingH ?? 8
@@ -350,7 +350,7 @@ Singleton {
     readonly property bool   screenFrameDocked:     cfg?.screenFrameDocked ?? true
     readonly property string screenCornerMode:      cfg?.screenCornerMode ?? "all"
     readonly property string cornerColorMode:       cfg?.cornerColorMode ?? "bar"
-    readonly property string barStyle:              StyleEngine.normalizeBarStyle(cfg?.barStyle ?? "glass")
+    readonly property string barStyle:              StyleEngine.normalizeBarStyle(cfg?.barStyle ?? "solid")
     readonly property int    scoopRadius:           cfg?.scoopRadius ?? 16
     readonly property bool   isGlass:               barStyle === "glass" || barStyle === "frosted"
     readonly property bool   isOutlined:            barStyle === "outlined"
@@ -469,7 +469,7 @@ Singleton {
     readonly property int    expressiveFast:        Math.round(180 * animSpeedMult)
     readonly property int    expressiveDefault:     Math.round(320 * animSpeedMult)
     readonly property int    expressiveSlow:        Math.round(480 * animSpeedMult)
-    readonly property int    workspaceTrailDuration:Math.round(260 * animSpeedMult)
+    readonly property int    workspaceTrailDuration:Math.round((cfg?.workspaceTrailDuration ?? 240) * animSpeedMult)
     readonly property bool   workspaceActiveTrail:  cfg?.workspaceActiveTrail ?? true
     readonly property var    motionExpressiveDefault: Motion.BEZIERS.expressiveDefault
     readonly property var    motionHyprlandIn:       Motion.BEZIERS.hyprland
@@ -500,10 +500,7 @@ Singleton {
     FontLoader { id: loaderMatSharp;    source: "file://" + root.userFontDir + "MaterialSymbolsSharp.ttf" }
     FontLoader { id: loaderSegoe;       source: "file://" + root.userFontDir + "SegoeIcons.ttf" }
 
-    readonly property string iconSet: {
-        let s = cfg?.iconSet ?? "material";
-        return (s === "nerd" || s === "awesome") ? "material" : s;
-    }
+    readonly property string iconSet:               cfg?.iconSet ?? "material"
     readonly property bool   isMaterialIconSet:     !isTextIconSet && iconSet !== "windows"
     readonly property bool   materialFilled:        Boolean(cfg?.materialFilled ?? false)
     readonly property var    iconAxes:              isMaterialIconSet ? ({ "FILL": materialFilled ? 1 : 0 }) : ({})
@@ -516,9 +513,11 @@ Singleton {
     readonly property string fontIcon: {
         if (iconSet === "kaomoji" || iconSet === "text") return fontFamily;
         if (iconSet === "windows") return fontSegoe;
-        if (iconSet === "material-outlined" || iconSet === "outlined" || cfg?.fontMaterial === "Material Symbols Outlined") return fontMaterialOutlined;
-        if (iconSet === "material-sharp" || iconSet === "sharp" || cfg?.fontMaterial === "Material Symbols Sharp") return fontMaterialSharp;
-        if (iconSet === "material-rounded" || iconSet === "rounded" || cfg?.fontMaterial === "Material Symbols Rounded") return fontMaterialRounded;
+        if (iconSet === "material-outlined" || iconSet === "outlined") return fontMaterialOutlined;
+        if (iconSet === "material-sharp" || iconSet === "sharp") return fontMaterialSharp;
+        if (iconSet === "material-rounded" || iconSet === "rounded") return fontMaterialRounded;
+        if (cfg?.fontMaterial === "Material Symbols Outlined") return fontMaterialOutlined;
+        if (cfg?.fontMaterial === "Material Symbols Sharp") return fontMaterialSharp;
         return fontMaterialRounded;
     }
 
@@ -672,7 +671,7 @@ Singleton {
     function getVibe(kao: string, iconText: string, text: string): string {
         let style = cfg?.vibeStyle ?? "text";
         if (style === "kaomoji") return kao ?? "";
-        if (style === "icon" || style === "nerd") return (iconText ?? "").toLowerCase();
+        if (style === "icon") return (iconText ?? "").toLowerCase();
         return (text ?? "").toLowerCase();
     }
 

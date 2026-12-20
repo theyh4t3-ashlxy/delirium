@@ -12,8 +12,10 @@ if not ok or type(c) ~= "table" then
     error("colors.lua unavailable")
 end
 local function alpha(rgba, hex_a)
-    if type(rgba) ~= "string" or #rgba < 11 then return rgba end
-    return rgba:sub(1, 11) .. hex_a .. ")"
+    if type(rgba) ~= "string" then return rgba end
+    local rgb = rgba:match("^rgba%((%x%x%x%x%x%x)%x%x%)$")
+    if not rgb then return rgba end
+    return "rgba(" .. rgb .. hex_a .. ")"
 end
 hl.config({
     general = {

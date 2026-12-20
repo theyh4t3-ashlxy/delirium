@@ -9,6 +9,7 @@ import ".."
 import "../controls"
 import "../services"
 import "../theme/confFormat.mjs" as ConfFmt
+import "launcherHelpers.mjs" as LHelpers
 
 PopupPanel {
     id: root
@@ -25,17 +26,9 @@ PopupPanel {
     property bool showCategoryManager: false
     property bool showLauncherStudio: false
     property string activeManagingCatId: ""
-    property string categoryAppFilter: ""
-    property string newCategoryName: ""
-    property string newCategoryIcon: "terminal"
-    property string newCategoryColor: ""
-    property string editingCatId: ""
-    property string editCatName: ""
-    property string editCatIcon: "folder"
-    property string editCatColor: ""
     property var categoryAssignApp: null
 
-    // user-customizable launcher preferences (persisted in ~/.config/quickshell/launcher_state)
+    // user-customizable launcher preferences (persisted in stateDir/launcher_state.conf)
     property string sortMode: "smart"          // "smart" (frecency) | "recent" | "alpha"
     property string textCase: "lower"          // "lower" | "normal" | "upper"
     property string subtitleMode: "desc"       // "desc" | "exec" | "hide"
@@ -58,10 +51,7 @@ PopupPanel {
     property bool stateLoaded: false
 
     function fmtText(s: string): string {
-        if (!s) return "";
-        if (root.textCase === "lower") return s.toLowerCase();
-        if (root.textCase === "upper") return s.toUpperCase();
-        return s;
+        return LHelpers.fmtText(s, root.textCase);
     }
 
     FileView {
@@ -92,77 +82,41 @@ PopupPanel {
     }
 
     function loadLauncherState() {
-        let raw = launcherStateFile.text();
-        if (!raw || raw.trim() === "") {
-            root.stateLoaded = true;
-            return;
-        }
         try {
-            let data = ConfFmt.parseFlatConf(raw);
-            if (data) {
-                if (data.gridViewMode === "true" || data.gridViewMode === "false") root.gridViewMode = (data.gridViewMode === "true");
-                if (["smart", "recent", "alpha"].includes(data.sortMode)) root.sortMode = data.sortMode;
-                if (["lower", "normal", "upper"].includes(data.textCase)) root.textCase = data.textCase;
-                if (["desc", "exec", "hide"].includes(data.subtitleMode)) root.subtitleMode = data.subtitleMode;
-                if (["compact", "cozy", "roomy"].includes(data.rowDensity)) root.rowDensity = data.rowDensity;
-                let cols = parseInt(data.gridColumns, 10);
-                if ([3, 4, 5].includes(cols)) root.gridColumns = cols;
-                if (data.autoDesktopCats === "true" || data.autoDesktopCats === "false") root.autoDesktopCats = (data.autoDesktopCats === "true");
-                if (data.showUsageBadges === "true" || data.showUsageBadges === "false") root.showUsageBadges = (data.showUsageBadges === "true");
-                if (data.launcherWide === "true" || data.launcherWide === "false") root.launcherWide = (data.launcherWide === "true");
-
-                let loadedUsage = {};
-                for (const k in data) {
-                    if (!k.startsWith("usage.")) continue;
-                    let appK = ConfFmt.unescapeField(k.slice(6));
-                    let parts = String(data[k] || "").split(",");
-                    let count = parseInt(parts[0], 10);
-                    let lastUsed = parseInt(parts[1], 10);
-                    if (appK && !isNaN(count)) {
-                        loadedUsage[appK] = {
-                            count: count,
-                            lastUsed: isNaN(lastUsed) ? 0 : lastUsed
-                        };
-                    }
-                }
-                root.usageMap = loadedUsage;
+            let patch = LHelpers.parseLauncherStateConf(launcherStateFile.text(), ConfFmt.parseFlatConf, ConfFmt.unescapeField);
+            if (patch) {
+                if (patch.gridViewMode !== undefined) root.gridViewMode = patch.gridViewMode;
+                if (patch.sortMode !== undefined) root.sortMode = patch.sortMode;
+                if (patch.textCase !== undefined) root.textCase = patch.textCase;
+                if (patch.subtitleMode !== undefined) root.subtitleMode = patch.subtitleMode;
+                if (patch.rowDensity !== undefined) root.rowDensity = patch.rowDensity;
+                if (patch.gridColumns !== undefined) root.gridColumns = patch.gridColumns;
+                if (patch.autoDesktopCats !== undefined) root.autoDesktopCats = patch.autoDesktopCats;
+                if (patch.showUsageBadges !== undefined) root.showUsageBadges = patch.showUsageBadges;
+                if (patch.launcherWide !== undefined) root.launcherWide = patch.launcherWide;
+                if (patch.usageMap !== undefined) root.usageMap = patch.usageMap;
             }
         } catch (e) {}
         root.stateLoaded = true;
     }
 
     function saveLauncherState() {
-        let lines = [
-            "# Quickshell App Launcher State & Preferences",
-            "gridViewMode=" + (root.gridViewMode ? "true" : "false"),
-            "sortMode=\"" + root.sortMode + "\"",
-            "textCase=\"" + root.textCase + "\"",
-            "subtitleMode=\"" + root.subtitleMode + "\"",
-            "rowDensity=\"" + root.rowDensity + "\"",
-            "gridColumns=" + root.gridColumns,
-            "autoDesktopCats=" + (root.autoDesktopCats ? "true" : "false"),
-            "showUsageBadges=" + (root.showUsageBadges ? "true" : "false"),
-            "launcherWide=" + (root.launcherWide ? "true" : "false"),
-            "",
-            "# App Usage Statistics: usage.<appKey>=<count>,<lastUsed>"
-        ];
-        let keys = Object.keys(root.usageMap || {}).sort();
-        for (let i = 0; i < keys.length; i++) {
-            let k = keys[i];
-            let entry = root.usageMap[k];
-            if (!entry) continue;
-            lines.push("usage." + ConfFmt.escapeField(k) + "=" + (entry.count || 0) + "," + (entry.lastUsed || 0));
-        }
-        launcherStateFile.setText(lines.join("\n") + "\n");
-    }
-
-    function appKey(app): string {
-        if (!app) return "";
-        return ((app.id || app.name) || "").trim().toLowerCase();
+        launcherStateFile.setText(LHelpers.serializeLauncherStateConf({
+            gridViewMode: root.gridViewMode,
+            sortMode: root.sortMode,
+            textCase: root.textCase,
+            subtitleMode: root.subtitleMode,
+            rowDensity: root.rowDensity,
+            gridColumns: root.gridColumns,
+            autoDesktopCats: root.autoDesktopCats,
+            showUsageBadges: root.showUsageBadges,
+            launcherWide: root.launcherWide,
+            usageMap: root.usageMap
+        }, ConfFmt.escapeField));
     }
 
     function recordAppLaunch(app) {
-        let k = appKey(app);
+        let k = LHelpers.appKey(app);
         if (!k) return;
         let next = Object.assign({}, root.usageMap);
         let prev = next[k] || { count: 0, lastUsed: 0 };
@@ -175,31 +129,17 @@ PopupPanel {
     }
 
     function getAppUsageCount(app): int {
-        let k = appKey(app);
+        let k = LHelpers.appKey(app);
         return k && root.usageMap[k] ? (root.usageMap[k].count || 0) : 0;
     }
 
-    // smart frecency score combining launch count and recency decay
-    function getFrecencyScore(app): real {
-        let k = appKey(app);
-        if (!k || !root.usageMap[k]) return 0;
-        let entry = root.usageMap[k];
-        let count = entry.count || 0;
-        let ageHours = Math.max(0, (Date.now() - (entry.lastUsed || 0)) / 3600000);
-        let recencyMult = ageHours < 4 ? 2.5 : (ageHours < 24 ? 1.8 : (ageHours < 168 ? 1.2 : 0.7));
-        return count * recencyMult;
-    }
-
     function isAppPinned(app): bool {
-        if (!app) return false;
-        let aid = (app.id || "").toLowerCase();
-        let aname = (app.name || "").toLowerCase();
-        return (aid !== "" && root.pinnedApps.includes(aid)) || (aname !== "" && root.pinnedApps.includes(aname));
+        return LHelpers.isAppPinned(app, root.pinnedApps);
     }
 
     function togglePinApp(app) {
         if (!app) return;
-        let key = appKey(app);
+        let key = LHelpers.appKey(app);
         if (!key) return;
         let next = root.pinnedApps.slice();
         let idx = next.indexOf(key);
@@ -225,19 +165,22 @@ PopupPanel {
 
         let needsTerm = forceTerminal || Boolean(app.runInTerminal);
         let cmdList = app.command && app.command.length > 0 ? app.command : [];
-        let rawExec = (app.execString || "").replace(/%[fFuUdDnNickvm]/g, "").trim();
+        let rawExec = LHelpers.stripExecFieldCodes(app.execString || "");
 
         if (needsTerm) {
-            let innerCmd = cmdList.length > 0 ? cmdList.join(" ") : rawExec;
-            let termBin = root.userTerminal !== ""
-                ? root.userTerminal
-                : "kitty";
-            let shScript = "for t in " + (root.userTerminal ? ("\"" + root.userTerminal + "\" ") : "") + "kitty foot ghostty alacritty wezterm xterm; do " +
-                           "if command -v \"$t\" >/dev/null 2>&1; then exec \"$t\" -e " + innerCmd + "; fi; done";
-            Quickshell.execDetached([root.userShell, "-c", shScript]);
+            let argv = cmdList.length > 0 ? cmdList.slice() : LHelpers.splitExecArgs(rawExec);
+            if (argv.length > 0) {
+                let shScript = "pref=\"$1\"; shift; for t in \"$pref\" kitty foot ghostty alacritty wezterm xterm; do " +
+                    "[ -n \"$t\" ] && command -v \"$t\" >/dev/null 2>&1 && exec \"$t\" -e \"$@\"; done";
+                Quickshell.execDetached(["sh", "-c", shScript, "--", root.userTerminal].concat(argv));
+            }
         } else if (useDgpu && (rawExec !== "" || cmdList.length > 0)) {
-            let innerCmd = cmdList.length > 0 ? cmdList.join(" ") : rawExec;
-            Quickshell.execDetached(["env", "DRI_PRIME=1", "__NV_PRIME_RENDER_OFFLOAD=1", "__GLX_VENDOR_LIBRARY_NAME=nvidia", root.userShell, "-c", innerCmd]);
+            let argv = cmdList.length > 0 ? cmdList.slice() : LHelpers.splitExecArgs(rawExec);
+            if (argv.length > 0) {
+                Quickshell.execDetached([
+                    "env", "DRI_PRIME=1", "__NV_PRIME_RENDER_OFFLOAD=1", "__GLX_VENDOR_LIBRARY_NAME=nvidia", "--"
+                ].concat(argv));
+            }
         } else if (app.execute) {
             app.execute();
         }
@@ -260,7 +203,7 @@ PopupPanel {
         return cleanQuery;
     }
     readonly property var calcResult: (Settings?.launcherCalcEnabled ?? true) && !isCommand && !isWindowMode && !isActionMode && !isWebSearch && !isPathQuery
-        ? evaluateMath(cleanQuery)
+        ? LHelpers.evaluateMath(cleanQuery)
         : null
 
     function openPathInTerminal(targetPath: string) {
@@ -280,42 +223,22 @@ PopupPanel {
         { id: "sleep",  name: "Suspend System",     desc: "Put machine to sleep",             icon: Theme.iconSuspend,  cmd: ["systemctl", "suspend"] },
         { id: "reboot", name: "Reboot System",      desc: "Restart computer",                 icon: Theme.iconReboot,   cmd: ["systemctl", "reboot"] },
         { id: "power",  name: "Power Off",          desc: "Shut down computer",               icon: Theme.iconPower,    cmd: ["systemctl", "poweroff"] },
-        { id: "logout", name: "Log Out Session",    desc: "Exit Hyprland compositor",         icon: Theme.iconLogout,   cmd: [root.userShell, "-c", "hyprshutdown 2>/dev/null || uwsm stop 2>/dev/null || hyprctl dispatch 'hl.dsp.exit()' 2>/dev/null || hyprctl dispatch exit"] }
+        { id: "logout", name: "Log Out Session",    desc: "Exit Hyprland compositor",         icon: Theme.iconLogout,   cmd: [root.userShell, "-c", "hyprshutdown 2>/dev/null || uwsm stop 2>/dev/null || hyprctl dispatch 'hl.dsp.exit()'"] }
     ]
 
-    readonly property var filteredQuickActions: {
-        if (!root.isActionMode) return [];
-        let q = root.cleanQuery.slice(1).trim().toLowerCase();
-        if (!q) return root.quickActions;
-        return root.quickActions.filter(a => a.id.includes(q) || a.name.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
-    }
+    readonly property var filteredQuickActions: root.isActionMode
+        ? LHelpers.filterQuickActions(root.quickActions, root.cleanQuery)
+        : []
 
-    // active hyprland windows for "@" window switcher mode
-    readonly property var filteredWindows: {
-        if (!root.isWindowMode) return [];
-        let q = (root.cleanQuery.startsWith("@") ? root.cleanQuery.slice(1) : root.cleanQuery).trim().toLowerCase();
-        let list = [...(Hyprland?.toplevels?.values ?? [])];
-        if (!q) return list;
-        return list.filter(w => {
-            let title = (w.title || "").toLowerCase();
-            let ipc = w.lastIpcObject;
-            let cls = (ipc?.class || ipc?.initialClass || "").toLowerCase();
-            return title.includes(q) || cls.includes(q);
-        });
-    }
+    readonly property var filteredWindows: root.isWindowMode
+        ? LHelpers.filterWindows(Hyprland?.toplevels?.values ?? [], root.cleanQuery)
+        : []
 
     function focusHyprlandWindow(winObj) {
         if (!winObj) return;
-        let addr = winObj.address ? String(winObj.address).trim() : "";
+        let addr = LHelpers.sanitizeHexAddress(winObj.address);
         if (addr !== "") {
-            if (!addr.startsWith("0x")) addr = "0x" + addr;
-            if (/^0x[0-9a-fA-F]+$/.test(addr)) {
-                Quickshell.execDetached([
-                    root.userShell, "-c",
-                    "hyprctl dispatch 'hl.dsp.focus({ window = \"'$1'\" })' 2>/dev/null || hyprctl dispatch focuswindow address:\"$1\"",
-                    "--", addr
-                ]);
-            }
+            Hyprland.dispatch(`hl.dsp.focus({ window = "${addr}" })`);
         }
         root.open = false;
     }
@@ -335,8 +258,8 @@ PopupPanel {
 
     function resolveCategoryIcon(iconKey) {
         if (!iconKey) return Theme?.iconFolder ?? "dir";
-        for (let i = 0; i < availableIcons.length; i++) {
-            if (availableIcons[i].key === iconKey) return availableIcons[i].icon;
+        for (let i = 0; i < root.availableIcons.length; i++) {
+            if (root.availableIcons[i].key === iconKey) return root.availableIcons[i].icon;
         }
         return iconKey;
     }
@@ -350,15 +273,6 @@ PopupPanel {
         { id: "auto:gfx",   label: "gfx",   icon: Theme.iconPalette,  match: ["Graphics", "2DGraphics", "3DGraphics", "Photography"] },
         { id: "auto:sys",   label: "sys",   icon: Theme.iconSettings, match: ["System", "Settings", "Monitor", "PackageManager", "Utility"] }
     ]
-
-    function appMatchesAutoCat(app, matchList): bool {
-        let cats = app?.categories;
-        if (!cats || cats.length === 0) return false;
-        for (let i = 0; i < cats.length; i++) {
-            if (matchList.includes(cats[i])) return true;
-        }
-        return false;
-    }
 
     readonly property var categoryList: {
         let list = [{ id: "all", label: fmtText("all"), icon: Theme?.iconGrid ?? "⊞" }];
@@ -397,127 +311,6 @@ PopupPanel {
         return list;
     }
 
-    function getActiveCatName() {
-        let custom = Settings?.launcherCustomCategories ?? [];
-        let c = custom.find(x => x && x.id === activeManagingCatId);
-        return c ? fmtText(c.name) : "";
-    }
-
-    function getAppCategories(app) {
-        if (!app) return [];
-        let custom = Settings?.launcherCustomCategories ?? [];
-        let aid = (app.id || "").toLowerCase();
-        let aname = (app.name || "").toLowerCase();
-        let res = [];
-        for (let i = 0; i < custom.length; i++) {
-            let c = custom[i];
-            if (!c || !c.appIds) continue;
-            let assigned = c.appIds.map(x => String(x).toLowerCase());
-            if (assigned.includes(aid) || assigned.includes(aname)) {
-                res.push({
-                    id: c.id,
-                    name: fmtText(c.name),
-                    icon: resolveCategoryIcon(c.icon),
-                    color: ConfFmt.normalizeTagColor(c.color)
-                });
-            }
-        }
-        return res;
-    }
-
-    /*
-    upgraded math & programmer calculator:
-    handles "% of", "to hex", "to bin", 0xff hex literals, trig, and standard expressions safely
-    */
-    function evaluateMath(expr) {
-        if (!expr || expr.length < 2) return null;
-        let s = expr.trim();
-
-        // "255 to hex" or "0xff to bin"
-        let convMatch = s.match(/^(0x[0-9a-fA-F]+|0b[01]+|\d+)\s+(?:to|in)\s+(hex|bin|dec|oct)$/i);
-        if (convMatch) {
-            let num = Number(convMatch[1]);
-            let target = convMatch[2].toLowerCase();
-            if (!isNaN(num)) {
-                if (target === "hex") return "0x" + num.toString(16).toUpperCase();
-                if (target === "bin") return "0b" + num.toString(2);
-                if (target === "oct") return "0o" + num.toString(8);
-                return String(num);
-            }
-        }
-
-        // standalone hex or binary literal (e.g. "0xff" -> "255 (0xFF)")
-        if (/^0x[0-9a-fA-F]{1,12}$/.test(s)) {
-            let n = parseInt(s, 16);
-            return isNaN(n) ? null : (n + "  (0b" + n.toString(2) + ")");
-        }
-        if (/^0b[01]{1,32}$/.test(s)) {
-            let n = parseInt(s.slice(2), 2);
-            return isNaN(n) ? null : (n + "  (0x" + n.toString(16).toUpperCase() + ")");
-        }
-
-        // "15% of 240" -> "(15 / 100) * 240"
-        let normalized = s.replace(/(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)/gi, "(($1 / 100) * $2)");
-
-        // strip allowed function names before checking remaining characters so words like "cat" or "steam" don't match
-        let strippedTokens = normalized
-            .replace(/\b(sqrt|abs|sin|cos|tan|log|floor|ceil|round|pi|e)\b/gi, "")
-            .replace(/0x[0-9a-fA-F]+/g, "0");
-
-        if (!/^[\d\s\+\-\*\/\(\)\.\^\%\<\>\&\|\~]+$/.test(strippedTokens)) {
-            return null;
-        }
-        if (!/[\+\-\*\/\^\%\<\>\&\|]|sqrt|abs|sin|cos|tan|log|floor|ceil|round/i.test(normalized)) {
-            return null;
-        }
-
-        try {
-            let sanitized = normalized
-                .replace(/\bsqrt\(/gi, "Math.sqrt(")
-                .replace(/\babs\(/gi, "Math.abs(")
-                .replace(/\bsin\(/gi, "Math.sin(")
-                .replace(/\bcos\(/gi, "Math.cos(")
-                .replace(/\btan\(/gi, "Math.tan(")
-                .replace(/\blog\(/gi, "Math.log(")
-                .replace(/\bfloor\(/gi, "Math.floor(")
-                .replace(/\bceil\(/gi, "Math.ceil(")
-                .replace(/\bround\(/gi, "Math.round(")
-                .replace(/\^/g, "**")
-                .replace(/\bpi\b/gi, "Math.PI");
-            let res = Function('"use strict"; return (' + sanitized + ')')();
-            if (typeof res === "number" && !isNaN(res) && isFinite(res)) {
-                return String(Math.round(res * 1000000) / 1000000);
-            }
-        } catch(e) {}
-        return null;
-    }
-
-    // subsequence + acronym fuzzy score so "vsc" matches "Visual Studio Code" and "ffx" matches "Firefox"
-    function fuzzySubsequenceScore(queryStr: string, targetStr: string): int {
-        if (!queryStr || !targetStr) return 0;
-        let qLen = queryStr.length;
-        let tLen = targetStr.length;
-        if (qLen > tLen) return 0;
-
-        let qIdx = 0;
-        let consecutive = 0;
-        let boundaryHits = 0;
-
-        for (let i = 0; i < tLen && qIdx < qLen; i++) {
-            if (targetStr[i] === queryStr[qIdx]) {
-                if (i === 0 || targetStr[i - 1] === " " || targetStr[i - 1] === "-" || targetStr[i - 1] === "_") {
-                    boundaryHits++;
-                }
-                consecutive++;
-                qIdx++;
-            } else {
-                consecutive = 0;
-            }
-        }
-        if (qIdx < qLen) return 0;
-        return 18 + (boundaryHits * 14) + (consecutive * 6) - Math.min(12, tLen - qLen);
-    }
-
     function resolveIconSource(app) {
         if (!app) return "";
         let ic = String(app.icon || "").trim();
@@ -539,85 +332,16 @@ PopupPanel {
 
     readonly property var filteredApps: {
         if (root.isWindowMode || root.isActionMode) return [];
-        const q = root.query.trim().toLowerCase();
-        const cat = root.activeCategory;
-        const pinned = root.pinnedApps;
-        const _usage = root.usageMap;
-        let apps = [...(DesktopEntries?.applications?.values ?? [])].filter(a => a && a.name && !a.noDisplay);
-
-        if (cat === "pinned") {
-            apps = apps.filter(app => root.isAppPinned(app));
-        } else if (cat.startsWith("auto:")) {
-            let def = root.autoCatDefs.find(d => d.id === cat);
-            if (def) {
-                apps = apps.filter(app => root.appMatchesAutoCat(app, def.match));
-            }
-        } else if (cat !== "all") {
-            let customList = Array.isArray(Settings?.launcherCustomCategories) ? Settings.launcherCustomCategories : [];
-            let targetCat = customList.find(c => c && c.id === cat);
-            if (targetCat) {
-                let assigned = (targetCat.appIds || []).map(x => String(x).toLowerCase());
-                apps = apps.filter(app => {
-                    let aid = (app.id || "").toLowerCase();
-                    let aname = (app.name || "").toLowerCase();
-                    return assigned.includes(aid) || assigned.includes(aname);
-                });
-            }
-        }
-
-        if (!q) {
-            return apps.sort((a, b) => {
-                let ap = root.isAppPinned(a) ? 1 : 0;
-                let bp = root.isAppPinned(b) ? 1 : 0;
-                if (ap !== bp) return bp - ap;
-
-                if (root.sortMode === "smart") {
-                    let fa = root.getFrecencyScore(a);
-                    let fb = root.getFrecencyScore(b);
-                    if (Math.abs(fa - fb) > 0.01) return fb - fa;
-                } else if (root.sortMode === "recent") {
-                    let la = root.usageMap[root.appKey(a)]?.lastUsed || 0;
-                    let lb = root.usageMap[root.appKey(b)]?.lastUsed || 0;
-                    if (la !== lb) return lb - la;
-                }
-                return (a.name || "").localeCompare(b.name || "");
-            });
-        }
-
-        return apps.map(app => {
-            let score = 0;
-            const name = (app.name || "").toLowerCase();
-            const gen = (app.genericName || "").toLowerCase();
-            const comment = (app.comment || "").toLowerCase();
-            const execBin = ((app.execString || "").split(" ")[0] || "").replace(/^.*\//, "").toLowerCase();
-            const kw = app.keywords || [];
-
-            if (name === q || execBin === q) score += 200;
-            else if (name.startsWith(q)) score += 130;
-            else if (execBin.startsWith(q)) score += 110;
-            else if (name.includes(q)) score += 75;
-            else if (execBin.includes(q)) score += 65;
-            else {
-                let fz = root.fuzzySubsequenceScore(q, name);
-                if (fz > 0) score += fz;
-            }
-
-            if (gen.startsWith(q)) score += 45;
-            else if (gen.includes(q)) score += 28;
-
-            if (kw.some(k => (k || "").toLowerCase().includes(q))) score += 20;
-            if (comment.includes(q)) score += 12;
-
-            if (score > 0) {
-                if (root.isAppPinned(app)) score += 18;
-                score += Math.min(25, Math.round(root.getFrecencyScore(app) * 2));
-            }
-
-            return { app, score };
-        })
-        .filter(item => item.score > 0)
-        .sort((a, b) => b.score !== a.score ? b.score - a.score : (a.app.name || "").localeCompare(b.app.name || ""))
-        .map(item => item.app);
+        return LHelpers.filterAndSortApps(DesktopEntries?.applications?.values ?? [], {
+            query: root.query,
+            category: root.activeCategory,
+            pinnedApps: root.pinnedApps,
+            usageMap: root.usageMap,
+            customCategories: Settings?.launcherCustomCategories ?? [],
+            autoCatDefs: root.autoCatDefs,
+            sortMode: root.sortMode,
+            nowMs: Date.now()
+        });
     }
 
     readonly property int rowHeightPx: {
@@ -809,7 +533,7 @@ PopupPanel {
                                 return;
                             }
 
-                            // alt+enter or ctrl+e opens the app's desktop actions & context menu
+                            // alt+enter opens the app's desktop actions & context menu
                             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.AltModifier)) {
                                 let idx = root.gridViewMode ? appGrid.currentIndex : appList.currentIndex;
                                 let targetApp = (idx >= 0 && idx < root.filteredApps.length) ? root.filteredApps[idx] : null;
@@ -914,12 +638,6 @@ PopupPanel {
                                     event.accepted = true;
                                     return;
                                 }
-                                if (!root.isPathQuery && root.filteredApps.length === 0 && root.cleanQuery.length > 0 && (Settings?.launcherCommandEnabled ?? true)) {
-                                    Quickshell.execDetached([root.userShell, "-c", root.cleanQuery]);
-                                    root.open = false;
-                                    event.accepted = true;
-                                    return;
-                                }
                                 root.launchCurrentSelection(shiftHeld);
                                 event.accepted = true;
                             }
@@ -1010,311 +728,51 @@ PopupPanel {
                 }
             }
 
-            // collapsible launcher studio panel (follow the user, not the shell!)
-            Rectangle {
+            AppLauncherStudioPanel {
                 visible: root.showLauncherStudio && !root.showCategoryManager
-                Layout.fillWidth: true
-                implicitHeight: studioCol.implicitHeight + 20
-                radius: Theme.radiusLg
-                color: Theme.cardBg
-                border.color: Theme.alpha(Theme.primary, 0.45)
-                border.width: 1
-
-                ColumnLayout {
-                    id: studioCol
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 8
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Text {
-                            text: root.fmtText("sort:")
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.weight: Theme.monoWeightRegular
-                            font.pixelSize: Theme.fontSizeXs
-                            color: Theme.textSecondary
-                        }
-
-                        Repeater {
-                            model: [
-                                { id: "smart",  lbl: "smart" },
-                                { id: "recent", lbl: "recent" },
-                                { id: "alpha",  lbl: "a-z" }
-                            ]
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool sel: root.sortMode === modelData.id
-                                Layout.fillWidth: true
-                                height: 24
-                                radius: sel ? Theme.radiusSm : Theme.radiusPill
-                                color: sel ? Theme.primary_overlay : Theme.widgetBg
-                                border.color: sel ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: root.fmtText(modelData.lbl)
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: sel ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: sel ? Theme.primary : Theme.textSecondary
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.sortMode = modelData.id;
-                                        root.saveLauncherState();
-                                        searchInput.forceActiveFocus();
-                                    }
-                                }
-                            }
-                        }
-
-                        Text {
-                            text: root.fmtText("case:")
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.weight: Theme.monoWeightRegular
-                            font.pixelSize: Theme.fontSizeXs
-                            color: Theme.textSecondary
-                        }
-
-                        Repeater {
-                            model: [
-                                { id: "lower",  lbl: "abc" },
-                                { id: "normal", lbl: "Abc" },
-                                { id: "upper",  lbl: "ABC" }
-                            ]
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool sel: root.textCase === modelData.id
-                                width: 38
-                                height: 24
-                                radius: sel ? Theme.radiusSm : Theme.radiusPill
-                                color: sel ? Theme.primary_overlay : Theme.widgetBg
-                                border.color: sel ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData.lbl
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: sel ? Theme.monoWeightBold : Theme.monoWeightMedium
-                                    color: sel ? Theme.primary : Theme.textSecondary
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.textCase = modelData.id;
-                                        root.saveLauncherState();
-                                        searchInput.forceActiveFocus();
-                                    }
-                                }
-                            }
-                        }
+                sortMode: root.sortMode
+                textCase: root.textCase
+                subtitleMode: root.subtitleMode
+                gridColumns: root.gridColumns
+                autoDesktopCats: root.autoDesktopCats
+                launcherWide: root.launcherWide
+                onSortModeSelected: (mode) => {
+                    root.sortMode = mode;
+                    root.saveLauncherState();
+                    searchInput.forceActiveFocus();
+                }
+                onTextCaseSelected: (mode) => {
+                    root.textCase = mode;
+                    root.saveLauncherState();
+                    searchInput.forceActiveFocus();
+                }
+                onSubtitleModeSelected: (mode) => {
+                    root.subtitleMode = mode;
+                    root.saveLauncherState();
+                    searchInput.forceActiveFocus();
+                }
+                onGridColumnsSelected: (cols) => {
+                    root.gridColumns = cols;
+                    root.saveLauncherState();
+                    searchInput.forceActiveFocus();
+                }
+                onAutoDesktopCatsToggled: {
+                    root.autoDesktopCats = !root.autoDesktopCats;
+                    if (!root.autoDesktopCats && root.activeCategory.startsWith("auto:")) {
+                        root.activeCategory = "all";
                     }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Text {
-                            text: root.fmtText("sub:")
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.weight: Theme.monoWeightRegular
-                            font.pixelSize: Theme.fontSizeXs
-                            color: Theme.textSecondary
-                        }
-
-                        Repeater {
-                            model: [
-                                { id: "desc", lbl: "desc" },
-                                { id: "exec", lbl: "binary" },
-                                { id: "hide", lbl: "none" }
-                            ]
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool sel: root.subtitleMode === modelData.id
-                                Layout.fillWidth: true
-                                height: 24
-                                radius: sel ? Theme.radiusSm : Theme.radiusPill
-                                color: sel ? Theme.primary_overlay : Theme.widgetBg
-                                border.color: sel ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: root.fmtText(modelData.lbl)
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: sel ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: sel ? Theme.primary : Theme.textSecondary
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.subtitleMode = modelData.id;
-                                        root.saveLauncherState();
-                                        searchInput.forceActiveFocus();
-                                    }
-                                }
-                            }
-                        }
-
-                        Text {
-                            text: root.fmtText("grid:")
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.weight: Theme.monoWeightRegular
-                            font.pixelSize: Theme.fontSizeXs
-                            color: Theme.textSecondary
-                        }
-
-                        Repeater {
-                            model: [3, 4, 5]
-                            delegate: Rectangle {
-                                required property int modelData
-                                readonly property bool sel: root.gridColumns === modelData
-                                width: 28
-                                height: 24
-                                radius: sel ? Theme.radiusSm : Theme.radiusPill
-                                color: sel ? Theme.primary_overlay : Theme.widgetBg
-                                border.color: sel ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData + "c"
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: sel ? Theme.monoWeightBold : Theme.monoWeightMedium
-                                    color: sel ? Theme.primary : Theme.textSecondary
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.gridColumns = modelData;
-                                        root.saveLauncherState();
-                                        searchInput.forceActiveFocus();
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            height: 24
-                            radius: Theme.radiusPill
-                            color: root.autoDesktopCats ? Theme.primary_overlay : Theme.widgetBg
-                            border.color: root.autoDesktopCats ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.fmtText("auto categories: " + (root.autoDesktopCats ? "on" : "off"))
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.fontWeightDemiBold
-                                color: root.autoDesktopCats ? Theme.primary : Theme.textSecondary
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.autoDesktopCats = !root.autoDesktopCats;
-                                    if (!root.autoDesktopCats && root.activeCategory.startsWith("auto:")) {
-                                        root.activeCategory = "all";
-                                    }
-                                    root.saveLauncherState();
-                                    searchInput.forceActiveFocus();
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            height: 24
-                            radius: Theme.radiusPill
-                            color: root.launcherWide ? Theme.primary_overlay : Theme.widgetBg
-                            border.color: root.launcherWide ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.fmtText("wide card: " + (root.launcherWide ? "on" : "off"))
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.fontWeightDemiBold
-                                color: root.launcherWide ? Theme.primary : Theme.textSecondary
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.launcherWide = !root.launcherWide;
-                                    root.saveLauncherState();
-                                    searchInput.forceActiveFocus();
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            implicitWidth: clearHistTxt.implicitWidth + 16
-                            height: 24
-                            radius: Theme.radiusPill
-                            color: Theme.widgetBg
-                            border.color: Theme.widgetBorder
-                            border.width: 1
-
-                            Text {
-                                id: clearHistTxt
-                                anchors.centerIn: parent
-                                text: root.fmtText("reset stats")
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.weight: Theme.monoWeightRegular
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.textSecondary
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.usageMap = ({});
-                                    root.saveLauncherState();
-                                    searchInput.forceActiveFocus();
-                                }
-                            }
-                        }
-                    }
+                    root.saveLauncherState();
+                    searchInput.forceActiveFocus();
+                }
+                onLauncherWideToggled: {
+                    root.launcherWide = !root.launcherWide;
+                    root.saveLauncherState();
+                    searchInput.forceActiveFocus();
+                }
+                onResetStatsRequested: {
+                    root.usageMap = ({});
+                    root.saveLauncherState();
+                    searchInput.forceActiveFocus();
                 }
             }
 
@@ -1454,332 +912,36 @@ PopupPanel {
                 color: Theme.widgetBorder
             }
 
-            // inline calculator hero card
-            Rectangle {
-                id: calcCard
-                visible: !root.showCategoryManager && root.calcResult !== null
-                Layout.fillWidth: true
-                Layout.preferredHeight: 54
-                radius: Theme.radiusLg
-                color: Theme.blend(Theme.cardBg, Theme.primary, 0.14)
-                border.color: Theme.alpha(Theme.primary, 0.5)
-                border.width: 1
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 12
-
-                    Rectangle {
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 34
-                        radius: Theme.radiusMd
-                        color: Theme.primary
-
-                        Text {
-                            text: "="
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: Theme.fontSizeLg
-                            font.weight: Theme.monoWeightBold
-                            color: Theme.on_primary
-                            anchors.centerIn: parent
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-
-                        Text {
-                            text: root.calcResult ?? ""
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: Theme.fontSizeLg
-                            font.weight: Theme.monoWeightBold
-                            color: Theme.textPrimary
-                        }
-
-                        Text {
-                            text: root.fmtText("press enter or click to copy to clipboard")
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.weight: Theme.fontWeightRegular
-                            font.pixelSize: Theme.fontSizeXs
-                            color: Theme.primary
-                        }
-                    }
-
-                    Rectangle {
-                        height: 26
-                        implicitWidth: copyBadgeTxt.implicitWidth + 16
-                        radius: Theme.radiusPill
-                        color: Theme.primary
-
-                        Text {
-                            id: copyBadgeTxt
-                            anchors.centerIn: parent
-                            text: root.fmtText("copy ↵")
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            font.weight: Theme.monoWeightBold
-                            color: Theme.on_primary
-                        }
-                    }
+            AppLauncherQueryCards {
+                id: queryCards
+                visible: !root.showCategoryManager
+                textCase: root.textCase
+                calcResult: root.calcResult
+                isPathQuery: root.isPathQuery
+                expandedPath: root.expandedPath
+                isWebSearch: root.isWebSearch
+                isCommand: root.isCommand
+                cleanQuery: root.cleanQuery
+                cleanCommand: root.cleanCommand
+                cleanWebQuery: root.cleanWebQuery
+                userShell: root.userShell
+                onCopyCalcRequested: {
+                    Quickshell.execDetached(["wl-copy", "--", root.calcResult]);
+                    root.open = false;
                 }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        Quickshell.execDetached(["wl-copy", "--", root.calcResult]);
-                        root.open = false;
-                    }
+                onOpenPathRequested: (p) => {
+                    Quickshell.execDetached(["xdg-open", p]);
+                    root.open = false;
                 }
-            }
-
-            // inline path opener / terminal card for ~/ or / queries
-            Rectangle {
-                id: pathCard
-                visible: !root.showCategoryManager && root.isPathQuery && root.expandedPath.length > 0
-                Layout.fillWidth: true
-                Layout.preferredHeight: 54
-                radius: Theme.radiusLg
-                color: Theme.blend(Theme.cardBg, Theme.primary, 0.12)
-                border.color: Theme.alpha(Theme.primary, 0.5)
-                border.width: 1
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        Quickshell.execDetached(["xdg-open", root.expandedPath]);
-                        root.open = false;
-                    }
+                onCopyPathRequested: (p) => Quickshell.execDetached(["wl-copy", "--", p])
+                onOpenPathInTerminalRequested: (p) => root.openPathInTerminal(p)
+                onRunWebSearchRequested: (q) => {
+                    Quickshell.execDetached(["xdg-open", "https://duckduckgo.com/?q=" + encodeURIComponent(q)]);
+                    root.open = false;
                 }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 10
-
-                    Rectangle {
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 34
-                        radius: Theme.radiusMd
-                        color: Theme.primary_overlay
-                        border.color: Theme.alpha(Theme.primary, 0.45)
-                        border.width: 1
-
-                        Text {
-                            text: Theme.iconFolder
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeMd
-                            color: Theme.primary
-                            anchors.centerIn: parent
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-
-                        Text {
-                            text: root.expandedPath
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: Theme.fontSizeSm
-                            font.weight: Theme.monoWeightBold
-                            color: Theme.textPrimary
-                            elide: Text.ElideMiddle
-                            Layout.fillWidth: true
-                        }
-
-                        Text {
-                            text: root.fmtText("enter to open • shift+enter for terminal")
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.weight: Theme.fontWeightRegular
-                            font.pixelSize: Theme.fontSizeXs
-                            color: Theme.primary
-                        }
-                    }
-
-                    Row {
-                        spacing: 6
-
-                        Rectangle {
-                            height: 26
-                            implicitWidth: pathCopyTxt.implicitWidth + 14
-                            radius: Theme.radiusPill
-                            color: pathCopyMouse.containsMouse ? Theme.surface_container_highest : Theme.surface_container_high
-                            border.color: Theme.outline_variant
-                            border.width: 1
-
-                            Text {
-                                id: pathCopyTxt
-                                anchors.centerIn: parent
-                                text: root.fmtText("copy")
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.weight: Theme.monoWeightRegular
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.textPrimary
-                            }
-
-                            MouseArea {
-                                id: pathCopyMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: Quickshell.execDetached(["wl-copy", "--", root.expandedPath])
-                            }
-                        }
-
-                        Rectangle {
-                            height: 26
-                            implicitWidth: pathTermTxt.implicitWidth + 14
-                            radius: Theme.radiusPill
-                            color: pathTermMouse.containsMouse ? Theme.secondary_container : Theme.surface_container_high
-                            border.color: Theme.outline_variant
-                            border.width: 1
-
-                            Text {
-                                id: pathTermTxt
-                                anchors.centerIn: parent
-                                text: root.fmtText("term ⇧↵")
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.weight: Theme.monoWeightRegular
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.textPrimary
-                            }
-
-                            MouseArea {
-                                id: pathTermMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.openPathInTerminal(root.expandedPath)
-                            }
-                        }
-
-                        Rectangle {
-                            height: 26
-                            implicitWidth: pathOpenTxt.implicitWidth + 16
-                            radius: Theme.radiusPill
-                            color: Theme.primary
-
-                            Text {
-                                id: pathOpenTxt
-                                anchors.centerIn: parent
-                                text: root.fmtText("open ↵")
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.monoWeightBold
-                                color: Theme.on_primary
-                            }
-                        }
-                    }
-                }
-            }
-
-            // inline zsh command runner / web search card
-            Rectangle {
-                id: cmdCard
-                visible: !root.showCategoryManager && !root.isPathQuery && (
-                    root.isWebSearch ||
-                    (root.isCommand && root.cleanCommand.length > 0) ||
-                    (!root.isWindowMode && !root.isActionMode && root.filteredApps.length === 0 && root.calcResult === null && root.cleanQuery.length > 0 && (Settings?.launcherCommandEnabled ?? true))
-                )
-                Layout.fillWidth: true
-                Layout.preferredHeight: 54
-                radius: Theme.radiusLg
-                color: Theme.blend(Theme.cardBg, root.isWebSearch ? Theme.primary : Theme.tertiary, 0.12)
-                border.color: Theme.alpha(root.isWebSearch ? Theme.primary : Theme.tertiary, 0.5)
-                border.width: 1
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 12
-
-                    Rectangle {
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 34
-                        radius: Theme.radiusMd
-                        color: root.isWebSearch ? Theme.primary_overlay : Theme.tertiary_overlay
-                        border.color: Theme.alpha(root.isWebSearch ? Theme.primary : Theme.tertiary, 0.45)
-                        border.width: 1
-
-                        Text {
-                            text: root.isWebSearch ? Theme.iconGlobe : ">_"
-                            font.family: root.isWebSearch ? Theme.fontIcon : Theme.fontMono
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeSm
-                            font.weight: Theme.fontWeightBold
-                            color: root.isWebSearch ? Theme.primary : Theme.tertiary
-                            anchors.centerIn: parent
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-
-                        Text {
-                            text: root.isWebSearch ? root.cleanWebQuery : (root.isCommand ? root.cleanCommand : root.cleanQuery)
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: Theme.fontSizeSm
-                            font.weight: Theme.monoWeightBold
-                            color: Theme.textPrimary
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-
-                        Text {
-                            text: root.fmtText(root.isWebSearch ? "search the web in default browser" : ("run detached in " + root.userShell.replace(/^.*\//, "")))
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.weight: Theme.fontWeightRegular
-                            font.pixelSize: Theme.fontSizeXs
-                            color: root.isWebSearch ? Theme.primary : Theme.tertiary
-                        }
-                    }
-
-                    Rectangle {
-                        height: 26
-                        implicitWidth: runBadgeTxt.implicitWidth + 16
-                        radius: Theme.radiusPill
-                        color: root.isWebSearch ? Theme.primary : Theme.tertiary
-
-                        Text {
-                            id: runBadgeTxt
-                            anchors.centerIn: parent
-                            text: root.fmtText(root.isWebSearch ? "web ↵" : "exec ↵")
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            font.weight: Theme.monoWeightBold
-                            color: root.isWebSearch ? Theme.on_primary : Theme.on_tertiary
-                        }
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (root.isWebSearch) {
-                            Quickshell.execDetached(["xdg-open", "https://duckduckgo.com/?q=" + encodeURIComponent(root.cleanWebQuery)]);
-                        } else {
-                            let cmd = root.isCommand ? root.cleanCommand : root.cleanQuery;
-                            Quickshell.execDetached([root.userShell, "-c", cmd]);
-                        }
+                onRunCommandRequested: (cmd) => {
+                    if (root.isCommand && cmd.length > 0) {
+                        Quickshell.execDetached([root.userShell, "-c", cmd]);
                         root.open = false;
                     }
                 }
@@ -1929,18 +1091,18 @@ PopupPanel {
                                 spacing: 2
 
                                 Text {
-                                    text: root.fmtText(modelData.title || parent.parent.winClass)
+                                    text: root.fmtText(winDel.modelData.title || winDel.winClass)
                                     font.family: Theme.fontDisplay
                                     font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeSm
-                                    font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightDemiBold
-                                    color: isSelected ? Theme.primary : Theme.textPrimary
+                                    font.weight: winDel.isSelected ? Theme.fontWeightBold : Theme.fontWeightDemiBold
+                                    color: winDel.isSelected ? Theme.primary : Theme.textPrimary
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
 
                                 Text {
-                                    text: root.fmtText(parent.parent.winClass)
+                                    text: root.fmtText(winDel.winClass)
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.weight: Theme.monoWeightRegular
@@ -1950,7 +1112,7 @@ PopupPanel {
                             }
 
                             Rectangle {
-                                visible: parent.parent.wsName !== ""
+                                visible: winDel.wsName !== ""
                                 height: 20
                                 implicitWidth: wsTxt.implicitWidth + 12
                                 radius: Theme.radiusPill
@@ -1959,7 +1121,7 @@ PopupPanel {
                                 Text {
                                     id: wsTxt
                                     anchors.centerIn: parent
-                                    text: root.fmtText("ws " + parent.parent.parent.wsName)
+                                    text: root.fmtText("ws " + winDel.wsName)
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: Theme.fontSizeXs
@@ -1996,290 +1158,25 @@ PopupPanel {
                         values: root.filteredApps
                     }
 
-                    delegate: Rectangle {
-                        id: appDelegate
-                        required property var modelData
-                        required property int index
-
-                        readonly property bool isSelected: appList.currentIndex === index
-                        readonly property bool isHovered: mouseArea.containsMouse
-                        readonly property bool isPinned: root.isAppPinned(modelData)
-                        readonly property int useCount: root.getAppUsageCount(modelData)
-                        readonly property bool hasActions: (modelData?.actions?.length ?? 0) > 0
-
+                    delegate: AppLauncherListRow {
                         width: appList.width
-                        implicitHeight: root.rowHeightPx
-                        radius: isSelected ? Theme.radiusLg : Theme.radiusMd
-                        color: isSelected
-                            ? Theme.blend(Theme.cardBg, Theme.primary, 0.15)
-                            : (isHovered ? Theme.widgetHover : "transparent")
-                        border.color: isSelected
-                            ? Theme.alpha(Theme.primary, 0.55)
-                            : (isHovered ? Theme.widgetBorder : "transparent")
-                        border.width: 1
-
-                        Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 3
-                            height: appDelegate.isSelected ? 22 : 0
-                            radius: Theme.radiusPill
-                            color: Theme.primary
-
-                            Behavior on height { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
+                        isSelected: appList.currentIndex === index
+                        isPinned: root.isAppPinned(modelData)
+                        useCount: root.getAppUsageCount(modelData)
+                        rowHeightPx: root.rowHeightPx
+                        rowDensity: root.rowDensity
+                        subtitleMode: root.subtitleMode
+                        textCase: root.textCase
+                        iconSource: root.resolveIconSource(modelData)
+                        appCategories: LHelpers.getAppCategories(modelData, Settings?.launcherCustomCategories ?? [], root.textCase, (k) => root.resolveCategoryIcon(k), ConfFmt.normalizeTagColor)
+                        onHoveredIndex: (idx) => appList.currentIndex = idx
+                        onLaunchRequested: (idx, app, forceTerm) => {
+                            appList.currentIndex = idx;
+                            root.executeApp(app, forceTerm, false);
                         }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: appDelegate.isSelected ? 14 : 10
-                            anchors.rightMargin: 10
-                            spacing: 12
-
-                            Behavior on anchors.leftMargin { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-
-                            Rectangle {
-                                Layout.preferredWidth: root.rowDensity === "compact" ? 32 : 38
-                                Layout.preferredHeight: root.rowDensity === "compact" ? 32 : 38
-                                radius: Theme.radiusMd
-                                color: appDelegate.isSelected ? Theme.primary_overlay : Theme.widgetBg
-                                border.color: appDelegate.isSelected
-                                    ? Theme.alpha(Theme.primary, 0.4)
-                                    : (Theme.isGlass ? Theme.glassHighlight : Theme.cardBorder)
-                                border.width: 1
-
-                                IconImage {
-                                    anchors.centerIn: parent
-                                    width: root.rowDensity === "compact" ? 20 : 24
-                                    height: root.rowDensity === "compact" ? 20 : 24
-                                    source: root.resolveIconSource(modelData)
-                                    scale: (appDelegate.isSelected || appDelegate.isHovered) ? 1.08 : 1.0
-
-                                    Behavior on scale { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 2
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-
-                                    Text {
-                                        text: root.fmtText(modelData?.name ?? "")
-                                        font.family: Theme.fontDisplay
-                                        font.variableAxes: Theme.displayAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        font.weight: appDelegate.isSelected ? Theme.fontWeightBold : Theme.fontWeightDemiBold
-                                        color: appDelegate.isSelected ? Theme.primary : Theme.textPrimary
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
-
-                                    // terminal indicator badge if app.runInTerminal is true
-                                    Rectangle {
-                                        visible: Boolean(modelData?.runInTerminal)
-                                        height: 16
-                                        implicitWidth: termBadgeTxt.implicitWidth + 8
-                                        radius: Theme.radiusPill
-                                        color: Theme.tertiary_overlay
-
-                                        Text {
-                                            id: termBadgeTxt
-                                            anchors.centerIn: parent
-                                            text: "tty"
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: 9
-                                            font.weight: Theme.monoWeightBold
-                                            color: Theme.tertiary
-                                        }
-                                    }
-
-                                    // custom category tags
-                                    Row {
-                                        spacing: 4
-                                        Repeater {
-                                            model: root.getAppCategories(modelData)
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                readonly property bool hasColor: Boolean(modelData.color && modelData.color !== "")
-                                                readonly property color tagCol: hasColor ? modelData.color : Theme.textSecondary
-                                                height: 18
-                                                width: tagRowInner.implicitWidth + 10
-                                                radius: Theme.radiusPill
-                                                color: hasColor ? Theme.alpha(tagCol, 0.16) : Theme.pillBg
-                                                border.color: hasColor ? Theme.alpha(tagCol, 0.55) : Theme.pillBorder
-                                                border.width: 1
-
-                                                Row {
-                                                    id: tagRowInner
-                                                    anchors.centerIn: parent
-                                                    spacing: 4
-
-                                                    Rectangle {
-                                                        visible: hasColor
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        width: 6
-                                                        height: 6
-                                                        radius: 3
-                                                        color: tagCol
-                                                    }
-
-                                                    Text {
-                                                        id: tagText
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        text: modelData.name
-                                                        font.family: Theme.fontMono
-                                                        font.variableAxes: Theme.monoAxes
-                                                        font.weight: Theme.monoWeightRegular
-                                                        font.pixelSize: Theme.fontSizeXs
-                                                        color: hasColor ? tagCol : Theme.textSecondary
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    visible: root.subtitleMode !== "hide" && text !== ""
-                                    text: {
-                                        if (root.subtitleMode === "exec") {
-                                            return (modelData?.execString || "").replace(/%[fFuUdDnNickvm]/g, "").trim();
-                                        }
-                                        return root.fmtText(modelData?.genericName || modelData?.comment || "");
-                                    }
-                                    font.family: root.subtitleMode === "exec" ? Theme.fontMono : Theme.fontFamily
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: Theme.textSecondary
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                            }
-
-                            // pin / favorite button
-                            Rectangle {
-                                visible: appDelegate.isPinned || appDelegate.isHovered || appDelegate.isSelected
-                                Layout.preferredWidth: 26
-                                Layout.preferredHeight: 26
-                                radius: Theme.radiusPill
-                                color: pinMouse.containsMouse ? Theme.primary_overlay : "transparent"
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: Theme.iconHeart
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: appDelegate.isPinned ? Theme.primary : Theme.textSecondary
-                                    opacity: appDelegate.isPinned ? 1.0 : 0.55
-                                }
-
-                                MouseArea {
-                                    id: pinMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.togglePinApp(appDelegate.modelData);
-                                        searchInput.forceActiveFocus();
-                                    }
-                                }
-                            }
-
-                            // actions & context menu button ("•••")
-                            Rectangle {
-                                visible: appDelegate.isHovered || appDelegate.isSelected
-                                Layout.preferredWidth: 26
-                                Layout.preferredHeight: 26
-                                radius: Theme.radiusPill
-                                color: actMenuMouse.containsMouse ? Theme.widgetActive : Theme.widgetBg
-                                border.color: appDelegate.hasActions ? Theme.alpha(Theme.primary, 0.4) : Theme.widgetBorder
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "•••"
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: 9
-                                    font.weight: Theme.monoWeightBold
-                                    color: actMenuMouse.containsMouse ? Theme.primary : Theme.textSecondary
-                                }
-
-                                MouseArea {
-                                    id: actMenuMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.categoryAssignApp = appDelegate.modelData;
-                                        searchInput.forceActiveFocus();
-                                    }
-                                }
-                            }
-
-                            // squishy launch pill on selected row
-                            Rectangle {
-                                visible: appDelegate.isSelected
-                                implicitWidth: launchRow.implicitWidth + 14
-                                implicitHeight: 24
-                                radius: Theme.radiusPill
-                                color: Theme.primary
-
-                                RowLayout {
-                                    id: launchRow
-                                    anchors.centerIn: parent
-                                    spacing: 4
-
-                                    Text {
-                                        text: root.fmtText("open")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightBold
-                                        color: Theme.on_primary
-                                    }
-
-                                    Text {
-                                        text: "↵"
-                                        font.family: Theme.fontMono
-                                        font.variableAxes: Theme.monoAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.monoWeightBold
-                                        color: Theme.on_primary
-                                    }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: mouseArea
-                            anchors.fill: parent
-                            anchors.rightMargin: (appDelegate.isPinned || appDelegate.isHovered || appDelegate.isSelected) ? 72 : 0
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: appList.currentIndex = index
-                            onClicked: (mouse) => {
-                                if (mouse.button === Qt.LeftButton) {
-                                    appList.currentIndex = index;
-                                    root.executeApp(modelData, Boolean(mouse.modifiers & Qt.ShiftModifier), false);
-                                } else if (mouse.button === Qt.RightButton) {
-                                    root.categoryAssignApp = modelData;
-                                } else if (mouse.button === Qt.MiddleButton) {
-                                    root.togglePinApp(modelData);
-                                }
-                            }
-                        }
+                        onActionsRequested: (app) => root.categoryAssignApp = app
+                        onPinToggleRequested: (app) => root.togglePinApp(app)
+                        onRefocusSearchRequested: searchInput.forceActiveFocus()
                     }
                 }
 
@@ -2300,102 +1197,20 @@ PopupPanel {
                         values: root.filteredApps
                     }
 
-                    delegate: Item {
-                        id: gridCell
-                        required property var modelData
-                        required property int index
-
-                        readonly property bool isSelected: appGrid.currentIndex === index
-                        readonly property bool isHovered: gridMouse.containsMouse
-                        readonly property bool isPinned: root.isAppPinned(modelData)
-
+                    delegate: AppLauncherGridCell {
                         width: appGrid.cellWidth
                         height: appGrid.cellHeight
-
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: 4
-                            radius: gridCell.isSelected ? Theme.radiusLg : Theme.radiusMd
-                            color: gridCell.isSelected
-                                ? Theme.blend(Theme.cardBg, Theme.primary, 0.16)
-                                : (gridCell.isHovered ? Theme.widgetHover : Theme.cardBg)
-                            border.color: gridCell.isSelected
-                                ? Theme.alpha(Theme.primary, 0.65)
-                                : (gridCell.isHovered ? Theme.alpha(Theme.primary, 0.3) : Theme.cardBorder)
-                            border.width: 1
-
-                            Behavior on radius { NumberAnimation { duration: Theme.animFast } }
-                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                            Text {
-                                visible: gridCell.isPinned
-                                anchors.top: parent.top
-                                anchors.right: parent.right
-                                anchors.margins: 6
-                                text: Theme.iconHeart
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: 9
-                                color: Theme.primary
-                            }
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 8
-                                spacing: 6
-
-                                Rectangle {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.preferredWidth: 42
-                                    Layout.preferredHeight: 42
-                                    radius: Theme.radiusMd
-                                    color: gridCell.isSelected ? Theme.primary_overlay : Theme.widgetBg
-                                    border.color: Theme.isGlass ? Theme.glassHighlight : Theme.widgetBorder
-                                    border.width: 1
-
-                                    IconImage {
-                                        anchors.centerIn: parent
-                                        width: 28
-                                        height: 28
-                                        source: root.resolveIconSource(gridCell.modelData)
-                                        scale: (gridCell.isSelected || gridCell.isHovered) ? 1.1 : 1.0
-                                        Behavior on scale { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
-                                    }
-                                }
-
-                                Text {
-                                    text: root.fmtText(gridCell.modelData?.name ?? "")
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: gridCell.isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: gridCell.isSelected ? Theme.primary : Theme.textPrimary
-                                    horizontalAlignment: Text.AlignHCenter
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                            }
-
-                            MouseArea {
-                                id: gridMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                                cursorShape: Qt.PointingHandCursor
-                                onEntered: appGrid.currentIndex = gridCell.index
-                                onClicked: (mouse) => {
-                                    if (mouse.button === Qt.LeftButton) {
-                                        appGrid.currentIndex = gridCell.index;
-                                        root.executeApp(gridCell.modelData, Boolean(mouse.modifiers & Qt.ShiftModifier), false);
-                                    } else if (mouse.button === Qt.RightButton) {
-                                        root.categoryAssignApp = gridCell.modelData;
-                                    } else if (mouse.button === Qt.MiddleButton) {
-                                        root.togglePinApp(gridCell.modelData);
-                                    }
-                                }
-                            }
+                        isSelected: appGrid.currentIndex === index
+                        isPinned: root.isAppPinned(modelData)
+                        textCase: root.textCase
+                        iconSource: root.resolveIconSource(modelData)
+                        onHoveredIndex: (idx) => appGrid.currentIndex = idx
+                        onLaunchRequested: (idx, app, forceTerm) => {
+                            appGrid.currentIndex = idx;
+                            root.executeApp(app, forceTerm, false);
                         }
+                        onActionsRequested: (app) => root.categoryAssignApp = app
+                        onPinToggleRequested: (app) => root.togglePinApp(app)
                     }
                 }
 
@@ -2427,7 +1242,7 @@ PopupPanel {
                 // empty state card
                 Rectangle {
                     anchors.fill: parent
-                    visible: !root.isActionMode && !root.isWindowMode && root.filteredApps.length === 0 && root.calcResult === null && !cmdCard.visible
+                    visible: !root.isActionMode && !root.isWindowMode && root.filteredApps.length === 0 && root.calcResult === null && !queryCards.cmdCardVisible
                     radius: Theme.radiusLg
                     color: Theme.cardBg
                     border.color: Theme.cardBorder
@@ -2514,1010 +1329,49 @@ PopupPanel {
                 }
             }
 
-            // custom category manager view
-            ColumnLayout {
+            AppLauncherCategoryManager {
                 visible: root.showCategoryManager
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: Theme.popupSpacing
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Rectangle {
-                        Layout.preferredWidth: 30
-                        Layout.preferredHeight: 30
-                        radius: Theme.radiusPill
-                        color: managerBackHover.containsMouse ? Theme.widgetHover : Theme.widgetBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: Theme.iconChevronLeft
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeSm
-                            color: Theme.textPrimary
-                        }
-
-                        MouseArea {
-                            id: managerBackHover
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (root.activeManagingCatId !== "") {
-                                    root.activeManagingCatId = "";
-                                } else {
-                                    root.showCategoryManager = false;
-                                }
-                            }
-                        }
-                    }
-
-                    Text {
-                        text: root.fmtText(root.activeManagingCatId !== "" ? ("assign apps: " + root.getActiveCatName()) : "category studio")
-                        font.family: Theme.fontDisplay
-                        font.variableAxes: Theme.displayAxes
-                        font.pixelSize: Theme.fontSizeMd
-                        font.weight: Theme.fontWeightBold
-                        color: Theme.textPrimary
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                    }
-
-                    Rectangle {
-                        Layout.preferredWidth: 58
-                        Layout.preferredHeight: 28
-                        radius: Theme.radiusPill
-                        color: doneHover.containsMouse
-                            ? Theme.stateHover(Theme.primary, Theme.on_primary)
-                            : Theme.primary
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.fmtText("done")
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            font.weight: Theme.fontWeightBold
-                            color: Theme.on_primary
-                        }
-
-                        MouseArea {
-                            id: doneHover
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.activeManagingCatId = "";
-                                root.showCategoryManager = false;
-                                searchInput.forceActiveFocus();
-                            }
-                        }
+                textCase: root.textCase
+                activeManagingCatId: root.activeManagingCatId
+                availableIcons: root.availableIcons
+                onManagingCatChanged: (catId) => root.activeManagingCatId = catId
+                onBackRequested: {
+                    if (root.activeManagingCatId !== "") {
+                        root.activeManagingCatId = "";
+                    } else {
+                        root.showCategoryManager = false;
                     }
                 }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Theme.popupDividerHeight
-                    color: Theme.widgetBorder
-                }
-
-                ColumnLayout {
-                    visible: root.activeManagingCatId === ""
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: Theme.popupSpacing
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: createCatCol.implicitHeight + 20
-                        radius: Theme.radiusLg
-                        color: Theme.cardBg
-                        border.color: Theme.cardBorder
-                        border.width: 1
-
-                        ColumnLayout {
-                            id: createCatCol
-                            anchors.fill: parent
-                            anchors.margins: 10
-                            spacing: 8
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 32
-                                    radius: Theme.radiusMd
-                                    color: Theme.widgetBg
-                                    border.color: newCatInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
-
-                                    TextInput {
-                                        id: newCatInput
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 10
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.weight: Theme.fontWeightRegular
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: Theme.textPrimary
-                                        selectByMouse: true
-
-                                        Text {
-                                            text: root.fmtText("new category name (e.g. work,rice,music)...")
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.weight: Theme.fontWeightRegular
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.on_surface_disabled
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            visible: !newCatInput.text && !newCatInput.inputMethodComposing
-                                        }
-
-                                        onAccepted: {
-                                            if (newCatInput.text.trim().length > 0 && Settings?.addLauncherCategory) {
-                                                Settings.addLauncherCategory(newCatInput.text.trim(), root.newCategoryIcon, root.newCategoryColor);
-                                                newCatInput.text = "";
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Rectangle {
-                                    readonly property bool canAdd: newCatInput.text.trim().length > 0
-                                    Layout.preferredWidth: 66
-                                    Layout.preferredHeight: 32
-                                    radius: Theme.radiusPill
-                                    color: canAdd ? Theme.primary : Theme.widgetBg
-                                    border.color: canAdd ? "transparent" : Theme.widgetBorder
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: root.fmtText("+ add")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightBold
-                                        color: parent.canAdd ? Theme.on_primary : Theme.textSecondary
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: parent.canAdd ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: {
-                                            if (parent.canAdd && Settings?.addLauncherCategory) {
-                                                Settings.addLauncherCategory(newCatInput.text.trim(), root.newCategoryIcon, root.newCategoryColor);
-                                                newCatInput.text = "";
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Flickable {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 28
-                                contentWidth: iconRow.implicitWidth
-                                contentHeight: 28
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-
-                                Row {
-                                    id: iconRow
-                                    spacing: 6
-
-                                    Repeater {
-                                        model: root.availableIcons
-                                        delegate: Rectangle {
-                                            required property var modelData
-                                            readonly property bool isCurrent: root.newCategoryIcon === modelData.key
-                                            width: 30
-                                            height: 26
-                                            radius: isCurrent ? Theme.radiusMd : Theme.radiusPill
-                                            color: isCurrent
-                                                ? Theme.primary_overlay
-                                                : (iconHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                            border.color: isCurrent ? Theme.primary : Theme.widgetBorder
-                                            border.width: 1
-
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: modelData.icon
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: Theme.fontSizeXs
-                                                color: isCurrent ? Theme.primary : Theme.textSecondary
-                                            }
-
-                                            MouseArea {
-                                                id: iconHover
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: root.newCategoryIcon = modelData.key
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            TagColorRow {
-                                Layout.fillWidth: true
-                                selectedColor: root.newCategoryColor
-                                onColorPicked: (c) => root.newCategoryColor = c
-                            }
-                        }
-                    }
-
-                    ListView {
-                        id: catManageList
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        spacing: 6
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: Settings?.launcherCustomCategories ?? []
-
-                        delegate: Rectangle {
-                            id: catRowCard
-                            required property var modelData
-                            readonly property bool isEditing: root.editingCatId === modelData.id
-                            readonly property string normColor: ConfFmt.normalizeTagColor(modelData.color)
-                            readonly property color catAccent: normColor !== "" ? normColor : Theme.primary
-                            width: catManageList.width
-                            implicitHeight: isEditing ? (editCatCol.implicitHeight + 20) : 50
-                            radius: Theme.radiusMd
-                            color: Theme.cardBg
-                            border.color: isEditing ? catAccent : (normColor !== "" ? Theme.alpha(catAccent, 0.4) : Theme.cardBorder)
-                            border.width: 1
-
-                            ColumnLayout {
-                                id: editCatCol
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 10
-                                anchors.topMargin: 8
-                                anchors.bottomMargin: 8
-                                spacing: 8
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 10
-
-                                    Rectangle {
-                                        Layout.preferredWidth: 30
-                                        Layout.preferredHeight: 30
-                                        radius: Theme.radiusSm
-                                        color: Theme.alpha(catRowCard.catAccent, 0.16)
-                                        border.color: Theme.alpha(catRowCard.catAccent, 0.45)
-                                        border.width: 1
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: root.resolveCategoryIcon(catRowCard.isEditing ? root.editCatIcon : modelData.icon)
-                                            font.family: Theme.fontIcon
-                                            font.variableAxes: Theme.iconAxes
-                                            font.pixelSize: Theme.fontSizeSm
-                                            color: catRowCard.catAccent
-                                        }
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 1
-
-                                        Text {
-                                            visible: !catRowCard.isEditing
-                                            text: root.fmtText(modelData.name || "")
-                                            font.family: Theme.fontDisplay
-                                            font.variableAxes: Theme.displayAxes
-                                            font.pixelSize: Theme.fontSizeSm
-                                            font.weight: Theme.fontWeightBold
-                                            color: catRowCard.normColor !== "" ? catRowCard.catAccent : Theme.textPrimary
-                                        }
-
-                                        Rectangle {
-                                            visible: catRowCard.isEditing
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 26
-                                            radius: Theme.radiusSm
-                                            color: Theme.widgetBg
-                                            border.color: Theme.primary
-                                            border.width: 1
-
-                                            TextInput {
-                                                id: editCatNameInput
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 8
-                                                anchors.rightMargin: 8
-                                                verticalAlignment: TextInput.AlignVCenter
-                                                font.family: Theme.fontDisplay
-                                                font.pixelSize: Theme.fontSizeXs
-                                                color: Theme.textPrimary
-                                                text: root.editCatName
-                                                onTextEdited: root.editCatName = text
-                                                onAccepted: {
-                                                    if (Settings?.updateLauncherCategory) {
-                                                        Settings.updateLauncherCategory(modelData.id, root.editCatName, root.editCatIcon, root.editCatColor);
-                                                    }
-                                                    root.editingCatId = "";
-                                                }
-                                            }
-                                        }
-
-                                        Text {
-                                            visible: !catRowCard.isEditing
-                                            text: root.fmtText((modelData.appIds ? modelData.appIds.length : 0) + " apps assigned" + (catRowCard.normColor ? (" • " + catRowCard.normColor) : ""))
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.weight: Theme.monoWeightRegular
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.textSecondary
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        Layout.preferredWidth: 52
-                                        Layout.preferredHeight: 28
-                                        radius: Theme.radiusPill
-                                        color: catRowCard.isEditing ? Theme.primary : (editBtnHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                        border.color: catRowCard.isEditing ? "transparent" : Theme.widgetBorder
-                                        border.width: 1
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: root.fmtText(catRowCard.isEditing ? "save" : "edit")
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.fontWeightBold
-                                            color: catRowCard.isEditing ? Theme.on_primary : Theme.textPrimary
-                                        }
-
-                                        MouseArea {
-                                            id: editBtnHover
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (catRowCard.isEditing) {
-                                                    if (Settings?.updateLauncherCategory) {
-                                                        Settings.updateLauncherCategory(modelData.id, root.editCatName, root.editCatIcon, root.editCatColor);
-                                                    }
-                                                    root.editingCatId = "";
-                                                } else {
-                                                    root.editingCatId = modelData.id;
-                                                    root.editCatName = modelData.name || "";
-                                                    root.editCatIcon = modelData.icon || "folder";
-                                                    root.editCatColor = catRowCard.normColor;
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        Layout.preferredWidth: 82
-                                        Layout.preferredHeight: 28
-                                        radius: Theme.radiusPill
-                                        color: manageAppsHover.containsMouse ? Theme.primary_overlay : Theme.widgetBg
-                                        border.color: manageAppsHover.containsMouse ? Theme.primary : Theme.widgetBorder
-                                        border.width: 1
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: root.fmtText("assign apps")
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.fontWeightBold
-                                            color: manageAppsHover.containsMouse ? Theme.primary : Theme.textPrimary
-                                        }
-
-                                        MouseArea {
-                                            id: manageAppsHover
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                root.editingCatId = "";
-                                                root.activeManagingCatId = modelData.id;
-                                                root.categoryAppFilter = "";
-                                            }
-                                        }
-                                    }
-
-                                    IconButton {
-                                        icon: Theme.iconTrash
-                                        iconSize: Theme.fontSizeXs
-                                        tooltip: "delete category"
-                                        onClicked: {
-                                            if (root.editingCatId === modelData.id) root.editingCatId = "";
-                                            if (Settings?.removeLauncherCategory) {
-                                                Settings.removeLauncherCategory(modelData.id);
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Flickable {
-                                    visible: catRowCard.isEditing
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 26
-                                    contentWidth: editIconRow.implicitWidth
-                                    contentHeight: 26
-                                    clip: true
-                                    boundsBehavior: Flickable.StopAtBounds
-
-                                    Row {
-                                        id: editIconRow
-                                        spacing: 5
-                                        Repeater {
-                                            model: root.availableIcons
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                readonly property bool isCur: root.editCatIcon === modelData.key
-                                                width: 26
-                                                height: 24
-                                                radius: Theme.radiusPill
-                                                color: isCur ? Theme.primary_overlay : Theme.widgetBg
-                                                border.color: isCur ? Theme.primary : Theme.widgetBorder
-                                                border.width: 1
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: modelData.icon
-                                                    font.family: Theme.fontIcon
-                                                    font.variableAxes: Theme.iconAxes
-                                                    font.pixelSize: 11
-                                                    color: isCur ? Theme.primary : Theme.textSecondary
-                                                }
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: root.editCatIcon = modelData.key
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                TagColorRow {
-                                    visible: catRowCard.isEditing
-                                    Layout.fillWidth: true
-                                    selectedColor: root.editCatColor
-                                    onColorPicked: (c) => root.editCatColor = c
-                                }
-                            }
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    visible: root.activeManagingCatId !== ""
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 8
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 38
-                        color: Theme.pillBg
-                        radius: Theme.radiusPill
-                        border.color: catAppFilterInput.activeFocus ? Theme.primary : Theme.pillBorder
-                        border.width: 1
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            spacing: 8
-
-                            Text {
-                                text: Theme.iconSearch
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeSm
-                                color: catAppFilterInput.activeFocus ? Theme.primary : Theme.textSecondary
-                            }
-
-                            TextInput {
-                                id: catAppFilterInput
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                verticalAlignment: TextInput.AlignVCenter
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.weight: Theme.fontWeightRegular
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.textPrimary
-                                selectByMouse: true
-
-                                Text {
-                                    text: root.fmtText("filter apps to assign...")
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.weight: Theme.fontWeightRegular
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: Theme.on_surface_disabled
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: !catAppFilterInput.text && !catAppFilterInput.inputMethodComposing
-                                }
-
-                                onTextChanged: root.categoryAppFilter = text.trim().toLowerCase()
-                            }
-                        }
-                    }
-
-                    ListView {
-                        id: catAppPickList
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        spacing: 4
-                        boundsBehavior: Flickable.StopAtBounds
-
-                        model: {
-                            let q = root.categoryAppFilter;
-                            let apps = [...(DesktopEntries?.applications?.values ?? [])].filter(a => a && a.name && !a.noDisplay);
-                            if (q) {
-                                apps = apps.filter(a => {
-                                    let n = (a.name || "").toLowerCase();
-                                    let g = (a.genericName || "").toLowerCase();
-                                    return n.includes(q) || g.includes(q);
-                                });
-                            }
-                            return apps.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-                        }
-
-                        delegate: Rectangle {
-                            required property var modelData
-                            width: catAppPickList.width
-                            implicitHeight: 44
-                            radius: Theme.radiusMd
-                            color: isChecked
-                                ? Theme.primary_overlay
-                                : (rowHover.containsMouse ? Theme.widgetHover : Theme.cardBg)
-                            border.color: isChecked ? Theme.alpha(Theme.primary, 0.5) : Theme.cardBorder
-                            border.width: 1
-
-                            readonly property bool isChecked: {
-                                let custom = Settings?.launcherCustomCategories ?? [];
-                                let cat = custom.find(c => c && c.id === root.activeManagingCatId);
-                                if (!cat || !cat.appIds) return false;
-                                let aid = (modelData.id || "").toLowerCase();
-                                let aname = (modelData.name || "").toLowerCase();
-                                let assigned = cat.appIds.map(x => String(x).toLowerCase());
-                                return assigned.includes(aid) || assigned.includes(aname);
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 12
-                                spacing: 10
-
-                                Rectangle {
-                                    Layout.preferredWidth: 30
-                                    Layout.preferredHeight: 30
-                                    radius: Theme.radiusSm
-                                    color: Theme.widgetBg
-
-                                    IconImage {
-                                        anchors.centerIn: parent
-                                        width: 20
-                                        height: 20
-                                        source: root.resolveIconSource(modelData)
-                                    }
-                                }
-
-                                Text {
-                                    text: root.fmtText(modelData?.name ?? "")
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    font.weight: isChecked ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: isChecked ? Theme.primary : Theme.textPrimary
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-
-                                Rectangle {
-                                    Layout.preferredWidth: 22
-                                    Layout.preferredHeight: 22
-                                    radius: Theme.radiusSm
-                                    color: isChecked ? Theme.primary : "transparent"
-                                    border.color: isChecked ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        visible: isChecked
-                                        text: Theme.iconCheck
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightBold
-                                        color: Theme.on_primary
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: rowHover
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (Settings?.toggleAppInLauncherCategory) {
-                                        Settings.toggleAppInLauncherCategory(root.activeManagingCatId, modelData.id || modelData.name);
-                                    }
-                                }
-                            }
-                        }
-                    }
+                onDoneRequested: {
+                    root.activeManagingCatId = "";
+                    root.showCategoryManager = false;
+                    searchInput.forceActiveFocus();
                 }
             }
         }
 
-        // rich right-click / Alt+Enter app actions & category sheet
-        Rectangle {
-            id: modalBackdrop
-            anchors.fill: parent
-            color: Theme.alpha(Theme.scrim, 0.65)
-            visible: root.categoryAssignApp !== null
-            radius: Theme.popupRadius
-            z: 100
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    root.categoryAssignApp = null;
-                    searchInput.forceActiveFocus();
-                }
+        AppLauncherActionSheet {
+            targetApp: root.categoryAssignApp
+            iconSource: root.categoryAssignApp ? root.resolveIconSource(root.categoryAssignApp) : ""
+            isPinned: root.isAppPinned(root.categoryAssignApp)
+            textCase: root.textCase
+            availableIcons: root.availableIcons
+            onCloseRequested: {
+                root.categoryAssignApp = null;
+                searchInput.forceActiveFocus();
             }
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: Math.min(390, parent.width - 28)
-                height: Math.min(440, parent.height - 28)
-                radius: Theme.radiusLg
-                color: Theme.popupBg
-                border.color: Theme.alpha(Theme.primary, 0.55)
-                border.width: 1
-
-                MouseArea {
-                    anchors.fill: parent
-                }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-
-                        Rectangle {
-                            id: assignIconBox
-                            Layout.preferredWidth: 34
-                            Layout.preferredHeight: 34
-                            radius: Theme.radiusMd
-                            color: Theme.widgetBg
-                            readonly property string iconSrc: root.categoryAssignApp ? root.resolveIconSource(root.categoryAssignApp) : ""
-
-                            Loader {
-                                anchors.centerIn: parent
-                                active: assignIconBox.iconSrc !== ""
-                                sourceComponent: IconImage {
-                                    width: 22; height: 22
-                                    source: assignIconBox.iconSrc
-                                }
-                            }
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-
-                            Text {
-                                text: root.fmtText(root.categoryAssignApp?.name ?? "")
-                                font.family: Theme.fontDisplay
-                                font.variableAxes: Theme.displayAxes
-                                font.pixelSize: Theme.fontSizeSm
-                                font.weight: Theme.fontWeightBold
-                                color: Theme.textPrimary
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
-
-                            Text {
-                                text: (root.categoryAssignApp?.id ?? "")
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.weight: Theme.monoWeightRegular
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.textSecondary
-                                elide: Text.ElideMiddle
-                                Layout.fillWidth: true
-                            }
-                        }
-
-                        IconButton {
-                            icon: Theme.iconClose
-                            iconSize: Theme.fontSizeXs
-                            tooltip: "close"
-                            onClicked: {
-                                root.categoryAssignApp = null;
-                                searchInput.forceActiveFocus();
-                            }
-                        }
-                    }
-
-                    // quick launch options row (Terminal, dGPU, Copy Exec, Pin)
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: [
-                                { id: "term", lbl: "run in tty", icon: Theme.iconTerminal },
-                                { id: "dgpu", lbl: "dgpu",       icon: Theme.iconFlame },
-                                { id: "copy", lbl: "copy cmd",   icon: Theme.iconCopy },
-                                { id: "pin",  lbl: root.isAppPinned(root.categoryAssignApp) ? "unpin" : "pin", icon: Theme.iconHeart }
-                            ]
-                            delegate: Rectangle {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                height: 28
-                                radius: Theme.radiusMd
-                                color: qActMouse.containsMouse ? Theme.primary_overlay : Theme.widgetBg
-                                border.color: qActMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
-
-                                RowLayout {
-                                    anchors.centerIn: parent
-                                    spacing: 4
-                                    Text {
-                                        text: modelData.icon
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: Theme.primary
-                                    }
-                                    Text {
-                                        text: root.fmtText(modelData.lbl)
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: Theme.textPrimary
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: qActMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        let app = root.categoryAssignApp;
-                                        if (!app) return;
-                                        if (modelData.id === "term") {
-                                            root.categoryAssignApp = null;
-                                            root.executeApp(app, true, false);
-                                        } else if (modelData.id === "dgpu") {
-                                            root.categoryAssignApp = null;
-                                            root.executeApp(app, false, true);
-                                        } else if (modelData.id === "copy") {
-                                            Quickshell.execDetached(["wl-copy", "--", app.execString || app.id || app.name]);
-                                            root.categoryAssignApp = null;
-                                        } else if (modelData.id === "pin") {
-                                            root.togglePinApp(app);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // native .desktop quick actions (New Private Window, New Window, etc.)
-                    ColumnLayout {
-                        visible: (root.categoryAssignApp?.actions?.length ?? 0) > 0
-                        Layout.fillWidth: true
-                        spacing: 4
-
-                        Text {
-                            text: root.fmtText("app actions")
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            font.weight: Theme.fontWeightBold
-                            color: Theme.textSecondary
-                        }
-
-                        Repeater {
-                            model: root.categoryAssignApp?.actions ?? []
-                            delegate: Rectangle {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                height: 32
-                                radius: Theme.radiusMd
-                                color: dActMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg
-                                border.color: dActMouse.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
-                                border.width: 1
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    spacing: 8
-
-                                    Text {
-                                        text: Theme.iconChevronRight
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: Theme.primary
-                                    }
-
-                                    Text {
-                                        text: root.fmtText(modelData.name || modelData.id || "action")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightMedium
-                                        color: Theme.textPrimary
-                                        Layout.fillWidth: true
-                                        elide: Text.ElideRight
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: dActMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (modelData.execute) modelData.execute();
-                                        root.categoryAssignApp = null;
-                                        root.open = false;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Theme.popupDividerHeight
-                        color: Theme.widgetBorder
-                    }
-
-                    Text {
-                        text: root.fmtText("custom categories")
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        font.weight: Theme.fontWeightBold
-                        color: Theme.textSecondary
-                    }
-
-                    Text {
-                        visible: (Settings?.launcherCustomCategories ?? []).length === 0
-                        text: root.fmtText("no custom categories created yet. click + on the category bar to create one.")
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightRegular
-                        font.pixelSize: Theme.fontSizeXs
-                        color: Theme.textSecondary
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-
-                    ListView {
-                        visible: (Settings?.launcherCustomCategories ?? []).length > 0
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        spacing: 5
-                        model: Settings?.launcherCustomCategories ?? []
-
-                        delegate: Rectangle {
-                            required property var modelData
-                            width: parent.width
-                            height: 36
-                            radius: Theme.radiusMd
-                            readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
-                            readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
-                            color: isAssigned
-                                ? Theme.alpha(tagCol, 0.16)
-                                : (modalCatHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                            border.color: isAssigned ? Theme.alpha(tagCol, 0.55) : Theme.widgetBorder
-                            border.width: 1
-
-                            readonly property bool isAssigned: {
-                                if (!root.categoryAssignApp || !modelData || !modelData.appIds) return false;
-                                let aid = (root.categoryAssignApp.id || "").toLowerCase();
-                                let aname = (root.categoryAssignApp.name || "").toLowerCase();
-                                let assigned = modelData.appIds.map(x => String(x).toLowerCase());
-                                return assigned.includes(aid) || assigned.includes(aname);
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 8
-                                spacing: 8
-
-                                Rectangle {
-                                    visible: normCol !== ""
-                                    Layout.preferredWidth: 8
-                                    Layout.preferredHeight: 8
-                                    radius: 4
-                                    color: tagCol
-                                }
-
-                                Text {
-                                    text: root.resolveCategoryIcon(modelData.icon)
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    color: tagCol
-                                }
-
-                                Text {
-                                    text: root.fmtText(modelData.name || "")
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: isAssigned ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: isAssigned ? tagCol : Theme.textPrimary
-                                    Layout.fillWidth: true
-                                }
-
-                                Rectangle {
-                                    Layout.preferredWidth: 18
-                                    Layout.preferredHeight: 18
-                                    radius: Theme.radiusSm
-                                    color: isAssigned ? tagCol : "transparent"
-                                    border.color: isAssigned ? tagCol : Theme.widgetBorder
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        visible: isAssigned
-                                        text: Theme.iconCheck
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightBold
-                                        color: Theme.on_primary
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: modalCatHover
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (root.categoryAssignApp && Settings?.toggleAppInLauncherCategory) {
-                                        Settings.toggleAppInLauncherCategory(modelData.id, root.categoryAssignApp.id || root.categoryAssignApp.name);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            onLaunchRequested: (app, forceTerm, useDgpu) => {
+                root.categoryAssignApp = null;
+                root.executeApp(app, forceTerm, useDgpu);
+            }
+            onCopyCmdRequested: (cmdStr) => {
+                Quickshell.execDetached(["wl-copy", "--", cmdStr]);
+                root.categoryAssignApp = null;
+            }
+            onPinToggleRequested: (app) => root.togglePinApp(app)
+            onDesktopActionExecuted: {
+                root.categoryAssignApp = null;
+                root.open = false;
             }
         }
     }

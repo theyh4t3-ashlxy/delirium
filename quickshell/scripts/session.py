@@ -184,25 +184,19 @@ def toggle_caffeine() -> bool:
                  "idle timeout changed", f"gnome idle timer is now {new_state}"])
         return ok
 
-    ok, out = run_qs_ipc("caffeine", "toggle")
+    ok, out = run_qs_ipc("idle", "toggle")
     if not ok:
-        # Fallback to direct idle toggle if caffeine alias not present
-        ok, out = run_qs_ipc("idle", "toggle")
-        if not ok:
-            run([
-                "notify-send",
-                "-u", "critical",
-                "-a", "idle monitor",
-                "idle toggle failed",
-                "quickshell idle ipc service did not respond.",
-            ])
-            return False
+        run([
+            "notify-send",
+            "-u", "critical",
+            "-a", "idle monitor",
+            "idle toggle failed",
+            "quickshell idle ipc service did not respond.",
+        ])
+        return False
 
-        # 'idle' target returns true when idle monitor is active (caffeine OFF)
-        is_caffeine = out.lower() in ("false", "0", "off")
-    else:
-        # 'caffeine' target returns true when caffeine is active (idle monitor OFF)
-        is_caffeine = out.lower() in ("true", "1", "on")
+    # idle target returns true when idle monitor is active (caffeine off)
+    is_caffeine = out.lower() in ("false", "0", "off")
 
     new_state = "inhibited (caffeine active)" if is_caffeine else "enabled"
     icon = "caffeine" if is_caffeine else "preferences-desktop-screensaver"
@@ -231,7 +225,7 @@ def logout_session() -> bool:
         return True
 
     # 3. Hyprland dispatcher
-    if run_hyprctl(["dispatch", "exit"]):
+    if run_hyprctl(["dispatch", "hl.dsp.exit()"]):
         return True
 
     # 4. Logind session termination fallback
@@ -308,13 +302,9 @@ def cmd_status(as_json: bool = False):
         if r.returncode == 0 and r.stdout.strip():
             caffeine = "on (idle=0)" if r.stdout.strip().split()[-1] == "0" else f"off ({r.stdout.strip().split()[-1]}s)"
     elif not in_gnome:
-        ok_c, out_c = run_qs_ipc("caffeine", "status")
-        if ok_c and out_c.strip().lower() in ("true", "false"):
-            caffeine = "on" if out_c.strip().lower() == "true" else "off"
-        else:
-            ok_i, out_i = run_qs_ipc("idle", "status")
-            if ok_i and out_i.strip().lower() in ("true", "false"):
-                caffeine = "off" if out_i.strip().lower() == "true" else "on"
+        ok_i, out_i = run_qs_ipc("idle", "status")
+        if ok_i and out_i.strip().lower() in ("true", "false"):
+            caffeine = "off" if out_i.strip().lower() == "true" else "on"
     fp_active = in_flatpak()
     if as_json:
         print(json.dumps({"desktop": desktop, "locked": locked, "caffeine": caffeine, "flatpak": fp_active}, indent=2))

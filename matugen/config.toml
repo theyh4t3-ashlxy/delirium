@@ -11,10 +11,6 @@ output_path = "~/.config/kitty/colors.conf"
 # slap kitty awake
 post_hook = "pkill -USR1 kitty 2>/dev/null || true"
 
-[templates.fastfetch]
-input_path = "~/.config/matugen/templates/fastfetch-colors.jsonc"
-output_path = "~/.config/fastfetch/config.jsonc"
-
 [templates.palette]
 input_path = "~/.config/matugen/templates/palette.css"
 output_path = "~/.config/quickshell/palette.css"
@@ -22,17 +18,18 @@ output_path = "~/.config/quickshell/palette.css"
 [templates.zsh]
 input_path = "~/.config/matugen/templates/zsh-colors.zsh"
 output_path = "~/.config/zsh/matugen.zsh"
+post_hook = "zsh -c 'tmp=$(mktemp \"$HOME/.config/zsh/.matugen.zsh.XXXXXX.zwc\") || exit 1; zcompile -- \"$tmp\" \"$HOME/.config/zsh/matugen.zsh\" && mv -f -- \"$tmp\" \"$HOME/.config/zsh/matugen.zsh.zwc\" || { rm -f -- \"$tmp\"; exit 1; }' || true"
 
-# dump gtk4 palette into matugen.css (avoiding kde breeze clobbering colors.css)
+# write gtk4 palette to matugen.css alongside gtk.css
 [templates.gtk4]
 input_path = "~/.config/matugen/templates/gtk4.css"
 output_path = "~/.config/gtk-4.0/matugen.css"
 
-# dump gtk3 palette into matugen.css and execute the reload once both files exist
+# write gtk3 palette to matugen.css and reload gtk/dconf once generated
 [templates.gtk3]
 input_path = "~/.config/matugen/templates/gtk3.css"
 output_path = "~/.config/gtk-3.0/matugen.css"
-post_hook = "$HOME/.config/matugen/post-hook-scripts/gtk-themes-reload.zsh 2>/dev/null || true"
+post_hook = "$HOME/.config/matugen/post-hook-scripts/gtk-themes-reload.zsh || true"
 
 [templates.nvim]
 input_path = "~/.config/matugen/templates/nvim-colors.lua"
@@ -41,14 +38,14 @@ output_path = "~/.config/nvim/lua/config/colors.lua"
 [templates.kde]
 input_path = "~/.config/matugen/templates/kde-colors.colors"
 output_path = "~/.local/share/color-schemes/Matugen.colors"
-post_hook = "$HOME/.config/matugen/post-hook-scripts/qt-kde-theme-reload.zsh 2>/dev/null || true"
+post_hook = "$HOME/.config/matugen/post-hook-scripts/qt-kde-theme-reload.zsh || true"
 
 [templates.gnome_shell]
 input_path = "~/.config/matugen/templates/gnome-shell.css"
 output_path = "~/.local/share/themes/Matugen/gnome-shell/gnome-shell.css"
-post_hook = "$HOME/.config/matugen/post-hook-scripts/gnome-theme-reload.zsh 2>/dev/null || true"
+post_hook = "$HOME/.config/matugen/post-hook-scripts/gnome-theme-reload.zsh || true"
 
 [templates.ptyxis]
 input_path = "~/.config/matugen/templates/ptyxis-colors.palette"
 output_path = "~/.local/share/org.gnome.Ptyxis/palettes/matugen.palette"
-post_hook = "$HOME/.config/matugen/post-hook-scripts/ptyxis-theme-reload.zsh 2>/dev/null || true"
+post_hook = "$HOME/.config/matugen/post-hook-scripts/ptyxis-theme-reload.zsh || true"

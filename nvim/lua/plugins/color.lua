@@ -1,4 +1,5 @@
 local function apply_matugen_theme()
+    package.loaded["config.colors"] = nil
     local ok, c = pcall(require, "config.colors")
     if not ok or type(c) ~= "table" then
         -- fallback palette if matugen hasn't generated colors.lua yet
@@ -10,11 +11,15 @@ local function apply_matugen_theme()
             secondary = "#c9c8a5",
             on_secondary = "#313219",
             tertiary = "#a3d0be",
+            on_tertiary = "#0b372a",
             error = "#ffb4ab",
+            on_error = "#690005",
             outline = "#939182",
             outline_variant = "#48473a",
             surface_container = "#202018",
             surface_container_high = "#2b2a22",
+            surface_container_lowest = "#0f0f08",
+            inverse_primary = "#5f6218",
         }
     end
 
@@ -116,6 +121,7 @@ local function apply_matugen_theme()
 end
 
 local function get_lualine_theme()
+    package.loaded["config.colors"] = nil
     local ok, c = pcall(require, "config.colors")
     if not ok or type(c) ~= "table" then
         return "auto"
@@ -142,7 +148,7 @@ local function get_lualine_theme()
             c = { fg = c.outline, bg = "none" },
         },
         command = {
-            a = { fg = c.on_primary, bg = c.secondary, gui = "bold" },
+            a = { fg = c.on_secondary, bg = c.secondary, gui = "bold" },
             b = { fg = c.fg, bg = c.surface_container },
             c = { fg = c.outline, bg = "none" },
         },

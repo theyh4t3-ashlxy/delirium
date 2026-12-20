@@ -1,146 +1,212 @@
 #!/usr/bin/env zsh
-# gtk-themes-reload.zsh - refresh GTK3/4 themes, typography, icons, cursors, and dconf/xsettingsd
-
-zmodload -F zsh/stat b:zstat 2>/dev/null || true
+# gtk-themes-reload.zsh - sync gtk3/4 settings, fonts, icons, cursors, and dconf color-scheme
 
 if [[ ! -f /.flatpak-info ]] && [[ "${DBUS_SESSION_BUS_ADDRESS:-}" == *"/run/flatpak/bus"* || -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     _host_bus="${XDG_RUNTIME_DIR:-/run/user/$UID}/bus"
     [[ -S "$_host_bus" ]] && export DBUS_SESSION_BUS_ADDRESS="unix:path=$_host_bus"
 fi
 
-# Wait briefly if matugen compiled gtk3 before concurrent gtk4 template finished
-_gtk3_css="$HOME/.config/gtk-3.0/matugen.css"
-_gtk4_css="$HOME/.config/gtk-4.0/matugen.css"
-if (( $+builtins[zstat] )) && [[ -f "$_gtk3_css" && -f "$_gtk4_css" ]]; then
-    local -A _s3 _s4
-    zstat -H _s3 "$_gtk3_css" 2>/dev/null || true
-    for _ in {1..30}; do
-        zstat -H _s4 "$_gtk4_css" 2>/dev/null || true
-        (( ${_s4[mtime]:-0} + 2 >= ${_s3[mtime]:-0} )) && break
-        sleep 0.05
-    done
-fi
+(( $+commands[python3] )) || { print -u2 "gtk-themes-reload: python3 not found"; exit 0 }
 
-# 1. Detect active light/dark mode
-mode="dark"
-for cfg_path in "$HOME/.local/state/quickshell/settings.conf" "$HOME/.config/quickshell/settings.conf"; do
-    if [[ -f "$cfg_path" ]]; then
-        cfg_mode=$(grep -E '^\s*matugenMode\s*=' "$cfg_path" 2>/dev/null | head -n 1 | cut -d'=' -f2 | tr -d '"\r ')
-        [[ "$cfg_mode" == "light" || "$cfg_mode" == "dark" ]] && mode="$cfg_mode" && break
-    fi
-done
+python3 - <<'PY'
+import configparser
+import fcntl
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
 
-if [[ -f "$HOME/.config/gtk-4.0/matugen.css" ]]; then
-    bg_hex=$(grep -E '^\s*@define-color\s+window_bg_color\s+#' "$HOME/.config/gtk-4.0/matugen.css" | head -n 1 | sed -E 's/.*#([0-9a-fA-F]{6}).*/\1/')
-    if [[ -n "$bg_hex" && ${#bg_hex} -eq 6 ]]; then
-        r=$((16#${bg_hex[1,2]}))
-        g=$((16#${bg_hex[3,4]}))
-        b=$((16#${bg_hex[5,6]}))
-        lum=$(( (r * 299 + g * 587 + b * 114) / 1000 ))
-        (( lum > 128 )) && mode="light" || mode="dark"
-    fi
-fi
+home = pathlib.Path.home()
+xdg_state = pathlib.Path(os.environ.get("XDG_STATE_HOME", home / ".local/state"))
+xdg_runtime = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+settings_conf = xdg_state / "quickshell/settings.conf"
+gtk3_dir = home / ".config/gtk-3.0"
+gtk4_dir = home / ".config/gtk-4.0"
+gtk3_matugen = gtk3_dir / "matugen.css"
+lock_path = xdg_runtime / "matugen-gnome-sync.lock"
 
-if [[ "$mode" == "light" ]]; then
-    target_scheme="prefer-light"
-    pulse_scheme="prefer-dark"
-    target_theme="adw-gtk3"
-    dark_bool="false"
-else
-    target_scheme="prefer-dark"
-    pulse_scheme="prefer-light"
-    target_theme="adw-gtk3-dark"
-    dark_bool="true"
-fi
+def read_quickshell_conf(path: pathlib.Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+            v = v[1:-1]
+        values[k] = v
+    return values
 
-icon_theme="Adwaita"
-if [[ -d "/run/current-system/sw/share/icons/MoreWaita" || -d "$HOME/.local/share/icons/MoreWaita" ]]; then
-    icon_theme="MoreWaita"
-fi
-cursor_theme="Windows-Aero"
-font_name="Google Sans Flex 10"
+def atomic_write(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
-# 2. Keep host gtk-3.0 and gtk-4.0 settings.ini clean & synced with GNOME/dconf (strip KDE pollution)
-update_ini_key() {
-    local file="$1" key="$2" val="$3"
-    if grep -qE "^${key}=" "$file" 2>/dev/null; then
-        sed -i "s|^${key}=.*|${key}=${val}|" "$file" 2>/dev/null || true
-    else
-        printf '%s=%s\n' "$key" "$val" >> "$file"
-    fi
+def ensure_import_css(path: pathlib.Path) -> None:
+    expected = '@import url("matugen.css");\n'
+    if path.exists():
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            if '@import url("matugen.css");' in text or "@import url('matugen.css');" in text:
+                return
+        except OSError:
+            pass
+    atomic_write(path, expected, 0o644)
+
+def update_ini(path: pathlib.Path, updates: dict[str, str], drop_keys: set[str], drop_pairs: set[tuple[str, str]]) -> None:
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    if path.is_file():
+        try:
+            cp.read(path, encoding="utf-8")
+        except configparser.Error:
+            cp = configparser.ConfigParser(interpolation=None)
+            cp.optionxform = str
+    if not cp.has_section("Settings"):
+        cp.add_section("Settings")
+    for k in drop_keys:
+        cp.remove_option("Settings", k)
+    for k, bad_val in drop_pairs:
+        if cp.get("Settings", k, fallback=None) == bad_val:
+            cp.remove_option("Settings", k)
+    for k, v in updates.items():
+        cp.set("Settings", k, v)
+    lines = []
+    for sec in cp.sections():
+        lines.append(f"[{sec}]")
+        for k, v in cp.items(sec):
+            lines.append(f"{k}={v}")
+        lines.append("")
+    atomic_write(path, "\n".join(lines).rstrip() + "\n", 0o644)
+
+def gv_str(s: str) -> str:
+    return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+qs = read_quickshell_conf(settings_conf)
+
+# start from matugenMode in quickshell state, then trust freshly written gtk3 matugen.css if present
+mode = qs.get("matugenMode", "dark").lower()
+if mode not in ("light", "dark"):
+    mode = "dark"
+
+if gtk3_matugen.is_file():
+    css = gtk3_matugen.read_text(encoding="utf-8", errors="ignore")
+    m = re.search(r"^\s*@define-color\s+window_bg_color\s+#([0-9a-fA-F]{6})", css, re.MULTILINE)
+    if m:
+        hx = m.group(1)
+        r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+        lum = (r * 299 + g * 587 + b * 114) / 1000.0
+        mode = "light" if lum > 128.0 else "dark"
+
+if mode == "light":
+    target_scheme, pulse_scheme = "prefer-light", "prefer-dark"
+    target_theme, dark_bool = "adw-gtk3", "false"
+else:
+    target_scheme, pulse_scheme = "prefer-dark", "prefer-light"
+    target_theme, dark_bool = "adw-gtk3-dark", "true"
+
+font_family = qs.get("fontFamily", "").strip() or "Google Sans Flex"
+font_name = f"{font_family} 10"
+cursor_theme = qs.get("cursorTheme", "").strip() or "Windows-Aero"
+
+icon_theme = "MoreWaita" if (
+    pathlib.Path("/run/current-system/sw/share/icons/MoreWaita").exists()
+    or (home / ".local/share/icons/MoreWaita").exists()
+) else "Adwaita"
+
+gtk3_dir.mkdir(parents=True, exist_ok=True)
+gtk4_dir.mkdir(parents=True, exist_ok=True)
+ensure_import_css(gtk3_dir / "gtk.css")
+ensure_import_css(gtk4_dir / "gtk.css")
+ensure_import_css(gtk4_dir / "gtk-dark.css")
+
+deprecated_gtk3 = {
+    "gtk-toolbar-style",
+    "gtk-toolbar-icon-size",
+    "gtk-button-images",
+    "gtk-menu-images",
 }
+update_ini(
+    gtk3_dir / "settings.ini",
+    {
+        "gtk-theme-name": target_theme,
+        "gtk-application-prefer-dark-theme": dark_bool,
+        "gtk-icon-theme-name": icon_theme,
+        "gtk-font-name": font_name,
+        "gtk-cursor-theme-name": cursor_theme,
+    },
+    deprecated_gtk3,
+    {("gtk-modules", "colorreload-gtk-module")},
+)
+update_ini(
+    gtk4_dir / "settings.ini",
+    {
+        "gtk-icon-theme-name": icon_theme,
+        "gtk-font-name": font_name,
+        "gtk-cursor-theme-name": cursor_theme,
+    },
+    {"gtk-application-prefer-dark-theme", "gtk-theme-name"},
+    {("gtk-modules", "colorreload-gtk-module")},
+)
 
-mkdir -p "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"
-[[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] || printf '@import url("matugen.css");\n' > "$HOME/.config/gtk-3.0/gtk.css"
-[[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] || printf '@import url("matugen.css");\n' > "$HOME/.config/gtk-4.0/gtk.css"
-[[ -f "$HOME/.config/gtk-4.0/gtk-dark.css" ]] || printf '@import url("matugen.css");\n' > "$HOME/.config/gtk-4.0/gtk-dark.css"
+dconf = shutil.which("dconf")
+gsettings = shutil.which("gsettings")
+if not dconf and not gsettings:
+    sys.exit(0)
 
-if [[ -f "$HOME/.config/gtk-3.0/settings.ini" ]]; then
-    sed -i '/^gtk-modules=colorreload-gtk-module/d' "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null || true
-    update_ini_key "$HOME/.config/gtk-3.0/settings.ini" "gtk-theme-name" "$target_theme"
-    update_ini_key "$HOME/.config/gtk-3.0/settings.ini" "gtk-application-prefer-dark-theme" "$dark_bool"
-    update_ini_key "$HOME/.config/gtk-3.0/settings.ini" "gtk-icon-theme-name" "$icon_theme"
-    update_ini_key "$HOME/.config/gtk-3.0/settings.ini" "gtk-font-name" "$font_name"
-    update_ini_key "$HOME/.config/gtk-3.0/settings.ini" "gtk-cursor-theme-name" "$cursor_theme"
-fi
+def dconf_read(key: str) -> str:
+    r = subprocess.run([dconf, "read", key], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
 
-if [[ -f "$HOME/.config/gtk-4.0/settings.ini" ]]; then
-    sed -i '/^gtk-application-prefer-dark-theme=/d;/^gtk-theme-name=/d;/^gtk-modules=colorreload-gtk-module/d' "$HOME/.config/gtk-4.0/settings.ini" 2>/dev/null || true
-    update_ini_key "$HOME/.config/gtk-4.0/settings.ini" "gtk-icon-theme-name" "$icon_theme"
-    update_ini_key "$HOME/.config/gtk-4.0/settings.ini" "gtk-font-name" "$font_name"
-    update_ini_key "$HOME/.config/gtk-4.0/settings.ini" "gtk-cursor-theme-name" "$cursor_theme"
-fi
+def dconf_write(key: str, val: str) -> None:
+    r = subprocess.run([dconf, "write", key, val], capture_output=True, text=True)
+    if r.returncode != 0 and r.stderr.strip():
+        print(f"gtk-themes-reload: dconf write {key} failed: {r.stderr.strip()}", file=sys.stderr)
 
-# 3. Sync theme tokens & settings to active Flatpak application config directories
-for app_cfg in $HOME/.var/app/*/config(N/); do
-    mkdir -p "$app_cfg/gtk-4.0" "$app_cfg/gtk-3.0" 2>/dev/null || continue
-    cp -f "$HOME/.config/gtk-4.0/matugen.css" "$app_cfg/gtk-4.0/matugen.css" 2>/dev/null || true
-    cp -f "$HOME/.config/gtk-4.0/gtk.css" "$app_cfg/gtk-4.0/gtk.css" 2>/dev/null || true
-    cp -f "$HOME/.config/gtk-4.0/gtk-dark.css" "$app_cfg/gtk-4.0/gtk-dark.css" 2>/dev/null || true
-    cp -f "$HOME/.config/gtk-4.0/settings.ini" "$app_cfg/gtk-4.0/settings.ini" 2>/dev/null || true
+def gsettings_set(schema: str, key: str, val: str) -> None:
+    r = subprocess.run([gsettings, "set", schema, key, val], capture_output=True, text=True)
+    if r.returncode != 0 and r.stderr.strip():
+        print(f"gtk-themes-reload: gsettings set {key} failed: {r.stderr.strip()}", file=sys.stderr)
 
-    cp -f "$HOME/.config/gtk-3.0/matugen.css" "$app_cfg/gtk-3.0/matugen.css" 2>/dev/null || true
-    cp -f "$HOME/.config/gtk-3.0/gtk.css" "$app_cfg/gtk-3.0/gtk.css" 2>/dev/null || true
-    cp -f "$HOME/.config/gtk-3.0/settings.ini" "$app_cfg/gtk-3.0/settings.ini" 2>/dev/null || true
-done
-
-# 4. Update xsettingsd configuration only if xsettingsd is installed
-if (( $+commands[xsettingsd] )) && [[ -f "$HOME/.config/xsettingsd/xsettingsd.conf" ]]; then
-    sed -i \
-        -e "s|^Net/ThemeName .*|Net/ThemeName \"$target_theme\"|" \
-        -e "s|^Net/IconThemeName .*|Net/IconThemeName \"$icon_theme\"|" \
-        -e "s|^Gtk/CursorThemeName .*|Gtk/CursorThemeName \"$cursor_theme\"|" \
-        -e "s|^Gtk/FontName .*|Gtk/FontName \"$font_name\"|" \
-        "$HOME/.config/xsettingsd/xsettingsd.conf" 2>/dev/null || true
-fi
-
-# 5. Sync dconf interface keys & pulse color-scheme/gtk-theme so libadwaita/GTK apps reload live
-if (( $+commands[dconf] )); then
-    dconf write /org/gnome/desktop/interface/icon-theme "'$icon_theme'" 2>/dev/null || true
-    dconf write /org/gnome/desktop/interface/cursor-theme "'$cursor_theme'" 2>/dev/null || true
-    dconf write /org/gnome/desktop/interface/font-name "'$font_name'" 2>/dev/null || true
-
-    dconf write /org/gnome/desktop/interface/color-scheme "'$pulse_scheme'"
-    sleep 0.08
-    dconf write /org/gnome/desktop/interface/color-scheme "'$target_scheme'"
-
-    dconf write /org/gnome/desktop/interface/gtk-theme "''"
-    sleep 0.05
-    dconf write /org/gnome/desktop/interface/gtk-theme "'$target_theme'"
-elif (( $+commands[gsettings] )); then
-    gsettings set org.gnome.desktop.interface icon-theme "$icon_theme" 2>/dev/null || true
-    gsettings set org.gnome.desktop.interface cursor-theme "$cursor_theme" 2>/dev/null || true
-    gsettings set org.gnome.desktop.interface font-name "$font_name" 2>/dev/null || true
-
-    gsettings set org.gnome.desktop.interface color-scheme "$pulse_scheme" 2>/dev/null || true
-    sleep 0.08
-    gsettings set org.gnome.desktop.interface color-scheme "$target_scheme" 2>/dev/null || true
-
-    gsettings set org.gnome.desktop.interface gtk-theme "" 2>/dev/null || true
-    sleep 0.05
-    gsettings set org.gnome.desktop.interface gtk-theme "$target_theme" 2>/dev/null || true
-fi
-
-if (( $+commands[xsettingsd] )) && pgrep -x "xsettingsd" > /dev/null 2>&1; then
-    pkill -HUP xsettingsd 2>/dev/null || true
-fi
+with open(lock_path, "a+") as lf:
+    fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+    try:
+        if dconf:
+            dconf_write("/org/gnome/desktop/interface/icon-theme", gv_str(icon_theme))
+            dconf_write("/org/gnome/desktop/interface/cursor-theme", gv_str(cursor_theme))
+            dconf_write("/org/gnome/desktop/interface/font-name", gv_str(font_name))
+            if dconf_read("/org/gnome/desktop/interface/gtk-theme") != gv_str(target_theme):
+                dconf_write("/org/gnome/desktop/interface/gtk-theme", gv_str(target_theme))
+            # pulse color-scheme so gtk/libadwaita reload live without flashing gtk-theme empty
+            dconf_write("/org/gnome/desktop/interface/color-scheme", gv_str(pulse_scheme))
+            time.sleep(0.08)
+            dconf_write("/org/gnome/desktop/interface/color-scheme", gv_str(target_scheme))
+        else:
+            gsettings_set("org.gnome.desktop.interface", "icon-theme", icon_theme)
+            gsettings_set("org.gnome.desktop.interface", "cursor-theme", cursor_theme)
+            gsettings_set("org.gnome.desktop.interface", "font-name", font_name)
+            gsettings_set("org.gnome.desktop.interface", "gtk-theme", target_theme)
+            gsettings_set("org.gnome.desktop.interface", "color-scheme", pulse_scheme)
+            time.sleep(0.08)
+            gsettings_set("org.gnome.desktop.interface", "color-scheme", target_scheme)
+    finally:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+PY

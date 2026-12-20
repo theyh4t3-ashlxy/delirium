@@ -17,7 +17,7 @@ recorded approximately four seconds before something panicked and exited to `tty
 
 ## why you should install literally anything else
 
-most dotfiles readmes try to sell you on why their rice is cleaner and faster than everyone else's. this one pulls 77 packages into `environment.systemPackages` before even counting `hyprland`, `gnome`, `obs-studio`, or custom packages, expects a thinkpad ec fan interface, installs `SegoeIcons.ttf` on linux, and wipes anything you forgot to persist when `/` resets on reboot. pick an actual maintained project instead:
+most dotfiles readmes try to sell you on why their rice is cleaner and faster than everyone else's. this one puts 77 entries into `environment.systemPackages` (including `fanControlPkg`, `deliriumSddmPkg`, and `antigravity-nix`) on top of module-enabled `hyprland`, `gnome`, `trippy`, and `gpu-screen-recorder`, expects a thinkpad ec fan interface, installs `SegoeIcons.ttf` on linux, and wipes anything you forgot to persist when `/` resets on reboot. pick an actual maintained project instead:
 
 | setup | stack | stars | typical user | why you want it over delirium | likelihood of booting monday |
 |---|---|---|---|---|---|

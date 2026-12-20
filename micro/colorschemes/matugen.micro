@@ -1,0 +1,62 @@
+# Pure ANSI-16 colorscheme inheriting kitty/ptyxis matugen registers (0-15).
+# Slot map matches nvim/lua/config/theme.lua (0=bg, 1=red, 2=green, 3=yellow,
+# 4=blue/primary, 5=magenta/tertiary, 6=cyan/secondary, 7=fg, 8=muted).
+# Leaving background unset on `default` keeps terminal opacity intact.
+
+color-link default "white"
+color-link comment "italic brightblack"
+
+color-link identifier "white"
+color-link identifier.class "yellow"
+color-link identifier.var "white"
+
+color-link constant "cyan"
+color-link constant.string "green"
+color-link constant.string.char "green"
+color-link constant.string.url "underline cyan"
+color-link constant.number "cyan"
+color-link constant.bool "cyan"
+color-link constant.specialChar "brightcyan"
+
+color-link statement "magenta"
+color-link symbol "cyan"
+color-link symbol.brackets "white"
+color-link symbol.operator "cyan"
+color-link symbol.tag "magenta"
+
+color-link preproc "cyan"
+color-link type "yellow"
+color-link type.keyword "yellow"
+color-link type.extended "yellow"
+color-link special "cyan"
+color-link underlined "underline blue"
+color-link error "bold red"
+color-link todo "bold black,yellow"
+
+color-link diff-added "green"
+color-link diff-modified "yellow"
+color-link diff-deleted "red"
+color-link gutter-error "bold red"
+color-link gutter-warning "bold yellow"
+
+color-link statusline "bold black,blue"
+color-link statusline.inactive "brightblack"
+color-link statusline.suggestions "white,brightblack"
+color-link tabbar "brightblack"
+color-link tabbar.active "bold black,blue"
+color-link message "white"
+color-link error-message "bold red"
+
+color-link line-number "brightblack"
+color-link current-line-number "bold blue"
+color-link color-column "brightblack"
+color-link divider "brightblack"
+color-link scrollbar "brightblack"
+color-link indent-char "brightblack"
+color-link ignore "brightblack"
+
+color-link selection "black,blue"
+color-link hlsearch "black,yellow"
+color-link match-brace "bold cyan"
+color-link tab-error ",red"
+color-link trailingws ",red"

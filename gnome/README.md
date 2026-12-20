@@ -6,9 +6,9 @@ tiling extensions (`forge`, `paperwm`, `tiling-shell`) stay uninstalled on purpo
 
 ## what runs
 
-- **shell skin (`matugen/templates/gnome-shell.css`)**: imports upstream `gnome-shell-{dark,light}.css` and overrides `#panel`, `.quick-settings`, `.popup-menu-content`, `.calendar`, `.message`, `.notification-banner`, `.osd-window`, `.search-entry`, `#dash`, and `.unlock-dialog` with material 3 tokens and `Google Sans Flex` / `Segoe UI Variable`.
+- **shell skin (`matugen/templates/gnome-shell.css`)**: imports upstream `gnome-shell-{dark,light}.css` and overrides `#panel`, `.quick-settings`, `.popup-menu-content`, `.calendar`, `.message`, `.notification-banner`, `.osd-window`, `.search-entry`, `#dash`, and `.unlock-dialog` with material 3 colors, radii, borders, and `tnum` numerals (the font family itself comes from dconf `font-name`, synced from `quickshell/settings.conf` by `gtk-themes-reload.zsh`).
 - **extensions (`nixos/configuration.nix` + `dconf.ini`)**: `user-themes`, `blur-my-shell`, `dash-to-dock`, `just-perfection`, `rounded-window-corners-reborn` (`16px` radius + `tweak-kitty-terminal`), `space-bar`, `caffeine`, `clipboard-indicator` (`<Super>v`), `appindicator`, `alphabetical-app-grid`, `gpu-screen-recorder`, `MoreWaita` icons, and `Windows-Aero` cursors.
-- **live sync (`matugen/post-hook-scripts/gnome-theme-reload.zsh`)**: writes `picture-uri*`, `screensaver/picture-uri`, the nearest stock gnome `accent-color`, `space-bar` colors, `dash-to-dock` dots, and `rounded-window-corners-reborn` border color, then kicks the `user-theme` (`Matugen`) extension to reload.
+- **live sync (`matugen/post-hook-scripts/gnome-theme-reload.zsh`)**: writes percent-encoded `picture-uri*`, `screensaver/picture-uri`, the nearest stock gnome `accent-color`, `space-bar` colors, `dash-to-dock` dots, and `rounded-window-corners-reborn` `borderColor` (preserving existing keys), then kicks the `user-theme` (`Matugen`) extension to reload.
 
 ## commands
 

@@ -96,7 +96,7 @@ BarPill {
     readonly property real vol: (ready && sink?.audio) ? sink.audio.volume : 0
     readonly property bool muted: (ready && sink?.audio) ? sink.audio.muted : true
     property bool micBoost: (source?.audio?.volume ?? 0) > 1.01
-    readonly property real maxVolRatio: Math.max(1.0, (Settings?.volumeMax ?? 150) / 100.0)
+    readonly property real maxVolRatio: Math.max(1.0, (Settings?.volumeMax ?? 100) / 100.0)
     readonly property real micMaxRatio: (micBoost || ((source?.audio?.volume ?? 0) > 1.01)) ? 1.5 : 1.0
     readonly property bool isOverdriven: !muted && vol > 1.005
     readonly property string mixerScript: decodeURIComponent(Qt.resolvedUrl("../scripts/open-mixer.zsh").toString().replace(/^file:\/\//, ""))

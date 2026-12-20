@@ -1,4 +1,4 @@
-#compdef nuke fkill
+#compdef nuke
 
 local -a procs=()
 local pid comm

@@ -49,13 +49,23 @@
 @define-color destructive_bg_color {{colors.error.default.hex}};
 @define-color destructive_fg_color {{colors.on_error.default.hex}};
 
-@define-color success_color {{colors.tertiary.default.hex}};
-@define-color success_bg_color {{colors.tertiary_container.default.hex}};
-@define-color success_fg_color {{colors.on_tertiary_container.default.hex}};
+<* if {{is_dark_mode}} *>
+@define-color success_color {{ "#72d478" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+@define-color success_bg_color {{ "#1e4628" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+@define-color success_fg_color {{ "#b7f0be" | to_color | harmonize: {{ colors.primary.default.hex }} }};
 
-@define-color warning_color {{colors.secondary.default.hex}};
-@define-color warning_bg_color {{colors.secondary_container.default.hex}};
-@define-color warning_fg_color {{colors.on_secondary_container.default.hex}};
+@define-color warning_color {{ "#e8c05a" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+@define-color warning_bg_color {{ "#4d3808" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+@define-color warning_fg_color {{ "#ffdfa0" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+<* else *>
+@define-color success_color {{ "#287d32" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+@define-color success_bg_color {{ "#cdeed1" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+@define-color success_fg_color {{ "#0c3d19" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+
+@define-color warning_color {{ "#8f5f00" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+@define-color warning_bg_color {{ "#fde7ba" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+@define-color warning_fg_color {{ "#422a00" | to_color | harmonize: {{ colors.primary.default.hex }} }};
+<* endif *>
 
 @define-color error_color {{colors.error.default.hex}};
 @define-color error_bg_color {{colors.error_container.default.hex}};

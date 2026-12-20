@@ -348,6 +348,7 @@ Rectangle {
 
             Text {
                 text: (root.notif?.appName || "system").toLowerCase()
+                textFormat: Text.PlainText
                 font.family: Theme?.fontMono ?? "monospace"
                 font.variableAxes: Theme?.monoAxes ?? ({})
                 font.pixelSize: Theme?.fontSizeXs ?? 11
@@ -390,6 +391,7 @@ Rectangle {
 
         Text {
             text: (root.notif?.summary ?? "").toLowerCase()
+            textFormat: Text.PlainText
             font.family: Theme?.fontDisplay ?? Theme?.fontFamily ?? "sans-serif"
             font.pixelSize: Theme?.fontSizeSm ?? 13
             font.weight: Theme?.fontWeightBold ?? Font.DemiBold
@@ -401,6 +403,7 @@ Rectangle {
 
         Text {
             text: (root.notif?.body ?? "").replace(/<[^>]*>/g, "").toLowerCase()
+            textFormat: Text.PlainText
             font.family: Theme?.fontFamily ?? "sans-serif"
             font.variableAxes: Theme?.sansAxes ?? ({})
             font.weight: Theme?.fontWeightRegular ?? Font.Normal
@@ -458,6 +461,7 @@ Rectangle {
                     Text {
                         anchors.centerIn: parent
                         text: (modelData?.text || modelData?.id || "action").toLowerCase()
+                        textFormat: Text.PlainText
                         font.family: Theme?.fontFamily ?? "sans-serif"
                         font.variableAxes: Theme?.sansAxes ?? ({})
                         font.pixelSize: Theme?.fontSizeXs ?? 11

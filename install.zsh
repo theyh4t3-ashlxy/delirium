@@ -58,6 +58,7 @@ DOTS_DIR="${0:A:h}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-}"; [[ "$CONFIG_DIR" == /* ]] || CONFIG_DIR="$HOME/.config"
 CACHE_DIR="${XDG_CACHE_HOME:-}";   [[ "$CACHE_DIR" == /* ]]  || CACHE_DIR="$HOME/.cache"
 DATA_DIR="${XDG_DATA_HOME:-}";     [[ "$DATA_DIR" == /* ]]   || DATA_DIR="$HOME/.local/share"
+STATE_DIR="${XDG_STATE_HOME:-}";   [[ "$STATE_DIR" == /* ]]  || STATE_DIR="$HOME/.local/state"
 WALLPAPER_DIR="$HOME/.wallpapers"
 BACKUP_DIR="$CACHE_DIR/dotfiles-backups"
 # separate from quickshell's own ~/.local/state/quickshell/settings.conf, which the QML reads
@@ -245,7 +246,7 @@ trap 'on_signal SIGHUP 129' HUP
 
 # Grab repo folders, ignoring everything that doesn't belong in ~/.config.
 ALL_DOTFILES=( "$DOTS_DIR"/*(/N:t) )
-ALL_DOTFILES=( ${ALL_DOTFILES:#(wallpapers|gnome|nixos|pkgs|scripts|docs|modules|hosts|assets|nix)} )
+ALL_DOTFILES=( ${ALL_DOTFILES:#(gnome|nixos|pkgs|micro)} )
 
 # Escape '%' because Material Symbols URLs have %5B/%2C and zsh prompt expansion loves leaking $PWD.
 log_info() { print -rP -- "${CO[info]}${ICON[info]}${CO[off]} ${1//\%/%%}" }
@@ -296,8 +297,7 @@ execute_q() {
 hypr_socket_alive() {
     [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || return 1
     local rdir="${XDG_RUNTIME_DIR:-/run/user/$EUID}"
-    [[ -S "$rdir/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ]] \
-        || [[ -S "/tmp/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ]]
+    [[ -S "$rdir/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ]]
 }
 
 detect_desktop() {
@@ -383,30 +383,6 @@ https_fetch_to() {
     return 0
 }
 
-# First N bytes of a file as a lowercase hex string (od is coreutils: no python/file dependency).
-_head_hex() {
-    local hx=""
-    hx="$(od -An -v -tx1 -N"$2" -- "$1" 2>/dev/null | tr -d ' \n' || true)"
-    print -r -- "$hx"
-}
-
-# Make sure Cloudflare didn't serve us an HTML captcha disguised as a png.
-is_valid_image() {
-    local f="$1" hx
-    [[ -s "$f" ]] || return 1
-    hx="$(_head_hex "$f" 12)"
-    # PNG | JPEG | RIFF....WEBP
-    [[ "$hx" == 89504e470d0a1a0a* || "$hx" == ffd8ff* || "$hx" == 52494646????????57454250 ]]
-}
-
-# TrueType | OpenType (OTTO) | Apple 'true' | TrueType collection
-is_valid_font() {
-    local f="$1" hx
-    [[ -s "$f" ]] || return 1
-    hx="$(_head_hex "$f" 4)"
-    [[ "$hx" == (00010000|4f54544f|74727565|74746366) ]]
-}
-
 is_valid_image() {
     local f="$1"
     [[ -s "$f" ]] || return 1
@@ -445,6 +421,21 @@ PY
     else
         return 0
     fi
+}
+
+# Verify a downloaded file against an expected lowercase/uppercase 64-hex SHA-256 digest.
+# Returns 0 on match, 1 on invalid/missing digest or mismatch, 2 if no hasher is available.
+verify_sha256() {
+    local f="$1" expected="${(L)2}" actual=""
+    [[ -f "$f" && "$expected" == [0-9a-f](#c64) ]] || return 1
+    if (( $+commands[sha256sum] )); then
+        actual="$(sha256sum -- "$f" 2>/dev/null | cut -d' ' -f1 || true)"
+    elif (( $+commands[shasum] )); then
+        actual="$(shasum -a 256 -- "$f" 2>/dev/null | cut -d' ' -f1 || true)"
+    else
+        return 2
+    fi
+    [[ "${(L)actual}" == "$expected" ]]
 }
 
 # Fetch a random SFW wallpaper from Wallhaven (only when explicitly requested) and return path in $REPLY.
@@ -618,7 +609,7 @@ select_multi() {
             esac
         done
     else
-        log_warn "no interactive tty found; can't show picker."
+        log_warn "no interactive tty found; can't show picker." >&2
         return 1
     fi
 
@@ -821,23 +812,35 @@ link_selected_configurations() {
 
             execute mkdir -p "$target"
             if (( $+commands[rsync] )); then
-                execute rsync -a --chmod=u+w \
-                    --exclude='matugen.css' --exclude='colors.css' \
-                    --exclude='servers' --exclude='gtk.css' --exclude='README.md' \
+                execute rsync -a --chmod=Du=rwx,Dg=rx,Do=rx,Fu=rw,Fg=r,Fo=r \
+                    --exclude='matugen.css' --exclude='servers' \
+                    --exclude='gtk.css' --exclude='gtk-dark.css' \
+                    --exclude='bookmarks' --exclude='settings.ini' \
+                    --exclude='README.md' \
                     "$src/" "$target/"
             else
                 for item in "$src"/*(ND); do
-                    [[ "${item:t}" == (matugen.css|colors.css|servers|gtk.css|README.md) ]] && continue
+                    [[ "${item:t}" == (matugen.css|servers|gtk.css|gtk-dark.css|bookmarks|settings.ini|README.md) ]] && continue
                     execute cp -r -- "$item" "$target/"
-                    [[ "$DRY_RUN" == "true" ]] || chmod -R u+w -- "$target/${item:t}" 2>/dev/null || true
+                    if [[ "$DRY_RUN" != "true" ]]; then
+                        if [[ -d "$target/${item:t}" ]]; then
+                            find "$target/${item:t}" -type d -exec chmod 755 -- {} + 2>/dev/null || true
+                            find "$target/${item:t}" -type f -exec chmod 644 -- {} + 2>/dev/null || true
+                        else
+                            chmod 644 -- "$target/${item:t}" 2>/dev/null || true
+                        fi
+                    fi
                 done
             fi
 
             execute rm -f -- "$target/README.md"
-            if [[ -f "$src/gtk.css" && ! -f "$target/gtk.css" ]]; then
-                execute cp -f -- "$src/gtk.css" "$target/gtk.css"
-                [[ "$DRY_RUN" == "true" ]] || chmod u+w -- "$target/gtk.css" 2>/dev/null || true
-            fi
+            local cfg_file
+            for cfg_file in gtk.css gtk-dark.css bookmarks settings.ini; do
+                if [[ -f "$src/$cfg_file" && ! -f "$target/$cfg_file" ]]; then
+                    execute cp -f -- "$src/$cfg_file" "$target/$cfg_file"
+                    [[ "$DRY_RUN" == "true" ]] || chmod 644 -- "$target/$cfg_file" 2>/dev/null || true
+                fi
+            done
 
             rewrite_gtk_bookmarks "$target/bookmarks"
             log_did "synced $folder as real folder (flatpak happy)."
@@ -916,6 +919,60 @@ link_selected_configurations() {
     fi
 }
 
+# Link only tracked micro files so runtime backups/ and buffers/ stay outside git.
+link_micro_config() {
+    local src_root="$DOTS_DIR/micro"
+    local dst_root="$CONFIG_DIR/micro"
+    [[ -d "$src_root" ]] || return 0
+
+    if [[ -L "$dst_root" ]]; then
+        log_warn "$dst_root is a symlink (expected a real dir holding backups/ & buffers/); skipping targeted micro links."
+        return 0
+    fi
+
+    log_step "linking micro config files..."
+    execute mkdir -p "$dst_root/colorschemes"
+
+    local -a micro_files=( settings.json bindings.json colorschemes/matugen.micro )
+    local rel src dest raw_dest resolved_dest bak
+    for rel in "${micro_files[@]}"; do
+        src="$src_root/$rel"
+        dest="$dst_root/$rel"
+
+        if [[ ! -f "$src" ]]; then
+            log_warn "missing micro source file: $src"
+            continue
+        fi
+
+        if [[ -L "$dest" && "${dest:A}" == "${src:A}" ]]; then
+            log_ok "micro/$rel already linked."
+            continue
+        fi
+
+        if [[ -L "$dest" ]]; then
+            raw_dest=$(readlink "$dest" 2>/dev/null || true)
+            resolved_dest=$(readlink -f "$dest" 2>/dev/null || true)
+            if [[ "$raw_dest" == /nix/store/* || "$resolved_dest" == /nix/store/* ]]; then
+                log_warn "$dest is owned by nix (/nix/store)."
+                if ! ask_yn "evict nix-managed symlink for micro/$rel?" "N"; then
+                    log_info "leaving micro/$rel alone."
+                    continue
+                fi
+            fi
+            execute rm -f -- "$dest"
+        elif [[ -e "$dest" ]]; then
+            bak="$BACKUP_DIR/micro/${rel}.$(date +%Y%m%d_%H%M%S).$$"
+            log_warn "backing up existing $dest -> $bak"
+            execute mkdir -p "${bak:h}"
+            [[ "$DRY_RUN" == "true" ]] || chmod 700 "$BACKUP_DIR" 2>/dev/null || true
+            execute mv -- "$dest" "$bak"
+        fi
+
+        execute ln -sfn -- "$src" "$dest"
+        log_did "linked micro/$rel -> $dest"
+    done
+}
+
 compile_zsh_configs() {
     local zdir="$DOTS_DIR/zsh"
     [[ -d "$zdir" ]] || return 0
@@ -931,18 +988,19 @@ compile_zsh_configs() {
     fi
 
     if [[ "$DRY_RUN" == "true" ]]; then
-        log_dry "zcompile -R $zdir/*.zsh"
+        log_dry "zcompile -R $zdir/**/*.zsh"
         return 0
     fi
 
-    # Prune orphaned .zwc files so deleted modules don't resurrect as ghost bytecode.
+    # Prune orphaned .zwc files recursively so deleted modules don't resurrect as ghost bytecode.
     local zwc
-    for zwc in "$zdir"/*.zwc(N.); do
+    for zwc in "$zdir"/**/*.zwc(N.); do
         [[ -f "${zwc%.zwc}" ]] || rm -f -- "$zwc"
     done
 
     local f count=0
-    for f in "$zdir"/*.zsh(N.); do
+    for f in "$zdir"/**/*.zsh(N.); do
+        [[ "$f" == *"/tests/"* || "$f" == *"/py/"* ]] && continue
         zcompile -R -- "$f" 2>/dev/null && (( ++count )) || true
     done
     log_did "compiled $count zsh modules into .zwc bytecode."
@@ -986,6 +1044,7 @@ install_cli_bins() {
         "session"               "$DOTS_DIR/quickshell/scripts/session.py"
         "wx"                    "$DOTS_DIR/quickshell/scripts/weather.py"
         "clip"                  "$DOTS_DIR/quickshell/scripts/clipboard.py"
+        "settings"              "$DOTS_DIR/zsh/py/settings.py"
         "sync-gnome-wallpapers" "$DOTS_DIR/gnome/sync-gnome-wallpapers"
     )
 
@@ -1038,6 +1097,9 @@ exec ${(qq)real_qs} "\$@"
 EOF
             chmod 755 -- "$tmp_qs"
             mv -f -- "$tmp_qs" "$bin_dir/qs"
+            if [[ ! -e "$bin_dir/quickshell" || -L "$bin_dir/quickshell" ]]; then
+                ln -sfn -- qs "$bin_dir/quickshell"
+            fi
         fi
     fi
 
@@ -1054,7 +1116,7 @@ setup_directories_and_permissions() {
     execute mkdir -p "$CACHE_DIR"/quickshell/{thumbnails,wallpapers,clip_thumbs}
     execute mkdir -p "$CACHE_DIR/zsh"
     execute mkdir -p "$DATA_DIR"/{quickshell/scratch,quicknav/marks,fonts,themes/Matugen/gnome-shell,color-schemes,org.gnome.Ptyxis/palettes,backgrounds,gnome-background-properties,zsh/plugins}
-    execute mkdir -p "$HOME/.local/bin" "$HOME/.local/state/quickshell"
+    execute mkdir -p "$HOME/.local/bin" "$STATE_DIR/quickshell"
     execute mkdir -p "$BACKUP_DIR"
     [[ "$DRY_RUN" == "true" ]] || chmod 700 "$BACKUP_DIR"
 
@@ -1063,12 +1125,21 @@ setup_directories_and_permissions() {
     # Nixpkgs already ships material-symbols & font-awesome declaratively; this is just a fallback.
     local font_dir="$DATA_DIR/fonts"
     local -A font_urls=(
-        "MaterialSymbolsRounded.ttf"   "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
-        "MaterialSymbolsOutlined.ttf"  "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
-        "MaterialSymbolsSharp.ttf"     "https://raw.githubusercontent.com/google/material-design-icons/master/variablefont/MaterialSymbolsSharp%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
-        "FontAwesome6Free-Solid.ttf"   "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.x/webfonts/fa-solid-900.ttf"
-        "FontAwesome6Free-Regular.ttf" "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.x/webfonts/fa-regular-400.ttf"
-        "SegoeIcons.ttf"               "https://raw.githubusercontent.com/bdlukaa/fluent_ui/master/fonts/SegoeIcons.ttf"
+        "MaterialSymbolsRounded.ttf"   "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
+        "MaterialSymbolsOutlined.ttf"  "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
+        "MaterialSymbolsSharp.ttf"     "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/MaterialSymbolsSharp%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
+        "FontAwesome6Free-Solid.ttf"   "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/840c215f894f429b26b8c1402a65da835dc5a450/webfonts/fa-solid-900.ttf"
+        "FontAwesome6Free-Regular.ttf" "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/840c215f894f429b26b8c1402a65da835dc5a450/webfonts/fa-regular-400.ttf"
+        "SegoeIcons.ttf"               "https://raw.githubusercontent.com/bdlukaa/fluent_ui/454bb139f0bb8b06f4deb2bb4c49503573ac0e0f/fonts/SegoeIcons.ttf"
+    )
+
+    local -A font_sha256=(
+        "MaterialSymbolsRounded.ttf"   "7e74e36533ccee12c2b81e75bfcf3ccf123d3bb7e7e46d65d94445f23db0c97c"
+        "MaterialSymbolsOutlined.ttf"  "f7837ba8573d9a7a74931618ced8307bc81f96d49af296bf6c8052c772ed5282"
+        "MaterialSymbolsSharp.ttf"     "1fd72f99ec1f44ec461c74f99341c1dcfa8c140d7087a2902e747d4ee01e379b"
+        "FontAwesome6Free-Solid.ttf"   "af19d135d3a935b3ebfbd80320716ffe1202052c5f68dc2c5f1abc57005ac605"
+        "FontAwesome6Free-Regular.ttf" "557e6966ad8dba7352ac6d350c1546b685b13d68db26f09cba45cadd660d45db"
+        "SegoeIcons.ttf"               "8174e92a5f9a19ada80827bb3536088438c683f0cd96cb382dc8b919191cd0d4"
     )
 
     local -A font_exact_families=(
@@ -1085,9 +1156,10 @@ setup_directories_and_permissions() {
         sys_font_lines=( ${(f)"$(fc-list : family style 2>/dev/null || true)"} )
     fi
 
-    local fonts_updated=false font_file url fam line already_installed tmp_font
+    local fonts_updated=false font_file url fam expected_sha sha_rc line already_installed tmp_font
     for font_file url in "${(@kv)font_urls}"; do
         fam="${font_exact_families[$font_file]:-}"
+        expected_sha="${font_sha256[$font_file]:-}"
         already_installed=false
 
         if [[ -n "$fam" ]]; then
@@ -1105,15 +1177,30 @@ setup_directories_and_permissions() {
         [[ "$already_installed" == "true" ]] && continue
         [[ -s "$font_dir/$font_file" ]] && continue
 
+        if [[ -z "$expected_sha" ]]; then
+            log_err "no pinned sha256 recorded for $font_file; skipping download."
+            continue
+        fi
+
         log_info "fetching missing icon font $font_file..."
         if [[ "$DRY_RUN" == "true" ]]; then
-            log_dry "https_fetch_to $url $font_dir/$font_file"
+            log_dry "https_fetch_to $url $font_dir/$font_file (sha256: $expected_sha)"
         elif (( $+commands[curl] || $+commands[wget] )); then
             tmp_font=$(mktemp "$font_dir/.font.XXXXXX")
             _TMP_PATHS+=( "$tmp_font" )
             if https_fetch_to "$url" "$tmp_font" 120 && is_valid_font "$tmp_font"; then
-                mv -f -- "$tmp_font" "$font_dir/$font_file"
-                fonts_updated=true
+                sha_rc=0
+                verify_sha256 "$tmp_font" "$expected_sha" || sha_rc=$?
+                if (( sha_rc == 0 )); then
+                    mv -f -- "$tmp_font" "$font_dir/$font_file"
+                    fonts_updated=true
+                elif (( sha_rc == 2 )); then
+                    rm -f -- "$tmp_font" 2>/dev/null || true
+                    log_err "neither sha256sum nor shasum found; refusing to install unverified $font_file."
+                else
+                    rm -f -- "$tmp_font" 2>/dev/null || true
+                    log_err "sha256 mismatch for $font_file (expected $expected_sha); refusing to install."
+                fi
             else
                 rm -f -- "$tmp_font" 2>/dev/null || true
                 log_warn "failed to download or validate $font_file"
@@ -1219,7 +1306,7 @@ initial_theming() {
         done
     fi
 
-    local settings_conf="$HOME/.local/state/quickshell/settings.conf"
+    local settings_conf="$STATE_DIR/quickshell/settings.conf"
     local cur_mode="dark" cur_scheme="scheme-smart"
     if [[ "$preserve_existing" == "true" ]]; then
         cur_mode="$(_read_setting_str "$settings_conf" "matugenMode" "dark")"
@@ -1606,16 +1693,10 @@ rebuild_nixos() {
         return 1
     fi
 
-    # Newer nixos-rebuild-ng uses --sudo; older nixos uses --use-remote-sudo.
-    # Either beats running `sudo nixos-rebuild` directly and triggering git dubious-ownership errors.
+    # Use nixos-rebuild --sudo so git flakes don't trip dubious-ownership errors.
     local -a rebuild_prefix=( nixos-rebuild switch )
     if (( $+commands[sudo] )); then
-        local nr_help sudo_flag="--sudo"
-        nr_help=$(nixos-rebuild --help 2>&1 || true)
-        if [[ "$nr_help" != *"--sudo"* ]] && [[ "$nr_help" == *"--use-remote-sudo"* ]]; then
-            sudo_flag="--use-remote-sudo"
-        fi
-        rebuild_prefix=( nixos-rebuild switch "$sudo_flag" )
+        rebuild_prefix=( nixos-rebuild switch --sudo )
     elif (( $+commands[doas] )); then
         rebuild_prefix=( doas nixos-rebuild switch )
     fi
@@ -1761,7 +1842,7 @@ doctor_check() {
         _d_warn "$bin_dir is missing from your shell PATH" "(enable environment.localBinInPath = true on nixos)"
     fi
 
-    local -a user_clis=(cli wp shot pick net pwr session wx clip sync-gnome-wallpapers)
+    local -a user_clis=(cli wp shot pick net pwr session wx clip settings sync-gnome-wallpapers)
     for b in "${user_clis[@]}"; do
         if [[ -L "$bin_dir/$b" && ! -e "$bin_dir/$b" ]]; then
             _d_err "${b}:" "BROKEN SYMLINK (repo moved?)"
@@ -1773,6 +1854,19 @@ doctor_check() {
             missing_cli+=( "$b" )
         fi
     done
+    if [[ "$desk" != "gnome" ]] || [[ -e "$bin_dir/qs" || -L "$bin_dir/qs" ]]; then
+        for b in qs quickshell; do
+            if [[ -L "$bin_dir/$b" && ! -e "$bin_dir/$b" ]]; then
+                _d_err "${b}:" "BROKEN SYMLINK (repo moved?)"
+                missing_cli+=( "$b" )
+            elif [[ -x "$bin_dir/$b" ]]; then
+                _d_ok "${b}:" "$bin_dir/${b}"
+            else
+                _d_warn "${b}:" "NOT LINKED"
+                missing_cli+=( "$b" )
+            fi
+        done
+    fi
 
     print ""
     log_info "checking fonts..."
@@ -1838,7 +1932,27 @@ doctor_check() {
         fi
     done
 
-    local zcomp_dir="${ZDOTDIR:-$CONFIG_DIR/zsh}/completions"
+    local mrel
+    for mrel in settings.json bindings.json colorschemes/matugen.micro; do
+        target="$CONFIG_DIR/micro/$mrel"
+        if [[ -L "$target" ]]; then
+            dest="$(readlink "$target" 2>/dev/null || true)"
+            if [[ ! -e "$target" ]]; then
+                _d_err "$target ->" "BROKEN ($dest)"
+                (( ++broken_links ))
+            elif [[ "$dest" == /nix/store/* ]]; then
+                print -rP -- "  ${CO[warn]}${ICON[nix]}${CO[off]} ${target//\%/%%} -> ${CO[dim]}(nix store: ${dest//\%/%%})${CO[off]}"
+            else
+                _d_ok "$target ->" "$dest"
+            fi
+        elif [[ -e "$target" ]]; then
+            _d_warn "$target" "(unlinked physical file)"
+        else
+            _d_skip "$target" "absent"
+        fi
+    done
+
+    local zcomp_dir="$CONFIG_DIR/zsh/completions"
     if [[ -d "$zcomp_dir" ]]; then
         local -a comp_files=( "$zcomp_dir"/_*(N.) )
         _d_ok "zsh completions:" "${#comp_files} entries"
@@ -1886,7 +2000,7 @@ modes:
   -g, --gnome                      apply gnome dconf layout & reload shell theme
   -r, --rebuild                    run nixos-rebuild switch
   -u, --update                     git pull, relink configs, reload shell
-      --doctor                     check packages, PATH, clis, fonts, and config links
+      --doctor, --check            check packages, PATH, clis, fonts, and config links
       --reload                     reload active desktop shell (hyprland/qs or gnome)
       --fetch-wp                   fetch a random wallpaper from wallhaven & theme
   -h, --help                       show this message
@@ -2099,6 +2213,7 @@ main() {
             (( ${#opt_dots} > 0 )) && update_targets=( "${opt_dots[@]}" )
             setup_directories_and_permissions
             link_selected_configurations "${update_targets[@]}"
+            [[ "$opt_dots_set" != "true" ]] && link_micro_config
             [[ "$opt_theme" == "true" ]] && initial_theming true
             [[ "$opt_reload" == "true" ]] && reload_shell
             log_ok "update finished."
@@ -2177,6 +2292,7 @@ main() {
             fi
             if [[ "$do_links" == "true" ]] && (( ${#opt_dots} > 0 )); then
                 link_selected_configurations "${opt_dots[@]}"
+                [[ "$opt_dots_set" != "true" ]] && link_micro_config
             fi
             [[ "$opt_theme" == "true" ]] && initial_theming
             [[ "$opt_reload" == "true" ]] && reload_shell
@@ -2188,6 +2304,7 @@ main() {
             rebuild_nixos || log_warn "rebuild skipped or stumbled, pushing forward anyway."
             [[ "$opt_backup" != "false" ]] && backup_selected "${all_targets[@]}"
             link_selected_configurations "${all_targets[@]}"
+            [[ "$opt_dots_set" != "true" ]] && link_micro_config
             [[ "$opt_theme" == "true" ]] && initial_theming
             [[ "$opt_reload" == "true" ]] && reload_shell
             ;;
@@ -2208,6 +2325,7 @@ main() {
                 [[ "$opt_backup" == "true" ]] && backup_selected "${opt_dots[@]}"
                 link_selected_configurations "${opt_dots[@]}"
             fi
+            [[ "$opt_dots_set" != "true" ]] && link_micro_config
             [[ "$opt_theme" == "true" ]] && initial_theming
             [[ "$opt_reload" == "true" ]] && reload_shell
             ;;

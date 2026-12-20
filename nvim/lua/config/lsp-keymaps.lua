@@ -48,7 +48,23 @@ vim.api.nvim_create_autocmd("LspAttach", {
     keymap.set("n", "gh", vim.lsp.buf.hover, opts)
 
     opts.desc = "Restart LSP"
-    keymap.set("n", "<leader>rs", ":LspRestart<CR>", opts) -- mapping to restart lsp if necessary
+    keymap.set("n", "<leader>rs", function()
+      local reload = {}
+      for _, client in ipairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
+        if client.name and vim.lsp.is_enabled(client.name) then
+          reload[#reload + 1] = client.name
+          vim.lsp.enable(client.name, false)
+        end
+        client:stop()
+      end
+      if #reload > 0 then
+        vim.defer_fn(function()
+          for _, name in ipairs(reload) do
+            vim.lsp.enable(name, true)
+          end
+        end, 200)
+      end
+    end, opts)
   end,
 })
 

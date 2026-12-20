@@ -129,7 +129,7 @@ BarPill {
         readonly property string sessionScriptPath: decodeURIComponent(Qt.resolvedUrl("../scripts/session.py").toString().replace(/^file:\/\//, ""))
 
         function executeSessionAction(actionKey: string) {
-            if (actionKey === "logout" && (Hyprland?.usingLua ?? false)) {
+            if (actionKey === "logout") {
                 Hyprland?.dispatch?.("hl.dsp.exit()");
             }
             Quickshell.execDetached(["python3", sessionScriptPath, actionKey]);

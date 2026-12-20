@@ -1,9 +1,9 @@
 # master modular dotfiles wiring
 local zdir="${0:A:h}"
 
-# preferences & path exports load first
-[[ -f "$zdir/user_prefs.conf" ]] && source "$zdir/user_prefs.conf"
-[[ -f "$zdir/exports.zsh" ]]     && source "$zdir/exports.zsh"
+# preferences load once (safely parsed) before exports and modules
+[[ -f "$zdir/settings.zsh" ]] && source "$zdir/settings.zsh"
+[[ -f "$zdir/exports.zsh" ]]  && source "$zdir/exports.zsh"
 
 # modular components in dependency order
 local -a _mods=(
@@ -22,7 +22,6 @@ local -a _mods=(
     nuke/run
     modules/dnd
     modules/critic
-    settings
     modules/help
     prompt/colors
     prompt/git
@@ -45,7 +44,7 @@ if [[ -o interactive && -t 0 && -t 1 ]]; then
         fastfetch
     fi
 
-    if [[ "${SHOW_SESSION_CHECKIN:-${SHOW_GREETING_ROAST:-false}}" == "true" ]]; then
+    if [[ "${SHOW_SESSION_CHECKIN:-false}" == "true" ]]; then
         (( $+functions[session_checkin] )) && session_checkin
     fi
 fi

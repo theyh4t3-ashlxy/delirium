@@ -26,7 +26,7 @@ BarPill {
     property bool busyAction: false
     property string statusError: ""
 
-    // inline zero-trust confirmation state (never launches urls, wipes, or copies escapes blindly)
+    // inline confirmation state (asks before wiping, launching urls, or copying escapes)
     property string confirmKind: "" // "" | "wipe" | "open" | "copy-escape"
     property string confirmTitle: ""
     property string confirmDetail: ""
@@ -264,14 +264,14 @@ BarPill {
 
     function togglePinEntry(entry) {
         if (!entry) return;
-        if (entry.pinned) runClipAction(["unpin", entry.id, "--yes"], false);
+        if (entry.pinned) runClipAction(["unpin", entry.id], false);
         else runClipAction(["pin", entry.id], false);
     }
 
     function removeEntry(entry) {
         if (!entry) return;
-        if (entry.pinned) runClipAction(["unpin", entry.id, "--yes"], false);
-        else runClipAction(["delete", entry.id, "--yes"], false);
+        if (entry.pinned) runClipAction(["unpin", entry.id], false);
+        else runClipAction(["delete", entry.id], false);
     }
 
     Timer {
@@ -342,7 +342,7 @@ BarPill {
                     popup.pinned = false;
                     popup.open = false;
                 }
-            } else if (!_wasForced && _errBuf.includes("zero-trust")) {
+            } else if (!_wasForced && _errBuf.includes("confirmation required")) {
                 root.confirmKind = "copy-escape";
                 root.confirmTitle = "entry contains raw terminal escapes";
                 root.confirmDetail = _pendingPreview || "pasting raw escape bytes into a terminal can spoof or trigger commands.";
@@ -662,6 +662,7 @@ BarPill {
                         id: clipErrTxt
                         Layout.fillWidth: true
                         text: root.statusError
+                        textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: 9
@@ -678,7 +679,7 @@ BarPill {
                 }
             }
 
-            // zero-trust inline confirmation card for wipes, untrusted urls & terminal escapes
+            // inline confirmation card for wipes, untrusted urls & terminal escapes
             Rectangle {
                 visible: root.confirmKind !== ""
                 Layout.fillWidth: true
@@ -707,6 +708,7 @@ BarPill {
                     Text {
                         visible: root.confirmDetail !== ""
                         text: root.confirmDetail
+                        textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: 9
@@ -1184,6 +1186,7 @@ BarPill {
                                         text: clipDelegate.modelData.label !== ""
                                             ? clipDelegate.modelData.label
                                             : (clipDelegate.modelData.pinned ? ("pin • " + clipDelegate.modelData.kind) : clipDelegate.modelData.kind)
+                                        textFormat: Text.PlainText
                                         font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
                                         font.pixelSize: 9
@@ -1195,6 +1198,7 @@ BarPill {
                                 Text {
                                     visible: clipDelegate.modelData.meta !== "" && clipDelegate.modelData.kind === "image"
                                     text: clipDelegate.modelData.meta
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.weight: Theme.monoWeightRegular
@@ -1345,6 +1349,7 @@ BarPill {
                             Text {
                                 visible: !clipDelegate.isImage
                                 text: clipDelegate.modelData.preview
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.weight: Theme.monoWeightRegular

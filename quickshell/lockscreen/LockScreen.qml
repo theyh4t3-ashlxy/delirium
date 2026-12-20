@@ -338,7 +338,7 @@ Scope {
     }
     readonly property bool matugenIsLight: surfaceLuminance > 0.5
     readonly property bool globalCfgLight: (typeof Settings !== "undefined" && Settings)
-        ? Boolean(Settings.matugenMode === "light" || Settings.lightMode || Settings.isLight || Settings.themeMode === "light" || Settings.colorScheme === "light")
+        ? Boolean(Settings.matugenMode === "light")
         : false
     readonly property bool isLight: backdropMode === "light" || (backdropMode === "auto" && (matugenIsLight || globalCfgLight))
 
@@ -500,7 +500,7 @@ Scope {
 
     property string pendingCurlUrl: ""
     property Process artFetchProc: Process {
-        command: ["curl", "-fsSL", "--proto", "=https,http", "--max-filesize", "5242880", "--max-time", "4", "-o", lockRoot.remoteArtCachePath, "--", lockRoot.pendingCurlUrl]
+        command: ["curl", "-fsSL", "--proto", "=https", "--max-redirs", "0", "--max-filesize", "5242880", "--max-time", "4", "-o", lockRoot.remoteArtCachePath, "--", lockRoot.pendingCurlUrl]
         onExited: (code) => {
             if (code === 0 && lockRoot.coverArtUrl === lockRoot.pendingCurlUrl) {
                 lockRoot.lastFetchedRemoteArtUrl = lockRoot.pendingCurlUrl;
@@ -523,7 +523,7 @@ Scope {
             localQuantizerArtUrl = coverArtUrl;
             return;
         }
-        if ((coverArtUrl.startsWith("http://") || coverArtUrl.startsWith("https://")) && isSafeRemoteArtUrl(coverArtUrl)) {
+        if (coverArtUrl.startsWith("https://") && isSafeRemoteArtUrl(coverArtUrl)) {
             if (coverArtUrl === lastFetchedRemoteArtUrl) {
                 localQuantizerArtUrl = "file://" + remoteArtCachePath;
             } else {
@@ -840,7 +840,7 @@ Scope {
         lockRoot.applyStateMap(ConfFmt.parseFlatConf(raw));
 
         if (lockRoot.syncClockGlobal && typeof Settings !== "undefined" && Settings) {
-            if (Settings.clock24h !== undefined) lockRoot.sandboxClock24h = Boolean(Settings.clock24h);
+            if (Settings.clockMilitary !== undefined) lockRoot.sandboxClock24h = Boolean(Settings.clockMilitary);
             if (Settings.clockShowSeconds !== undefined) lockRoot.showSeconds = Boolean(Settings.clockShowSeconds);
         }
 
@@ -1070,7 +1070,6 @@ Scope {
                 ? (lockRoot.showSeconds ? "HH:mm:ss" : "HH:mm")
                 : (lockRoot.showSeconds ? "h:mm:ss ap" : "h:mm ap");
             Settings.clockFormat = fmt;
-            Settings.clock24h = lockRoot.sandboxClock24h;
             Settings.clockMilitary = lockRoot.sandboxClock24h;
             Settings.clockShowSeconds = lockRoot.showSeconds;
             if (Settings.save) Settings.save();
@@ -1412,7 +1411,7 @@ Scope {
             clearAllInputs();
 
             if (syncClockGlobal && typeof Settings !== "undefined" && Settings) {
-                if (Settings.clock24h !== undefined) sandboxClock24h = Boolean(Settings.clock24h);
+                if (Settings.clockMilitary !== undefined) sandboxClock24h = Boolean(Settings.clockMilitary);
                 if (Settings.clockShowSeconds !== undefined) showSeconds = Boolean(Settings.clockShowSeconds);
             }
             refreshQuotes();

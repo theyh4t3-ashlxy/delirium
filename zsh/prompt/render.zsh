@@ -317,7 +317,7 @@ _gp_build() {
             (( _GP_ASCII )) && l_sym='\'
             _GP_LEFT="${root_badge}${acc}${l_sym}${rst} ${dir}${context}${face:+ ${face}} "
             ;;
-        face-prompt|gremlin)
+        face-prompt)
             _GP_LEFT="${nl}${id_in}${dir}${context}"
             _GP_LEFT+=$'\n'"${face:-${symbol}} "
             ;;
@@ -330,7 +330,7 @@ _gp_build() {
                 _GP_LEFT+=$'\n'"${out}╰─${rst} ${symbol} "
             fi
             ;;
-        schematic|cyberpunk)
+        schematic)
             if (( _GP_ASCII )); then
                 _GP_LEFT="${nl}${out}+--[ ${identity:+${identity} ${out}:: }${dir} ${out}]${rst}${face:+ ${face}}${context}"
                 _GP_LEFT+=$'\n'"${out}+-->${rst} ${symbol} "
@@ -400,7 +400,7 @@ _gp_build() {
                 _GP_LEFT+=$'\n'"${out}╰─${rst} ${symbol} "
             fi
             ;;
-        open-line|unhinged|*)
+        open-line|*)
             if (( _GP_ASCII )); then
                 _GP_LEFT="${nl}${out}+-- ${face:+${face} }${id_in}${dir}${context}"
                 _GP_LEFT+=$'\n'"${out}+---${rst} ${symbol} "
@@ -432,7 +432,7 @@ _gp_build() {
         fi
     fi
 
-    # zero-trust invariant: newlines inside rprompt wreck zle cursor math
+    # newlines inside rprompt wreck zle cursor math
     _GP_RIGHT="${_GP_RIGHT//$'\n'/ }"
 
     _gp_sync_sudo "$style" "$acc" "${PROMPT_SYMBOL:-$def_sym}"

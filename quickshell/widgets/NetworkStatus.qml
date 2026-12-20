@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import ".."
 import "../controls"
 import "../services"
+import "../theme/barHelpers.mjs" as BarHelpers
 import "../theme/confFormat.mjs" as ConfFmt
 import Quickshell
 import Quickshell.Io
@@ -156,6 +157,9 @@ BarPill {
                 root.statusError = (kv.ok === "false") ? (kv.error || "command failed") : "";
                 root.refreshNetStatus();
                 if (root.activeTab === "hotspot" && kv.ok === "true" && kv.active === "true") {
+                    if (kv.password && Settings) {
+                        Settings.hotspotPassword = kv.password;
+                    }
                     root.fetchWifiQr(kv.ssid || "", kv.password || "");
                 }
             }
@@ -241,7 +245,8 @@ BarPill {
         if (!ssid || root.busyAction) return;
         root.busyAction = true;
         root.statusError = "";
-        let cmd = ["nmcli", "dev", "wifi", "connect", "--", ssid];
+        // nmcli dev wifi connect treats "--" as the ssid itself on 1.58.1
+        let cmd = ["nmcli", "dev", "wifi", "connect", ssid];
         // don't .trim() passwords — leading/trailing spaces can be intentional
         if (rawPassword && rawPassword.length > 0) {
             cmd.push("password", rawPassword);
@@ -275,25 +280,11 @@ BarPill {
     Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
 
     function isTargetMonitorActive() {
-        return !root.barScreen
-            || Quickshell.screens.length <= 1
-            || (root.barMonitor && Hyprland.focusedMonitor && root.barMonitor.id === Hyprland.focusedMonitor.id);
+        return BarHelpers.isTargetMonitorActive(root.barScreen, root.barMonitor, Quickshell.screens.length, Hyprland.focusedMonitor);
     }
 
     function updatePopupPosition() {
-        let pt = root.mapToItem(null, 0, 0);
-        if (pt && root.visible) {
-            if (Theme.isVertical) {
-                popup.targetRelativeX = 0;
-                popup.targetRelativeY = pt.y + (root.implicitHeight / 2) + root.effectiveBarMargin;
-            } else {
-                popup.targetRelativeX = pt.x + (root.implicitWidth / 2) + root.effectiveBarMargin;
-                popup.targetRelativeY = 0;
-            }
-        } else {
-            popup.targetRelativeX = 0;
-            popup.targetRelativeY = 0;
-        }
+        BarHelpers.syncPopupAnchor(root, popup, Theme.isVertical, root.effectiveBarMargin);
     }
 
     function togglePopup() {
@@ -370,6 +361,7 @@ BarPill {
                 if (NetworkService.isWiredConnected) return "ethernet";
                 return root.activeSsidLower || "wi-fi";
             }
+            textFormat: Text.PlainText
             font.family: Theme.fontFamily
             font.variableAxes: Theme.sansAxes
             font.pixelSize: Theme.fontSizeSm
@@ -499,6 +491,7 @@ BarPill {
 
                     Text {
                         text: root.getConnectionText()
+                        textFormat: Text.PlainText
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
@@ -675,6 +668,7 @@ BarPill {
 
                         Text {
                             text: "wi-fi share qr: " + root.qrSsid
+                            textFormat: Text.PlainText
                             font.family: Theme.fontDisplay
                             font.variableAxes: Theme.displayAxes
                             font.pixelSize: Theme.fontSizeSm
@@ -865,6 +859,7 @@ BarPill {
                                     text: !NetworkService.isConnected
                                         ? "not connected"
                                         : (NetworkService.isWiredConnected ? "ethernet connection" : (root.activeSsidLower || "connected"))
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
                                     font.pixelSize: Theme.fontSizeSm
@@ -1180,6 +1175,7 @@ BarPill {
 
                                     Text {
                                         text: (modelData.name || "").toLowerCase()
+                                        textFormat: Text.PlainText
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
@@ -1287,6 +1283,7 @@ BarPill {
 
                                             Text {
                                                 text: netItem.displayName
+                                                textFormat: Text.PlainText
                                                 font.family: Theme.fontFamily
                                                 font.variableAxes: Theme.sansAxes
                                                 font.pixelSize: Theme.fontSizeSm
@@ -1525,6 +1522,7 @@ BarPill {
 
                                     Text {
                                         text: (modelData.name || "").toLowerCase()
+                                        textFormat: Text.PlainText
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeSm
@@ -1610,7 +1608,7 @@ BarPill {
 
                 readonly property bool hsPassValid: {
                     let len = hsPassIn.text.length;
-                    return len >= 8 && len <= 63;
+                    return len === 0 || (len >= 8 && len <= 63);
                 }
 
                 ColumnLayout {
@@ -1647,6 +1645,7 @@ BarPill {
                                 text: root.hotspotActive
                                     ? ("broadcasting " + (root.hotspotName || hsSsidIn.text.trim() || "hotspot").toLowerCase())
                                     : "configure ssid and passphrase"
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: 10
@@ -1682,12 +1681,14 @@ BarPill {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     let s = hsSsidIn.text || "quickshell-ap";
-                                    let p = hsPassIn.text || "nixoshotspot";
+                                    let p = hsPassIn.text || "";
                                     if (Settings) {
                                         Settings.hotspotSsid = s;
-                                        Settings.hotspotPassword = p;
+                                        if (p !== "") Settings.hotspotPassword = p;
                                     }
-                                    root.runNetCmd(["hotspot", root.hotspotActive ? "off" : "on", s, p]);
+                                    let args = ["hotspot", root.hotspotActive ? "off" : "on", s];
+                                    if (p !== "") args.push(p);
+                                    root.runNetCmd(args);
                                 }
                             }
                         }
@@ -1726,6 +1727,7 @@ BarPill {
                     Text {
                         text: {
                             let len = hsPassIn.text.length;
+                            if (len === 0) return "wpa2 passphrase (blank = auto-generate 16 chars)";
                             if (len < 8) return "wpa2 passphrase (need " + (8 - len) + " more chars)";
                             if (len > 63) return "wpa2 passphrase (max 63 chars)";
                             return "wpa2 passphrase (" + len + " chars)";
@@ -1754,7 +1756,7 @@ BarPill {
                                 anchors.margins: 8
                                 verticalAlignment: TextInput.AlignVCenter
                                 echoMode: hsShowPassBtn.reveal ? TextInput.Normal : TextInput.Password
-                                text: Settings?.hotspotPassword || "nixoshotspot"
+                                text: Settings?.hotspotPassword || ""
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: Theme.fontSizeXs
@@ -1808,7 +1810,7 @@ BarPill {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.fetchWifiQr(hsSsidIn.text || "quickshell-ap", hsPassIn.text || "nixoshotspot")
+                            onClicked: root.fetchWifiQr(hsSsidIn.text || "quickshell-ap", hsPassIn.text || "")
                         }
                     }
 

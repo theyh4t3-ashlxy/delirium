@@ -25,15 +25,9 @@ PopupPanel {
     readonly property bool isCharging: device?.state === UPowerDeviceState.Charging || device?.state === UPowerDeviceState.PendingCharge
     readonly property bool isFull: device?.state === UPowerDeviceState.FullyCharged || (pct >= 99 && !onBattery)
 
-    // unified hardware + power profile state (supports TLP+ACPI, cpufreq, and PPD)
+    // unified hardware + power profile state (tlp+acpi / acpi / cpufreq)
     property string powerBackend: "acpi"
-    property string activeProfile: {
-        if (typeof PowerProfiles !== "undefined" && powerBackend === "ppd") {
-            if (PowerProfiles.profile === PowerProfile.PowerSaver) return "power-saver";
-            if (PowerProfiles.profile === PowerProfile.Performance) return "performance";
-        }
-        return "balanced";
-    }
+    property string activeProfile: "balanced"
     property var availableProfiles: ["power-saver", "balanced", "performance"]
     readonly property bool isSaver: activeProfile === "power-saver"
     readonly property bool hasPerfProfile: availableProfiles.indexOf("performance") !== -1
@@ -215,11 +209,6 @@ PopupPanel {
     function switchPowerProfile(profileId) {
         if (root.availableProfiles.indexOf(profileId) === -1) return;
         root.activeProfile = profileId;
-        if (root.powerBackend === "ppd" && typeof PowerProfiles !== "undefined") {
-            if (profileId === "power-saver") PowerProfiles.profile = PowerProfile.PowerSaver;
-            else if (profileId === "performance") PowerProfiles.profile = PowerProfile.Performance;
-            else PowerProfiles.profile = PowerProfile.Balanced;
-        }
         if (typeof Settings !== "undefined" && Settings?.requestOsdShow) {
             let icon = profileId === "power-saver" ? Theme.iconMoon : (profileId === "performance" ? Theme.iconFlame : Theme.iconSparkles);
             let val = profileId === "power-saver" ? 33 : (profileId === "balanced" ? 66 : 100);

@@ -7,10 +7,6 @@ typeset -g  _LAST_CRITIC_CMD=""
 typeset -ga _CRITIC_RECENT=()
 typeset -ga _CHECKIN_RECENT=()
 
-# normalize legacy preference variable names cleanly if old config is loaded
-: "${ENABLE_SYNTAX_CRITIC:=${ENABLE_PSYCHO_ROASTS:-true}}"
-: "${SHOW_SESSION_CHECKIN:=${SHOW_GREETING_ROAST:-false}}"
-
 # draw a random index from array length $1 avoiding indices stored in $2 (name of recent array)
 _critic_pick() {
     emulate -L zsh
@@ -109,7 +105,6 @@ _critic_suggest_cmd() {
 
 command_not_found_handler() {
     local cmd="$1"
-    local safe_cmd="${cmd//\%/%%}"
 
     if (( _IN_CNF > 0 )); then
         return 127
@@ -124,44 +119,44 @@ command_not_found_handler() {
     fi
 
     local -a notes=(
-        "command '${safe_cmd}' not found. bold guess, zero return."
-        "'${safe_cmd}' isn't a binary. tab completion exists specifically to save you from this."
-        "exit 127 on '${safe_cmd}'. fast typing doesn't count if the words are imaginary."
-        "zsh couldn't find '${safe_cmd}' anywhere in PATH. check your spelling or your assumptions."
-        "'${safe_cmd}' failed before it even started. try --help on something real."
-        "nothing called '${safe_cmd}' lives on this machine. check 'which' or 'nix search'."
-        "command '${safe_cmd}' missing. your fingers clearly outran your brain on that line."
-        "'${safe_cmd}' doesn't exist. treating the prompt like autocomplete isn't working out."
-        "no binary named '${safe_cmd}'. check if it's tucked behind a flake or typoed."
-        "zsh: '${safe_cmd}' undefined. maybe slow down half a beat before hitting enter."
-        "'${safe_cmd}' bounced off PATH cleanly. try again with valid syntax."
-        "failed to resolve '${safe_cmd}'. your up-arrow history isn't going to rescue this one."
-        "command '${safe_cmd}' doesn't register. clear the buffer and look at the home row."
-        "exit 127 for '${safe_cmd}'. great cadence, wrong letters."
-        "'${safe_cmd}' is not in nixpkgs or your aliases. at least not spelled like that."
-        "zsh refused '${safe_cmd}' politely with a 127. backspace is still free."
-        "you ran '${safe_cmd}' with full conviction and zero verification."
-        "'${safe_cmd}' isn't executable or doesn't exist. check typos before blaming nixos."
-        "no luck with '${safe_cmd}'. six alias files and you still invented a new verb."
-        "command '${safe_cmd}' missed the mark completely. take a breath and retype."
-        "'${safe_cmd}' failed lookup. maybe look at what's actually in '~/.local/bin'."
-        "zsh found air instead of '${safe_cmd}'."
-        "error 127: '${safe_cmd}'. this is why interactive comments exist—should've prefixed '#'."
-        "cannot execute '${safe_cmd}'. syntax denial isn't a valid PATH directory."
-        "'${safe_cmd}' returned pure silence from nixpkgs and PATH alike."
-        "command '${safe_cmd}' wasn't found. did your fingers shift one column right on the home row?"
-        "zsh tried every binary dir and still came up empty on '${safe_cmd}'."
-        "'${safe_cmd}' looks like a valid subcommand you forgot to put after 'git' or 'cli'."
-        "nothing matches '${safe_cmd}'. maybe check 'dots_help' before inventing another alias."
-        "exit 127 on '${safe_cmd}'. ephemeral 'nshell' can rescue you if it's an actual package."
+        "command '${cmd}' not found. bold guess, zero return."
+        "'${cmd}' isn't a binary. tab completion exists specifically to save you from this."
+        "exit 127 on '${cmd}'. fast typing doesn't count if the words are imaginary."
+        "zsh couldn't find '${cmd}' anywhere in PATH. check your spelling or your assumptions."
+        "'${cmd}' failed before it even started. try --help on something real."
+        "nothing called '${cmd}' lives on this machine. check 'which' or 'nix search'."
+        "command '${cmd}' missing. your fingers clearly outran your brain on that line."
+        "'${cmd}' doesn't exist. treating the prompt like autocomplete isn't working out."
+        "no binary named '${cmd}'. check if it's tucked behind a flake or typoed."
+        "zsh: '${cmd}' undefined. maybe slow down half a beat before hitting enter."
+        "'${cmd}' bounced off PATH cleanly. try again with valid syntax."
+        "failed to resolve '${cmd}'. your up-arrow history isn't going to rescue this one."
+        "command '${cmd}' doesn't register. clear the buffer and look at the home row."
+        "exit 127 for '${cmd}'. great cadence, wrong letters."
+        "'${cmd}' is not in nixpkgs or your aliases. at least not spelled like that."
+        "zsh refused '${cmd}' politely with a 127. backspace is still free."
+        "you ran '${cmd}' with full conviction and zero verification."
+        "'${cmd}' isn't executable or doesn't exist. check typos before blaming nixos."
+        "no luck with '${cmd}'. six alias files and you still invented a new verb."
+        "command '${cmd}' missed the mark completely. take a breath and retype."
+        "'${cmd}' failed lookup. maybe look at what's actually in '~/.local/bin'."
+        "zsh found air instead of '${cmd}'."
+        "error 127: '${cmd}'. this is why interactive comments exist—should've prefixed '#'."
+        "cannot execute '${cmd}'. syntax denial isn't a valid PATH directory."
+        "'${cmd}' returned pure silence from nixpkgs and PATH alike."
+        "command '${cmd}' wasn't found. did your fingers shift one column right on the home row?"
+        "zsh tried every binary dir and still came up empty on '${cmd}'."
+        "'${cmd}' looks like a valid subcommand you forgot to put after 'git' or 'cli'."
+        "nothing matches '${cmd}'. maybe check 'dots_help' before inventing another alias."
+        "exit 127 on '${cmd}'. ephemeral 'nshell' can rescue you if it's an actual package."
     )
 
     if (( hour >= 0 && hour < 5 )); then
         notes+=(
-            "'${safe_cmd}' missing at ${hour}am. your motor accuracy has officially clocked out."
+            "'${cmd}' missing at ${hour}am. your motor accuracy has officially clocked out."
             "exit 127 at ${hour}am. the terminal isn't broken, you just need actual sleep."
-            "'${safe_cmd}' failed. staring harder at the screen at ${hour}am won't compile your typos."
-            "it's ${hour}am and '${safe_cmd}' isn't real. wrap it up for tonight."
+            "'${cmd}' failed. staring harder at the screen at ${hour}am won't compile your typos."
+            "it's ${hour}am and '${cmd}' isn't real. wrap it up for tonight."
         )
     fi
 
@@ -172,12 +167,12 @@ command_not_found_handler() {
         )
     elif (( _CRITIC_STREAK >= 5 )); then
         notes+=(
-            "${_CRITIC_STREAK} consecutive misses ending in '${safe_cmd}'. home row check."
-            "miss #${_CRITIC_STREAK}: '${safe_cmd}'. you're typing on autopilot."
+            "${_CRITIC_STREAK} consecutive misses ending in '${cmd}'. home row check."
+            "miss #${_CRITIC_STREAK}: '${cmd}'. you're typing on autopilot."
         )
     elif (( _CRITIC_STREAK >= 3 )); then
         notes+=(
-            "that's ${_CRITIC_STREAK} errors back to back ('${safe_cmd}'). slow down."
+            "that's ${_CRITIC_STREAK} errors back to back ('${cmd}'). slow down."
             "${_CRITIC_STREAK} misses straight. check your hands before hitting enter."
         )
     fi
@@ -185,7 +180,7 @@ command_not_found_handler() {
     if [[ "${ENABLE_SYNTAX_CRITIC:-true}" == "true" ]]; then
         _critic_pick ${#notes[@]} _CRITIC_RECENT 12
         print -Pn "\n%F{5}󰅚%f %F{8}"
-        print -rn -- "${notes[$REPLY]//\%\%/%}"
+        print -rn -- "${notes[$REPLY]}"
         print -P "%f"
     else
         print -Pn "\n%F{5}󰅚%f %F{8}command not found:%f "
@@ -212,8 +207,6 @@ autoload -Uz add-zsh-hook
 _critic_preexec() {
     _LAST_CRITIC_CMD="$1"
 }
-add-zsh-hook -d preexec _roast_preexec 2>/dev/null
-add-zsh-hook -d precmd  _roast_precmd  2>/dev/null
 add-zsh-hook -d preexec _critic_preexec 2>/dev/null
 add-zsh-hook -d precmd  _critic_precmd  2>/dev/null
 add-zsh-hook preexec _critic_preexec
@@ -239,7 +232,7 @@ _critic_precmd() {
                 130)
                     # don't nag when cancelling interactive pickers/pagers/TUIs
                     case "$head_cmd" in
-                        fzf|settings|config|cli|nuke|fkill|btop|top|htop|yazi|yz|y|nvim|micro|less|bat|man|fe|fif|lazygit|lg) ;;
+                        fzf|settings|config|cli|nuke|btop|top|htop|yazi|yz|y|nvim|micro|less|bat|man|fe|fif|lazygit|lg) ;;
                         *)
                             print -P "\n%F{3}󰀦%f %F{8}sigint (exit 130). clean abort before things got worse.%f"
                             ;;
@@ -329,10 +322,6 @@ session_checkin() {
     print -P "%F{5}󰄛%f %F{8}${checkins[$REPLY]}%f\n"
 }
 
-greeting_roast() {
-    session_checkin "$@"
-}
-
 _critic_quip() {
     local -a pool=(
         "your git history reads like a live transcript of mild panic followed by 'final_fix_real'."
@@ -363,7 +352,7 @@ _critic_status() {
     print -P "%F{4}󰄛 critic & banter status%f"
     print -P "  typo critic   : %F{6}${ENABLE_SYNTAX_CRITIC:-true}%f (streak: ${_CRITIC_STREAK})"
     print -P "  prompt banter : %F{6}${SHOW_PROMPT_BANTER:-true}%f (mood: ${_GP_MOOD_KEY:-none})"
-    print -P "  kaomoji set   : %F{6}${KAOMOJI_SET:-reactive}%f (${_GP_FACE:-none})"
+    print -P "  kaomoji set   : %F{6}${KAOMOJI_SET:-cute}%f (${_GP_FACE:-none})"
     [[ -n "${_GP_BANTER:-}" ]] && print -P "  active line   : %F{8}${_GP_BANTER}%f"
 }
 
@@ -381,7 +370,7 @@ banter() {
                 _critic_quip
             fi
             ;;
-        quip|critic|roast) _critic_quip ;;
+        quip|critic)       _critic_quip ;;
         checkin|greet)     session_checkin ;;
         status)            _critic_status ;;
         on|true|off|false)
@@ -409,5 +398,3 @@ critic() {
             ;;
     esac
 }
-
-alias roast="critic"

@@ -1,11 +1,8 @@
-# editor preference linked to user_prefs.conf
-export EDITOR="${PREFERRED_EDITOR:-micro}"
-export VISUAL="${PREFERRED_EDITOR:-micro}"
+# editor/visual exported by settings.zsh from user_prefs.conf
 export PAGER="less"
 export LANG="en_US.UTF-8"
 export TZDIR="/etc/zoneinfo"
-export TZ="America/Chicago"
-export QT_LOGGING_RULES="quickshell.dbus.warning=false;quickshell.dbus.properties.warning=false;quickshell.service.powerprofiles.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false"
+export QT_LOGGING_RULES="quickshell.dbus.warning=false;quickshell.dbus.properties.warning=false;kf.iconthemes.warning=false;qt.svg.warning=false;qt.qpa.wayland.textinput.warning=false"
 
 # less clean display
 export LESS="-R -F -X -i"
@@ -41,9 +38,6 @@ path=(
     $path
 )
 export PATH
-
-# nmtui / whiptail ANSI-friendly palette (overridden by matugen.zsh if present)
-export NEWT_COLORS="root=white,default:window=white,default:border=blue,default:title=blue,default:button=black,blue:actbutton=black,cyan:checkbox=white,default:actcheckbox=black,blue:entry=white,default:listbox=white,default:actlistbox=black,blue:sellistbox=black,cyan:actsellistbox=black,cyan"
 
 # flatpak desktop applications and icons
 export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"

@@ -1,6 +1,6 @@
 // theme/icons.mjs — icon lookup maps, status icon helpers, and desktop app icon resolver
 
-export const KAOMOJI_MAP = Object.freeze({
+const KAOMOJI_MAP = Object.freeze({
     "arch": "(⌐■_■)", "nix": "(⌐■_■)", "nixos": "(⌐■_■)", "distro": "(⌐■_■)",
     "appLauncher": "(ﾉ◕ヮ◕)ﾉ", "workspaces": "( ० ० )", "search": "( ⚆_⚆)", "close": "(×_×)",
     "check": "(•̀ᴗ•́)b", "checkCircle": "(•̀ᴗ•́)b", "settings": "( ˘_˘ )", "gear": "( ˘_˘ )", "save": "(っ˘ω˘ς)",
@@ -27,7 +27,7 @@ export const KAOMOJI_MAP = Object.freeze({
     "zoom": "( ⊙_⊙ )", "frame": "[✧]", "text": "[Aa]"
 });
 
-export const TEXT_MAP = Object.freeze({
+const TEXT_MAP = Object.freeze({
     "arch": "nix", "nix": "nix", "nixos": "nix", "distro": "nix", "appLauncher": "apps", "workspaces": "ws", "search": "find", "close": "x",
     "check": "ok", "checkCircle": "ok", "settings": "cfg", "gear": "cfg", "save": "save",
     "refresh": "reload", "trash": "del", "clipboard": "clip", "tray": "tray", "grid": "grid",
@@ -53,8 +53,8 @@ export const TEXT_MAP = Object.freeze({
     "zoom": "zoom", "frame": "card", "text": "text"
 });
 
-export const KAO_FIRE = "(ง •̀_•́)ง";
-export const KAO_SLEEPY = "( -.- )zzZ";
+const KAO_FIRE = "(ง •̀_•́)ง";
+const KAO_SLEEPY = "( -.- )zzZ";
 export const KAO_SPARKLE = "( ✧ω✧ )";
 
 const WIN_CHARGING_V    = ["\uF5FD", "\uF5FE", "\uF5FF", "\uF600", "\uF601", "\uF602", "\uF603", "\uF604", "\uF605", "\uF606", "\uF607"];

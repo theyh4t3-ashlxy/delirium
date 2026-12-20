@@ -192,7 +192,7 @@ BarPill {
             verticalAlignment: Text.AlignVCenter
             lineHeight: (Theme?.isVertical ?? false) ? 0.9 : 1.0
             text: {
-                let military = (Settings?.clock24h !== undefined ? Settings.clock24h : (Settings?.clockMilitary ?? true));
+                let military = Settings?.clockMilitary ?? true;
                 let is12 = (Settings?.clockFormat && /ap/i.test(Settings.clockFormat)) || !military;
                 let showSec = Settings?.clockShowSeconds ?? (Settings?.clockFormat && /:ss/i.test(Settings.clockFormat));
 
@@ -323,11 +323,10 @@ BarPill {
                 }
             } else if (mouse.button === Qt.MiddleButton) {
                 if (Settings) {
-                    let curIs12 = (Settings?.clockFormat && /ap/i.test(Settings.clockFormat)) || (Settings?.clockMilitary === false) || (Settings?.clock24h === false);
+                    let curIs12 = (Settings?.clockFormat && /ap/i.test(Settings.clockFormat)) || (Settings?.clockMilitary === false);
                     let nextIs12 = !curIs12;
                     let showSec = Settings?.clockShowSeconds ?? (Settings?.clockFormat && /:ss/i.test(Settings.clockFormat));
                     Settings.clockMilitary = !nextIs12;
-                    Settings.clock24h = !nextIs12;
                     Settings.clockFormat = nextIs12 ? (showSec ? "h:mm:ss ap" : "h:mm ap") : (showSec ? "HH:mm:ss" : "HH:mm");
                 }
             }
@@ -526,7 +525,7 @@ BarPill {
 
                             Text {
                                 text: {
-                                    let is12 = (Settings?.clockFormat && /ap/i.test(Settings.clockFormat)) || (Settings?.clockMilitary === false) || (Settings?.clock24h === false);
+                                    let is12 = (Settings?.clockFormat && /ap/i.test(Settings.clockFormat)) || (Settings?.clockMilitary === false);
                                     return Qt.formatDateTime(clockRoot.now, is12 ? "h:mm:ss ap" : "HH:mm:ss").toLowerCase();
                                 }
                                 font.family: Theme.fontMono

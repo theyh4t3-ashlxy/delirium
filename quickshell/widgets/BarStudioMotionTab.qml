@@ -1035,7 +1035,7 @@ Item {
                         Text {
                             id: statPillTxt
                             anchors.centerIn: parent
-                            text: Theme.animSpeed + " · " + Theme.animCurve + " (" + Theme.animNormal + "ms)"
+                            text: Settings.animSpeed + " · " + Theme.animCurve + " (" + Theme.animNormal + "ms)"
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: 9

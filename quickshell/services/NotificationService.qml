@@ -113,9 +113,9 @@ QtObject {
         // telling dbus we are not living in the stone age
         actionsSupported: true
         actionIconsSupported: true
-        bodyMarkupSupported: true
-        bodyHyperlinksSupported: true
-        bodyImagesSupported: true
+        bodyMarkupSupported: false
+        bodyHyperlinksSupported: false
+        bodyImagesSupported: false
         imageSupported: true
         persistenceSupported: true
 

@@ -1,4 +1,4 @@
-#compdef critic banter roast
+#compdef critic banter
 
 local curcontext="$curcontext" state line
 typeset -A opt_args

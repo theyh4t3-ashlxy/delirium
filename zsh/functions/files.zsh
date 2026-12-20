@@ -66,26 +66,28 @@ extract() {
         print -P "%F{3}󰀦 usage: extract <archive...>%f"
         return 1
     fi
-    local f rc=0
+    local f target rc=0
     for f in "$@"; do
         if [[ ! -f "$f" ]]; then
             print -P "%F{1}󰅚 not found:%f $f"
             rc=1
             continue
         fi
+        target="$f"
+        [[ "$target" == -* ]] && target="./$target"
         case "${f:l}" in
-            *.tar.bz2|*.tbz2) tar xjf "$f" || rc=1 ;;
-            *.tar.gz|*.tgz)   tar xzf "$f" || rc=1 ;;
-            *.tar.xz|*.txz)   tar xJf "$f" || rc=1 ;;
-            *.tar.zst|*.tzst) tar --zstd -xf "$f" || rc=1 ;;
-            *.tar)            tar xf "$f" || rc=1 ;;
-            *.bz2)            bunzip2 "$f" || rc=1 ;;
-            *.gz)             gunzip "$f" || rc=1 ;;
-            *.xz)             unxz "$f" || rc=1 ;;
-            *.zst)            unzstd "$f" || rc=1 ;;
-            *.zip)            unzip "$f" || rc=1 ;;
-            *.7z)             7z x "$f" || rc=1 ;;
-            *.rar)            unrar x "$f" || rc=1 ;;
+            *.tar.bz2|*.tbz2) tar xjf "$target" || rc=1 ;;
+            *.tar.gz|*.tgz)   tar xzf "$target" || rc=1 ;;
+            *.tar.xz|*.txz)   tar xJf "$target" || rc=1 ;;
+            *.tar.zst|*.tzst) tar --zstd -xf "$target" || rc=1 ;;
+            *.tar)            tar xf "$target" || rc=1 ;;
+            *.bz2)            bunzip2 -- "$target" || rc=1 ;;
+            *.gz)             gunzip -- "$target" || rc=1 ;;
+            *.xz)             unxz -- "$target" || rc=1 ;;
+            *.zst)            unzstd -- "$target" || rc=1 ;;
+            *.zip)            unzip -- "$target" || rc=1 ;;
+            *.7z)             7z x "$target" || rc=1 ;;
+            *.rar)            unrar x "$target" || rc=1 ;;
             *)
                 print -P "%F{1}󰅚 unknown archive format:%f $f"
                 rc=1
@@ -113,14 +115,14 @@ fif() {
             --bind "start:reload:$rg_prefix {q} || true" \
             --bind "change:reload:sleep 0.05; $rg_prefix {q} || true" \
             --delimiter : \
-            --preview 'bat --style=numbers --color=always {1} --highlight-line {2}' \
+            --preview 'bat --style=numbers --color=always --highlight-line {2} -- {1}' \
             --preview-window 'right,60%,border-left,+{2}+3/3,~3'
     )
     if [[ -n "$file_line" ]]; then
         local file="${file_line%%:*}"
         local rest="${file_line#*:}"
         local line="${rest%%:*}"
-        "${ed[@]}" "+${line}" "$file"
+        "${ed[@]}" "+${line}" -- "$file"
     fi
 }
 
@@ -128,7 +130,7 @@ fif() {
 fe() {
     local root="${1:-.}"
     local file
-    local prev='case "{}" in *.png|*.PNG|*.jpg|*.JPG|*.jpeg|*.JPEG|*.webp|*.WEBP|*.gif|*.GIF|*.avif|*.AVIF|*.bmp) if [ -n "${KITTY_WINDOW_ID:-}" ] && command -v kitten >/dev/null 2>&1; then kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no --place="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}@0x0" {}; else file -b {}; fi ;; *) bat --style=numbers --color=always --line-range :100 {} 2>/dev/null || head -n 100 {} ;; esac'
+    local prev='case "{}" in *.png|*.PNG|*.jpg|*.JPG|*.jpeg|*.JPEG|*.webp|*.WEBP|*.gif|*.GIF|*.avif|*.AVIF|*.bmp) if [ -n "${KITTY_WINDOW_ID:-}" ] && command -v kitten >/dev/null 2>&1; then kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no --place="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}@0x0" -- {}; else file -b -- {}; fi ;; *) bat --style=numbers --color=always --line-range :100 -- {} 2>/dev/null || head -n 100 -- {} ;; esac'
     if (( $+commands[fd] )); then
         file=$(fd --type f --hidden --follow --exclude .git . "$root" 2>/dev/null |
             fzf --preview "$prev" --header="[󰈙 open file in ${root}]")
@@ -136,7 +138,7 @@ fe() {
         file=$(fzf --walker-root="$root" --preview "$prev" --header="[󰈙 open file]")
     fi
     local -a ed=( ${=${PREFERRED_EDITOR:-${EDITOR:-micro}}} )
-    [[ -n "$file" ]] && "${ed[@]}" "$file"
+    [[ -n "$file" ]] && "${ed[@]}" -- "$file"
 }
 
 # quick directory bookmarks (mark / unmark / marks / jump)
@@ -191,7 +193,7 @@ jump() {
         if (( $+commands[fzf] )); then
             local -a names=("$mdir"/*(N:t))
             (( ${#names} )) || { marks; return 0; }
-            name=$(FZF_MDIR="$mdir" printf "%s\n" "${names[@]}" | FZF_MDIR="$mdir" fzf --header="[jump to bookmark]" --preview='p=$(readlink "$FZF_MDIR"/{}); eza --icons --color=always "$p" 2>/dev/null || ls "$p"' --reverse --height=45%)
+            name=$(printf "%s\n" "${names[@]}" | FZF_MDIR="$mdir" fzf --header="[jump to bookmark]" --preview='p=$(readlink -- "$FZF_MDIR"/{}); eza --icons --color=always -- "$p" 2>/dev/null || ls -- "$p"' --reverse --height=45%)
             [[ -z "$name" ]] && return 0
         else
             marks

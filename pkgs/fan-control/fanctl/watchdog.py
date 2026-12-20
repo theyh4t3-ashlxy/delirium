@@ -50,7 +50,7 @@ class UnstickEngine:
         is_locked = cpu_stats.get("is_locked", False)
         load_1m = cpu_stats.get("load_1m", 0.0)
 
-        # idle alder lake cores sit at 400mhz when you aren't doing anything
+        # idle cpu cores sit at 400mhz when you aren't doing anything
         # raise load gate on battery so brief idle dips do not spin fans needlessly
         if is_locked and load_1m >= load_gate:
             self.locked_streak += 1

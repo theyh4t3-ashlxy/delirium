@@ -2,8 +2,10 @@
 import os
 import sys
 
-# keep imports sane if started from anywhere
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# keep imports sane when run directly from the source tree
+_here = os.path.dirname(os.path.abspath(__file__))
+if os.path.isdir(os.path.join(_here, "fanctl")):
+    sys.path.insert(0, _here)
 
 from fanctl.daemon import main
 

@@ -1,12 +1,12 @@
 -- don't let hyprland cook your solid borders and corners
 hl.layer_rule({
-    match = { namespace = "^quickshell:(bar|notifications|osd|popup|screenshot|motionsandbox).*" },
+    match = { namespace = "^quickshell:(bar|notifications|osd|popup|screenshot).*" },
     blur = true,
     ignore_alpha = 0.1,
 })
 
 hl.layer_rule({
-    match = { namespace = "^quickshell:corners$" },
+    match = { namespace = "^quickshell:(corners(-vertical)?|border-(left|right|top|bottom))$" },
     no_anim = true,
 })
 

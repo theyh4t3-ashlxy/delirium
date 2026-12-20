@@ -89,15 +89,6 @@ ShellRoot {
         function dnd(): void { Settings.dnd = !Settings.dnd; }
     }
 
-    IpcHandler {
-        target: "notifications"
-        function toggle(): void { NotificationService.toggle(); }
-        function open(): void { NotificationService.open(); }
-        function close(): void { NotificationService.close(); }
-        function clear(): void { NotificationService.clearAll(); }
-        function dnd(): void { Settings.dnd = !Settings.dnd; }
-    }
-
     // bar studio IPC
     IpcHandler {
         target: "studio"
@@ -110,24 +101,6 @@ ShellRoot {
             }
             Settings.showBarStudio = true;
         }
-    }
-
-    // motion lab IPC: routes directly to Bar Studio's motion tab
-    IpcHandler {
-        target: "sandbox"
-        function toggle(): void {
-            if (Settings.showBarStudio && Settings.barStudioTab === "motion") {
-                Settings.showBarStudio = false;
-            } else {
-                Settings.barStudioTab = "motion";
-                Settings.showBarStudio = true;
-            }
-        }
-        function open(): void {
-            Settings.barStudioTab = "motion";
-            Settings.showBarStudio = true;
-        }
-        function close(): void { Settings.showBarStudio = false; }
     }
 
     // app launcher IPC: fuzzy search apps at lightspeed
@@ -203,13 +176,6 @@ ShellRoot {
         function close(): void { Settings.requestQuickSettingsClose(); }
     }
 
-    IpcHandler {
-        target: "settings"
-        function toggle(): void { Settings.requestQuickSettingsToggle(); }
-        function open(): void { Settings.requestQuickSettingsOpen(); }
-        function close(): void { Settings.requestQuickSettingsClose(); }
-    }
-
     // battery IPC: monitor laptop power depletion panic
     IpcHandler {
         target: "battery"
@@ -238,38 +204,7 @@ ShellRoot {
         }
         function up(delta: real): void {
             let d = Number.isFinite(delta) && delta > 0 ? delta : (Settings?.volumeStep ?? 5);
-            let maxRatio = Math.max(1.0, (Settings?.volumeMax ?? 150) / 100.0);
-            let step = d / 100.0;
-            let sink = Pipewire.defaultAudioSink;
-            if (sink && sink.audio) {
-                let cur = Number.isFinite(sink.audio.volume) ? sink.audio.volume : 0.0;
-                sink.audio.volume = Math.min(maxRatio, cur + step);
-                sink.audio.muted = false;
-            }
-        }
-        function down(delta: real): void {
-            let d = Number.isFinite(delta) && delta > 0 ? delta : (Settings?.volumeStep ?? 5);
-            let step = d / 100.0;
-            let sink = Pipewire.defaultAudioSink;
-            if (sink && sink.audio) {
-                let cur = Number.isFinite(sink.audio.volume) ? sink.audio.volume : 0.0;
-                sink.audio.volume = Math.max(0.0, cur - step);
-            }
-        }
-    }
-
-    IpcHandler {
-        target: "audio"
-        function toggle(): void { Settings.requestVolumeToggle(); }
-        function open(): void { Settings.requestVolumeOpen(); }
-        function close(): void { Settings.requestVolumeClose(); }
-        function mute(): void {
-            let sink = Pipewire.defaultAudioSink;
-            if (sink && sink.audio) sink.audio.muted = !sink.audio.muted;
-        }
-        function up(delta: real): void {
-            let d = Number.isFinite(delta) && delta > 0 ? delta : (Settings?.volumeStep ?? 5);
-            let maxRatio = Math.max(1.0, (Settings?.volumeMax ?? 150) / 100.0);
+            let maxRatio = Math.max(1.0, (Settings?.volumeMax ?? 100) / 100.0);
             let step = d / 100.0;
             let sink = Pipewire.defaultAudioSink;
             if (sink && sink.audio) {
@@ -300,25 +235,9 @@ ShellRoot {
         function tab(name: string): void { Settings.requestNetworkTab(name || "wifi"); }
     }
 
-    IpcHandler {
-        target: "wifi"
-        function toggle(): void { Settings.requestNetworkToggle(); }
-        function open(): void { Settings.requestNetworkOpen(); }
-        function close(): void { Settings.requestNetworkClose(); }
-        function vpn(): void { Settings.requestNetworkTab("vpn"); }
-        function hotspot(): void { Settings.requestNetworkTab("hotspot"); }
-    }
-
     // bluetooth IPC: rf packets screaming into the void
     IpcHandler {
         target: "bluetooth"
-        function toggle(): void { Settings.requestBluetoothToggle(); }
-        function open(): void { Settings.requestBluetoothOpen(); }
-        function close(): void { Settings.requestBluetoothClose(); }
-    }
-
-    IpcHandler {
-        target: "bt"
         function toggle(): void { Settings.requestBluetoothToggle(); }
         function open(): void { Settings.requestBluetoothOpen(); }
         function close(): void { Settings.requestBluetoothClose(); }
@@ -355,23 +274,9 @@ ShellRoot {
         }
     }
 
-    IpcHandler {
-        target: "nowplaying"
-        function toggle(): void { Settings.requestMediaToggle(); }
-        function open(): void { Settings.requestMediaOpen(); }
-        function close(): void { Settings.requestMediaClose(); }
-    }
-
     // power menu IPC: shutdown, reboot, or cowards way out
     IpcHandler {
         target: "power"
-        function toggle(): void { Settings.requestPowerMenuToggle(); }
-        function open(): void { Settings.requestPowerMenuOpen(); }
-        function close(): void { Settings.requestPowerMenuClose(); }
-    }
-
-    IpcHandler {
-        target: "powermenu"
         function toggle(): void { Settings.requestPowerMenuToggle(); }
         function open(): void { Settings.requestPowerMenuOpen(); }
         function close(): void { Settings.requestPowerMenuClose(); }
@@ -385,23 +290,9 @@ ShellRoot {
         function close(): void { Settings.requestClockClose(); }
     }
 
-    IpcHandler {
-        target: "calendar"
-        function toggle(): void { Settings.requestClockToggle(); }
-        function open(): void { Settings.requestClockOpen(); }
-        function close(): void { Settings.requestClockClose(); }
-    }
-
     // clipboard manager IPC: saving your accidental ctrl+c disasters
     IpcHandler {
         target: "clipboard"
-        function toggle(): void { Settings.requestClipboardToggle(); }
-        function open(): void { Settings.requestClipboardOpen(); }
-        function close(): void { Settings.requestClipboardClose(); }
-    }
-
-    IpcHandler {
-        target: "clip"
         function toggle(): void { Settings.requestClipboardToggle(); }
         function open(): void { Settings.requestClipboardOpen(); }
         function close(): void { Settings.requestClipboardClose(); }
@@ -423,28 +314,6 @@ ShellRoot {
         function close(): void { Settings.requestQuickNotesClose(); }
     }
 
-    IpcHandler {
-        target: "quicknotes"
-        function toggle(): void { Settings.requestQuickNotesToggle(); }
-        function open(): void { Settings.requestQuickNotesOpen(); }
-        function close(): void { Settings.requestQuickNotesClose(); }
-    }
-
-    // tasks & to-do list IPC: flex on brain_shell kanban without bash subshells
-    IpcHandler {
-        target: "tasks"
-        function toggle(): void { Settings.requestQuickNotesToggle(); }
-        function open(): void { Settings.requestQuickNotesOpen(); }
-        function close(): void { Settings.requestQuickNotesClose(); }
-    }
-
-    IpcHandler {
-        target: "todo"
-        function toggle(): void { Settings.requestQuickNotesToggle(); }
-        function open(): void { Settings.requestQuickNotesOpen(); }
-        function close(): void { Settings.requestQuickNotesClose(); }
-    }
-
     // screen capture & recorder hub IPC
     IpcHandler {
         target: "capture"
@@ -461,25 +330,7 @@ ShellRoot {
         function close(): void { Settings.requestWorkspacesClose(); }
     }
 
-    IpcHandler {
-        target: "overview"
-        function toggle(): void { Settings.requestWorkspacesToggle(); }
-        function open(): void { Settings.requestWorkspacesOpen(); }
-        function close(): void { Settings.requestWorkspacesClose(); }
-    }
-
-    // idle & caffeine IPC: pumping intravenous espresso straight into wayland
-    IpcHandler {
-        target: "caffeine"
-        function toggle(): bool {
-            IdleService.enabled = !IdleService.enabled;
-            return !IdleService.enabled;
-        }
-        function open(): void { Settings.requestIdleOpen(); }
-        function close(): void { Settings.requestIdleClose(); }
-        function status(): bool { return !IdleService.enabled; }
-    }
-
+    // idle inhibitor IPC: canonical target matching IdleService.enabled semantics
     IpcHandler {
         target: "idle"
         function toggle(): bool {

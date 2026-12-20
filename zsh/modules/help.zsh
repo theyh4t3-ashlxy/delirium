@@ -95,10 +95,14 @@ dots_help() {
 }
 
 help() {
+    emulate -L zsh
+    unsetopt xtrace
     if (( $# == 0 )); then
         dots_help
     elif (( $+commands[bat] )) && "$@" --help >/dev/null 2>&1; then
-        "$@" --help 2>&1 | command bat --plain --language=help
+        local color_opt="--color=auto"
+        [[ -n "${NO_COLOR-}" || "${TERM-}" == dumb ]] && color_opt="--color=never"
+        "$@" --help 2>&1 | command bat --plain --language=help "$color_opt"
     else
         unalias run-help 2>/dev/null || true
         autoload -Uz run-help 2>/dev/null || true

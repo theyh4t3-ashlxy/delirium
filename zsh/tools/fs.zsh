@@ -13,20 +13,6 @@ _cli_is_ascii() {
     [[ "${TERM-}" == (linux|dumb|vt100|vt220|cons25) ]]
 }
 
-# resolve distro-renamed binaries (debian/ubuntu ship batcat and fdfind)
-typeset -g _CLI_BAT="" _CLI_FD=""
-if (( $+commands[bat] )); then
-    _CLI_BAT="bat"
-elif (( $+commands[batcat] )); then
-    _CLI_BAT="batcat"
-fi
-
-if (( $+commands[fd] )); then
-    _CLI_FD="fd"
-elif (( $+commands[fdfind] )); then
-    _CLI_FD="fdfind"
-fi
-
 # eza: modern ls defined before c() and chpwd hooks so functions actually call it
 unalias ls l la ll lt Rlah tree 2>/dev/null || true
 
@@ -105,12 +91,9 @@ if (( $+commands[eza] )); then
     Rlah() { ls -Rlah "$@"; }
     tree() { ls --tree --level=3 "$@"; }
 else
-    # probe gnu vs bsd ls once so macos/bsd does not crash on --color=auto
     typeset -ga _CLI_LS_BASE=( )
     if command ls --color=auto --group-directories-first /dev/null >/dev/null 2>&1; then
         _CLI_LS_BASE=( --color=auto --group-directories-first )
-    elif command ls -G /dev/null >/dev/null 2>&1; then
-        _CLI_LS_BASE=( -G )
     fi
 
     ls() {
@@ -136,12 +119,7 @@ fi
 # bat: smart cat that stays out of pipes and gnu-only flags, plus colored man pages
 unalias cat preview b batp 2>/dev/null || true
 
-if [[ -n "$_CLI_BAT" ]]; then
-    # expose canonical bat name on debian/ubuntu where only batcat exists
-    if [[ "$_CLI_BAT" == batcat && ! $+commands[bat] ]]; then
-        bat() { command batcat "$@"; }
-    fi
-
+if (( $+commands[bat] )); then
     cat() {
         emulate -L zsh
         unsetopt xtrace
@@ -160,7 +138,7 @@ if [[ -n "$_CLI_BAT" ]]; then
         done
         local color_opt="--color=auto"
         [[ -n "${NO_COLOR-}" || "${TERM-}" == dumb ]] && color_opt="--color=never"
-        command "$_CLI_BAT" --style=plain --paging=never "$color_opt" "$@"
+        command bat --style=plain --paging=never "$color_opt" "$@"
     }
 
     preview() {
@@ -168,29 +146,18 @@ if [[ -n "$_CLI_BAT" ]]; then
         unsetopt xtrace
         local color_opt="--color=auto"
         [[ -t 1 && -z "${NO_COLOR-}" && "${TERM-}" != dumb ]] && color_opt="--color=always"
-        command "$_CLI_BAT" --style=numbers "$color_opt" "$@"
+        command bat --style=numbers "$color_opt" "$@"
     }
 
-    b()    { command "$_CLI_BAT" "$@"; }
-    batp() { command "$_CLI_BAT" --paging=always "$@"; }
+    b()    { command bat "$@"; }
+    batp() { command bat --paging=always "$@"; }
 
     # colorize man pages with bat only when col is installed (prevents broken man in minimal containers)
     if (( $+commands[col] )) && [[ -z "${NO_COLOR-}" ]]; then
         export MANROFFOPT="-c"
         export GROFF_NO_SGR=1
-        export MANPAGER="sh -c 'col -bx | ${_CLI_BAT} -l man -p'"
+        export MANPAGER="sh -c 'col -bx | bat -l man -p'"
     fi
-
-    # colorize --help output for any command: help git, help rg, etc.
-    help() {
-        emulate -L zsh
-        unsetopt xtrace
-        if (( $# == 0 )); then
-            print -r -u2 -- "usage: help <command> [args...]"
-            return 2
-        fi
-        "$@" --help 2>&1 | command "$_CLI_BAT" --plain --language=help
-    }
 else
     preview() { command less -R -N "$@"; }
 fi
@@ -210,16 +177,13 @@ if command grep --color=auto "" /dev/null >/dev/null 2>&1; then
     alias grep="command grep --color=auto"
 fi
 
-# fd (also detects debian/ubuntu fdfind)
+# fd
 unalias fdd fdf fdh 2>/dev/null || true
 
-if [[ -n "$_CLI_FD" ]]; then
-    if [[ "$_CLI_FD" == fdfind && ! $+commands[fd] ]]; then
-        fd() { command fdfind "$@"; }
-    fi
-    alias fdd="${_CLI_FD} -t d"
-    alias fdf="${_CLI_FD} -t f"
-    alias fdh="${_CLI_FD} -H"
+if (( $+commands[fd] )); then
+    alias fdd="fd -t d"
+    alias fdf="fd -t f"
+    alias fdh="fd -H"
 fi
 
 # storage and memory: duf, dust, dua/gdu instead of 1990s df/du/free

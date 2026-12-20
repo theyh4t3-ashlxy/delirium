@@ -12,6 +12,6 @@ hl.gesture({
 	fingers = 4,
 	direction = "up",
 	action = function()
-		hl.exec_cmd("qs ipc call notifs toggle")
+		hl.exec_cmd('"$HOME/.local/bin/cli" notifs')
 	end,
 })

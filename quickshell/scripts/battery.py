@@ -6,6 +6,7 @@ for Quickshell's BatteryPopup widget.
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,12 +20,16 @@ def _read_text(path: str) -> str:
         return ""
 
 
-def _run_root(shell_cmd: str, timeout: int = 8) -> tuple[bool, str]:
-    """Run a root command using passwordless sudo (-n) first, then pkexec fallback."""
+def _one_line(msg: object) -> str:
+    return " ".join(str(msg or "").replace("\r", " ").replace("\n", " ").split())
+
+
+def _run_root_argv(argv: list[str], timeout: int = 8) -> tuple[bool, str]:
+    """Run a root command directly without a shell using sudo -n first, then pkexec."""
     if shutil.which("sudo"):
         try:
             res = subprocess.run(
-                ["sudo", "-n", "sh", "-c", shell_cmd],
+                ["sudo", "-n", *argv],
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -32,16 +37,16 @@ def _run_root(shell_cmd: str, timeout: int = 8) -> tuple[bool, str]:
             )
             if res.returncode == 0:
                 return True, res.stdout.strip()
-            err = (res.stderr or res.stdout or "").strip()
+            err = _one_line(res.stderr or res.stdout)
         except Exception as exc:
-            err = str(exc)
+            err = _one_line(exc)
     else:
         err = "sudo unavailable"
 
     if shutil.which("pkexec"):
         try:
             res = subprocess.run(
-                ["pkexec", "sh", "-c", shell_cmd],
+                ["pkexec", *argv],
                 capture_output=True,
                 text=True,
                 timeout=20,
@@ -49,11 +54,16 @@ def _run_root(shell_cmd: str, timeout: int = 8) -> tuple[bool, str]:
             )
             if res.returncode == 0:
                 return True, res.stdout.strip()
-            err = (res.stderr or res.stdout or err).strip()
+            err = _one_line(res.stderr or res.stdout or err)
         except Exception as exc:
-            err = str(exc)
+            err = _one_line(exc)
 
     return False, err or "permission denied"
+
+
+def _run_root(shell_cmd: str, timeout: int = 8) -> tuple[bool, str]:
+    """Run a root shell command using passwordless sudo (-n) first, then pkexec fallback."""
+    return _run_root_argv(["sh", "-c", shell_cmd], timeout=timeout)
 
 
 def _discover_battery() -> str | None:
@@ -84,53 +94,32 @@ def _normalize_profile(raw: str) -> str:
 def _detect_power_state() -> dict:
     info: dict[str, str] = {}
 
-    # Check powerprofilesctl first if user actually runs PPD / tuned-ppd
-    if shutil.which("powerprofilesctl"):
-        try:
-            cur = subprocess.check_output(
-                ["powerprofilesctl", "get"], text=True, timeout=2
-            ).strip()
-            if cur:
-                info["backend"] = "ppd"
-                info["profile"] = _normalize_profile(cur)
-                lst = subprocess.check_output(
-                    ["powerprofilesctl", "list"], text=True, timeout=2
-                )
-                choices = []
-                for p in ("power-saver", "balanced", "performance"):
-                    if p in lst:
-                        choices.append(p)
-                info["choices"] = " ".join(choices) if choices else "power-saver balanced"
-        except Exception:
-            pass
-
-    if "backend" not in info:
-        pp_raw = _read_text("/sys/firmware/acpi/platform_profile")
-        pp_choices_raw = _read_text("/sys/firmware/acpi/platform_profile_choices")
-        has_tlp = bool(shutil.which("tlp"))
-        if pp_raw or pp_choices_raw:
-            info["backend"] = "tlp+acpi" if has_tlp else "acpi"
-            info["profile"] = _normalize_profile(pp_raw)
-            mapped = []
-            for tok in pp_choices_raw.split():
-                n = _normalize_profile(tok)
-                if n not in mapped:
-                    mapped.append(n)
-            info["choices"] = " ".join(mapped) if mapped else "power-saver balanced"
+    pp_raw = _read_text("/sys/firmware/acpi/platform_profile")
+    pp_choices_raw = _read_text("/sys/firmware/acpi/platform_profile_choices")
+    has_tlp = bool(shutil.which("tlp"))
+    if pp_raw or pp_choices_raw:
+        info["backend"] = "tlp+acpi" if has_tlp else "acpi"
+        info["profile"] = _normalize_profile(pp_raw)
+        mapped = []
+        for tok in pp_choices_raw.split():
+            n = _normalize_profile(tok)
+            if n not in mapped:
+                mapped.append(n)
+        info["choices"] = " ".join(mapped) if mapped else "power-saver balanced"
+    else:
+        info["backend"] = "tlp+cpufreq" if has_tlp else "cpufreq"
+        epp0 = _read_text("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference")
+        if epp0 in ("power", "balance_power"):
+            info["profile"] = "power-saver" if epp0 == "power" else "balanced"
+        elif epp0 == "performance":
+            info["profile"] = "performance"
         else:
-            info["backend"] = "tlp+cpufreq" if has_tlp else "cpufreq"
-            epp0 = _read_text("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference")
-            if epp0 in ("power", "balance_power"):
-                info["profile"] = "power-saver" if epp0 == "power" else "balanced"
-            elif epp0 == "performance":
-                info["profile"] = "performance"
-            else:
-                info["profile"] = "balanced"
-            avail_epp = _read_text("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_available_preferences")
-            if "performance" in avail_epp.split():
-                info["choices"] = "power-saver balanced performance"
-            else:
-                info["choices"] = "power-saver balanced"
+            info["profile"] = "balanced"
+        avail_epp = _read_text("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_available_preferences")
+        if "performance" in avail_epp.split():
+            info["choices"] = "power-saver balanced performance"
+        else:
+            info["choices"] = "power-saver balanced"
 
     epp = _read_text("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference")
     if epp:
@@ -356,20 +345,11 @@ def probe_battery() -> None:
 def set_profile(target: str) -> None:
     norm = _normalize_profile(target)
     if norm not in ("power-saver", "balanced", "performance"):
-        print(f"ok=false\nerror=invalid profile {target}")
+        print(f"ok=false\nerror=invalid profile {_one_line(target)}")
         return
 
-    if shutil.which("powerprofilesctl"):
-        res = subprocess.run(
-            ["powerprofilesctl", "set", norm],
-            capture_output=True, text=True, check=False, timeout=5
-        )
-        if res.returncode == 0:
-            print(f"ok=true\nprofile={norm}")
-            return
-
     if shutil.which("tlp"):
-        ok, err = _run_root(f"tlp {norm}", timeout=10)
+        ok, err = _run_root_argv(["tlp", norm], timeout=10)
         if ok:
             print(f"ok=true\nprofile={norm}")
             return
@@ -379,7 +359,7 @@ def set_profile(target: str) -> None:
         "balanced": "balanced",
         "performance": "performance",
     }
-    # Alder Lake warning in configuration.nix: use balance_power instead of raw "power" to avoid 400MHz stall
+    # avoid raw "power" epp which can stall idle cpu cores at 400MHz
     epp_map = {
         "power-saver": "balance_power",
         "balanced": "balance_performance",
@@ -399,14 +379,14 @@ def set_profile(target: str) -> None:
     if ok:
         print(f"ok=true\nprofile={norm}\nepp={epp_val}")
     else:
-        print(f"ok=false\nerror={err}")
+        print(f"ok=false\nerror={_one_line(err)}")
 
 
 def set_epp(epp: str) -> None:
     allowed = ("power", "balance_power", "balance_performance", "performance", "default")
     val = (epp or "").strip().lower()
     if val not in allowed:
-        print(f"ok=false\nerror=invalid epp {epp}")
+        print(f"ok=false\nerror=invalid epp {_one_line(epp)}")
         return
     cmd = (
         f"wrote=0; for p in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do "
@@ -417,7 +397,7 @@ def set_epp(epp: str) -> None:
     if ok:
         print(f"epp={val}")
     else:
-        print(f"error={err}")
+        print(f"error={_one_line(err)}")
 
 
 def set_turbo(state: str) -> None:
@@ -427,7 +407,7 @@ def set_turbo(state: str) -> None:
     elif s in ("0", "off", "false", "disable", "disabled"):
         enable = False
     else:
-        print(f"ok=false\nerror=invalid turbo state {state}")
+        print(f"ok=false\nerror=invalid turbo state {_one_line(state)}")
         return
     no_turbo = "0" if enable else "1"
     path = "/sys/devices/system/cpu/intel_pstate/no_turbo"
@@ -439,7 +419,7 @@ def set_turbo(state: str) -> None:
     if ok:
         print(f"turbo={'1' if enable else '0'}")
     else:
-        print(f"error={err}")
+        print(f"error={_one_line(err)}")
 
 
 def set_thresholds(start_s: str, stop_s: str) -> None:
@@ -454,26 +434,29 @@ def set_thresholds(start_s: str, stop_s: str) -> None:
     stop_v = max(start_v + 5, min(100, stop_v))
     bat = _discover_battery()
     bat_name = os.path.basename(bat) if bat else "BAT0"
+    if not re.fullmatch(r"(?:BAT|CMB)\d+", bat_name):
+        print(f"ok=false\nerror=unsupported battery device {_one_line(bat_name)}")
+        return
 
-    cmds = []
     if shutil.which("tlp"):
-        cmds.append(f"tlp setcharge {start_v} {stop_v} {bat_name}")
+        ok, err = _run_root_argv(["tlp", "setcharge", str(start_v), str(stop_v), bat_name], timeout=10)
     elif bat:
-        s_path = os.path.join(bat, "charge_control_start_threshold")
-        e_path = os.path.join(bat, "charge_control_end_threshold")
-        cmds.append(f"[ -w '{s_path}' ] && printf '%s\\n' '{start_v}' > '{s_path}' || true")
-        cmds.append(f"[ -w '{e_path}' ] && printf '%s\\n' '{stop_v}' > '{e_path}'")
-
-    if not cmds:
+        s_path = f"/sys/class/power_supply/{bat_name}/charge_control_start_threshold"
+        e_path = f"/sys/class/power_supply/{bat_name}/charge_control_end_threshold"
+        cmds = [
+            f"[ -w '{s_path}' ] && printf '%s\\n' '{start_v}' > '{s_path}' || true",
+            f"[ -w '{e_path}' ] && printf '%s\\n' '{stop_v}' > '{e_path}'",
+        ]
+        ok, err = _run_root(" && ".join(cmds), timeout=10)
+    else:
         print("ok=false\nerror=charge threshold sysfs not found")
         return
 
-    ok, err = _run_root(" && ".join(cmds), timeout=10)
     print(f"ok={'true' if ok else 'false'}")
     if ok:
         print(f"start={start_v}\nstop={stop_v}")
     else:
-        print(f"error={err}")
+        print(f"error={_one_line(err)}")
 
 
 def run_fan_action(sub: str, arg: str = "") -> None:
@@ -500,9 +483,9 @@ def run_fan_action(sub: str, arg: str = "") -> None:
         ok = res.returncode == 0
         print(f"ok={'true' if ok else 'false'}")
         if not ok:
-            print(f"error={(res.stderr or res.stdout).strip()}")
+            print(f"error={_one_line(res.stderr or res.stdout)}")
     except Exception as exc:
-        print(f"ok=false\nerror={exc}")
+        print(f"ok=false\nerror={_one_line(exc)}")
 
 
 def run_dgpu_action(mode: str = "status", as_json: bool = False) -> None:
@@ -522,7 +505,7 @@ def run_dgpu_action(mode: str = "status", as_json: bool = False) -> None:
     elif act in ("status", "show", "get"):
         ctrl = ""
     else:
-        print(f"ok=false\nerror=invalid dgpu mode {mode}")
+        print(f"ok=false\nerror=invalid dgpu mode {_one_line(mode)}")
         sys.exit(1)
 
     if ctrl:
@@ -541,7 +524,7 @@ def run_dgpu_action(mode: str = "status", as_json: bool = False) -> None:
         if info["control"]:
             print(f"dgpu_control={info['control']}")
         if not ok:
-            print(f"error={err}")
+            print(f"error={_one_line(err)}")
         return
 
     _, info = _detect_dgpu_info()
@@ -720,7 +703,7 @@ def main() -> None:
     elif cmd == "fan-policy" and len(clean_args) >= 2:
         run_fan_action("policy", clean_args[1])
     else:
-        print(f"error=unknown command or missing args: {' '.join(clean_args)}", file=sys.stderr)
+        print(f"error=unknown command or missing args: {_one_line(' '.join(clean_args))}", file=sys.stderr)
         sys.exit(1)
 
 

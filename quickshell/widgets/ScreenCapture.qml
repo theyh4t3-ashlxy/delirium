@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "../controls"
+import "../theme/barHelpers.mjs" as BarHelpers
 import "../theme/confFormat.mjs" as ConfFmt
 import Quickshell
 import Quickshell.Io
@@ -159,25 +160,11 @@ BarPill {
     }
 
     function syncAnchor() {
-        const pt = root.mapToItem(null, 0, 0);
-        if (pt && root.visible) {
-            if (Theme.isVertical) {
-                popup.targetRelativeX = 0;
-                popup.targetRelativeY = pt.y + (root.implicitHeight / 2) + root.effectiveBarMargin;
-            } else {
-                popup.targetRelativeX = pt.x + (root.implicitWidth / 2) + root.effectiveBarMargin;
-                popup.targetRelativeY = 0;
-            }
-        } else {
-            popup.targetRelativeX = 0;
-            popup.targetRelativeY = 0;
-        }
+        BarHelpers.syncPopupAnchor(root, popup, Theme.isVertical, root.effectiveBarMargin);
     }
 
     function isTargetMonitorActive() {
-        return !root.barScreen
-            || Quickshell.screens.length <= 1
-            || (root.barMonitor && Hyprland.focusedMonitor && root.barMonitor.id === Hyprland.focusedMonitor.id);
+        return BarHelpers.isTargetMonitorActive(root.barScreen, root.barMonitor, Quickshell.screens.length, Hyprland.focusedMonitor);
     }
 
     component CaptureTile: Rectangle {

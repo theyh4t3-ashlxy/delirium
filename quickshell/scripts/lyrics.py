@@ -90,16 +90,6 @@ def emit_kv(data: dict[str, str], comment: str = "# quickshell lyrics response")
     sys.stdout.write("\n".join(lines) + "\n")
 
 
-def _legacy_slug(artist: str, title: str) -> str:
-    a = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", safe_str(artist).strip()).strip()
-    t = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", safe_str(title).strip()).strip()
-    a = re.sub(r"\s+", " ", a)
-    t = re.sub(r"\s+", " ", t)
-    if a and t:
-        return f"{a} - {t}".lower()
-    return (t or a or "untitled").lower()
-
-
 def _truncate_utf8(s: str, max_bytes: int) -> str:
     raw = s.encode("utf-8")
     if len(raw) <= max_bytes:
@@ -114,7 +104,11 @@ def _truncate_utf8(s: str, max_bytes: int) -> str:
 
 
 def sanitize_slug(artist: str, title: str) -> str:
-    base = _legacy_slug(artist, title)
+    a = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", safe_str(artist).strip()).strip()
+    t = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", safe_str(title).strip()).strip()
+    a = re.sub(r"\s+", " ", a)
+    t = re.sub(r"\s+", " ", t)
+    base = f"{a} - {t}".lower() if (a and t) else (t or a or "untitled").lower()
     # don't accidentally mint hidden dotfiles or "." / ".."
     cleaned = base.lstrip(". ") or "untitled"
     # linux NAME_MAX is 255 bytes; cjk/emoji titles smash past that way before 255 chars
@@ -125,13 +119,7 @@ def sanitize_slug(artist: str, title: str) -> str:
 
 
 def _slug_candidates(artist: str, title: str) -> list[str]:
-    primary = sanitize_slug(artist, title)
-    legacy = _legacy_slug(artist, title)
-    out = [primary]
-    # keep finding old saved .lrc files unless the legacy name was cursed/oversized
-    if legacy not in out and legacy not in (".", "..") and len(legacy.encode("utf-8")) <= 240:
-        out.append(legacy)
-    return out
+    return [sanitize_slug(artist, title)]
 
 
 def read_text_safe(p: Path) -> str:

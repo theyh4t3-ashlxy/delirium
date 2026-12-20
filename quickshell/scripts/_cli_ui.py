@@ -496,6 +496,49 @@ def is_pretty_cli(argv: Sequence[str], binary_names: Sequence[str], raw_cmds: Se
     return first_arg not in raw_cmds
 
 
+def xdg_dir(env_key: str, default: Path) -> Path:
+    raw = os.environ.get(env_key, "").strip()
+    return Path(raw).expanduser() if raw else default
+
+
+def escape_field(raw: object) -> str:
+    s = "" if raw is None else str(raw)
+    return (
+        s.replace("\\", "\\\\")
+        .replace("\x00", "\\0")
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+        .replace("\u2028", "\\n")
+        .replace("\u2029", "\\n")
+        .replace("=", "\\e")
+        .replace(",", "\\c")
+        .replace(";", "\\s")
+        .replace("|", "\\p")
+    )
+
+
+def detect_image_magic_bytes(data: bytes, total_size: Optional[int] = None) -> Optional[str]:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if len(data) >= 26 and data.startswith(b"BM") and data[6:10] == b"\x00\x00\x00\x00":
+        bmp_size, = struct.unpack_from("<I", data, 2)
+        dib_size, = struct.unpack_from("<I", data, 14)
+        expected = len(data) if total_size is None else total_size
+        if bmp_size == expected and dib_size in (12, 40, 52, 56, 64, 108, 124):
+            return "bmp"
+    if data.startswith((b"II*\x00", b"MM\x00*")):
+        return "tiff"
+    if data.startswith(b"\x00\x00\x01\x00"):
+        return "ico"
+    return None
+
+
 def _detect_image_magic(path: Path) -> Optional[str]:
     try:
         if not path.is_file():
@@ -505,24 +548,7 @@ def _detect_image_magic(path: Path) -> Optional[str]:
             head = f.read(64)
     except OSError:
         return None
-    if head.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "png"
-    if head.startswith(b"\xff\xd8\xff"):
-        return "jpeg"
-    if head.startswith((b"GIF87a", b"GIF89a")):
-        return "gif"
-    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "webp"
-    if len(head) >= 26 and head.startswith(b"BM") and head[6:10] == b"\x00\x00\x00\x00":
-        bmp_size, = struct.unpack_from("<I", head, 2)
-        dib_size, = struct.unpack_from("<I", head, 14)
-        if bmp_size == st.st_size and dib_size in (12, 40, 52, 56, 64, 108, 124):
-            return "bmp"
-    if head.startswith((b"II*\x00", b"MM\x00*")):
-        return "tiff"
-    if head.startswith(b"\x00\x00\x01\x00"):
-        return "ico"
-    return None
+    return detect_image_magic_bytes(head, total_size=st.st_size)
 
 
 def render_kitty_image(img_path: str | Path, max_w: int = 440, max_h: int = 220, align: str = "left") -> bool:

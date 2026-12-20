@@ -64,7 +64,6 @@ ALLOWED_KEYS: Tuple[str, ...] = (
     "PREFERRED_FILE_MANAGER", "SHOW_PROMPT_BANTER", "SHOW_TIMESTAMP", "TRANSIENT_PROMPT",
     "SYNC_SUDO_PROMPT",
     "PROMPT_CUSTOM_LEFT", "PROMPT_CUSTOM_RIGHT", "PROMPT_CUSTOM_NAME",
-    "SHOW_GREETING_ROAST", "ENABLE_PSYCHO_ROASTS",
 )
 
 PRESET_KEYS: Tuple[str, ...] = (
@@ -74,17 +73,6 @@ PRESET_KEYS: Tuple[str, ...] = (
     "KAOMOJI_SET", "TRANSIENT_PROMPT",
     "PROMPT_CUSTOM_LEFT", "PROMPT_CUSTOM_RIGHT", "PROMPT_CUSTOM_NAME",
 )
-
-LEGACY_STYLE_MAP = {
-    "unhinged": "open-line",
-    "gremlin": "face-prompt",
-    "cyberpunk": "schematic",
-}
-
-LEGACY_KAOMOJI_MAP = {
-    "doom": "deadpan",
-    "rage": "angry",
-}
 
 BOOL_SPECS: Dict[str, Tuple[str, str]] = {
     "blankline": ("PROMPT_BLANK_LINE", "prompt blank spacer line"),
@@ -97,16 +85,12 @@ BOOL_SPECS: Dict[str, Tuple[str, str]] = {
     "nix-shell": ("SHOW_NIX_SHELL", "nix shell badge ([nix])"),
     "hideid": ("PROMPT_HIDE_IDENTITY", "hide user@host in prompt"),
     "hide-identity": ("PROMPT_HIDE_IDENTITY", "hide user@host in prompt"),
-    "opsec": ("PROMPT_HIDE_IDENTITY", "hide user@host in prompt"),
     "vicursor": ("VI_CURSOR_SHAPE", "vi cursor shape (bar/block)"),
     "vi-cursor": ("VI_CURSOR_SHAPE", "vi cursor shape (bar/block)"),
     "git": ("SHOW_GIT_PROMPT", "git prompt details"),
     "timer": ("SHOW_CMD_TIMER", "execution timer"),
     "critic": ("ENABLE_SYNTAX_CRITIC", "syntax critic & banter"),
-    "roasts": ("ENABLE_SYNTAX_CRITIC", "syntax critic & banter"),
-    "roast": ("ENABLE_SYNTAX_CRITIC", "syntax critic & banter"),
     "checkin": ("SHOW_SESSION_CHECKIN", "session check-in on open"),
-    "greeting": ("SHOW_SESSION_CHECKIN", "session check-in on open"),
     "transient": ("TRANSIENT_PROMPT", "transient prompt collapse"),
     "sudoprompt": ("SYNC_SUDO_PROMPT", "sync sudo prompt with zsh"),
     "sudo-prompt": ("SYNC_SUDO_PROMPT", "sync sudo prompt with zsh"),
@@ -169,8 +153,7 @@ def prefs_file_path() -> Path:
     if env_p:
         return Path(env_p).expanduser()
     cfg_root = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")).expanduser()
-    zdot = Path(os.environ.get("ZDOTDIR") or (cfg_root / "zsh")).expanduser()
-    return zdot / "user_prefs.conf"
+    return cfg_root / "zsh" / "user_prefs.conf"
 
 
 def prompt_presets_dir() -> Path:
@@ -361,33 +344,6 @@ def load_prefs(prefs_path: Path, actions: Optional[ActionSink] = None) -> Dict[s
     if not prefs_path.is_file():
         init_prefs(prefs_path)
     raw = parse_kv_file(prefs_path, ALLOWED_KEYS)
-    mig_updates: Dict[str, str] = {}
-    mig_deletes: List[str] = []
-
-    if "SHOW_GREETING_ROAST" in raw:
-        if not raw.get("SHOW_SESSION_CHECKIN"):
-            mig_updates["SHOW_SESSION_CHECKIN"] = raw["SHOW_GREETING_ROAST"]
-        mig_deletes.append("SHOW_GREETING_ROAST")
-    if "ENABLE_PSYCHO_ROASTS" in raw:
-        if not raw.get("ENABLE_SYNTAX_CRITIC"):
-            mig_updates["ENABLE_SYNTAX_CRITIC"] = raw["ENABLE_PSYCHO_ROASTS"]
-        mig_deletes.append("ENABLE_PSYCHO_ROASTS")
-
-    st = raw.get("PROMPT_STYLE", "").lower()
-    if st in LEGACY_STYLE_MAP:
-        mig_updates["PROMPT_STYLE"] = LEGACY_STYLE_MAP[st]
-
-    ks = raw.get("KAOMOJI_SET", "").lower()
-    if ks in LEGACY_KAOMOJI_MAP:
-        mig_updates["KAOMOJI_SET"] = LEGACY_KAOMOJI_MAP[ks]
-
-    if mig_updates or mig_deletes:
-        try:
-            save_prefs(prefs_path, mig_updates, deletes=mig_deletes, actions=actions)
-            raw = parse_kv_file(prefs_path, ALLOWED_KEYS)
-        except OSError:
-            raw.update(mig_updates)
-
     merged = dict(DEFAULT_PREFS_MAP)
     merged.update(raw)
     return merged
@@ -612,8 +568,8 @@ def module_specs_for(cat: str, dots: Path, prefs_path: Path) -> Optional[Tuple[s
                 ModuleSpec("prompt", ("prompt", "theme"), "prompt/hooks.zsh", "modular reactive kaomoji prompt (colors/git/mood/render/hooks)"),
                 ModuleSpec("tools", ("tools", "tool"), "tools/fs.zsh", "eza, bat, fd, rg, zoxide, yazi & fzf wrappers"),
                 ModuleSpec("functions", ("functions", "func"), "functions/files.zsh", "file, nav, nix & utility functions"),
-                ModuleSpec("critic", ("critic", "roast", "roasts", "banter"), "modules/critic.zsh", "unified syntax critic, banter & session check-in"),
-                ModuleSpec("nuke", ("nuke", "fkill"), "nuke/run.zsh", "interactive process sniper"),
+                ModuleSpec("critic", ("critic", "banter"), "modules/critic.zsh", "unified syntax critic, banter & session check-in"),
+                ModuleSpec("nuke", ("nuke",), "nuke/run.zsh", "interactive process sniper"),
                 ModuleSpec("settings", ("settings", "config"), "py/settings.py", "python settings engine + zsh wrapper"),
                 ModuleSpec("help", ("help",), "modules/help.zsh", "quick cheatsheet & reference guide"),
                 ModuleSpec("prefs", ("prefs", "user"), str(prefs_path), "raw user_prefs.conf key-value pairs"),
@@ -640,6 +596,7 @@ def module_specs_for(cat: str, dots: Path, prefs_path: Path) -> Optional[Tuple[s
             ],
         )
     if cat in ("qs", "quickshell"):
+        state_home = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state")).expanduser()
         return (
             "[quickshell configs | choose module to edit]",
             dots / "quickshell",
@@ -648,7 +605,7 @@ def module_specs_for(cat: str, dots: Path, prefs_path: Path) -> Optional[Tuple[s
             [
                 ModuleSpec("shell", ("shell", "main", "root"), "shell.qml", "shell.qml root desktop composition"),
                 ModuleSpec("theme", ("theme", "colors"), "Theme.qml", "Theme.qml matugen tokens & dimensions"),
-                ModuleSpec("settings", ("settings", "conf"), "settings.conf", "settings.conf quickshell runtime state"),
+                ModuleSpec("settings", ("settings", "conf"), str(state_home / "quickshell" / "settings.conf"), "settings.conf quickshell runtime state"),
                 ModuleSpec("widgets", ("widgets", "widget"), "dir:widgets", "browse widgets folder"),
                 ModuleSpec("scripts", ("scripts", "script"), "dir:scripts", "cli.py, wallpaper.py, etc."),
                 ModuleSpec("bar", ("bar",), "dir:bar", "status bar components"),
@@ -1037,7 +994,7 @@ def interactive_hub(prefs: Dict[str, str], prefs_path: Path, dots: Path, actions
             "󰉋 saved prompt presets (save / load / delete)",
             f"󰊠 prompt symbol: [{prefs.get('PROMPT_SYMBOL', '❯')}]",
             f"󰏘 prompt symbol accent: [{prefs.get('PROMPT_ACCENT', 'primary')}]",
-            f"󰄛 kaomoji mood set: [{prefs.get('KAOMOJI_SET', 'reactive')}]",
+            f"󰄛 kaomoji mood set: [{prefs.get('KAOMOJI_SET', 'cute')}]",
             f"󰁕 transient prompt collapse: [{prefs.get('TRANSIENT_PROMPT', 'false')}]",
             f"󰌾 sync sudo prompt with zsh: [{prefs.get('SYNC_SUDO_PROMPT', 'true')}]",
             f"󰌑 blank line before multi-line prompt: [{prefs.get('PROMPT_BLANK_LINE', 'true')}]",
@@ -1225,18 +1182,22 @@ def interactive_hub(prefs: Dict[str, str], prefs_path: Path, dots: Path, actions
             msg("info", "expressive preset enabled.", ascii_mode)
             _pause_tty(prefs, "press enter...")
         elif "view help cheatsheet" in choice:
-            if actions:
-                actions.emit("RUN_HELP")
             subprocess.run(["zsh", "-i", "-c", "dots_help"], check=False)
             _pause_tty(prefs, "press enter to return to settings...")
         elif "recompile zsh" in choice:
-            if actions:
+            if actions and actions.path:
                 actions.emit("RUN_ZRECOMPILE")
-            _pause_tty(prefs, "queued .zwc recompile; press enter to continue...")
+                _pause_tty(prefs, "queued .zwc recompile; press enter to continue...")
+            else:
+                subprocess.run(["zsh", "-f", "-c", 'source "$1/core/bytecode.zsh" && zrecompile', "_", str(ZSH_DIR)], check=False)
+                _pause_tty(prefs, "press enter to continue...")
         elif "purge .zwc" in choice:
-            if actions:
+            if actions and actions.path:
                 actions.emit("RUN_ZCLEAN")
-            _pause_tty(prefs, "queued .zwc cache purge; press enter to continue...")
+                _pause_tty(prefs, "queued .zwc cache purge; press enter to continue...")
+            else:
+                subprocess.run(["zsh", "-f", "-c", 'source "$1/core/bytecode.zsh" && zclean', "_", str(ZSH_DIR)], check=False)
+                _pause_tty(prefs, "press enter to continue...")
         else:
             toggle_map = {
                 "transient prompt": "TRANSIENT_PROMPT",
@@ -1344,8 +1305,11 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
             if rc == 0:
                 msg("ok", f"preferred file manager set -> {prefs.get('PREFERRED_FILE_MANAGER', '')}", ascii_mode)
             return rc
-        if cmd in ("prompt", "style") and arg:
-            st = LEGACY_STYLE_MAP.get(arg.lower(), arg.lower())
+        if cmd in ("prompt", "style"):
+            if not arg:
+                msg("warn", f"usage: settings {cmd} <style> (current: {prefs.get('PROMPT_STYLE', 'two-line')})", ascii_mode)
+                return 2
+            st = arg.lower()
             upd = {"PROMPT_STYLE": st} if st == "custom" else {"PROMPT_STYLE": st, "PROMPT_CUSTOM_NAME": ""}
             save_prefs(prefs_path, upd, actions=actions)
             msg("ok", f"prompt style set -> {st}", ascii_mode)
@@ -1356,16 +1320,25 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
             return load_prompt_preset(arg, prefs, prefs_path, actions) if arg else prompt_presets_hub(prefs, prefs_path, actions)
         if cmd == "save-prompt":
             return save_prompt_preset(arg, prefs, prefs_path, actions)
-        if cmd == "symbol" and arg:
+        if cmd == "symbol":
+            if not arg:
+                msg("warn", f"usage: settings symbol <char> (current: {prefs.get('PROMPT_SYMBOL', '❯')})", ascii_mode)
+                return 2
             save_prefs(prefs_path, {"PROMPT_SYMBOL": arg}, actions=actions)
             msg("ok", f"prompt symbol set -> {arg}", ascii_mode)
             return 0
-        if cmd == "accent" and arg:
+        if cmd == "accent":
+            if not arg:
+                msg("warn", f"usage: settings accent <color> (current: {prefs.get('PROMPT_ACCENT', 'primary')})", ascii_mode)
+                return 2
             save_prefs(prefs_path, {"PROMPT_ACCENT": arg}, actions=actions)
             msg("ok", f"prompt accent set -> {arg}", ascii_mode)
             return 0
-        if cmd in INT_SPECS and arg:
+        if cmd in INT_SPECS:
             key, label, lo, hi, suffix = INT_SPECS[cmd]
+            if not arg:
+                msg("warn", f"usage: settings {cmd} <{lo}..{hi}> (current: {prefs.get(key, '')}{suffix})", ascii_mode)
+                return 2
             if not re.fullmatch(r"\d{1,6}", arg):
                 msg("err", f"expected integer ({lo}..{hi}) for {label}, got '{arg}'", ascii_mode)
                 return 1
@@ -1376,7 +1349,10 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
             save_prefs(prefs_path, {key: str(n)}, actions=actions)
             msg("ok", f"{label} -> {n}{suffix}", ascii_mode)
             return 0
-        if cmd == "ascii" and arg:
+        if cmd == "ascii":
+            if not arg:
+                msg("warn", f"usage: settings ascii <auto|true|false> (current: {prefs.get('PROMPT_ASCII', 'auto')})", ascii_mode)
+                return 2
             low = arg.lower()
             if low not in ("auto", "true", "false"):
                 msg("err", f"expected auto|true|false for ascii mode, got '{arg}'", ascii_mode)
@@ -1384,8 +1360,11 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
             save_prefs(prefs_path, {"PROMPT_ASCII": low}, actions=actions)
             msg("ok", f"ascii fallback mode -> {low}", ascii_mode)
             return 0
-        if cmd in ("kaomoji", "mood") and arg:
-            ks = LEGACY_KAOMOJI_MAP.get(arg.lower(), arg.lower())
+        if cmd in ("kaomoji", "mood"):
+            if not arg:
+                msg("warn", f"usage: settings {cmd} <set> (current: {prefs.get('KAOMOJI_SET', 'cute')})", ascii_mode)
+                return 2
+            ks = arg.lower()
             save_prefs(prefs_path, {"KAOMOJI_SET": ks}, actions=actions)
             msg("ok", f"kaomoji mood set -> {ks}", ascii_mode)
             return 0
@@ -1409,7 +1388,7 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
             save_prefs(prefs_path, FOCUS_PRESET, actions=actions)
             msg("ok", "focus mode enabled (zero distractions, transient prompt)", ascii_mode)
             return 0
-        if cmd in ("aesthetic", "rice", "expressive"):
+        if cmd == "expressive":
             save_prefs(prefs_path, EXPRESSIVE_PRESET, actions=actions)
             msg("info", "expressive preset enabled (reactive kaomoji, banter, and timer)", ascii_mode)
             return 0

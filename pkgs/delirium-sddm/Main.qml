@@ -126,15 +126,15 @@ Rectangle {
         return ({});
     }
 
-    readonly property color colAccent: (ov && ov.primary) ? ov.primary : cfgStr("accentColor", "#00e1ad")
-    readonly property color colOnAccent: (ov && ov.fgPrimary) ? ov.fgPrimary : cfgStr("onAccentColor", "#003829")
+    readonly property color colAccent: (ov && ov.primary) ? ov.primary : cfgStr("accentColor", "#d0bcff")
+    readonly property color colOnAccent: (ov && ov.fgPrimary) ? ov.fgPrimary : cfgStr("onAccentColor", "#381e72")
     readonly property color colTertiary: (ov && ov.tertiary) ? ov.tertiary : colAccent
-    readonly property color colBase: (ov && ov.surface) ? ov.surface : cfgStr("surfaceBase", "#0d0e12")
-    readonly property color colContainer: (ov && ov.surfaceContainer) ? ov.surfaceContainer : cfgStr("surfaceContainer", "#17181f")
-    readonly property color colContainerHigh: (ov && ov.surfaceContainerHigh) ? ov.surfaceContainerHigh : cfgStr("surfaceContainerHigh", "#21232d")
-    readonly property color colOutline: (ov && ov.outlineVariant) ? ov.outlineVariant : cfgStr("outlineColor", "#323440")
-    readonly property color colText: (ov && ov.fgSurface) ? ov.fgSurface : cfgStr("textPrimary", "#eeedf2")
-    readonly property color colMuted: (ov && ov.fgSurfaceVariant) ? ov.fgSurfaceVariant : cfgStr("textMuted", "#a3a1ad")
+    readonly property color colBase: (ov && ov.surface) ? ov.surface : cfgStr("surfaceBase", "#141218")
+    readonly property color colContainer: (ov && ov.surfaceContainer) ? ov.surfaceContainer : cfgStr("surfaceContainer", "#211f26")
+    readonly property color colContainerHigh: (ov && ov.surfaceContainerHigh) ? ov.surfaceContainerHigh : cfgStr("surfaceContainerHigh", "#2b2930")
+    readonly property color colOutline: (ov && ov.outlineVariant) ? ov.outlineVariant : cfgStr("outlineColor", "#49454f")
+    readonly property color colText: (ov && ov.fgSurface) ? ov.fgSurface : cfgStr("textPrimary", "#e6e0e9")
+    readonly property color colMuted: (ov && ov.fgSurfaceVariant) ? ov.fgSurfaceVariant : cfgStr("textMuted", "#938f99")
     readonly property color colError: (ov && ov.errorColor) ? ov.errorColor : cfgStr("errorColor", "#ffb4ab")
     readonly property color colOnError: (ov && ov.fgError) ? ov.fgError : "#690005"
     readonly property color colWarn: (ov && ov.warnColor) ? ov.warnColor : cfgStr("warnColor", "#f9e2af")
@@ -203,7 +203,7 @@ Rectangle {
     readonly property int cardBorderWidth: (ov && ov.cardBorderWidth !== undefined) ? ov.cardBorderWidth : cfgInt("cardBorderWidth", 1)
     readonly property string backdropTexture: (ov && ov.backdropTexture !== undefined)
         ? ov.backdropTexture
-        : cfgStr("backdropTexture", cfgBool("dotTexture", true) ? "dots" : "none")
+        : cfgStr("backdropTexture", "dots")
     readonly property real backdropTexOpacity: (ov && ov.backdropTexOpacity !== undefined) ? ov.backdropTexOpacity : cfgReal("backdropTexOpacity", isLight ? 0.12 : 0.09)
     readonly property int backdropTexSpacing: (ov && ov.backdropTexSpacing !== undefined) ? ov.backdropTexSpacing : cfgInt("backdropTexSpacing", 28)
     readonly property bool ambientOrbs: (ov && ov.ambientOrbs !== undefined) ? ov.ambientOrbs : cfgBool("ambientOrbs", true)

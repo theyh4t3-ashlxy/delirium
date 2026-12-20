@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "../controls"
+import "../theme/barHelpers.mjs" as BarHelpers
 import "../theme/confFormat.mjs" as ConfFmt
 import Quickshell
 import Quickshell.Io
@@ -170,19 +171,7 @@ BarPill {
     }
 
     function syncAnchor() {
-        let pt = root.mapToItem(null, 0, 0);
-        if (pt && root.visible) {
-            if (Theme.isVertical) {
-                popup.targetRelativeX = 0;
-                popup.targetRelativeY = pt.y + (root.implicitHeight / 2) + root.effectiveBarMargin;
-            } else {
-                popup.targetRelativeX = pt.x + (root.implicitWidth / 2) + root.effectiveBarMargin;
-                popup.targetRelativeY = 0;
-            }
-        } else {
-            popup.targetRelativeX = 0;
-            popup.targetRelativeY = 0;
-        }
+        BarHelpers.syncPopupAnchor(root, popup, Theme.isVertical, root.effectiveBarMargin);
     }
 
     Row {
@@ -207,6 +196,7 @@ BarPill {
             anchors.verticalCenter: parent.verticalCenter
             visible: !Theme.isVertical && (root.hasConnectedDevice || btMouse.containsMouse || popup.open)
             text: !root.isPowered ? "off" : (root.hasConnectedDevice ? root.primaryDeviceName : "bluetooth")
+            textFormat: Text.PlainText
             font.family: Theme.fontFamily
             font.variableAxes: Theme.sansAxes
             font.pixelSize: Theme.fontSizeSm
@@ -325,6 +315,7 @@ BarPill {
                             if (root.hasConnectedDevice) return "linked to " + root.primaryDeviceName;
                             return root.sortedDevices.length + " known device" + (root.sortedDevices.length === 1 ? "" : "s");
                         }
+                        textFormat: Text.PlainText
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
@@ -592,6 +583,7 @@ BarPill {
 
                                                 Text {
                                                     text: (modelData.name || modelData.address || "unknown device").toLowerCase()
+                                                    textFormat: Text.PlainText
                                                     font.family: Theme.fontFamily
                                                     font.variableAxes: Theme.sansAxes
                                                     font.pixelSize: Theme.fontSizeSm

@@ -18,5 +18,4 @@ return {
 	    })
 	end,
     },
-    { "folke/lazydev.nvim", opts = {} },
 }

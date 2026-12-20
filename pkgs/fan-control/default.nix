@@ -9,7 +9,7 @@
 python3.pkgs.buildPythonApplication rec {
   pname = "fan-control";
   version = "1.0.0";
-  format = "other";
+  pyproject = false;
 
   src = ./.;
 
@@ -32,8 +32,9 @@ python3.pkgs.buildPythonApplication rec {
   installPhase = ''
     runHook preInstall
 
-    mkdir -p $out/lib/python3/site-packages
-    cp -r fanctl $out/lib/python3/site-packages/
+    mkdir -p $out/${python3.sitePackages}
+    cp -r fanctl $out/${python3.sitePackages}/
+    find $out/${python3.sitePackages}/fanctl \( -name '__pycache__' -o -name '*.pyc' \) -exec rm -rf {} +
 
     mkdir -p $out/bin
     cp app.py $out/bin/fan-control
@@ -51,10 +52,12 @@ python3.pkgs.buildPythonApplication rec {
   '';
 
   preFixup = ''
-    for prog in $out/bin/*; do
+    wrapProgram "$out/bin/fan-control" \
+      "''${gappsWrapperArgs[@]}" \
+      --prefix PYTHONPATH : "$out/${python3.sitePackages}"
+    for prog in "$out/bin/fan-control-daemon" "$out/bin/fanctl"; do
       wrapProgram "$prog" \
-        "''${gappsWrapperArgs[@]}" \
-        --prefix PYTHONPATH : "$out/lib/python3/site-packages"
+        --prefix PYTHONPATH : "$out/${python3.sitePackages}"
     done
   '';
 

@@ -31,7 +31,7 @@ def scan_wallpapers(source_dir: Path):
                 wallpapers.append(p)
     return wallpapers
 
-def sync_wallpapers(wallpapers, target_dir: Path, dry_run: bool = False, clean: bool = False):
+def sync_wallpapers(wallpapers, source_dir: Path, target_dir: Path, dry_run: bool = False, clean: bool = False):
     target_dir.mkdir(parents=True, exist_ok=True)
 
     if clean:
@@ -46,7 +46,7 @@ def sync_wallpapers(wallpapers, target_dir: Path, dry_run: bool = False, clean: 
 
     for wp in wallpapers:
         # construct flat recognizable symlink name: category_filename
-        rel_parts = wp.relative_to(DEFAULT_SOURCE).parts
+        rel_parts = wp.relative_to(source_dir).parts
         if len(rel_parts) > 1:
             symlink_name = "__".join(rel_parts)
         else:
@@ -66,7 +66,7 @@ def sync_wallpapers(wallpapers, target_dir: Path, dry_run: bool = False, clean: 
 
     return created, skipped
 
-def generate_gnome_properties(wallpapers, props_dir: Path, dry_run: bool = False):
+def generate_gnome_properties(wallpapers, source_dir: Path, props_dir: Path, dry_run: bool = False):
     props_dir.mkdir(parents=True, exist_ok=True)
     xml_file = props_dir / "custom-wallpapers.xml"
 
@@ -77,7 +77,7 @@ def generate_gnome_properties(wallpapers, props_dir: Path, dry_run: bool = False
     ]
 
     for wp in wallpapers:
-        rel = wp.relative_to(DEFAULT_SOURCE)
+        rel = wp.relative_to(source_dir)
         category = rel.parts[0] if len(rel.parts) > 1 else "general"
         stem_name = wp.stem.replace("_", " ").replace("-", " ").lower()
         display_name = f"[{category}] {stem_name}"
@@ -118,8 +118,8 @@ def main():
         print("no wallpapers found.")
         return 1
 
-    created, skipped = sync_wallpapers(wps, args.target, dry_run=args.dry_run, clean=args.clean)
-    xml_path = generate_gnome_properties(wps, args.props, dry_run=args.dry_run)
+    created, skipped = sync_wallpapers(wps, args.source, args.target, dry_run=args.dry_run, clean=args.clean)
+    xml_path = generate_gnome_properties(wps, args.source, args.props, dry_run=args.dry_run)
 
     mode = "[dry-run] " if args.dry_run else ""
     print(f"{mode}synced {len(wps)} wallpapers:")

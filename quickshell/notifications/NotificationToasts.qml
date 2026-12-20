@@ -53,67 +53,6 @@ PanelWindow {
         item: toastBox
     }
 
-    function normalizeImageUri(img: string): string {
-        if (!img || typeof img !== "string") return "";
-        if (img.startsWith("image://") || img.startsWith("file://")) return img;
-        if (img.startsWith("/")) return "file://" + img;
-        return "";
-    }
-
-    /*
-    clone notification properties into a per-window plain js object so multi-monitor
-    Variants never mutate shared _entered/_elapsedMs state and dangling c++ pointers
-    never segfault the shell
-    */
-    function sanitize(notif): var {
-        if (!notif) return null;
-
-        let safeActions = [];
-        try {
-            if (notif.actions) {
-                for (let i = 0; i < notif.actions.length; ++i) {
-                    const act = notif.actions[i];
-                    if (act) {
-                        safeActions.push({
-                            id: act.id ?? "",
-                            text: act.text ?? "",
-                            invoke: function() {
-                                try {
-                                    if (typeof act.invoke === "function") act.invoke();
-                                } catch (e) {}
-                            }
-                        });
-                    }
-                }
-            }
-        } catch (e) {}
-
-        const notifId = notif.id ?? Date.now();
-        return {
-            __sanitized: true,
-            id: notifId,
-            summary: String(notif.summary ?? ""),
-            body: String(notif.body ?? ""),
-            appName: String(notif.appName ?? "system"),
-            desktopEntry: String(notif.desktopEntry ?? ""),
-            appIcon: String(notif.appIcon ?? ""),
-            urgency: Number(notif.urgency ?? 1),
-            expireTimeout: Number(notif.expireTimeout ?? -1),
-            resident: Boolean(notif.resident ?? false),
-            image: root.normalizeImageUri(String(notif.image ?? "")),
-            actions: safeActions,
-            _entered: false,
-            _elapsedMs: 0,
-            dismiss: function() {
-                if (NotificationService?.dismiss) {
-                    NotificationService.dismiss(notifId);
-                } else if (typeof notif.dismiss === "function") {
-                    try { notif.dismiss(); } catch (e) {}
-                }
-            }
-        };
-    }
-
     Connections {
         target: NotificationService
 
@@ -121,7 +60,7 @@ PanelWindow {
             if (Settings?.dnd) return;
             if (!notif) return;
 
-            const safe = root.sanitize(notif);
+            const safe = NotificationService.sanitize(notif);
             if (!safe) return;
 
             const existing = root.toastList.find(n => n && n.id === safe.id);

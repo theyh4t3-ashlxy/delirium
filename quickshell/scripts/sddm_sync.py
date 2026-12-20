@@ -333,7 +333,7 @@ def _extract_js_string_array(raw_js: str, start_idx: int) -> list[str]:
 
 
 def _load_quotes_pool(quote_mode: str, custom_quote: str) -> list[str]:
-    mode = (quote_mode or "smart").strip().lower()
+    mode = (quote_mode or "delirium").strip().lower()
     if mode == "off":
         return []
     if mode == "custom":
@@ -536,24 +536,24 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         and _is_valid_hex(lock_state.get("lockPalPrimary", ""))
     )
 
-    raw_primary = (_valid_hex_or_empty(lock_state.get("lockPalPrimary", "")) if use_custom_lock_pal else "") or palette.get("primary") or "#e5c0c8"
-    raw_on_primary = (_valid_hex_or_empty(lock_state.get("lockPalOnPrimary", "")) if use_custom_lock_pal else "") or palette.get("on-primary") or "#131317"
+    raw_primary = (_valid_hex_or_empty(lock_state.get("lockPalPrimary", "")) if use_custom_lock_pal else "") or palette.get("primary") or "#d0bcff"
+    raw_on_primary = (_valid_hex_or_empty(lock_state.get("lockPalOnPrimary", "")) if use_custom_lock_pal else "") or palette.get("on-primary") or "#381e72"
     raw_tertiary = (_valid_hex_or_empty(lock_state.get("lockPalTertiary", "")) if use_custom_lock_pal else "") or palette.get("tertiary") or raw_primary
-    raw_surface = (_valid_hex_or_empty(lock_state.get("lockPalSurface", "")) if use_custom_lock_pal else "") or palette.get("surface") or "#111216"
-    raw_container = (_valid_hex_or_empty(lock_state.get("lockPalContainer", "")) if use_custom_lock_pal else "") or palette.get("surface-container") or "#191a20"
-    raw_on_surface = (_valid_hex_or_empty(lock_state.get("lockPalText", "")) if use_custom_lock_pal else "") or palette.get("on-surface") or "#eeedf2"
-    raw_on_surface_variant = (_valid_hex_or_empty(lock_state.get("lockPalSubtext", "")) if use_custom_lock_pal else "") or palette.get("on-surface-variant") or "#a9a7b2"
+    raw_surface = (_valid_hex_or_empty(lock_state.get("lockPalSurface", "")) if use_custom_lock_pal else "") or palette.get("surface") or "#141218"
+    raw_container = (_valid_hex_or_empty(lock_state.get("lockPalContainer", "")) if use_custom_lock_pal else "") or palette.get("surface-container") or "#211f26"
+    raw_on_surface = (_valid_hex_or_empty(lock_state.get("lockPalText", "")) if use_custom_lock_pal else "") or palette.get("on-surface") or "#e6e0e9"
+    raw_on_surface_variant = (_valid_hex_or_empty(lock_state.get("lockPalSubtext", "")) if use_custom_lock_pal else "") or palette.get("on-surface-variant") or "#cac4d0"
 
     if use_custom_lock_pal:
         raw_surface_high = _blend_hex(raw_container, raw_on_surface, 0.08)
         raw_outline_variant = _blend_hex(raw_container, raw_on_surface_variant, 0.32)
     else:
         raw_surface_high = palette.get("surface-container-high") or _blend_hex(raw_container, raw_on_surface, 0.08)
-        raw_outline_variant = palette.get("outline-variant") or "#383942"
+        raw_outline_variant = palette.get("outline-variant") or "#49454f"
 
     custom_err = _valid_hex_or_empty(lock_state.get("lockPalError", "")) if use_custom_lock_pal else ""
     raw_error = custom_err or palette.get("error") or "#ffb4ab"
-    raw_on_error = ("#ffffff" if (custom_err and _rel_lum(custom_err) < 0.35) else "#131317") if custom_err else (palette.get("on-error") or "#690005")
+    raw_on_error = ("#ffffff" if (custom_err and _rel_lum(custom_err) < 0.35) else "#141218") if custom_err else (palette.get("on-error") or "#690005")
     scrim_override = _valid_hex_or_empty(lock_state.get("lockScrimColor", ""))
     scrim_col = scrim_override or palette.get("scrim") or "#000000"
 
@@ -583,15 +583,15 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         warn_col = "#7d4900"
     elif (not is_light) and matugen_is_light:
         inv_p = palette.get("inverse-primary")
-        primary = inv_p if (inv_p and not use_custom_lock_pal and _rel_lum(inv_p) > 0.25) else "#ffb4a8"
-        on_primary = palette.get("on-primary-container") or "#1a1110"
+        primary = inv_p if (inv_p and not use_custom_lock_pal and _rel_lum(inv_p) > 0.25) else "#d0bcff"
+        on_primary = palette.get("on-primary-container") or "#381e72"
         tertiary = raw_tertiary
-        surface = "#131318"
-        surface_container = "#1e1f26"
-        surface_high = "#282a33"
-        on_surface = palette.get("inverse-on-surface") or "#eeedf2"
+        surface = "#141218"
+        surface_container = "#211f26"
+        surface_high = "#2b2930"
+        on_surface = palette.get("inverse-on-surface") or "#e6e0e9"
         on_surface_variant = _blend_hex(on_surface, surface, 0.28)
-        outline_variant = "#383942"
+        outline_variant = "#49454f"
         error_col = "#ffb4ab"
         on_error = "#690005"
         warn_col = "#f9e2af"
@@ -626,7 +626,7 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         if _atomic_copy_if_changed(wp_src, wp_dest):
             wp_file = str(wp_dest)
 
-    font_family = settings.get("fontSans") or settings.get("fontFamily") or "Noto Sans"
+    font_family = settings.get("fontFamily") or "Noto Sans"
     display_family = settings.get("fontDisplay") or font_family
     mono_family = settings.get("fontMono") or "JetBrainsMono Nerd Font"
     serif_family = "Georgia"

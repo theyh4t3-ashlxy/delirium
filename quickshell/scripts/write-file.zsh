@@ -56,12 +56,14 @@ tmpfile=""
 trap '[[ -n "$tmpfile" ]] && rm -f -- "$tmpfile" 2>/dev/null || true' EXIT INT TERM
 tmpfile=$(mktemp -- "${real_parent}/.write.XXXXXX")
 
-if [[ -e "${real_parent}/${leaf}" ]]; then
+if [[ "$leaf" == "settings.conf" ]]; then
+    chmod 0600 -- "$tmpfile"
+elif [[ -e "${real_parent}/${leaf}" ]]; then
     chmod --reference="${real_parent}/${leaf}" -- "$tmpfile" 2>/dev/null || chmod 0644 -- "$tmpfile"
 else
     chmod 0644 -- "$tmpfile"
 fi
 
-print -r -- "$content" >| "$tmpfile"
+print -rn -- "$content" >| "$tmpfile"
 mv -f -- "$tmpfile" "${real_parent}/${leaf}"
 tmpfile=""

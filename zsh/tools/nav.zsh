@@ -158,7 +158,7 @@ if (( $+commands[yazi] )); then
         local tmp="" cwd=""
         tmp=$(command mktemp -t "yazi-cwd.XXXXXX") || return 1
         {
-            command yazi "$@" --cwd-file="$tmp"
+            command yazi --cwd-file="$tmp" "$@"
             IFS= read -r -d '' cwd < "$tmp" 2>/dev/null || IFS= read -r cwd < "$tmp" 2>/dev/null || cwd=""
             if [[ -n "$cwd" && "$cwd" != "$PWD" && -d "$cwd" ]]; then
                 builtin cd -- "$cwd"
@@ -178,28 +178,17 @@ if (( $+commands[atuin] )); then
     unset _cli_atuin_init
 fi
 
-# fzf: safe previews (fifo/binary/leading-dash safe, multi-terminal images, legacy distro fallback)
+# fzf: safe previews (fifo/binary/leading-dash safe, multi-terminal images)
 if (( $+commands[fzf] )); then
-    _cli_fzf_init=$(command fzf --zsh 2>/dev/null || command fzf --shell=zsh 2>/dev/null || true)
-    if [[ -n "$_cli_fzf_init" ]]; then
-        eval "$_cli_fzf_init"
-    else
-        # fallback for debian 12 / ubuntu 22.04 / older lts with fzf < 0.48
-        for _cli_fzf_kb in \
-            /usr/share/doc/fzf/examples/key-bindings.zsh \
-            /usr/share/fzf/key-bindings.zsh \
-            /opt/homebrew/opt/fzf/shell/key-bindings.zsh; do
-            [[ -r "$_cli_fzf_kb" ]] && { source "$_cli_fzf_kb"; break; }
-        done
-        unset _cli_fzf_kb
-    fi
+    _cli_fzf_init=$(command fzf --zsh 2>/dev/null || true)
+    [[ -n "$_cli_fzf_init" ]] && eval "$_cli_fzf_init"
     unset _cli_fzf_init
 
     # omit --follow by default so symlinks into /nix/store or network mounts do not freeze ctrl-t
-    if [[ -n "$_CLI_FD" ]]; then
-        export FZF_DEFAULT_COMMAND="${_CLI_FD} --type f --strip-cwd-prefix --hidden --exclude .git"
+    if (( $+commands[fd] )); then
+        export FZF_DEFAULT_COMMAND="fd --type f --strip-cwd-prefix --hidden --exclude .git"
         export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
-        export FZF_ALT_C_COMMAND="${_CLI_FD} --type d --strip-cwd-prefix --hidden --exclude .git"
+        export FZF_ALT_C_COMMAND="fd --type d --strip-cwd-prefix --hidden --exclude .git"
     elif (( $+commands[rg] )); then
         export FZF_DEFAULT_COMMAND="rg --files --hidden --glob '!.git'"
         export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
@@ -209,14 +198,13 @@ if (( $+commands[fzf] )); then
         export FZF_DEFAULT_OPTS="--height 40% --layout=reverse --border=none --info=inline ${FZF_DEFAULT_OPTS-}"
     fi
 
-    _cli_p_bat="${_CLI_BAT:-bat}"
     _cli_p_icons="auto"
     _cli_is_ascii && _cli_p_icons="never"
 
     # preview runs under sh; always guard with --, check file type to avoid fifo hangs and binary dumps
-    export FZF_CTRL_T_OPTS="--preview 'p={}; if [ -L \"\$p\" ] && [ ! -e \"\$p\" ]; then printf \"broken symlink -> %s\\n\" \"\$(readlink -- \"\$p\" 2>/dev/null)\"; elif [ -d \"\$p\" ]; then eza --tree --level=2 --icons=${_cli_p_icons} --color=always -- \"\$p\" 2>/dev/null || ls -la -- \"\$p\"; elif [ ! -f \"\$p\" ]; then ls -ld -- \"\$p\"; else case \"\$p\" in *.png|*.PNG|*.jpg|*.JPG|*.jpeg|*.JPEG|*.webp|*.WEBP|*.gif|*.GIF|*.avif|*.AVIF|*.bmp|*.BMP) if [ -n \"\${KITTY_WINDOW_ID:-}\${GHOSTTY_RESOURCES_DIR:-}\" ] && command -v kitten >/dev/null 2>&1; then kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no --place=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-20}@0x0\" -- \"\$p\"; elif command -v chafa >/dev/null 2>&1; then chafa -s \"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-20}\" -- \"\$p\"; elif command -v file >/dev/null 2>&1; then file -b -- \"\$p\"; else ls -lh -- \"\$p\"; fi ;; *) if command -v ${_cli_p_bat} >/dev/null 2>&1; then ${_cli_p_bat} --style=numbers --color=always --line-range :100 -- \"\$p\"; elif command -v file >/dev/null 2>&1; then if file -b --mime-encoding -- \"\$p\" 2>/dev/null | grep -qv binary; then head -n 100 -- \"\$p\"; else file -b -- \"\$p\"; fi; elif [ ! -s \"\$p\" ] || LC_ALL=C grep -Iq . -- \"\$p\" 2>/dev/null; then head -n 100 -- \"\$p\"; else printf \"binary file: \"; ls -lh -- \"\$p\"; fi ;; esac; fi' --bind 'ctrl-/:toggle-preview'"
+    export FZF_CTRL_T_OPTS="--preview 'p={}; if [ -L \"\$p\" ] && [ ! -e \"\$p\" ]; then printf \"broken symlink -> %s\\n\" \"\$(readlink -- \"\$p\" 2>/dev/null)\"; elif [ -d \"\$p\" ]; then eza --tree --level=2 --icons=${_cli_p_icons} --color=always -- \"\$p\" 2>/dev/null || ls -la -- \"\$p\"; elif [ ! -f \"\$p\" ]; then ls -ld -- \"\$p\"; else case \"\$p\" in *.png|*.PNG|*.jpg|*.JPG|*.jpeg|*.JPEG|*.webp|*.WEBP|*.gif|*.GIF|*.avif|*.AVIF|*.bmp|*.BMP) if [ -n \"\${KITTY_WINDOW_ID:-}\${GHOSTTY_RESOURCES_DIR:-}\" ] && command -v kitten >/dev/null 2>&1; then kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no --place=\"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-20}@0x0\" -- \"\$p\"; elif command -v chafa >/dev/null 2>&1; then chafa -s \"\${FZF_PREVIEW_COLUMNS:-60}x\${FZF_PREVIEW_LINES:-20}\" -- \"\$p\"; elif command -v file >/dev/null 2>&1; then file -b -- \"\$p\"; else ls -lh -- \"\$p\"; fi ;; *) if command -v bat >/dev/null 2>&1; then bat --style=numbers --color=always --line-range :100 -- \"\$p\"; elif command -v file >/dev/null 2>&1; then if file -b --mime-encoding -- \"\$p\" 2>/dev/null | grep -qv binary; then head -n 100 -- \"\$p\"; else file -b -- \"\$p\"; fi; elif [ ! -s \"\$p\" ] || LC_ALL=C grep -Iq . -- \"\$p\" 2>/dev/null; then head -n 100 -- \"\$p\"; else printf \"binary file: \"; ls -lh -- \"\$p\"; fi ;; esac; fi' --bind 'ctrl-/:toggle-preview'"
 
     export FZF_ALT_C_OPTS="--preview 'eza --tree --level=2 --icons=${_cli_p_icons} --color=always -- {} 2>/dev/null || ls -la -- {}'"
 
-    unset _cli_p_bat _cli_p_icons
+    unset _cli_p_icons
 fi

@@ -1,32 +1,23 @@
 #!/usr/bin/env python3
+import contextlib
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import sys
-from typing import Any, Optional
+import tempfile
+from typing import Any, Iterator, Optional
+
+from _cli_ui import escape_field as _esc
 
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 VIRTUAL_IFACE_PREFIXES = ("lo", "docker", "veth", "virbr", "br-", "cni", "podman", "tailscale", "wg")
 
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
-
-
-def _esc(val: str) -> str:
-    return (
-        str(val or "")
-        .replace("\\", "\\\\")
-        .replace("\x00", "\\0")
-        .replace("\r", "\\r")
-        .replace("\n", "\\n")
-        .replace("=", "\\e")
-        .replace(",", "\\c")
-        .replace(";", "\\s")
-        .replace("|", "\\p")
-    )
 
 
 def _sanitize_display(text: str) -> str:
@@ -711,7 +702,62 @@ def cmd_qr(ssid: str = "", password: str = "") -> None:
     print(f"rows={'|'.join(rows)}")
 
 
-def _do_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "nixoshotspot") -> dict[str, Any]:
+_HOTSPOT_PROFILE_NAME = "quickshell-hotspot"
+_CREATED_UUID_RE = re.compile(r"\(([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\)")
+
+
+@contextlib.contextmanager
+def _nm_passwd_file(psk: str, prefix: str = "nm-psk-") -> Iterator[str]:
+    rt_dir = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    tmp_dir: Optional[str] = None
+    if rt_dir and os.path.isdir(rt_dir) and os.access(rt_dir, os.W_OK | os.X_OK):
+        tmp_dir = rt_dir
+    fd, path = tempfile.mkstemp(prefix=prefix, dir=tmp_dir)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            os.fchmod(fh.fileno(), 0o600)
+            fh.write(f"802-11-wireless-security.psk:{psk}\n".encode("utf-8"))
+        yield path
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _parse_created_con_uuid(out: str) -> str:
+    m = _CREATED_UUID_RE.search(out or "")
+    return m.group(1) if m else ""
+
+
+def _find_hotspot_profile_uuid(ssid: str) -> str:
+    rc, out, _ = _run(["nmcli", "-t", "-f", "NAME,UUID,TYPE", "con", "show"], timeout=4)
+    if rc != 0 or not out:
+        return ""
+    candidates: list[tuple[str, str]] = []
+    for line in out.splitlines():
+        cols = _split_nmcli_terse(line)
+        if len(cols) >= 3 and cols[2] == "802-11-wireless" and cols[0] in (ssid, _HOTSPOT_PROFILE_NAME):
+            candidates.append((cols[0], cols[1]))
+    if not candidates:
+        return ""
+    uuids = [u for _, u in candidates]
+    rc_m, modes_out, _ = _run(
+        ["nmcli", "-t", "-f", "connection.uuid,802-11-wireless.mode", "con", "show", *uuids],
+        timeout=4,
+    )
+    if rc_m != 0 or not modes_out:
+        return ""
+    modes = _parse_wifi_modes(modes_out)
+    # only reuse existing AP profiles so we never clobber a saved client wi-fi profile with the same name
+    for preferred_name in (ssid, _HOTSPOT_PROFILE_NAME):
+        for name, u in candidates:
+            if name == preferred_name and modes.get(u) == "ap":
+                return u
+    return ""
+
+
+def _do_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "") -> dict[str, Any]:
     rc, devs_raw, err = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
     if rc == 127:
         return {"ok": False, "active": False, "error": err}
@@ -749,23 +795,75 @@ def _do_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "nixos
         return {"ok": False, "active": False, "error": "wi-fi radio is disabled (turn wi-fi on first)"}
 
     s = ssid or "quickshell-ap"
-    p = password or "nixoshotspot"
+    generated = not password
+    p = password or secrets.token_urlsafe(12)
     if len(s.encode("utf-8")) > 32:
         return {"ok": False, "active": False, "error": "hotspot ssid must be 32 bytes or shorter"}
     if not (8 <= len(p) <= 63):
         return {"ok": False, "active": False, "error": "hotspot password must be between 8 and 63 characters"}
+    if any(ch in p for ch in ("\n", "\r", "\0")):
+        return {"ok": False, "active": False, "error": "hotspot password must not contain control characters"}
 
-    rc, out, err = _run(
-        ["nmcli", "dev", "wifi", "hotspot", "ifname", wifi_dev, "ssid", s, "password", p],
-        timeout=15,
-    )
+    ap_props = [
+        "802-11-wireless.ssid", s,
+        "802-11-wireless.mode", "ap",
+        "802-11-wireless.band", "bg",
+        "ipv4.method", "shared",
+        "ipv6.method", "ignore",
+        "802-11-wireless-security.key-mgmt", "wpa-psk",
+        "802-11-wireless-security.proto", "rsn",
+        "802-11-wireless-security.pairwise", "ccmp",
+        "802-11-wireless-security.group", "ccmp",
+        "802-11-wireless-security.psk-flags", "2",
+    ]
+    profile_uuid = _find_hotspot_profile_uuid(s)
+    created = False
+    if profile_uuid:
+        rc_p, out_p, err_p = _run(
+            [
+                "nmcli", "con", "mod", "uuid", profile_uuid,
+                "connection.interface-name", wifi_dev,
+                "connection.autoconnect", "no",
+                *ap_props,
+                "802-11-wireless-security.psk", "",
+            ],
+            timeout=8,
+        )
+        if rc_p != 0:
+            return {"ok": False, "active": False, "ssid": s, "password": "", "error": err_p or out_p}
+    else:
+        rc_p, out_p, err_p = _run(
+            [
+                "nmcli", "con", "add", "type", "wifi",
+                "ifname", wifi_dev,
+                "con-name", _HOTSPOT_PROFILE_NAME,
+                "autoconnect", "no",
+                "--", *ap_props,
+            ],
+            timeout=8,
+        )
+        if rc_p != 0:
+            return {"ok": False, "active": False, "ssid": s, "password": "", "error": err_p or out_p}
+        profile_uuid = _parse_created_con_uuid(out_p)
+        if not profile_uuid:
+            return {"ok": False, "active": False, "ssid": s, "password": "", "error": f"could not parse hotspot profile uuid from nmcli output: {out_p}"}
+        created = True
+
+    with _nm_passwd_file(p) as pw_path:
+        rc, out, err = _run(
+            ["nmcli", "con", "up", "uuid", profile_uuid, "passwd-file", pw_path],
+            timeout=15,
+        )
+    if rc != 0 and created:
+        _run(["nmcli", "con", "delete", "uuid", profile_uuid], timeout=8)
     return {
-        "ok": rc == 0, "active": rc == 0, "ssid": s, "password": p,
+        "ok": rc == 0, "active": rc == 0, "ssid": s, "password": p if rc == 0 else "",
+        "generated_password": generated,
         "error": "" if rc == 0 else (err or out),
     }
 
 
-def cmd_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "nixoshotspot") -> None:
+def cmd_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "") -> None:
     res = _do_hotspot(action, ssid, password)
     print(f"ok={'true' if res['ok'] else 'false'}")
     print(f"active={'true' if res.get('active') else 'false'}")
@@ -1130,10 +1228,17 @@ def main() -> None:
     elif cmd == "hotspot":
         act = clean_args[1].lower() if len(clean_args) > 1 else "toggle"
         ssid = clean_args[2] if len(clean_args) > 2 else "quickshell-ap"
-        pwd = clean_args[3] if len(clean_args) > 3 else "nixoshotspot"
+        pwd = clean_args[3] if len(clean_args) > 3 else ""
         if pretty:
             res = _do_hotspot(act, ssid, pwd)
-            msg = res.get("note") or (f"hotspot active: {res.get('ssid')}" if res.get("active") else "hotspot turned off")
+            if res.get("note"):
+                msg = str(res["note"])
+            elif res.get("active"):
+                msg = f"hotspot active: {res.get('ssid')}"
+                if res.get("generated_password") and res.get("password"):
+                    msg += f" (passphrase: {res['password']})"
+            else:
+                msg = "hotspot turned off"
             _pretty_action(res["ok"], msg, res.get("error", ""), no_color=no_color)
         else:
             cmd_hotspot(act, ssid, pwd)

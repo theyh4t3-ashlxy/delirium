@@ -6,8 +6,10 @@ import time
 import shutil
 import subprocess
 
-# ensure fanctl package is discoverable
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# ensure fanctl package is discoverable when run directly from the source tree
+_here = os.path.dirname(os.path.abspath(__file__))
+if os.path.isdir(os.path.join(_here, "fanctl")):
+    sys.path.insert(0, _here)
 
 from fanctl.config import DBUS_NAME, DBUS_PATH, CURVE_PROFILES
 
@@ -243,7 +245,11 @@ def cmd_watchdog(proxy, args):
         res = proxy.EnableAutoUnstick("(b)", enable)
         success = res[0] if isinstance(res, (tuple, list)) else res
         state_str = "enabled" if enable else "disabled"
-        print(f"{C_GREEN}success:{C_RESET} auto-unstick watchdog {C_BOLD}{state_str}{C_RESET}")
+        if success:
+            print(f"{C_GREEN}success:{C_RESET} auto-unstick watchdog {C_BOLD}{state_str}{C_RESET}")
+        else:
+            print(f"{C_RED}failed:{C_RESET} daemon rejected watchdog change", file=sys.stderr)
+            sys.exit(1)
     except Exception as e:
         print(f"{C_RED}error:{C_RESET} {e}", file=sys.stderr)
         sys.exit(1)
@@ -266,9 +272,13 @@ def cmd_policy(proxy, args):
     enable = val_str in ["on", "true", "1", "enable", "enabled"]
     try:
         res = proxy.SetAutoPowerPolicy("(b)", enable)
-        _ = res[0] if isinstance(res, (tuple, list)) else res
+        success = res[0] if isinstance(res, (tuple, list)) else res
         state_str = "enabled" if enable else "disabled"
-        print(f"{C_GREEN}success:{C_RESET} auto ac/battery power policy {C_BOLD}{state_str}{C_RESET}")
+        if success:
+            print(f"{C_GREEN}success:{C_RESET} auto ac/battery power policy {C_BOLD}{state_str}{C_RESET}")
+        else:
+            print(f"{C_RED}failed:{C_RESET} daemon rejected power policy change", file=sys.stderr)
+            sys.exit(1)
     except Exception as e:
         print(f"{C_RED}error:{C_RESET} {e}", file=sys.stderr)
         sys.exit(1)
@@ -339,7 +349,7 @@ def main():
             print(f"{C_RED}error:{C_RESET} missing level. e.g. fanctl set auto", file=sys.stderr)
             sys.exit(1)
         cmd_set_level(proxy, args[1])
-    elif cmd in [str(i) for i in range(8)] + ["auto", "full", "max", "off"]:
+    elif cmd in [str(i) for i in range(8)] + ["auto", "full", "full-speed", "disengaged", "max", "off"]:
         cmd_set_level(proxy, cmd)
     elif cmd in ["unstick", "u", "shock"]:
         cmd_unstick(proxy)

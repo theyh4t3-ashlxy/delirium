@@ -1,5 +1,3 @@
-import os
-
 DBUS_NAME = "org.thinkpad.FanControl"
 DBUS_PATH = "/org/thinkpad/FanControl"
 PROC_FAN = "/proc/acpi/ibm/fan"

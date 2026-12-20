@@ -38,6 +38,7 @@ BarPill {
         id: titleMeasure
         visible: false
         text: windowTitleRoot.displayTitle
+        textFormat: Text.PlainText
         font.family: Theme?.fontFamily ?? "sans-serif"
         font.variableAxes: Theme?.sansAxes ?? ({})
         font.weight: Theme?.fontWeightRegular ?? Font.Normal
@@ -106,6 +107,7 @@ BarPill {
             Layout.alignment: Qt.AlignVCenter
             verticalAlignment: Text.AlignVCenter
             text: windowTitleRoot.displayTitle
+            textFormat: Text.PlainText
             font.family: Theme?.fontFamily ?? "sans-serif"
             font.variableAxes: Theme?.sansAxes ?? ({})
             font.weight: Theme?.fontWeightRegular ?? Font.Normal

@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# ptyxis-theme-reload.zsh — trigger native Ptyxis dconf palette refresh on wallpaper change
+# ptyxis-theme-reload.zsh - sync Ptyxis palette dconf key on wallpaper change
 
 if [[ ! -f /.flatpak-info ]] && [[ "${DBUS_SESSION_BUS_ADDRESS:-}" == *"/run/flatpak/bus"* || -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     _host_bus="${XDG_RUNTIME_DIR:-/run/user/$UID}/bus"
@@ -8,13 +8,18 @@ fi
 
 (( $+commands[dconf] )) || exit 0
 
-uuid=$(dconf read /org/gnome/Ptyxis/default-profile-uuid 2>/dev/null | tr -d "'")
+uuid=$(dconf read /org/gnome/Ptyxis/default-profile-uuid | tr -d "'")
 [[ -n "$uuid" ]] || exit 0
 
 key="/org/gnome/Ptyxis/Profiles/${uuid}/palette"
-cur=$(dconf read "$key" 2>/dev/null || true)
+cur=$(dconf read "$key")
 if [[ "$cur" == "'matugen'" ]]; then
-    dconf write "$key" "'gnome'" 2>/dev/null || true
-    sleep 0.05
+    # only pulse when ptyxis is actually running so open tabs pick up the updated palette file
+    if pgrep -x ptyxis >/dev/null 2>&1; then
+        dconf write "$key" "'gnome'"
+        sleep 0.05
+        dconf write "$key" "'matugen'"
+    fi
+else
+    dconf write "$key" "'matugen'"
 fi
-dconf write "$key" "'matugen'" 2>/dev/null || true

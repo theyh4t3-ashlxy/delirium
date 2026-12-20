@@ -2,7 +2,7 @@
 
 this page is mostly here to talk you out of installing `delirium`.
 
-if you read [BRAINSHELL.md](BRAINSHELL.md) watching me nitpick another rice for pulling 42 arch packages, welcome to the part where my own repo puts 77 entries inside `environment.systemPackages`, adds `hyprland` with `uwsm`, `gnome` as a fallback session, `obs-studio`, `gpu-screen-recorder`, `trippy`, `joycond`, custom `sddm` + fan-control packages, and still expects you to hunt down a missing font manually before `--doctor` stops yelling at you.
+if you read [BRAINSHELL.md](BRAINSHELL.md) watching me nitpick another rice for pulling 42 arch packages, welcome to the part where my own repo puts 77 entries inside `environment.systemPackages`, adds `hyprland` with `uwsm`, `gnome` as a fallback session, `gpu-screen-recorder`, `trippy`, custom `sddm` + fan-control packages, and still expects you to hunt down a missing font manually before `--doctor` stops yelling at you.
 
 if you have not read [README.md](README.md) or [BACKSTORY.md](BACKSTORY.md) yet, read those first so you understand why this repo is a personal nixos laptop setup and not a clean turnkey distro installer.
 
@@ -52,7 +52,7 @@ cd ~/.local/share/dotfiles
 
 if you have `fzf` on `$PATH`, `./install.zsh` opens a checkbox menu, and without `fzf` you type numbers separated by commas. available modes and flags live in `./install.zsh --help`:
 
-- `--all` (`-a`), `--custom` / `--interactive` (`-i` / `-c`), `--links` (`-l`), `--gnome` (`-g`), `--rebuild` (`-r`), `--update` (`-u`), `--doctor`, `--reload`, `--fetch-wp`
-- `--dry-run` (`-n`), `--backup` / `--no-backup`, `--dots=d1,d2`, `--host=<name>`, `--no-theme`, `--no-reload`, `--ascii` (`NO_NERD_FONT=1`, `NO_COLOR=1`)
+- `--all` (`-a`), `--custom` / `--interactive` (`-i` / `-c`), `--links` (`-l`), `--gnome` (`-g`), `--rebuild` (`-r`), `--update` (`-u`), `--doctor` / `--check`, `--reload`, `--fetch-wp`
+- `--dry-run` (`-n`), `--backup` / `--no-backup`, `--dots=d1,d2`, `--host=<name>`, `--no-theme`, `--no-reload`, `--icons=auto|nerd|ascii` (`--ascii`, `--nerd`), `--set KEY=VALUE` (`NO_NERD_FONT=1`, `NO_COLOR=1`)
 
-make sure `~/.local/bin` is on `$PATH`. the installer symlinks ten scripts there (`cli`, `wp`, `shot`, `pick`, `net`, `pwr`, `session`, `wx`, `clip`, `sync-gnome-wallpapers`) plus writes a tiny `qs` wrapper that sets `TZDIR` and silences noisy qt/dbus logs so `$XDG_RUNTIME_DIR/quickshell` does not fill up with garbage warnings.
+make sure `~/.local/bin` is on `$PATH`. the installer symlinks eleven scripts there (`cli`, `wp`, `shot`, `pick`, `net`, `pwr`, `session`, `wx`, `clip`, `settings`, `sync-gnome-wallpapers`) plus writes a tiny `qs` wrapper (and `quickshell` symlink) that sets `TZDIR` and silences noisy qt/dbus logs so `$XDG_RUNTIME_DIR/quickshell` does not fill up with garbage warnings.

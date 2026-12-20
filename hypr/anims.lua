@@ -1,6 +1,6 @@
 --[[
 delirium motion profile: phase-matched springs + least-squares cubic beziers.
-solved via python damped-oscillator & frame-delta model for 1920x1200@60hz (340x220mm).
+solved via python damped-oscillator & frame-delta model for a 60hz panel.
 note: hyprland 0.57+ uses `damping` (older 0.55/0.56 used `dampening`).
 ]]
 
@@ -162,7 +162,7 @@ hl.animation({
     bezier = "silkOut",
 })
 
--- physical slide parity on 340x220mm panel: 16% -> 54.4mm horiz, 25% -> 55.0mm vert
+-- physical slide parity on 16:10 panel: 16% horiz, 25% vert
 hl.animation({
     leaf = "workspaces",
     enabled = true,

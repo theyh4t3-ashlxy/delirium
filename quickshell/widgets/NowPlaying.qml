@@ -106,7 +106,7 @@ BarPill {
 
   Process {
     id: artFetchProc
-    command: ["curl", "-fsSL", "--proto", "=https,http", "--max-filesize", "5242880", "--max-time", "4", "-o", root.remoteArtCachePath, "--", root.pendingCurlUrl]
+    command: ["curl", "-fsSL", "--proto", "=https", "--max-redirs", "0", "--max-filesize", "5242880", "--max-time", "4", "-o", root.remoteArtCachePath, "--", root.pendingCurlUrl]
     onExited: (code) => {
       if (code === 0 && root.coverArtUrl === root.pendingCurlUrl) {
         root.lastFetchedRemoteArtUrl = root.pendingCurlUrl;
@@ -129,7 +129,7 @@ BarPill {
       localQuantizerArtUrl = "file://" + coverArtUrl;
       return;
     }
-    if ((coverArtUrl.startsWith("http://") || coverArtUrl.startsWith("https://"))
+    if (coverArtUrl.startsWith("https://")
         && (typeof Theme !== "undefined" && Theme?.isSafeRemoteArtUrl && Theme.isSafeRemoteArtUrl(coverArtUrl))) {
       if (coverArtUrl === lastFetchedRemoteArtUrl) {
         localQuantizerArtUrl = "file://" + remoteArtCachePath;

@@ -247,7 +247,7 @@ _gp_sync_sudo() {
             (( _GP_ASCII )) && l_sym='\'
             s_prompt="${a_acc}${l_sym}${f_rst} ${a_sec}sudo${f_rst}${s_tgt:+ ${s_tgt}}${s_face:+ ${s_face}} password:${rst} "
             ;;
-        face-prompt|gremlin)
+        face-prompt)
             s_prompt="${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${nl}${s_face:-${s_sym}} password:${rst} "
             ;;
         kaomoji-speech)
@@ -257,7 +257,7 @@ _gp_sync_sudo() {
                 s_prompt="${s_face:+${s_face} }${a_out}「${sudo_tag}${a_out}」${f_rst}${s_tgt:+ ${s_tgt}}${nl}${a_out}╰─${f_rst} ${s_sym} password:${rst} "
             fi
             ;;
-        schematic|cyberpunk)
+        schematic)
             if (( _GP_ASCII )); then
                 s_prompt="${a_out}+--[ ${sudo_tag}${s_tgt:+ ${a_out}:: ${s_tgt}} ${a_out}]${f_rst}${s_face:+ ${s_face}}${nl}${a_out}+-->${f_rst} ${s_sym} password:${rst} "
             else
@@ -291,7 +291,7 @@ _gp_sync_sudo() {
                 s_prompt="${c_face:+${c_face} }${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}} ${s_sym} password:${rst} "
             fi
             ;;
-        open-line|unhinged|*)
+        open-line|*)
             if (( _GP_ASCII )); then
                 s_prompt="${a_out}+-- ${s_face:+${s_face} }${sudo_tag}${s_tgt:+ ${a_out}| ${s_tgt}}${nl}${a_out}+---${f_rst} ${s_sym} password:${rst} "
             else

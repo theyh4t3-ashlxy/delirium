@@ -38,13 +38,13 @@ Item {
         { keys: ["WIN", "ALT", "B"], desc: "toggle bluetooth drawer", category: "shell", action: "cli bluetooth" },
         { keys: ["WIN", "ALT", "G"], desc: "toggle vpn menu", category: "shell", action: "cli vpn" },
         { keys: ["WIN", "ALT", "H"], desc: "toggle hotspot menu", category: "shell", action: "cli hotspot" },
-        { keys: ["WIN", "ALT", "I"], desc: "toggle audio input devices", category: "shell", action: "cli mic" },
+        { keys: ["WIN", "ALT", "I"], desc: "toggle audio input devices", category: "shell", action: "cli audioin" },
 
         // window management
         { keys: ["WIN", "Q"], desc: "close active window", category: "windows", action: "hl.dsp.window.close()" },
         { keys: ["WIN", "T"], desc: "launch terminal (kitty)", category: "windows", action: "uwsm app -- kitty" },
         { keys: ["WIN", "F"], desc: "toggle fullscreen", category: "windows", action: "hl.dsp.window.fullscreen()" },
-        { keys: ["WIN", "SPACE"], desc: "toggle floating window", category: "windows", action: "hl.dsp.window.float()" },
+        { keys: ["WIN", "SPACE"], desc: "toggle floating (unpins sticky)", category: "windows", action: "unpin + hl.dsp.window.float" },
         { keys: ["WIN", "SHIFT", "SPACE"], desc: "sticky pip mode (float + pin)", category: "windows", action: "synchronized float+pin" },
 
         // navigation (ijkl)
@@ -61,14 +61,18 @@ Item {
 
         // workspaces
         { keys: ["WIN", "1..0"], desc: "switch to workspace 1-10", category: "workspaces", action: "focus workspace" },
-        { keys: ["WIN", "SHIFT", "1..0"], desc: "move window to workspace 1-10", category: "workspaces", action: "movetoworkspace" },
+        { keys: ["WIN", "SHIFT", "1..0"], desc: "move window to workspace 1-10", category: "workspaces", action: "hl.dsp.window.move" },
 
         // hardware controls
-        { keys: ["Vol Up / Down"], desc: "adjust system volume (5%)", category: "hardware", action: "wpctl set-volume" },
+        { keys: ["Vol Up / Down"], desc: "adjust system volume (5%, max 1.5)", category: "hardware", action: "wpctl set-volume" },
         { keys: ["Brightness ±"], desc: "adjust display backlight (5%)", category: "hardware", action: "brightnessctl" },
+        { keys: ["XF86Display"], desc: "toggle display power (dpms)", category: "hardware", action: "hl.dsp.dpms" },
         { keys: ["Mute / MicMute"], desc: "toggle output / input mute", category: "hardware", action: "wpctl set-mute" },
         { keys: ["WLAN"], desc: "toggle wi-fi radio", category: "hardware", action: "nmcli radio wifi" },
-        { keys: ["Media Play"], desc: "play / pause active player", category: "hardware", action: "playerctl play-pause" }
+        { keys: ["XF86Favorites"], desc: "lock session", category: "hardware", action: "cli lock" },
+        { keys: ["XF86NotificationCenter"], desc: "toggle notification center", category: "hardware", action: "cli notifs" },
+        { keys: ["XF86PickupPhone"], desc: "mute microphone", category: "hardware", action: "wpctl set-mute" },
+        { keys: ["XF86HangupPhone"], desc: "play / pause active player", category: "hardware", action: "playerctl play-pause" }
     ]
 
     readonly property var filteredBinds: {

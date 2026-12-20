@@ -64,11 +64,7 @@ zle -N _toggle_sudo_line
     done
     bindkey -M emacs '\e\e' _toggle_sudo_line
     bindkey -M vicmd '^[s'  _toggle_sudo_line
-    _vi_cursor_update
+    [[ -n "${WIDGET-}" ]] && _vi_cursor_update
 }
 
 [[ -o interactive ]] && _apply_key_binds
-
-# avoid leaving autosuggest ghost fragments during bracketed paste
-typeset -ga ZSH_AUTOSUGGEST_CLEAR_WIDGETS
-ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(bracketed-paste)

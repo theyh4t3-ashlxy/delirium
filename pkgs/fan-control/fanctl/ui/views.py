@@ -198,9 +198,9 @@ class VitalsGroup(Adw.PreferencesGroup):
 class PresetsGroup(Adw.PreferencesGroup):
     _PRESETS = (
         ("auto", "auto", "return fan register to bios ec"),
-        ("quiet", "2", "hold quiet fixed speed (level 2)"),
-        ("balanced", "4", "hold medium fixed speed (level 4)"),
-        ("perf", "7", "hold max fixed ec speed (level 7)"),
+        ("lvl 2", "2", "hold quiet fixed speed (level 2)"),
+        ("lvl 4", "4", "hold medium fixed speed (level 4)"),
+        ("lvl 7", "7", "hold max fixed ec speed (level 7)"),
         ("smart curve", "curve", "follow active dynamic temp curve"),
         ("full-speed", "full-speed", "disengage ec cap for max airflow"),
     )
@@ -246,14 +246,16 @@ class CurveConfigGroup(Adw.PreferencesGroup):
     def __init__(self, on_profile_changed_cb):
         super().__init__(title="smart curve", description="hysteresis-smoothed thermal step curves")
         self.on_profile_changed = on_profile_changed_cb
-        self.profiles = ["balanced", "quiet", "aggressive"]
-        self._current_profile = "balanced"
+        self.profiles = list(CURVE_PROFILES.keys())
+        self._current_profile = "balanced" if "balanced" in self.profiles else self.profiles[0]
+        self._last_temp: float | None = None
 
         self.combo_row = Adw.ComboRow(
             title="curve profile",
             subtitle="picking a preset enables smart curve mode",
         )
         self.combo_row.set_model(Gtk.StringList.new(self.profiles))
+        self.combo_row.set_selected(self.profiles.index(self._current_profile))
         self.combo_signal = self.combo_row.connect("notify::selected", self._on_selected)
         self.add(self.combo_row)
 
@@ -271,13 +273,13 @@ class CurveConfigGroup(Adw.PreferencesGroup):
         self.add(steps_row)
 
         self._step_labels: list[tuple[int, str, Gtk.Label]] = []
-        self._rebuild_steps("balanced", None, False)
+        self._rebuild_steps(self._current_profile, None, False)
 
     def _on_selected(self, _widget, _param):
         idx = self.combo_row.get_selected()
         if 0 <= idx < len(self.profiles):
             prof = self.profiles[idx]
-            self._rebuild_steps(prof, None, True)
+            self._rebuild_steps(prof, self._last_temp, True)
             self.on_profile_changed(prof)
 
     def _rebuild_steps(self, profile: str, current_temp: float | None, curve_active: bool):
@@ -315,6 +317,7 @@ class CurveConfigGroup(Adw.PreferencesGroup):
                 lbl.remove_css_class("curve-chip-active")
 
     def sync_state(self, profile: str, temp: float | None, mode: str):
+        self._last_temp = temp
         if profile in self.profiles:
             idx = self.profiles.index(profile)
             if self.combo_row.get_selected() != idx:

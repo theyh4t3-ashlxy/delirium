@@ -32,15 +32,20 @@ bindkey -M menuselect '^[[Z' reverse-menu-complete
 zstyle ':completion:*:*:*:*:processes' command "ps -u $USER -o pid,user,%cpu,%mem,command -w"
 zstyle ':completion:*:*:kill:*:processes' list-colors '=(#b) #([0-9]#)*=0=01;31'
 
-# register zsh-completions before compinit if already installed
+# skip user-writable plugin completions when running as root
 local _pdir=""
-if [[ -d "/home/ashley/.local/share/zsh/plugins" ]]; then
-    _pdir="/home/ashley/.local/share/zsh/plugins"
-else
+if (( EUID != 0 )); then
     _pdir="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/plugins"
-fi
-if [[ -d "$_pdir/zsh-completions/src" ]]; then
-    fpath=("$_pdir/zsh-completions/src" $fpath)
+    if [[ ! -d "$_pdir/zsh-completions" && -o interactive ]] && (( $+commands[git] )); then
+        command mkdir -p "$_pdir"
+        if [[ -w "$_pdir" ]]; then
+            print -P "%F{cyan}󰄛 grabbing plugin:%f %F{green}zsh-completions%f..."
+            GIT_TERMINAL_PROMPT=0 timeout 8 git clone --depth 1 "https://github.com/zsh-users/zsh-completions.git" "$_pdir/zsh-completions" >/dev/null 2>&1 || true
+        fi
+    fi
+    if [[ -d "$_pdir/zsh-completions/src" ]] && (( ! ${fpath[(Ie)$_pdir/zsh-completions/src]} )); then
+        fpath=("$_pdir/zsh-completions/src" $fpath)
+    fi
 fi
 
 # custom completions for dotfiles scripts (cli, wp, settings, etc.)

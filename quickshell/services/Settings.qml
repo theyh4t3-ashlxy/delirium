@@ -172,7 +172,6 @@ QtObject {
     property string vibeStyle: "icon"
     property bool dnd: false
     property bool _suppressNextDndOsd: false
-    property bool _syncingClockMode: false
     property bool trayCollapsed: false
     property string weatherLocation: ""
     property string weatherUnit: "F"
@@ -180,7 +179,7 @@ QtObject {
     property int pomodoroFocusMin: 25
     property int pomodoroBreakMin: 5
     property string hotspotSsid: "quickshell-ap"
-    property string hotspotPassword: "nixoshotspot"
+    property string hotspotPassword: ""
 
     property bool showWorkspaces: true
     property bool showWindowTitle: true
@@ -206,7 +205,6 @@ QtObject {
     property int workspaceCount: 10
     property string iconSet: "material"
     property string fontFamily: "Noto Sans"
-    property string fontSans: fontFamily
     property string fontDisplay: ""
     property string fontMono: "JetBrainsMono Nerd Font"
     property string fontWindows: "Segoe Fluent Icons"
@@ -264,7 +262,6 @@ QtObject {
 
     property bool clockShowSeconds: false
     property bool clockMilitary: true
-    property bool clock24h: clockMilitary
 
     property int notificationTimeout: 5000
     property string notificationCornerStyle: "concave"
@@ -421,26 +418,11 @@ QtObject {
         queueSave();
     }
     onClockMilitaryChanged: {
-        if (!root._loading && !root._syncingClockMode) {
-            root._syncingClockMode = true;
-            if (clock24h !== clockMilitary) clock24h = clockMilitary;
+        if (!root._loading) {
             let is12 = !clockMilitary;
             let sec = clockShowSeconds || (clockFormat && /:ss/i.test(clockFormat));
             let desired = is12 ? (sec ? "h:mm:ss ap" : "h:mm ap") : (sec ? "HH:mm:ss" : "HH:mm");
             if (clockFormat !== desired) clockFormat = desired;
-            root._syncingClockMode = false;
-        }
-        queueSave();
-    }
-    onClock24hChanged: {
-        if (!root._loading && !root._syncingClockMode) {
-            root._syncingClockMode = true;
-            if (clockMilitary !== clock24h) clockMilitary = clock24h;
-            let is12 = !clock24h;
-            let sec = clockShowSeconds || (clockFormat && /:ss/i.test(clockFormat));
-            let desired = is12 ? (sec ? "h:mm:ss ap" : "h:mm ap") : (sec ? "HH:mm:ss" : "HH:mm");
-            if (clockFormat !== desired) clockFormat = desired;
-            root._syncingClockMode = false;
         }
         queueSave();
     }
@@ -640,7 +622,7 @@ QtObject {
         { sec: "apps & misc", key: "pomodoroFocusMin", type: "int", def: 25 },
         { sec: "apps & misc", key: "pomodoroBreakMin", type: "int", def: 5 },
         { sec: "apps & misc", key: "hotspotSsid", type: "string", def: "quickshell-ap" },
-        { sec: "apps & misc", key: "hotspotPassword", type: "string", def: "nixoshotspot" },
+        { sec: "apps & misc", key: "hotspotPassword", type: "string", def: "" },
         { sec: "apps & misc", key: "networkAliases", type: "map", def: ({}) },
         { sec: "apps & misc", key: "volumeStep", type: "int", def: 5 },
         { sec: "apps & misc", key: "volumeMax", type: "int", def: 100 },
@@ -659,15 +641,10 @@ QtObject {
 
     function normalizeZoneList(arr, isCenter) {
         let out = [];
-        let hadNotch = false;
         for (let i = 0; i < arr.length; i++) {
             let m = String(arr[i] || "").trim();
             if (!m) continue;
-            if (m === "dynamicNotch" || m === "notch") { hadNotch = true; continue; }
             if (out.indexOf(m) === -1) out.push(m);
-        }
-        if (isCenter && hadNotch && out.indexOf("clock") === -1) {
-            out.unshift("clock");
         }
         return out;
     }
@@ -1016,7 +993,10 @@ QtObject {
             root._initialized = true;
             root.save();
         }
-        onSaved: resetSavingTimer.restart()
+        onSaved: {
+            Quickshell.execDetached(["chmod", "0600", "--", root.confPath]);
+            resetSavingTimer.restart();
+        }
         onSaveFailed: (error) => {
             // fallback to writeScript if stateDir wasn't created yet when FileView tried to write
             Quickshell.execDetached([root.writeScript, root.confPath, root.toConf()]);
@@ -1048,7 +1028,8 @@ QtObject {
             }
         }
 
-        Quickshell.execDetached(["mkdir", "-p", root.stateDir]);
+        Quickshell.execDetached(["mkdir", "-m", "0700", "-p", "--", root.stateDir]);
+        Quickshell.execDetached(["chmod", "0700", "--", root.stateDir]);
         let str = confFile.text();
         let hadExistingState = (str && str.trim() !== "");
         if (hadExistingState) {
@@ -1225,10 +1206,14 @@ QtObject {
     }
 
     function dispatchWorkspace(target) {
+        if (typeof target === "number") {
+            if (!Number.isFinite(target)) return;
+            Hyprland?.dispatch?.(`hl.dsp.focus({ workspace = ${Math.trunc(target)} })`);
+            return;
+        }
         let clean = String(target).replace(/[^a-zA-Z0-9_.:-]/g, "");
         if (!clean) return;
-        let arg = typeof target === "number" ? target : `"${clean}"`;
-        Hyprland?.dispatch?.(`hl.dsp.focus({ workspace = ${arg} })`);
+        Hyprland?.dispatch?.(`hl.dsp.focus({ workspace = "${clean}" })`);
     }
 
     function dispatchToggleSpecial(name) {

@@ -1,6 +1,6 @@
 // theme/fonts.mjs — variable font axis inspection, weight clamping & Qt Font weight resolver
 
-export const FALLBACK_FONT_AXES = Object.freeze({
+const FALLBACK_FONT_AXES = Object.freeze({
     "google sans flex":  { opsz: { min: 1, def: 18, max: 144 }, wdth: { min: 25, def: 100, max: 151 }, wght: { min: 1, def: 400, max: 1000 }, ROND: { min: 0, def: 0, max: 100 }, slnt: { min: -10, def: 0, max: 0 } },
     "segoe ui variable": { wght: { min: 300, def: 400, max: 700 }, opsz: { min: 5, def: 10.5, max: 36 } },
     "cascadia mono":     { wght: { min: 200, def: 400, max: 700 } },
@@ -11,7 +11,7 @@ export const FALLBACK_FONT_AXES = Object.freeze({
 });
 
 /** Parse `tag:min:def:max;...` output from `scripts/fonts.py inspect`. */
-export function parseAxesSpec(specStr) {
+function parseAxesSpec(specStr) {
     const out = {};
     if (!specStr || String(specStr).trim() === "") return out;
     const parts = String(specStr).split(";");

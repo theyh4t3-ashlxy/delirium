@@ -40,7 +40,7 @@ export function normalizeCornerStyle(style) {
     return "cubic";
 }
 
-export function isSharpStyle(style) {
+function isSharpStyle(style) {
     return normalizeCornerStyle(style) === "sharp";
 }
 
@@ -58,7 +58,7 @@ export function resolveTension(style, customTension, smoothing) {
  * Emit SVG path commands from current point (x0, y0) around corner vertex (cx, cy) to (x1, y1).
  * Handles continuous-bezier (G2 dual-cubic clothoid), cubic, squircle, flared, hyperbolic, stepped, chamfer, and sharp.
  */
-export function curveSegmentSvg(x0, y0, cx, cy, x1, y1, style, customTension, smoothing) {
+function curveSegmentSvg(x0, y0, cx, cy, x1, y1, style, customTension, smoothing) {
     if (Math.hypot(x1 - x0, y1 - y0) < 0.05) {
         return "L " + fmt(x1) + " " + fmt(y1);
     }

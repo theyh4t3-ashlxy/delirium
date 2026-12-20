@@ -832,7 +832,7 @@ PanelWindow {
                     if (typeof Settings !== "undefined" && Settings?.dispatchWorkspace) {
                         Settings.dispatchWorkspace(target);
                     } else {
-                        Hyprland.dispatch("workspace " + target);
+                        Hyprland.dispatch(`hl.dsp.focus({ workspace = "${target}" })`);
                     }
                 }
             }
