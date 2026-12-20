@@ -8,15 +8,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1797664287,
-        "narHash": "sha256-I0RDYw+I8XdbOle4DrWOYZtnlDM3WGEDyEwl2FwGmtA=",
+        "lastModified": 1797318906,
+        "narHash": "sha256-7nf30iDbfG5ze83y+HISV4TOUqplBrdsqhendr4GIz8=",
         "owner": "jacopone",
         "repo": "antigravity-nix",
-        "rev": "687e190d8b35eeba4511aaffce75265866d09241",
+        "rev": "96f41520806a8032ee290ad4fecc20b63d389c2b",
         "type": "github"
       },
       "original": {
         "owner": "jacopone",
+        "ref": "v2.41.1-6030960702128128",
         "repo": "antigravity-nix",
         "type": "github"
       }

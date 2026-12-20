@@ -10,7 +10,7 @@
     };
 
     antigravity-nix = {
-      url = "github:jacopone/antigravity-nix";
+      url = "github:jacopone/antigravity-nix/v2.41.1-6030960702128128";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
