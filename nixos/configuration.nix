@@ -75,6 +75,9 @@ in
     "8250.nr_uarts=0"
   ];
 
+  # disable nouveau (gsp wedges runtime suspend with -22; NvGspRm=0 loses pmu firmware and kills gpu jobs)
+  boot.blacklistedKernelModules = [ "nouveau" ];
+
   # allow userspace fan daemon to write thinkpad ec registers
   boot.extraModprobeConfig = ''
     options thinkpad_acpi fan_control=1
