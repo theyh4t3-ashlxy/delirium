@@ -775,8 +775,7 @@ function getDeliriumNewYearSplashes(now = new Date()) {
     const newYear = mon < 8 ? yr : yr + 1;
     return [
         "happy new year!",
-        "[new year] will be the year of a clean nix generation!",
-        "[new year] will be the year of the delirium desktop!",
+        `${newYear} will be the year of a clean nix generation!`,
         `${newYear} will be the year of the nixos desktop!`,
         `${newYear} will be the year of the delirium desktop!`,
         `let's roll back ${newYear} less than ${newYear - 1}!`
