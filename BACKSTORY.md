@@ -1,44 +1,50 @@
 # backstory
 
-if you are looking for an inspiring "clean engineering journey," read someone else's repo. half of `delirium` exists because i got lazy at 3 am and threw error logs at language models until my status bar stopped disappearing.
+nothing super deep about how this started. i didnt feel like reading docs so i just pasted errors into ai until the bar stopped breaking.
 
-## hardware and boot quirks
+## hardware
 
-this lives on a thinkpad. out of the box, lenovo ships embedded controller fan curves tuned so quiet for office cubicles that the laptop stays silent while warming up your wrists under load, and the boot splash flickered before hitting the login screen.
+this runs on a thinkpad. lenovo leaves stock fan curves quiet until the chassis is already warm. the boot splash also flickered before login.
 
-reading fifty pages of kernel parameter docs sounded awful, so i fed symptoms into chat until it gave me `lanzaboote` secure boot signing, `bgrt` plymouth tweaks, and a python ec fan daemon under [`pkgs/fan-control/`](pkgs/fan-control/README.md). i barely touch the low-level hardware parts now. as long as the fan ramps when it gets hot and `bootctl` stops blinking on boot, i leave those files alone.
+i wasnt reading fifty pages of kernel docs. so i asked chat until i got `lanzaboote` signing, `bgrt` plymouth flags, and a python fan daemon under [`pkgs/fan-control/`](pkgs/fan-control/README.md). i rarely touch those files now. as long as the fan spins up under load im leaving them alone.
 
-## tooling and why everything is python
+## why everything is python
 
-almost everything in this tree was touched at some point by automated tools that rarely run what they just edited. after google froze jules and folded everything into antigravity, my setup split between two awful habits:
+pretty much every folder in here got touched by ai at some point. after google froze jules and moved things to antigravity i ended up with two habits:
 
-- **ai studio:** when a bar popup refuses to open or hyprland rejects a lua key, i paste the traceback into browser chat until gemini stops inventing nonexistent qt properties. usually takes three or four rounds before it quits lying about `QtQuick` methods.
-- **antigravity:** local subagents editing different folders in parallel while chewing through quota. one subagent removes an import while another writes config state nothing reads, and both output a neat green summary swearing everything builds cleanly even when my entire lockscreen refuses to render.
+- ai studio in the browser. i paste tracebacks when a popup breaks or hyprland rejects a lua key. then gemini eventually stops inventing qt properties that arent real (usually takes like three or four tries)
+- antigravity in the editor. it runs parallel edits across folders. sometimes it drops an import or writes state nothing reads, then prints a green summary even though my lockscreen wont open
 
-the desktop itself runs `quickshell` under `hyprland` `0.57+` via `uwsm` (since upstream dropped old `.conf` configs for lua). `cli.py` and `_cli_ui.py` exist because bash string quoting kept snapping in half whenever an agent refactored a shell helper, so dumping screenshots, pipewire volume routing, reloads, network menus, and a terminal control hub into plain python turned out way easier to debug. runtime state uses flat `.conf` files instead of json because `quickshell` made json settings buggy to the point where clicking a toggle either required double-clicking it or just never saved at all. whenever the compositor actually dies, `coredumpctl` gives me the stack trace to paste straight back into chat.
+the desktop runs `quickshell` on `hyprland` `0.57+` with `uwsm` because hyprland moved off `.conf` to lua. `cli.py`, `cli_lib/`, and `_cli_ui.py` are python because bash quoting kept breaking on refactors. debugging screenshots, volume routing, and network menus is just easier in python.
 
-## how it ended up wiping `/` on every reboot
+my settings live in flat `.conf` files and not json. json toggles in `quickshell` needed two clicks or just never saved at all. when hyprland dies `coredumpctl` gives me the trace to paste back in.
+
+## how `/` ended up on `tmpfs`
 
 ### windows
 
-left windows because even a supposed administrator hits `SYSTEM` and `TrustedInstaller` permission walls on its own box while background telemetry services wake up and heat the chassis at idle.
+i left windows because even as admin i still hit `SYSTEM` and `TrustedInstaller` walls on my own machine. background telemetry also kept warming it up at idle.
 
-### arch (and `atomic-lockfile` unrelatedly)
+### arch
 
-yes, i once ran `npm install atomic-lockfile` on bare metal on my own thinkpad with zero vm or container just to watch what the postinstall script would do, rotated my passwords, and wiped that install. contrary to how people read that story, malware paranoia is not why i moved to nixos. i left arch simply because i wanted to try something different and chase the "linux purist" itch.
+yes i ran `npm install atomic-lockfile` bare metal with no vm just to see what the postinstall script did. then i rotated my passwords and wiped it.
+
+> so that made you switch to nixos
+
+no, i just wanted to try something else.
 
 ### gentoo
 
-tried gentoo next for the purist angle until i realized a distro that makes you compile everything from scratch and waste your machine's resources still left me stuck on `gnome 48` instead of shipping the latest gnome. if i am burning cpu and listening to the fan scream for compiles, i expect the latest packages out of it, not falling behind upstream, so i wiped it.
+i tried gentoo next. but compiling everything still left me on `gnome 48` behind upstream. if my fan is going to stay loud all day i want current packages. so i wiped that too.
 
 ### nixos (`impermanence` + `4G` `tmpfs`)
 
-tried nixos, hated stock gnome the first time around, left, and ended up coming back to nixos anyway. the second time i decided if i was going to suffer nixos i might as well use the stuff that actually makes it nixos instead of running it like spicy ubuntu, so i prompted an ai for flakes, `lanzaboote`, and an `impermanence` setup where `/` sits on a `4G` `tmpfs` ramdisk and reboots wipe anything outside `/persist`, `/nix`, `/home`, `/var/log`, `/var/lib/flatpak`, and `/boot`. it took a few prompts and a couple rescue shells to stop breaking boot, and now it also doubles as crash insurance whenever a subagent melts `configuration.nix` so i can just boot yesterday's generation instead of chrooting at 2 am.
+i tried nixos once and hated stock gnome so i left. then i came back anyway. the second time i figured if im on nixos i might as well use flakes, `lanzaboote`, and `impermanence`. running it like ubuntu with extra syntax felt pointless.
 
-> "but ashley!! isn't `tmpfs` annoying when you install or save something outside `/persist` and lose it on reboot?!"
+`/` sits on a `4G` `tmpfs` ramdisk. which means every reboot wipes anything outside `/persist`, `/nix`, `/home`, `/var/log`, `/var/lib/flatpak`, and `/boot`. i broke boot a couple times setting it up. but now when an edit ruins `configuration.nix` i just pick the last generation.
 
-yes. every time a local agent drops something new in `/var` or `/etc` and i forget to add it to `environment.persistence."/persist"` inside [`nixos/configuration.nix`](nixos/configuration.nix), cold booting deletes it cleanly and i get to figure out what disappeared. still beats waking up to four months of silent system drift.
+`tmpfs` does wipe `/var` or `/etc` things when i forget to put them in `environment.persistence."/persist"` inside [`nixos/configuration.nix`](nixos/configuration.nix). then i have to figure out what vanished. still beats random junk piling up though.
 
-## stealing parts cleanly
+## taking stuff
 
-see [CONTRIBUTING.md](CONTRIBUTING.md) if you somehow found a bug worth reporting, or [SECURITY.md](SECURITY.md) for anything sensitive. copy `cli.py`, the bezier screen corners, `screenshot.py`, `sddm_sync.py`, `delirium-sddm`, or `fan-control` if any of them look useful, keep the gpl license header, and do not expect me to remember why half those regexes are written like that.
+bugs go to [CONTRIBUTING.md](CONTRIBUTING.md) and private things go to [SECURITY.md](SECURITY.md). copy whatever helper, corner shader, or `fan-control` file you want, just keep the gpl header. i dont remember how half the regexes work anyway.

@@ -1,8 +1,8 @@
 # fastfetch
 
-the hardware stats in the ascii block below are a fake `ThinkPad T480` mockup of what the layout looks like without leaking real laptop specs, and `zsh/sources.zsh` keeps `SHOW_FASTFETCH` off by default anyway unless you turn it on in `settings`.
+the specs below are fake (`ThinkPad T480`) because im not putting my real hardware on github. i also keep `SHOW_FASTFETCH` off in `zsh/sources.zsh` unless you turn it on in `settings`.
 
-the live config at `fastfetch/config.jsonc` stays gitignored and static (the old zero-token `matugen/templates/fastfetch-colors.jsonc` template got deleted). module colors follow kitty ANSI registers (`0` to `15`), updated live via `pkill -USR1 kitty`, and disk usage points at `/home` (`btrfs`) because `/` sits on a `4G` `tmpfs` ramdisk.
+`fastfetch/config.jsonc` is gitignored and static (i deleted `matugen/templates/fastfetch-colors.jsonc` since it wasnt doing anything). colors come from kitty ANSI slots `0` to `15`, which `pkill -USR1 kitty` reloads live. disk usage points at `/home` (`btrfs`) because `/` is a `4G` `tmpfs` ramdisk.
 
 ## fake screenshot
 
@@ -29,4 +29,4 @@ the live config at `fastfetch/config.jsonc` stays gitignored and static (the old
          ▝▀▀▀    ▀▀▀▀▘         ▀▀▀▘
 ```
 
-the eight dots at the bottom show whichever ANSI palette `kitty` currently has loaded.
+those eight dots show whatever ANSI palette `kitty` has loaded right now.

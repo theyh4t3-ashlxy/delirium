@@ -1,18 +1,18 @@
 # hypr
 
-`hyprland 0.57+` config written in lua because upstream dropped `.conf` syntax and dragging everything into lua broke half the internet's muscle memory.
+my `hyprland 0.57+` config is lua because upstream dropped `.conf` syntax and broke every guide online.
 
-before blaming hyprland for anything weird: `monitors.lua` hardcodes my own laptop display (`eDP-1`) and hdmi monitor (`HDMI-A-1` to the left), `binds.lua` puts directional focus/swaps on `WIN` + `i/j/k/l` instead of vim keys, and `hyprmod.lua` leaves blur turned off at the compositor level while `rules.lua` applies layer blur to `quickshell` namespaces.
+before blaming hyprland: `monitors.lua` pins my laptop panel (`eDP-1`) and my hdmi monitor (`HDMI-A-1` to the left). `binds.lua` puts movement on `WIN` + `i/j/k/l` (not vim keys). `hyprmod.lua` leaves compositor blur off, but `rules.lua` still blurs `quickshell` layers.
 
 ## files
 
-- `hyprland.lua`: entry point loading `config`, `monitors`, `anims`, `binds`, `startup`, `rules`, `gestures`, and `hyprmod`.
-- `config.lua`: core compositor settings plus a hardcoded fallback palette for when `matugen` has not written `colors.lua` yet and the borders look like dry concrete.
-- `binds.lua`: `WIN` + `ijkl` focus/swap bindings, workspace `1` through `10`, `WIN + T` for `uwsm app -- kitty`, thinkpad `XF86*` keys, and `~/.local/bin/cli` shortcuts (`launcher`, `dashboard`, `notes`, `screenshot`, `record`, `lock`, `powermenu`, `wifi`, `bluetooth`).
-- `startup.lua`: launches `awww-daemon --format argb`, `qs -d`, and `hyprctl setcursor Windows-Aero 24` via `hl.on("hyprland.start", ...)`. there is no `exec-once`, no `hypridle` daemon, and no external polkit binary here because `quickshell` owns both the idle service and the polkit dialog while nixos handles `wireplumber`.
-- `anims.lua`: `bloomSpring`, `driftSpring`, and `veilSpring` solved for a `60hz` panel (note `0.57+` renamed `dampening` to `damping`).
-- `rules.lua`: enables layer blur (`ignore_alpha = 0.1`) on `quickshell:(bar|notifications|osd|popup|screenshot).*`, disables animations on `quickshell:(corners(-vertical)?|border-(left|right|top|bottom))`, and floats `PipeWireControlCenter`.
-- `gestures.lua`: 4-finger horizontal workspace swipe, 3-finger down to close a window, 4-finger up to run `"$HOME/.local/bin/cli" notifs`.
-- `monitors.lua`: hardcoded `eDP-1` and `HDMI-A-1` (`auto-left`). run `hyprctl monitors` and change this first if your second screen spawns in another zip code.
-- `hyprmod.lua`: cursor theme/size env (`Windows-Aero` `24`) and toggles for hyprcursor/blur/tearing.
-- `colors.lua`: gitignored output overwritten by `matugen` on every wallpaper change.
+- `hyprland.lua` loads `config`, `monitors`, `anims`, `binds`, `startup`, `rules`, `gestures`, and `hyprmod`.
+- `config.lua` has core compositor options plus fallback border colors for before `matugen` writes `colors.lua`.
+- `binds.lua` puts `WIN` + `ijkl` focus/swap, workspaces `1` to `10`, `WIN + T` for `uwsm app -- kitty`, thinkpad `XF86*` keys, and `~/.local/bin/cli` binds (`launcher`, `dashboard`, `notes`, `screenshot`, `record`, `lock`, `powermenu`, `wifi`, `bluetooth`).
+- `startup.lua` runs `awww-daemon --format argb`, `qs -d`, and `hyprctl setcursor Windows-Aero 24` inside `hl.on("hyprland.start", ...)`. no `exec-once`, no `hypridle`, and no separate polkit daemon because `quickshell` handles idle + polkit and nixos handles `wireplumber`.
+- `anims.lua` defines `bloomSpring`, `driftSpring`, and `veilSpring` for `60hz` (`0.57+` renamed `dampening` to `damping`).
+- `rules.lua` adds layer blur (`ignore_alpha = 0.1`) to `quickshell:(bar|notifications|osd|popup|screenshot).*`. it turns off animations on `quickshell:(corners(-vertical)?|border-(left|right|top|bottom))` and floats `PipeWireControlCenter`.
+- `gestures.lua` handles 4-finger horizontal swipe for workspaces, 3-finger down to close a window, and 4-finger up for `"$HOME/.local/bin/cli" notifs`.
+- `monitors.lua` pins `eDP-1` and `HDMI-A-1` (`auto-left`), which you should change first after running `hyprctl monitors`.
+- `hyprmod.lua` has cursor env (`Windows-Aero` `24`) plus hyprcursor/blur/tearing toggles.
+- `colors.lua` stays gitignored and gets rewritten by `matugen`.

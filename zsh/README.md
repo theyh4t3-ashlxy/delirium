@@ -1,20 +1,20 @@
 # zsh
 
-frameworkless zsh compiled down to `.zwc` bytecode (`core/bytecode.zsh`) because waiting half a second on `oh-my-zsh` plugin wrappers just to mistype `ls` feels embarrassing.
+plain zsh compiled to `.zwc` bytecode (`core/bytecode.zsh`), because `oh-my-zsh` startup lag just to mistype `ls` felt bad.
 
-every `.zsh` file here gets linked into `~/.config/zsh`, and [`nixos/configuration.nix`](../nixos/README.md) also mounts a read-only copy straight from `/nix/store` into `/root/.config/zsh` (`system.activationScripts.rootZsh`) so escalating with `sudo -s` keeps the same prompt without letting `root` source user-writable files in `$HOME`.
+every `.zsh` file gets symlinked into `~/.config/zsh`. [`nixos/configuration.nix`](../nixos/README.md) also mounts a read-only copy from `/nix/store` into `/root/.config/zsh` (`system.activationScripts.rootZsh`), which keeps `sudo -s` on the same prompt without letting `root` source writable files in `$HOME`.
 
 ## modules (`sources.zsh`)
 
-- `prompt/{colors,git,mood,render,hooks}.zsh`: git v2 state, command timing, transient prompt collapse, and `_gp_mood` kaomoji/banter reactions.
-- `core/{options,completion,keys,bytecode}.zsh`: history, `fzf-tab` / `zsh-completions`, cursor bindings (`alt+s` sudo prefix toggle, `ctrl+x e` edit line), and recursive `.zwc` compilation.
-- `modules/{critic,dnd,help}.zsh`: `critic` + `banter` command typo feedback and session check-ins, `dnd` quickshell state helper, and `dots_help` cheatsheet.
-- `nuke/{probe,run}.zsh`: `fzf` process sniper with live previews and multi-select kill + auto-`sudo` escalation.
-- `tools/{fs,nav}.zsh`: wires `zoxide`, `eza`, `bat`, `rg`, `fd`, `btop`, `yazi`, and `fzf`, and turns `c` into `cd` + automatic listing.
-- `functions/{files,sys}.zsh`: `take`, `mkfile`, `up` / `..` (accepts a level count or ancestor folder name, paired with an `accept-line` widget that rewrites `...`, `....`, or any dot chain dynamically without alias spam), `extract`, `fif`, `fe`, `mark`/`jump`, `scratch`, `calc`, `ports`, `serve`, `nixs`, `try`, `un`, `gens`, `confirm`, `wip`, `undo`, `diffcopy`, and `nix-diff`.
-- `aliases.zsh`: nixos rebuild wrappers (`rebuild`, `test-build`, `boot-build`, `sysup`/`nixup` committing `flake.lock` with randomized nix quotes), `cleanup` (`7d` gc wrapper), `why`/`ouch`, `please`, `fm`, `color`, `agy` fallback, and directory hashes (`~dots`, `~hypr`, `~qs`, `~nix`, `~btop`, `~mat`, `~wp`, `~conf`).
-- `py/settings.py`, `settings.zsh`, and `user_prefs.conf`: python settings tui (`settings`) + thin zsh wrapper for prompt presets and editor/file-manager prefs. `user_prefs.conf` stays gitignored so machine edits do not dirty `git status`.
-- `matugen.zsh`: gitignored ansi palette definitions exported for `fzf`, `zsh-syntax-highlighting`, and `NEWT_COLORS`.
+- `prompt/{colors,git,mood,render,hooks}.zsh` handles git v2 state, timing, transient prompt collapse, and `_gp_mood` kaomoji/banter.
+- `core/{options,completion,keys,bytecode}.zsh` handles history, `fzf-tab` / `zsh-completions`, cursor binds (`alt+s` sudo toggle, `ctrl+x e` edit line), and recursive `.zwc` builds.
+- `modules/{critic,dnd,help}.zsh` has `critic` + `banter` typo feedback, `dnd` quickshell state helper, and `dots_help` cheatsheet.
+- `nuke/{probe,run}.zsh` is the `fzf` process killer with live previews, multi-select, and auto-`sudo`.
+- `tools/{fs,nav}.zsh` wires `zoxide`, `eza`, `bat`, `rg`, `fd`, `btop`, `yazi`, and `fzf`, and turns `c` into `cd` + listing.
+- `functions/{files,sys}.zsh` packs `take`, `mkfile`, `up` / `..`, `extract`, `fif`, `fe`, `mark`/`jump`, `scratch`, `calc`, `ports`, `serve`, `nixs`, `try`, `un`, `gens`, `confirm`, `wip`, `undo`, `diffcopy`, and `nix-diff`. `up` takes a count or parent folder name, and an `accept-line` widget expands `...` or `....` dynamically.
+- `aliases.zsh` wraps nixos commands (`rebuild`, `test-build`, `boot-build`, `sysup`/`nixup` committing `flake.lock` with random nix quotes) plus `cleanup` (configurable `CLEANUP_DAYS` gc wrapper). it also sets `why`/`ouch`, `please`, `fm`, `color`, `agy` fallback, and directory hashes (`~dots`, `~hypr`, `~qs`, `~nix`, `~btop`, `~mat`, `~wp`, `~conf`).
+- `py/settings.py`, `settings.zsh`, and `user_prefs.conf` run my python settings tui (`settings`) + wrapper for prompt presets and editor prefs. `user_prefs.conf` stays gitignored so local changes dont dirty `git status`.
+- `matugen.zsh` exports gitignored ansi palette vars for `fzf`, `zsh-syntax-highlighting`, and `NEWT_COLORS`.
 
 ## commands i actually remember
 

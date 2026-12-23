@@ -1,10 +1,10 @@
 # gtk-3.0
 
-legacy gtk3 styling kept around purely so older apps and file pickers stop blasting a `#ffffff` window in my face at 3 am.
+just old gtk3 theming so file pickers and older apps dont flash a `#ffffff` window at me.
 
 ## files
 
-- `settings.ini`: sets `adw-gtk3-dark`, `MoreWaita` icons, default UI font + `Windows-Aero` cursor, and `gtk-application-prefer-dark-theme=true` (font, cursor, and dark/light mode synced live from `~/.local/state/quickshell/settings.conf` and `matugen.css`).
-- `gtk.css`: single-line `@import url("matugen.css");` loader.
-- `matugen.css`: gitignored runtime output overwritten by `matugen` on every wallpaper or dark/light switch (do not commit it).
-- `bookmarks`: directory shortcuts for gtk file dialogs. (`servers` stays gitignored so local network mount history does not end up on github.)
+- `settings.ini` sets `adw-gtk3-dark`, `MoreWaita` icons, UI font, `Windows-Aero` cursor, and `gtk-application-prefer-dark-theme=true`. but font, cursor, and dark/light mode sync live from `~/.local/state/quickshell/settings.conf` and `matugen.css`.
+- `gtk.css` is just `@import url("matugen.css");`.
+- `matugen.css` is gitignored because `matugen` rewrites it on every wallpaper or dark/light change. dont commit it.
+- `bookmarks` keeps my gtk file dialog shortcuts (`servers` stays gitignored so local mounts dont end up on github).

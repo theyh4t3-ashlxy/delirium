@@ -2,10 +2,10 @@
 
 ## supported versions
 
-none. this is my personal laptop checkout tracking `main`, breaking whenever i edit something half-asleep.
+none. this is just my laptop tracking `main`. i break things when im tired.
 
-## reporting a vulnerability
+## reporting stuff
 
-if you spot an accidentally leaked token, a broken polkit check, or an installer bug that tries to `rm -rf $HOME`, open a private security advisory on github instead of a public issue.
+find a leaked token, broken polkit check, or an installer bug running `rm -rf $HOME`? open a private security advisory on github. not a public issue.
 
-regular desktop bugs, broken qml bindings, and normal patches go in [CONTRIBUTING.md](CONTRIBUTING.md).
+normal desktop bugs and qml glitches belong in [CONTRIBUTING.md](CONTRIBUTING.md).

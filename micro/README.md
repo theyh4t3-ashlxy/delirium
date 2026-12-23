@@ -1,22 +1,20 @@
 # micro
 
-because waiting for `nvim` plugins just to fix one typo in `configuration.nix` gets old fast.
+opening all of `nvim`'s plugins just to fix one typo in `configuration.nix` gets old.
 
-this is mostly here for quick edits when i do not want modal keybinds fighting me at 2 am. `settings.json` stays boring on purpose (`4`-space tabs, `diffgutter`, `rmtrailingws`, `autosu`, persistent undo/cursor), `bindings.json` stays `{}` so stock shortcuts still behave, and `colorschemes/matugen.micro` steals ansi slots `0` to `15` straight from `kitty` / `ptyxis` with `truecolor: "off"` so the background stays transparent and every wallpaper roll recolors the editor live.
+i keep this around for quick edits when i dont feel like dealing with modal binds. `settings.json` stays plain (`4`-space tabs, `diffgutter`, `rmtrailingws`, `autosu`, persistent undo and cursor). `bindings.json` is `{}` so default shortcuts still work. `colorschemes/matugen.micro` uses ANSI slots `0` to `15` from `kitty` / `ptyxis` with `truecolor: "off"`, which keeps the background transparent and updates on wallpaper changes.
 
-> "but ashley!! you already spent hours configuring `nvim` with lsp and treesitter, why even keep `micro`?!"
-
-fair question, `nvim` really is better for multi-file edits. still, opening a full lua plugin stack just to flip `false` to `true` in `configuration.nix` feels silly, and keeping `micro` around does not hurt `nvim` at all (so no, nobody is saying throw out vim).
+`nvim` is still better for multi-file edits. but keeping `micro` for flipping `false` to `true` in one nix file doesnt hurt it.
 
 ## files
 
-- `settings.json`: core editor prefs plus a stripped-down nerd-font statusline (`nf-md-file_outline` + `·` separators).
-- `bindings.json`: empty on purpose.
-- `colorschemes/matugen.micro`: ansi-16 `color-link` scheme matching `nvim/lua/config/theme.lua`.
+- `settings.json` has editor prefs and a minimal nerd-font statusline (`nf-md-file_outline` + `·` separators).
+- `bindings.json` stays empty on purpose.
+- `colorschemes/matugen.micro` is the ansi-16 `color-link` scheme matching `nvim/lua/config/theme.lua`.
 
-## why `~/.config/micro` is not a single symlink
+## why `~/.config/micro` isnt one symlink
 
-`micro` drops runtime `backups/` and `buffers/` straight into `~/.config/micro`, and nobody wants half-edited swap buffers showing up in `git status`. `install.zsh` only links the three tracked files:
+`micro` drops `backups/` and `buffers/` straight inside `~/.config/micro`, and i dont want swap buffers showing up in `git status`. so `install.zsh` only links the three tracked files:
 
 - `~/.config/micro/settings.json` -> `~/.local/share/dotfiles/micro/settings.json`
 - `~/.config/micro/bindings.json` -> `~/.local/share/dotfiles/micro/bindings.json`
