@@ -226,7 +226,7 @@ QtObject {
     property string screenshotDir: "~/Pictures/Screenshots"
     property string screenshotDefaultAction: "both"
     property bool screenshotWindowSnapping: true
-    property bool screenshotNotify: true
+    property bool screenshotNotify: false
     property bool screenshotFreeze: true
     property real screenshotDimOpacity: 0.45
     property int screenshotBorderWidth: 2
@@ -591,7 +591,7 @@ QtObject {
         { sec: "screenshot", key: "screenshotDir", type: "string", def: "~/Pictures/Screenshots" },
         { sec: "screenshot", key: "screenshotDefaultAction", type: "string", def: "both" },
         { sec: "screenshot", key: "screenshotWindowSnapping", type: "bool", def: true },
-        { sec: "screenshot", key: "screenshotNotify", type: "bool", def: true },
+        { sec: "screenshot", key: "screenshotNotify", type: "bool", def: false },
         { sec: "screenshot", key: "screenshotFreeze", type: "bool", def: true },
         { sec: "screenshot", key: "screenshotDimOpacity", type: "float", def: 0.45 },
         { sec: "screenshot", key: "screenshotBorderWidth", type: "int", def: 2 },

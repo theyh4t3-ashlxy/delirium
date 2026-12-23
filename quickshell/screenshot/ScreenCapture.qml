@@ -535,7 +535,7 @@ BarPill {
                                 { key: "screenshotPostHud", title: "post-capture preview hud", sub: "floating card for quick edit, pin, prettify & trash" },
                                 { key: "screenshotDefaultAnnotate", title: "open in studio annotate mode", sub: "expand pen, arrow, step & redact toolbar on capture" },
                                 { key: "screenshotFlash", title: "shutter flash", sub: "visual flash feedback on capture" },
-                                { key: "screenshotNotify", title: "desktop notification", sub: "notify with preview thumbnail after saving" },
+                                { key: "screenshotNotify", title: "desktop notification", sub: "fallback toast when post-capture hud is off" },
                                 { key: "screenshotShowCrosshair", title: "hairline crosshairs", sub: "alignment crosshair lines tracking cursor" },
                                 { key: "screenshotShowBadge", title: "dimension badge", sub: "show [w x h] and hovered class badge" },
                                 { key: "screenshotShowHandles", title: "corner accent handles", sub: "draw selection corner markers" }
