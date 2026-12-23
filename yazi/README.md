@@ -1,8 +1,8 @@
 # yazi
 
-rust terminal file manager so i can jump through folders fast and not open `nautilus`.
+i use `yazi` so jumping through folders stays fast and i dont have to open `nautilus` just to look at a file.
 
-mapped to `ijkl` like everything else (`i`/`k` up and down, `j` parent, `l` child, `I`/`K` scroll preview), but `h` is unbound (`noop`) to break old muscle memory. it also has kitty image previews and archive inspection.
+mapped to `ijkl` like everything else (`i`/`k` up and down, `j` parent, `l` child, `I`/`K` scroll preview), but `h` is unbound (`noop`) so old muscle memory stops working. it also has kitty image previews and archive inspection.
 
 ## files
 

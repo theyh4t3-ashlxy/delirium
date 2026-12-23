@@ -14,7 +14,7 @@ lenovo's default ec fan curve waits way too long to ramp up. so this replaces `p
 
 ## files
 
-- `default.nix` packages python3, `pygobject3`, `gtk4`, and `libadwaita` (`pyproject = false`). only the gtk gui gets wrapped with `wrapGAppsHook4`, which keeps `fanctl` snappy.
+- `default.nix` packages python3, `pygobject3`, `gtk4`, and `libadwaita` (`pyproject = false`). only the gtk gui gets wrapped with `wrapGAppsHook4`, which keeps `fanctl` from paying gtk startup lag.
 - `app.py` (`fan-control`) is the gtk4/libadwaita gui styled by `matugen`. it polls temps and rpm over async d-bus with editable curves, sliders, and watchdog toggles.
 - `cli.py` (`fanctl`) calls `busctl` directly (skips ~150ms of `PyGObject` startup) to check thermals, swap curves, output `--json`, or open `fanctl ui`.
 - `daemon.py` & `fanctl/daemon.py` (`fan-control-daemon`) run as root. they poll `hwmon` + `cpufreq` sysfs and write levels to `/proc/acpi/ibm/fan`.
