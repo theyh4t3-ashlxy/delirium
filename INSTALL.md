@@ -2,7 +2,7 @@
 
 this page is mostly here to talk you out of installing `delirium`.
 
-if you read [BRAINSHELL.md](BRAINSHELL.md) watching me nitpick another rice for pulling 42 arch packages, welcome to the part where my own repo puts 77 entries inside `environment.systemPackages`, adds `hyprland` with `uwsm`, `gnome` as a fallback session, `gpu-screen-recorder`, `trippy`, custom `sddm` + fan-control packages, and still expects you to hunt down a missing font manually before `--doctor` stops yelling at you.
+if you read [BRAINSHELL.md](BRAINSHELL.md) watching me nitpick another rice for pulling 42 arch packages, welcome to the part where my own repo puts 78 entries inside `environment.systemPackages`, adds `hyprland` with `uwsm`, `gnome` as a fallback session, `gpu-screen-recorder`, `trippy`, custom `sddm` + fan-control packages, and still expects you to hunt down a missing font manually before `--doctor` stops yelling at you.
 
 if you have not read [README.md](README.md) or [BACKSTORY.md](BACKSTORY.md) yet, read those first so you understand why this repo is a personal nixos laptop setup and not a clean turnkey distro installer.
 

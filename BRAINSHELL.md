@@ -6,7 +6,7 @@ people used to ask in discord why i spent half my week complaining about [`Brain
 
 if you scroll down to special thanks on `Brain_Shell`, my handle sits there calling me "menace of the discord server" who shows up, vibe codes, complains about the shell, aggressively supports it anyway, and keeps the server alive. i am good friends with the maintainer, and honestly he nailed it. after deleting discord i emailed him to move over to google chat, he agreed, dropped a single "hey there," and vanished into thin air after i replied, so that endorsement on `main` and `dev` is probably staying up as a tombstone for a discord account that no longer exists.
 
-half of `delirium` came out of antigravity and ai studio browser tabs and `delirium` dumps 77 packages into `environment.systemPackages`, so i have zero standing to act like my setup is artisanal hand-carved systems engineering.
+half of `delirium` came out of antigravity and ai studio browser tabs and `delirium` dumps 78 packages into `environment.systemPackages`, so i have zero standing to act like my setup is artisanal hand-carved systems engineering.
 
 ## what still annoys me on `dev` (`v0.2.2`)
 
