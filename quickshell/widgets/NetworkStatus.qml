@@ -166,10 +166,23 @@ BarPill {
         }
     }
 
-    // captures nmcli errors when connecting to a network instead of swallowing them in execDetached
+    // passes wi-fi passwords over stdin to network.py so secrets stay off argv
     Process {
         id: wifiConnectProc
+        property string _pendingPassword: ""
+        property bool _sendPassword: false
+        stdinEnabled: true
+        onStarted: {
+            if (_sendPassword) {
+                const pw = _pendingPassword;
+                _pendingPassword = "";
+                _sendPassword = false;
+                write(pw + "\n");
+            }
+        }
         onExited: (code) => {
+            _pendingPassword = "";
+            _sendPassword = false;
             root.busyAction = false;
             if (code === 0) {
                 root.statusError = "";
@@ -245,12 +258,13 @@ BarPill {
         if (!ssid || root.busyAction) return;
         root.busyAction = true;
         root.statusError = "";
-        // nmcli dev wifi connect treats "--" as the ssid itself on 1.58.1
-        let cmd = ["nmcli", "dev", "wifi", "connect", ssid];
         // don't .trim() passwords — leading/trailing spaces can be intentional
-        if (rawPassword && rawPassword.length > 0) {
-            cmd.push("password", rawPassword);
-        }
+        const hasPw = Boolean(rawPassword && rawPassword.length > 0);
+        wifiConnectProc._pendingPassword = hasPw ? rawPassword : "";
+        wifiConnectProc._sendPassword = hasPw;
+        let cmd = ["python3", root.netScript, "--kv", "connect"];
+        if (hasPw) cmd.push("--password-stdin");
+        cmd.push("--", ssid);
         wifiConnectProc.command = cmd;
         wifiConnectProc.running = true;
     }

@@ -757,6 +757,135 @@ def _find_hotspot_profile_uuid(ssid: str) -> str:
     return ""
 
 
+def _find_infra_profile_uuid(ssid: str) -> str:
+    rc, out, _ = _run(["nmcli", "-t", "-f", "NAME,UUID,TYPE", "con", "show"], timeout=4)
+    if rc != 0 or not out:
+        return ""
+    candidates: list[tuple[str, str]] = []
+    for line in out.splitlines():
+        cols = _split_nmcli_terse(line)
+        if len(cols) >= 3 and cols[2] == "802-11-wireless":
+            candidates.append((cols[0], cols[1]))
+    if not candidates:
+        return ""
+    uuids = [u for _, u in candidates]
+    rc_m, modes_out, _ = _run(
+        ["nmcli", "-t", "-f", "connection.uuid,802-11-wireless.mode,802-11-wireless.ssid", "con", "show", *uuids],
+        timeout=4,
+    )
+    if rc_m == 0 and modes_out:
+        # parse colon-escaped terse rows directly (uuid, mode, ssid)
+        by_uuid_exact = ""
+        by_name = ""
+        cur_uuid = ""
+        cur_mode = ""
+        cur_ssid = ""
+        for raw in modes_out.splitlines() + [""]:
+            if not raw.strip():
+                if cur_uuid and cur_mode != "ap" and cur_ssid == ssid and not by_uuid_exact:
+                    by_uuid_exact = cur_uuid
+                cur_uuid = cur_mode = cur_ssid = ""
+                continue
+            if ":" not in raw:
+                continue
+            k, v = raw.split(":", 1)
+            v = v.strip()
+            if k == "connection.uuid":
+                if cur_uuid and cur_mode != "ap" and cur_ssid == ssid and not by_uuid_exact:
+                    by_uuid_exact = cur_uuid
+                cur_uuid = v
+                cur_mode = cur_ssid = ""
+            elif k == "802-11-wireless.mode":
+                cur_mode = v
+            elif k == "802-11-wireless.ssid":
+                cur_ssid = v
+        if by_uuid_exact:
+            return by_uuid_exact
+        modes = _parse_wifi_modes(modes_out)
+        for name, u in candidates:
+            if name == ssid and modes.get(u) != "ap":
+                by_name = u
+                break
+        if by_name:
+            return by_name
+    return ""
+
+
+def _do_connect(ssid: str, password: str = "") -> dict[str, Any]:
+    if not ssid:
+        return {"ok": False, "ssid": "", "error": "ssid is required"}
+    if len(ssid.encode("utf-8")) > 32:
+        return {"ok": False, "ssid": ssid, "error": "ssid must be 32 bytes or shorter"}
+    if any(ch in ssid for ch in ("\n", "\r", "\0")):
+        return {"ok": False, "ssid": ssid, "error": "ssid must not contain control characters"}
+    if any(ch in password for ch in ("\n", "\r", "\0")):
+        return {"ok": False, "ssid": ssid, "error": "password must not contain control characters"}
+
+    rc, devs_raw, err = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "dev", "status"], timeout=4)
+    if rc == 127:
+        return {"ok": False, "ssid": ssid, "error": err}
+    wifi_dev = ""
+    for line in devs_raw.splitlines():
+        cols = _split_nmcli_terse(line)
+        if len(cols) >= 3 and cols[1] == "wifi":
+            if not wifi_dev or cols[2] not in ("unmanaged", "unavailable"):
+                wifi_dev = cols[0]
+    if not wifi_dev:
+        return {"ok": False, "ssid": ssid, "error": "no wi-fi adapter found"}
+
+    _, radio_out, _ = _run(["nmcli", "radio", "wifi"], timeout=2)
+    if radio_out.strip().lower() == "disabled":
+        return {"ok": False, "ssid": ssid, "error": "wi-fi radio is disabled (turn wi-fi on first)"}
+
+    uuid = _find_infra_profile_uuid(ssid)
+    created = False
+    if not uuid:
+        add_cmd = [
+            "nmcli", "con", "add",
+            "type", "wifi",
+            "ifname", wifi_dev,
+            "--",
+            "connection.id", ssid,
+            "802-11-wireless.ssid", ssid,
+            "802-11-wireless.mode", "infrastructure",
+        ]
+        if password:
+            add_cmd.extend([
+                "802-11-wireless-security.key-mgmt", "wpa-psk",
+                "802-11-wireless-security.psk-flags", "0",
+            ])
+        rc_add, out_add, err_add = _run(add_cmd, timeout=8)
+        if rc_add != 0:
+            return {"ok": False, "ssid": ssid, "error": err_add or out_add}
+        uuid = _parse_created_con_uuid(out_add)
+        if not uuid:
+            return {"ok": False, "ssid": ssid, "error": "failed to determine created profile uuid"}
+        created = True
+
+    if password:
+        with _nm_passwd_file(password) as pw_file:
+            rc_up, out_up, err_up = _run(["nmcli", "con", "up", "uuid", uuid, "passwd-file", pw_file], timeout=25)
+    else:
+        rc_up, out_up, err_up = _run(["nmcli", "con", "up", "uuid", uuid], timeout=25)
+
+    if rc_up != 0:
+        if created:
+            _run(["nmcli", "con", "delete", "uuid", uuid], timeout=6)
+        return {"ok": False, "ssid": ssid, "error": err_up or out_up}
+    return {"ok": True, "ssid": ssid, "error": ""}
+
+
+def cmd_connect(ssid: str, password: str = "") -> int:
+    res = _do_connect(ssid, password)
+    print(f"ok={'true' if res['ok'] else 'false'}")
+    if res.get("ssid"):
+        print(f"ssid={_esc(res['ssid'])}")
+    if res.get("error"):
+        print(f"error={_esc(res['error'])}")
+        print(res["error"], file=sys.stderr)
+    return 0 if res["ok"] else 1
+
+
 def _do_hotspot(action: str, ssid: str = "quickshell-ap", password: str = "") -> dict[str, Any]:
     rc, devs_raw, err = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"])
     if rc == 127:
@@ -1150,6 +1279,7 @@ def _print_help(no_color: bool = False) -> None:
                 ("net [status] [--json]", "show interface, ip, dns, signal, traffic & vpn"),
                 ("net list [--json]", "list saved vpn & wi-fi profiles"),
                 ("net qr [ssid] [pw] [--show-password]", "render scannable wi-fi qr in terminal"),
+                ("net connect [--password-stdin] <ssid>", "connect wi-fi without password on argv"),
                 ("net hotspot <on|off|toggle> [ssid] [pw]", "control wi-fi hotspot"),
                 ("net vpn <up|down|toggle> <name|uuid>", "connect, disconnect, or toggle vpn profile"),
                 ("net forget <name|uuid>", "delete saved networkmanager profile"),
@@ -1167,6 +1297,7 @@ def _print_help(no_color: bool = False) -> None:
   net [status] [--json]                        show interface, ip, dns, signal, traffic & vpn
   net list [--json]                            list saved vpn & wi-fi profiles
   net qr [ssid] [password] [--show-password]   render scannable wi-fi qr in terminal
+  net connect [--password-stdin] <ssid>        connect wi-fi without password on argv
   net hotspot <on|off|toggle> [ssid] [pw]      control wi-fi hotspot
   net vpn <up|down|toggle> <name|uuid>         connect, disconnect, or toggle vpn profile
   net forget <name|uuid>                       delete saved networkmanager profile""")
@@ -1179,7 +1310,7 @@ def _detect_pretty(argv: list[str], as_json: bool) -> bool:
         return True
     try:
         from _cli_ui import is_pretty_cli
-        return is_pretty_cli(argv, ("net", "netctl"), raw_cmds=("status", "qr", "hotspot", "vpn", "forget", "list"))
+        return is_pretty_cli(argv, ("net", "netctl"), raw_cmds=("status", "qr", "connect", "hotspot", "vpn", "forget", "list"))
     except Exception:
         return sys.stdout.isatty()
 
@@ -1193,7 +1324,8 @@ def main() -> None:
 
     as_json = "--json" in before_ddash
     show_pw = "--show-password" in before_ddash
-    flags = {"--json", "--pretty", "--kv", "--no-color", "--show-password"}
+    pw_stdin = "--password-stdin" in before_ddash
+    flags = {"--json", "--pretty", "--kv", "--no-color", "--show-password", "--password-stdin"}
     clean_args: list[str] = []
     after_ddash = False
     for a in args:
@@ -1225,6 +1357,16 @@ def main() -> None:
             _pretty_qr(ssid, pw, show_password=show_pw, no_color=no_color)
         else:
             cmd_qr(ssid, pw)
+    elif cmd == "connect" and len(clean_args) >= 2:
+        ssid = clean_args[1]
+        pwd = sys.stdin.readline().rstrip("\r\n") if pw_stdin else ""
+        if pretty:
+            res = _do_connect(ssid, pwd)
+            _pretty_action(res["ok"], f"connected to '{ssid}'", res.get("error", ""), no_color=no_color)
+            if not res["ok"]:
+                sys.exit(1)
+        else:
+            sys.exit(cmd_connect(ssid, pwd))
     elif cmd == "hotspot":
         act = clean_args[1].lower() if len(clean_args) > 1 else "toggle"
         ssid = clean_args[2] if len(clean_args) > 2 else "quickshell-ap"

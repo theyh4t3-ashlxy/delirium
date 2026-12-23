@@ -177,6 +177,8 @@ in
     "vm.page-cluster" = 0;
     "vm.watermark_boost_factor" = 0;
     "vm.watermark_scale_factor" = 125;
+    # magic sysrq bitmask for REISUB (4+16+32+64+128) without debug dumps
+    "kernel.sysrq" = 244;
   };
 
   # networking and mac randomization
