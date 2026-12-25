@@ -8,7 +8,7 @@ people on discord used to ask why i complained about [`Brainitech/Brain_Shell`](
 
 anyway.
 
-i built like half of `delirium` in antigravity and ai studio tabs. and i put 78 packages in `environment.systemPackages`. so im not pretending mine is pure hand-built either.
+i built like half of `delirium` in antigravity and ai studio tabs. and i put 79 packages in `environment.systemPackages`. so im not pretending mine is pure hand-built either.
 
 ## things that bug me on `dev` (`v0.2.2`)
 

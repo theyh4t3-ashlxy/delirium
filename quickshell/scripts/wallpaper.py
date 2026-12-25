@@ -343,7 +343,7 @@ def _gnome_apply_mode(mode: str) -> None:
       "org.gnome.desktop.interface",
       "color-scheme",
       "/org/gnome/desktop/interface/color-scheme",
-      "prefer-dark" if mode == "dark" else "default",
+      "prefer-dark" if mode == "dark" else "prefer-light",
   )
 
 
@@ -1457,6 +1457,21 @@ def _set_wallpaper_locked(raw_args) -> bool:
     update_settings({"currentWallpaper": img_path, "currentColor": "", "matugenMode": mode, "matugenScheme": scheme})
     write_saved_wp(current_wp=img_path, mode=mode, scheme=scheme)
 
+    if in_gnome:
+      _gnome_apply_picture(str(v_thumb), mode=mode, resize=resize)
+      if has_matugen:
+        try:
+          m_res = subprocess.run(
+              ["matugen", "image", str(v_thumb), "-m", mode, "-t", scheme, "--source-color-index", "0"],
+              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=20,
+          )
+          if m_res.returncode != 0 and _last_stderr_line(m_res.stderr):
+            log_warn(f"matugen warning: {_last_stderr_line(m_res.stderr)}")
+        except Exception as e:
+          log_warn(f"matugen failed: {e}")
+      log_ok("gnome static frame & palette synced from video:", f"{Path(img_path).name} ({mode} • {scheme_short})")
+      return True
+
     if thumb_ok and has_matugen:
       try:
         m_res = subprocess.run(
@@ -1467,11 +1482,6 @@ def _set_wallpaper_locked(raw_args) -> bool:
           log_warn(f"matugen warning: {_last_stderr_line(m_res.stderr)}")
       except Exception as e:
         log_warn(f"matugen failed: {e}")
-
-    if in_gnome:
-      _gnome_apply_picture(str(v_thumb), mode=mode, resize=resize)
-      log_ok("gnome static frame & palette synced from video:", f"{Path(img_path).name} ({mode} • {scheme_short})")
-      return True
 
     for cmd in (["awww", "kill"], ["pkill", "-x", "awww-daemon"]):
       if shutil.which(cmd[0]):

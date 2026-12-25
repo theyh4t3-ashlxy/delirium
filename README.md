@@ -17,7 +17,7 @@ github might not load the video. which is fine because its just a status bar and
 
 ## other setups
 
-i have 78 packages in `environment.systemPackages` (`fanControlPkg`, `deliriumSddmPkg`, `antigravity-nix`). plus `hyprland`, `gnome`, `trippy`, and `gpu-screen-recorder`. it expects thinkpad fan controls and ships `SegoeIcons.ttf` on linux. and `/` wipes on reboot.
+i have 79 packages in `environment.systemPackages` (`fanControlPkg`, `deliriumSddmPkg`, `antigravity-nix`). plus `hyprland`, `gnome`, `trippy`, and `gpu-screen-recorder`. it expects thinkpad fan controls and ships `SegoeIcons.ttf` on linux. and `/` wipes on reboot.
 
 | setup | stack | stars | good for | why over this | boots monday |
 |---|---|---|---|---|---|

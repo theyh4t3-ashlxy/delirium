@@ -129,6 +129,7 @@ button.destructive-action:active {
 /* align switch thumb, checks, and focus rings with libadwaita */
 switch:checked {
   background-color: @accent_bg_color;
+  border-color: @accent_bg_color;
 }
 
 switch:checked slider {
@@ -172,6 +173,7 @@ entry:focus {
 menuitem:hover,
 modelbutton:hover {
   background-color: alpha(@accent_bg_color, 0.14);
+  color: @window_fg_color;
 }
 
 tooltip,
@@ -179,4 +181,5 @@ tooltip.background {
   background-color: @popover_bg_color;
   color: @popover_fg_color;
   border: 1px solid @borders;
+  border-radius: 10px;
 }

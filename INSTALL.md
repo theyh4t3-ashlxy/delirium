@@ -2,7 +2,7 @@
 
 this page is mostly just telling you not to install `delirium`.
 
-yes i complained about 42 arch packages in [BRAINSHELL.md](BRAINSHELL.md). but mine puts 78 entries in `environment.systemPackages` plus `hyprland` with `uwsm`, `gnome` fallback, `gpu-screen-recorder`, `trippy`, custom `sddm`, and fan-control. and `--doctor` still wants one font installed by hand.
+yes i complained about 42 arch packages in [BRAINSHELL.md](BRAINSHELL.md). but mine puts 79 entries in `environment.systemPackages` plus `hyprland` with `uwsm`, `gnome` fallback, `gpu-screen-recorder`, `trippy`, custom `sddm`, and fan-control. and `--doctor` still wants one font installed by hand.
 
 read [README.md](README.md) and [BACKSTORY.md](BACKSTORY.md) first so you know this is my laptop config backup and not a distro installer.
 

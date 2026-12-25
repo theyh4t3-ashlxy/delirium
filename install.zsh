@@ -1544,7 +1544,7 @@ reload_shell() {
         fi
     elif [[ "$desk" == "gnome" ]]; then
         local hook
-        for hook in gnome-theme-reload.zsh gtk-themes-reload.zsh qt-kde-theme-reload.zsh; do
+        for hook in gtk-themes-reload.zsh qt-kde-theme-reload.zsh gnome-theme-reload.zsh; do
             if [[ -x "$DOTS_DIR/matugen/post-hook-scripts/$hook" ]]; then
                 execute_q "$DOTS_DIR/matugen/post-hook-scripts/$hook" || true
             fi
@@ -2182,11 +2182,17 @@ main() {
             ;;
         gnome)
             setup_directories_and_permissions
-            if [[ -x "$HOME/.local/bin/sync-gnome-wallpapers" ]]; then
-                execute_q "$HOME/.local/bin/sync-gnome-wallpapers" || true
+            if [[ -x "$DOTS_DIR/gnome/apply.zsh" ]] && (( $+commands[dconf] )); then
+                run_gnome_apply
+                if [[ "$opt_reload" == "true" && -x "$DOTS_DIR/matugen/post-hook-scripts/ptyxis-theme-reload.zsh" ]]; then
+                    execute_q "$DOTS_DIR/matugen/post-hook-scripts/ptyxis-theme-reload.zsh" || true
+                fi
+            else
+                if [[ -x "$HOME/.local/bin/sync-gnome-wallpapers" ]]; then
+                    execute_q "$HOME/.local/bin/sync-gnome-wallpapers" --clean || true
+                fi
+                [[ "$opt_reload" == "true" ]] && reload_shell
             fi
-            run_gnome_apply
-            [[ "$opt_reload" == "true" ]] && reload_shell
             ;;
         update)
             log_step "updating repository..."

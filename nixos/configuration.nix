@@ -7,6 +7,11 @@ let
   user = "ashley";
   fanControlPkg = pkgs.callPackage ../pkgs/fan-control { };
   deliriumSddmPkg = pkgs.callPackage ../pkgs/delirium-sddm { };
+  gsrGnomeExtension = pkgs.runCommand "gnome-shell-extension-gpu-screen-recorder" { } ''
+    mkdir -p "$out/share/gnome-shell/extensions/gpu-screen-recorder@dec05eba.com"
+    cp -r ${pkgs.gpu-screen-recorder-ui}/share/gsr-ui/gnome-extension/. \
+      "$out/share/gnome-shell/extensions/gpu-screen-recorder@dec05eba.com/"
+  '';
   rootZshDir = ../zsh;
   # replace standard hyprland.desktop and hyprland-uwsm.desktop with one uwsm-managed Hyprland session
   hyprlandUwsmPackage = pkgs.symlinkJoin {
@@ -456,6 +461,7 @@ in
     gnomeExtensions.caffeine
     gnomeExtensions.clipboard-indicator
     gnomeExtensions.alphabetical-app-grid
+    gsrGnomeExtension
 
     inputs.antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.default
     inputs.antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.google-antigravity-cli
