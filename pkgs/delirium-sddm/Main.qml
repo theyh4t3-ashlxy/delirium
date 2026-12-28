@@ -447,11 +447,14 @@ Rectangle {
     Connections {
         target: (typeof sddm !== "undefined") ? sddm : null
         function onLoginSucceeded() {
+            if (!root.isAuthenticating) return;
             root.isAuthenticating = false;
             root.authFailed = false;
             root.statusMessage = root.unlockedPwText;
         }
         function onLoginFailed() {
+            // sddm 0.21 emits LoginFailed twice per failed pam transaction; only count once per submit
+            if (!root.isAuthenticating) return;
             root.isAuthenticating = false;
             root.authFailed = true;
             root.failedAttempts += 1;

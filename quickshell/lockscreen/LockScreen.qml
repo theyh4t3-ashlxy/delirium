@@ -25,6 +25,7 @@ Scope {
     property bool pamRespondedThisTurn: false
     property bool pamHasModuleMessage: false
     property bool pamErroredThisTurn: false
+    property bool pamSettledThisTurn: false
     property string pamFeedback: ""
     property bool pamFeedbackIsError: false
     property int failedAttempts: 0
@@ -1584,6 +1585,9 @@ Scope {
         }
 
         onCompleted: (result) => {
+            // ignore duplicate or stale callbacks so one wrong password never increments failedAttempts twice
+            if (!lockRoot.isChecking || lockRoot.pamSettledThisTurn) return;
+            lockRoot.pamSettledThisTurn = true;
             pamSafetyTimeout.stop();
             lockRoot.isChecking = false;
             lockRoot.pamRespondedThisTurn = false;
@@ -1618,6 +1622,8 @@ Scope {
 
         onError: (err) => {
             console.warn("[LockScreen PAM Error]:", err, PamError.toString(err));
+            if (!lockRoot.isChecking || lockRoot.pamSettledThisTurn) return;
+            lockRoot.pamSettledThisTurn = true;
             pamSafetyTimeout.stop();
             lockRoot.isChecking = false;
             lockRoot.pamRespondedThisTurn = false;
@@ -1644,6 +1650,7 @@ Scope {
         pamRespondedThisTurn = false;
         pamHasModuleMessage = false;
         pamErroredThisTurn = false;
+        pamSettledThisTurn = false;
         authFailed = false;
         pamFeedback = (!pw || pw.length === 0) ? "checking pam / passkey..." : "authenticating...";
         pamFeedbackIsError = false;
@@ -1674,6 +1681,7 @@ Scope {
         pamRespondedThisTurn = false;
         pamHasModuleMessage = false;
         pamErroredThisTurn = false;
+        pamSettledThisTurn = false;
         pendingPassword = "";
         pamFeedback = "cancelled";
     }
