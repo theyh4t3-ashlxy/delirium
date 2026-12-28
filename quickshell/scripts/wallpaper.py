@@ -15,7 +15,7 @@ import threading
 import time
 from typing import List, Optional, Tuple
 
-from _cli_ui import xdg_dir as _xdg_dir
+from _cli_ui import FZF_ANSI_COLORS, xdg_dir as _xdg_dir
 
 
 # disable ansi paint when piped or NO_COLOR is set so logs and scripts stay clean
@@ -166,7 +166,7 @@ VALID_GRAVITIES = {
 }
 BEZIER_RE = re.compile(r"-?(?:\d+(?:\.\d+)?|\.\d+)(?:,-?(?:\d+(?:\.\d+)?|\.\d+)){3}")
 POS_PAIR_RE = re.compile(r"^\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*$")
-FZF_COLORS = "16"
+FZF_COLORS = "bw" if os.environ.get("NO_COLOR") is not None else FZF_ANSI_COLORS
 
 
 _LOCK_TLS = threading.local()

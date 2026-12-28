@@ -16,6 +16,7 @@ import time
 from typing import Optional
 
 from _cli_ui import (
+    FZF_ANSI_COLORS,
     detect_image_magic_bytes as _detect_image_magic,
     escape_field,
     xdg_dir as _xdg_dir,
@@ -1022,7 +1023,8 @@ def _interactive_fzf() -> None:
     env["SHELL"] = "/bin/sh"
     proc = subprocess.run(
         [
-            "fzf", "--color=16", "--border=rounded", "--prompt=❯ ", "--pointer=▶",
+            "fzf", f"--color={'bw' if os.environ.get('NO_COLOR') is not None else FZF_ANSI_COLORS}",
+            "--border=rounded", "--prompt=❯ ", "--pointer=▶",
             "--info=inline-right", "--delimiter=\t", "--with-nth=4", "--reverse", "--height=65%",
             "--header=( ✧_✧ ) clip • enter=copy • ctrl-p=pin • ctrl-d=delete • ctrl-o=open url",
             "--expect=ctrl-p,ctrl-d,ctrl-o", "--preview", preview_cmd, "--preview-window=right:55%:wrap",

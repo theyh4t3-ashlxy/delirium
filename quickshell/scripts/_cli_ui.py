@@ -24,6 +24,11 @@ ANSI_RE = re.compile(
 )
 _SGR_RE = re.compile(r"\x1b\[[0-9;?]*m")
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp", ".ico", ".tiff"}
+FZF_ANSI_COLORS = (
+    "bg:-1,gutter:-1,fg:7,fg+:0:bold,bg+:4,hl:5,hl+:0:underline,"
+    "spinner:4,header:6,info:4,pointer:0:bold,marker:2,prompt:4,"
+    "border:8,separator:8,scrollbar:8"
+)
 
 
 def _flag_slice(argv: Sequence[str]) -> Sequence[str]:

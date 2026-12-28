@@ -41,7 +41,7 @@ color-link gutter-warning "bold yellow"
 
 color-link statusline "bold black,blue"
 color-link statusline.inactive "brightblack"
-color-link statusline.suggestions "white,brightblack"
+color-link statusline.suggestions "black,cyan"
 color-link tabbar "brightblack"
 color-link tabbar.active "bold black,blue"
 color-link message "white"
