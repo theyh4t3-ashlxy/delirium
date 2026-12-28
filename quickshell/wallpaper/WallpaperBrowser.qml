@@ -31,7 +31,7 @@ BarPill {
     }
     visible: Settings?.showWallpaper ?? true
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+    Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
     property string activeTab: "local"
     property string localCategoryFilter: "all"
@@ -407,7 +407,7 @@ BarPill {
             font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
             color: popup.open || wpMouse.containsMouse ? Theme.primary : Theme.on_surface
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
 
         Text {
@@ -521,12 +521,12 @@ BarPill {
                     spacing: 10
 
                     Rectangle {
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 34
-                        radius: Theme.radiusMd
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 36
+                        radius: Theme.widgetRadius === 0 ? 0 : Math.min(18, Math.max(Theme.radiusMd, 11))
                         color: Theme.primary_overlay
-                        border.color: Theme.alpha(Theme.primary, 0.35)
-                        border.width: 1
+                        border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.45) : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
 
                         Text {
                             anchors.centerIn: parent
@@ -647,80 +647,23 @@ BarPill {
                     }
                 }
 
-                // segmented tab bar
-                Rectangle {
+                // expressive connected tab strip
+                ConnectedButtonGroup {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 38
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
-                    border.color: Theme.cardBorder
-                    border.width: 1
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        spacing: 4
-
-                        Repeater {
-                            model: [
-                                { id: "local", label: "local gallery", icon: Theme.iconFolder },
-                                { id: "online", label: "wallhaven", icon: Theme.iconGlobe },
-                                { id: "live", label: "live / video", icon: Theme.iconFlame },
-                                { id: "theme", label: "effects & theme", icon: Theme.iconPalette }
-                            ]
-
-                            delegate: Rectangle {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                radius: Theme.radiusPill
-
-                                readonly property bool isSelected: root.activeTab === modelData.id
-
-                                color: isSelected
-                                    ? Theme.primary_overlay
-                                    : (tabMouse.containsMouse ? Theme.widgetHover : "transparent")
-                                border.color: isSelected ? Theme.primary : "transparent"
-                                border.width: isSelected ? 1 : 0
-
-                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                RowLayout {
-                                    anchors.centerIn: parent
-                                    spacing: 6
-
-                                    Text {
-                                        visible: !Theme.isTextIconSet
-                                        text: modelData.icon
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        color: isSelected ? Theme.primary : Theme.on_surface_variant
-                                    }
-
-                                    Text {
-                                        text: modelData.label
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                        color: isSelected ? Theme.primary : Theme.on_surface_variant
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: tabMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.activeTab = modelData.id;
-                                        if (modelData.id === "local" && (root.allLocalWallpapers || []).length === 0) reloadLocalWallpapers();
-                                        else if (modelData.id === "online" && root.onlineWallpapers.length === 0) fetchWallhaven(root.onlineQuery, root.onlineSorting, root.onlinePage, root.onlineResolution);
-                                    }
-                                }
-                            }
-                        }
+                    buttonHeight: 36
+                    fillWidth: true
+                    accentSelected: false
+                    currentValue: root.activeTab
+                    model: [
+                        { value: "local", label: "local gallery", icon: Theme.isTextIconSet ? "" : Theme.iconFolder },
+                        { value: "online", label: "wallhaven", icon: Theme.isTextIconSet ? "" : Theme.iconGlobe },
+                        { value: "live", label: "live / video", icon: Theme.isTextIconSet ? "" : Theme.iconFlame },
+                        { value: "theme", label: "effects & theme", icon: Theme.isTextIconSet ? "" : Theme.iconPalette }
+                    ]
+                    onSelected: (val) => {
+                        root.activeTab = val;
+                        if (val === "local" && (root.allLocalWallpapers || []).length === 0) reloadLocalWallpapers();
+                        else if (val === "online" && root.onlineWallpapers.length === 0) fetchWallhaven(root.onlineQuery, root.onlineSorting, root.onlinePage, root.onlineResolution);
                     }
                 }
 

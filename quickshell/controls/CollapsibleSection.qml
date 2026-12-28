@@ -14,13 +14,16 @@ Rectangle {
 
     default property alias content: contentCol.data
 
-    implicitWidth: 320
-    implicitHeight: headerRow.height + (root.collapsed ? 0 : (bodyContainer.implicitHeight + 8))
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int cardRadius: isSharp ? 0 : Theme.radiusLg
 
-    radius: Theme.radiusMd
-    color: Theme.cardBg
-    border.width: Theme.popupBorderWidth
-    border.color: Theme.cardBorder
+    implicitWidth: 320
+    implicitHeight: headerRow.height + (root.collapsed ? 0 : (bodyContainer.implicitHeight + 4))
+
+    radius: cardRadius
+    color: (Theme.isGlass || Theme.isOled) ? Theme.cardBg : Theme.tonalSurface(1)
+    border.width: (Theme.isOutlined || Theme.isGlass) ? Math.max(1, Theme.popupBorderWidth) : 0
+    border.color: Theme.isOutlined ? Theme.cardBorder : (Theme.isGlass ? Theme.glassBorder : "transparent")
     clip: true
 
     Rectangle {
@@ -34,24 +37,60 @@ Rectangle {
     }
 
     Behavior on implicitHeight {
-        NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
+        NumberAnimation {
+            duration: Theme.spatialDefaultDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialDefault
+        }
+    }
+    Behavior on color {
+        ColorAnimation {
+            duration: Theme.effectsFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsFast
+        }
     }
 
     Column {
         anchors.fill: parent
-        anchors.margins: 1
+        anchors.margins: (Theme.isOutlined || Theme.isGlass) ? 1 : 0
 
-        // Clickable Section Header
         Rectangle {
             id: headerRow
             width: parent.width
-            height: 38
-            radius: root.collapsed ? Theme.radiusMd : (Theme.radiusMd > 0 ? Theme.radiusMd - 1 : 0)
-            color: headerMouse.pressed
-                ? Theme.widgetActive
-                : (headerMouse.containsMouse ? Theme.widgetHover : "transparent")
+            height: 40
+            readonly property int padR: root.isSharp ? 0 : Theme.innerRadius(root.cardRadius, (Theme.isOutlined || Theme.isGlass) ? 1 : 0)
+            topLeftRadius: padR
+            topRightRadius: padR
+            bottomLeftRadius: root.collapsed ? padR : 0
+            bottomRightRadius: root.collapsed ? padR : 0
+            color: {
+                if (headerMouse.pressed) return Theme.alpha(Theme.on_surface, 0.12);
+                if (headerMouse.containsMouse) return Theme.alpha(Theme.on_surface, 0.08);
+                return "transparent";
+            }
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on bottomLeftRadius {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on bottomRightRadius {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
 
             RowLayout {
                 anchors.fill: parent
@@ -64,10 +103,16 @@ Rectangle {
                     text: root.icon
                     font.family: Theme.fontIcon
                     font.variableAxes: Theme.iconAxes
-                    font.pixelSize: Theme.fontSizeMd
+                    font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
                     color: root.collapsed ? Theme.on_surface_variant : root.accentColor
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.effectsFastDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.motionEffectsFast
+                        }
+                    }
                 }
 
                 ColumnLayout {
@@ -102,10 +147,10 @@ Rectangle {
                     visible: root.badge !== ""
                     implicitWidth: badgeText.implicitWidth + 10
                     implicitHeight: 18
-                    radius: Theme.radiusPill
+                    radius: root.isSharp ? 0 : Math.round(height / 2)
                     color: Theme.primary_overlay
-                    border.color: Theme.alpha(Theme.primary, 0.35)
-                    border.width: 1
+                    border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.45) : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     Text {
                         id: badgeText
@@ -126,13 +171,23 @@ Rectangle {
                     font.family: Theme.fontIcon
                     font.variableAxes: Theme.iconAxes
                     font.pixelSize: Theme.fontSizeSm
-                    color: headerMouse.containsMouse ? Theme.primary : Theme.on_surface_variant
+                    color: headerMouse.containsMouse ? root.accentColor : Theme.on_surface_variant
                     rotation: root.collapsed ? -90 : 0
 
                     Behavior on rotation {
-                        NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
+                        NumberAnimation {
+                            duration: Theme.spatialFastDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.motionSpatialFast
+                        }
                     }
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.effectsFastDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.motionEffectsFast
+                        }
+                    }
                 }
             }
 
@@ -145,21 +200,28 @@ Rectangle {
             }
         }
 
-        // Expandable Body Container
         Item {
             id: bodyContainer
             width: parent.width
-            implicitHeight: contentCol.implicitHeight + 8
+            implicitHeight: contentCol.implicitHeight + 16
             height: root.collapsed ? 0 : implicitHeight
             clip: true
             opacity: root.collapsed ? 0 : 1
-            visible: height > 0
+            visible: height > 0.5
 
             Behavior on height {
-                NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
+                NumberAnimation {
+                    duration: Theme.spatialDefaultDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialDefault
+                }
             }
             Behavior on opacity {
-                NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
+                NumberAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
             }
 
             Column {
@@ -167,7 +229,10 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 8
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                anchors.topMargin: 4
+                anchors.bottomMargin: 10
                 spacing: 8
             }
         }

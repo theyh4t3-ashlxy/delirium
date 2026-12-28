@@ -387,14 +387,14 @@ Rectangle {
             return availH / 2;
         }
 
-        Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+        Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
         Behavior on x {
             enabled: !stageDragMouse.pressed
-            NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance }
+            NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault }
         }
         Behavior on y {
             enabled: !stageDragMouse.pressed
-            NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance }
+            NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault }
         }
 
         scale: {
@@ -468,15 +468,16 @@ Rectangle {
         // drag handle pill with center-snap logic
         Rectangle {
             id: dragHandlePill
+            readonly property bool isSharp: (lockRoot?.shapePreset === "sharp") || ((lockRoot?.shapePreset ?? "theme") === "theme" && Theme.widgetRadius === 0)
             visible: lockRoot.freeDragMode && !lockRoot.zenMode
             anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
             height: 28
             implicitWidth: dragHandleRow.implicitWidth + 20
-            radius: lockRoot.uiRadiusPill
+            radius: isSharp ? 0 : Math.min(lockRoot.uiRadiusPill, Math.round(height / 2))
             color: stageDragMouse.pressed ? lockRoot.uiAccent : lockRoot.uiPillBg
             border.color: lockRoot.uiAccent
-            border.width: 1
+            border.width: (stageDragMouse.pressed || Theme.isOutlined) ? 1 : 0
 
             RowLayout {
                 id: dragHandleRow

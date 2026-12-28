@@ -32,11 +32,24 @@ Rectangle {
         return iconKey;
     }
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int sheetR: Theme.popupRadius <= 0 ? 0 : Theme.radiusLg
+    readonly property int sheetIconR: isSharp ? 0 : Math.max(Theme.radiusSm, Theme.innerRadius(sheetR, 14))
+    readonly property int actionOuterR: isSharp ? 0 : Math.min(14, Theme.connectedOuterRadius)
+    readonly property int actionInnerR: isSharp ? 0 : Theme.connectedInnerRadius
+
     anchors.fill: parent
     color: Theme.alpha(Theme.scrim, 0.65)
     visible: sheetRoot.targetApp !== null
-    radius: Theme.popupRadius
+    opacity: visible ? 1.0 : 0.0
+    radius: Theme.popupRadius <= 0 ? 0 : Theme.popupRadius
     z: 100
+
+    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+    onVisibleChanged: {
+        if (visible) sheetCardEnter.restart();
+    }
 
     MouseArea {
         anchors.fill: parent
@@ -44,13 +57,23 @@ Rectangle {
     }
 
     Rectangle {
+        id: sheetCard
         anchors.centerIn: parent
-        width: Math.min(390, parent.width - 28)
-        height: Math.min(440, parent.height - 28)
-        radius: Theme.radiusLg
+        width: Math.min(396, parent.width - 28)
+        height: Math.min(448, parent.height - 28)
+        radius: sheetRoot.sheetR
         color: Theme.popupBg
-        border.color: Theme.alpha(Theme.primary, 0.55)
-        border.width: 1
+        border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.65) : "transparent"
+        border.width: Theme.isOutlined ? 1 : 0
+
+        NumberAnimation on scale {
+            id: sheetCardEnter
+            from: 0.94
+            to: 1.0
+            duration: Theme.spatialFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialFast
+        }
 
         MouseArea {
             anchors.fill: parent
@@ -59,7 +82,7 @@ Rectangle {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 14
-            spacing: 10
+            spacing: 12
 
             RowLayout {
                 Layout.fillWidth: true
@@ -67,16 +90,16 @@ Rectangle {
 
                 Rectangle {
                     id: assignIconBox
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 34
-                    radius: Theme.radiusMd
-                    color: Theme.widgetBg
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: sheetRoot.sheetIconR
+                    color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)
 
                     Loader {
                         anchors.centerIn: parent
                         active: sheetRoot.iconSource !== ""
                         sourceComponent: IconImage {
-                            width: 22; height: 22
+                            width: 24; height: 24
                             source: sheetRoot.iconSource
                         }
                     }
@@ -90,7 +113,7 @@ Rectangle {
                         text: LHelpers.fmtText(sheetRoot.targetApp?.name ?? "", sheetRoot.textCase)
                         font.family: Theme.fontDisplay
                         font.variableAxes: Theme.displayAxes
-                        font.pixelSize: Theme.fontSizeSm
+                        font.pixelSize: Theme.fontSizeMd
                         font.weight: Theme.fontWeightBold
                         color: Theme.textPrimary
                         elide: Text.ElideRight
@@ -117,10 +140,10 @@ Rectangle {
                 }
             }
 
-            // quick launch options row (Terminal, dGPU, Copy Exec, Pin)
+            // connected quick launch options row (Terminal, dGPU, Copy Exec, Pin)
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: Theme.connectedGap
 
                 Repeater {
                     model: [
@@ -130,13 +153,36 @@ Rectangle {
                         { id: "pin",  lbl: sheetRoot.isPinned ? "unpin" : "pin", icon: Theme.iconHeart }
                     ]
                     delegate: Rectangle {
+                        id: qActSeg
                         required property var modelData
+                        required property int index
+                        readonly property bool isFirst: index === 0
+                        readonly property bool isLast: index === 3
+                        readonly property bool isActivePin: modelData.id === "pin" && sheetRoot.isPinned
+                        readonly property real leftCap: (isFirst || qActMouse.containsMouse || isActivePin) ? sheetRoot.actionOuterR : sheetRoot.actionInnerR
+                        readonly property real rightCap: (isLast || qActMouse.containsMouse || isActivePin) ? sheetRoot.actionOuterR : sheetRoot.actionInnerR
+
                         Layout.fillWidth: true
-                        height: 28
-                        radius: Theme.radiusMd
-                        color: qActMouse.containsMouse ? Theme.primary_overlay : Theme.widgetBg
-                        border.color: qActMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
+                        height: 30
+                        topLeftRadius: leftCap
+                        bottomLeftRadius: leftCap
+                        topRightRadius: rightCap
+                        bottomRightRadius: rightCap
+                        color: qActMouse.pressed
+                            ? Theme.primary
+                            : (isActivePin || qActMouse.containsMouse
+                                ? Theme.primary_overlay
+                                : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                        border.color: qActMouse.containsMouse || isActivePin
+                            ? Theme.alpha(Theme.primary, 0.55)
+                            : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (qActMouse.containsMouse || isActivePin || Theme.isOutlined) ? 1 : 0
+
+                        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.centerIn: parent
@@ -146,7 +192,7 @@ Rectangle {
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
                                 font.pixelSize: Theme.fontSizeXs
-                                color: Theme.primary
+                                color: qActMouse.pressed ? Theme.on_primary : Theme.primary
                             }
                             Text {
                                 text: LHelpers.fmtText(modelData.lbl, sheetRoot.textCase)
@@ -154,7 +200,7 @@ Rectangle {
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 font.weight: Theme.fontWeightDemiBold
-                                color: Theme.textPrimary
+                                color: qActMouse.pressed ? Theme.on_primary : (qActSeg.isActivePin ? Theme.primary : Theme.textPrimary)
                             }
                         }
 
@@ -202,10 +248,16 @@ Rectangle {
                         required property var modelData
                         Layout.fillWidth: true
                         height: 32
-                        radius: Theme.radiusMd
-                        color: dActMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg
-                        border.color: dActMouse.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
-                        border.width: 1
+                        radius: sheetRoot.isSharp ? 0 : Theme.radiusMd
+                        color: dActMouse.containsMouse
+                            ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                            : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+                        border.color: dActMouse.containsMouse
+                            ? Theme.alpha(Theme.primary, 0.45)
+                            : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (dActMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.fill: parent
@@ -250,7 +302,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.popupDividerHeight
-                color: Theme.widgetBorder
+                color: Theme.alpha(Theme.outline_variant, 0.22)
             }
 
             Text {
@@ -284,18 +336,24 @@ Rectangle {
 
                 delegate: Rectangle {
                     required property var modelData
-                    width: parent.width
-                    height: 36
-                    radius: Theme.radiusMd
+                    width: ListView.view.width
+                    height: 38
+                    radius: sheetRoot.isSharp ? 0 : (isAssigned ? Theme.radiusMd : Theme.radiusSm + 2)
                     readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
                     readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
+                    readonly property bool isAssigned: LHelpers.isAppInCategory(sheetRoot.targetApp, [modelData], modelData?.id)
                     color: isAssigned
                         ? Theme.alpha(tagCol, 0.16)
-                        : (modalCatHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                    border.color: isAssigned ? Theme.alpha(tagCol, 0.55) : Theme.widgetBorder
-                    border.width: 1
+                        : (modalCatHover.containsMouse
+                            ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                            : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                    border.color: isAssigned
+                        ? Theme.alpha(tagCol, 0.55)
+                        : (modalCatHover.containsMouse ? Theme.alpha(tagCol, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                    border.width: (isAssigned || modalCatHover.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                    readonly property bool isAssigned: LHelpers.isAppInCategory(sheetRoot.targetApp, [modelData], modelData?.id)
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         anchors.fill: parent
@@ -306,7 +364,7 @@ Rectangle {
                             visible: normCol !== ""
                             Layout.preferredWidth: 8
                             Layout.preferredHeight: 8
-                            radius: 4
+                            radius: sheetRoot.isSharp ? 0 : 4
                             color: tagCol
                         }
 
@@ -329,12 +387,15 @@ Rectangle {
                         }
 
                         Rectangle {
-                            Layout.preferredWidth: 18
-                            Layout.preferredHeight: 18
-                            radius: Theme.radiusSm
-                            color: isAssigned ? tagCol : "transparent"
-                            border.color: isAssigned ? tagCol : Theme.widgetBorder
-                            border.width: 1
+                            Layout.preferredWidth: 20
+                            Layout.preferredHeight: 20
+                            radius: sheetRoot.isSharp ? 0 : (isAssigned ? 6 : 10)
+                            color: isAssigned ? tagCol : Theme.tonalSurface(3)
+                            border.color: isAssigned ? tagCol : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                            border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
+
+                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 anchors.centerIn: parent

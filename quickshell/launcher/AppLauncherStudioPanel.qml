@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import ".."
+import "../controls"
 import "launcherHelpers.mjs" as LHelpers
 
 Rectangle {
@@ -14,6 +15,8 @@ Rectangle {
     property bool autoDesktopCats: true
     property bool launcherWide: false
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
     signal sortModeSelected(string mode)
     signal textCaseSelected(string mode)
     signal subtitleModeSelected(string mode)
@@ -24,10 +27,10 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: studioCol.implicitHeight + 20
-    radius: Theme.radiusLg
-    color: Theme.cardBg
-    border.color: Theme.alpha(Theme.primary, 0.45)
-    border.width: 1
+    radius: studioRoot.isSharp ? 0 : Theme.radiusLg
+    color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
+    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+    border.width: Theme.isOutlined ? 1 : 0
 
     ColumnLayout {
         id: studioCol
@@ -37,10 +40,10 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: 8
 
             Text {
-                text: LHelpers.fmtText("sort:", studioRoot.textCase)
+                text: LHelpers.fmtText("sort", studioRoot.textCase)
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
                 font.weight: Theme.monoWeightRegular
@@ -48,42 +51,20 @@ Rectangle {
                 color: Theme.textSecondary
             }
 
-            Repeater {
+            ConnectedButtonGroup {
+                fillWidth: true
+                buttonHeight: 26
+                currentValue: studioRoot.sortMode
                 model: [
-                    { id: "smart",  lbl: "smart" },
-                    { id: "recent", lbl: "recent" },
-                    { id: "alpha",  lbl: "a-z" }
+                    { value: "smart",  label: LHelpers.fmtText("smart", studioRoot.textCase) },
+                    { value: "recent", label: LHelpers.fmtText("recent", studioRoot.textCase) },
+                    { value: "alpha",  label: LHelpers.fmtText("a-z", studioRoot.textCase) }
                 ]
-                delegate: Rectangle {
-                    required property var modelData
-                    readonly property bool sel: studioRoot.sortMode === modelData.id
-                    Layout.fillWidth: true
-                    height: 24
-                    radius: sel ? Theme.radiusSm : Theme.radiusPill
-                    color: sel ? Theme.primary_overlay : Theme.widgetBg
-                    border.color: sel ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: LHelpers.fmtText(modelData.lbl, studioRoot.textCase)
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        font.weight: sel ? Theme.fontWeightBold : Theme.fontWeightMedium
-                        color: sel ? Theme.primary : Theme.textSecondary
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: studioRoot.sortModeSelected(modelData.id)
-                    }
-                }
+                onSelected: (val) => studioRoot.sortModeSelected(String(val))
             }
 
             Text {
-                text: LHelpers.fmtText("case:", studioRoot.textCase)
+                text: LHelpers.fmtText("case", studioRoot.textCase)
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
                 font.weight: Theme.monoWeightRegular
@@ -91,47 +72,24 @@ Rectangle {
                 color: Theme.textSecondary
             }
 
-            Repeater {
+            ConnectedButtonGroup {
+                buttonHeight: 26
+                currentValue: studioRoot.textCase
                 model: [
-                    { id: "lower",  lbl: "abc" },
-                    { id: "normal", lbl: "Abc" },
-                    { id: "upper",  lbl: "ABC" }
+                    { value: "lower",  label: "abc" },
+                    { value: "normal", label: "Abc" },
+                    { value: "upper",  label: "ABC" }
                 ]
-                delegate: Rectangle {
-                    required property var modelData
-                    readonly property bool sel: studioRoot.textCase === modelData.id
-                    width: 38
-                    height: 24
-                    radius: sel ? Theme.radiusSm : Theme.radiusPill
-                    color: sel ? Theme.primary_overlay : Theme.widgetBg
-                    border.color: sel ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: modelData.lbl
-                        font.family: Theme.fontMono
-                        font.variableAxes: Theme.monoAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        font.weight: sel ? Theme.monoWeightBold : Theme.monoWeightMedium
-                        color: sel ? Theme.primary : Theme.textSecondary
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: studioRoot.textCaseSelected(modelData.id)
-                    }
-                }
+                onSelected: (val) => studioRoot.textCaseSelected(String(val))
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: 8
 
             Text {
-                text: LHelpers.fmtText("sub:", studioRoot.textCase)
+                text: LHelpers.fmtText("sub", studioRoot.textCase)
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
                 font.weight: Theme.monoWeightRegular
@@ -139,42 +97,20 @@ Rectangle {
                 color: Theme.textSecondary
             }
 
-            Repeater {
+            ConnectedButtonGroup {
+                fillWidth: true
+                buttonHeight: 26
+                currentValue: studioRoot.subtitleMode
                 model: [
-                    { id: "desc", lbl: "desc" },
-                    { id: "exec", lbl: "binary" },
-                    { id: "hide", lbl: "none" }
+                    { value: "desc", label: LHelpers.fmtText("desc", studioRoot.textCase) },
+                    { value: "exec", label: LHelpers.fmtText("binary", studioRoot.textCase) },
+                    { value: "hide", label: LHelpers.fmtText("none", studioRoot.textCase) }
                 ]
-                delegate: Rectangle {
-                    required property var modelData
-                    readonly property bool sel: studioRoot.subtitleMode === modelData.id
-                    Layout.fillWidth: true
-                    height: 24
-                    radius: sel ? Theme.radiusSm : Theme.radiusPill
-                    color: sel ? Theme.primary_overlay : Theme.widgetBg
-                    border.color: sel ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: LHelpers.fmtText(modelData.lbl, studioRoot.textCase)
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        font.weight: sel ? Theme.fontWeightBold : Theme.fontWeightMedium
-                        color: sel ? Theme.primary : Theme.textSecondary
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: studioRoot.subtitleModeSelected(modelData.id)
-                    }
-                }
+                onSelected: (val) => studioRoot.subtitleModeSelected(String(val))
             }
 
             Text {
-                text: LHelpers.fmtText("grid:", studioRoot.textCase)
+                text: LHelpers.fmtText("grid", studioRoot.textCase)
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
                 font.weight: Theme.monoWeightRegular
@@ -182,34 +118,15 @@ Rectangle {
                 color: Theme.textSecondary
             }
 
-            Repeater {
-                model: [3, 4, 5]
-                delegate: Rectangle {
-                    required property int modelData
-                    readonly property bool sel: studioRoot.gridColumns === modelData
-                    width: 28
-                    height: 24
-                    radius: sel ? Theme.radiusSm : Theme.radiusPill
-                    color: sel ? Theme.primary_overlay : Theme.widgetBg
-                    border.color: sel ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: modelData + "c"
-                        font.family: Theme.fontMono
-                        font.variableAxes: Theme.monoAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        font.weight: sel ? Theme.monoWeightBold : Theme.monoWeightMedium
-                        color: sel ? Theme.primary : Theme.textSecondary
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: studioRoot.gridColumnsSelected(modelData)
-                    }
-                }
+            ConnectedButtonGroup {
+                buttonHeight: 26
+                currentValue: studioRoot.gridColumns
+                model: [
+                    { value: 3, label: "3c" },
+                    { value: 4, label: "4c" },
+                    { value: 5, label: "5c" }
+                ]
+                onSelected: (val) => studioRoot.gridColumnsSelected(Number(val))
             }
         }
 
@@ -219,11 +136,16 @@ Rectangle {
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 24
-                radius: Theme.radiusPill
-                color: studioRoot.autoDesktopCats ? Theme.primary_overlay : Theme.widgetBg
-                border.color: studioRoot.autoDesktopCats ? Theme.primary : Theme.widgetBorder
-                border.width: 1
+                height: 26
+                radius: studioRoot.isSharp ? 0 : (studioRoot.autoDesktopCats ? Math.min(13, Theme.radiusSm + 2) : 13)
+                color: studioRoot.autoDesktopCats
+                    ? Theme.primary_overlay
+                    : (autoCatMouse.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                border.color: studioRoot.autoDesktopCats ? Theme.alpha(Theme.primary, 0.55) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (studioRoot.autoDesktopCats || Theme.isOutlined) ? 1 : 0
+
+                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     anchors.centerIn: parent
@@ -236,7 +158,9 @@ Rectangle {
                 }
 
                 MouseArea {
+                    id: autoCatMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: studioRoot.autoDesktopCatsToggled()
                 }
@@ -244,11 +168,16 @@ Rectangle {
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 24
-                radius: Theme.radiusPill
-                color: studioRoot.launcherWide ? Theme.primary_overlay : Theme.widgetBg
-                border.color: studioRoot.launcherWide ? Theme.primary : Theme.widgetBorder
-                border.width: 1
+                height: 26
+                radius: studioRoot.isSharp ? 0 : (studioRoot.launcherWide ? Math.min(13, Theme.radiusSm + 2) : 13)
+                color: studioRoot.launcherWide
+                    ? Theme.primary_overlay
+                    : (wideMouse.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                border.color: studioRoot.launcherWide ? Theme.alpha(Theme.primary, 0.55) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (studioRoot.launcherWide || Theme.isOutlined) ? 1 : 0
+
+                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     anchors.centerIn: parent
@@ -261,19 +190,25 @@ Rectangle {
                 }
 
                 MouseArea {
+                    id: wideMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: studioRoot.launcherWideToggled()
                 }
             }
 
             Rectangle {
-                implicitWidth: clearHistTxt.implicitWidth + 16
-                height: 24
-                radius: Theme.radiusPill
-                color: Theme.widgetBg
-                border.color: Theme.widgetBorder
-                border.width: 1
+                implicitWidth: clearHistTxt.implicitWidth + 18
+                height: 26
+                radius: studioRoot.isSharp ? 0 : 13
+                color: resetMouse.pressed
+                    ? Theme.error_overlay
+                    : (resetMouse.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                border.color: resetMouse.containsMouse ? Theme.alpha(Theme.error, 0.45) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (resetMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     id: clearHistTxt
@@ -283,11 +218,13 @@ Rectangle {
                     font.variableAxes: Theme.monoAxes
                     font.weight: Theme.monoWeightRegular
                     font.pixelSize: Theme.fontSizeXs
-                    color: Theme.textSecondary
+                    color: resetMouse.containsMouse ? Theme.error : Theme.textSecondary
                 }
 
                 MouseArea {
+                    id: resetMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: studioRoot.resetStatsRequested()
                 }

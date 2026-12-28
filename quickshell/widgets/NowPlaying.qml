@@ -13,6 +13,23 @@ import "../theme/confFormat.mjs" as ConfFmt
 BarPill {
   id: root
 
+  readonly property bool isSharp: Theme.widgetRadius <= 0
+  readonly property real cardOuterR: isSharp ? 0 : Math.max(16, Math.min(22, Theme.radiusLgIncreased))
+  readonly property real heroArtR: isSharp ? 0 : Theme.innerRadius(cardOuterR, 10)
+
+  function pillR(h) {
+    return root.isSharp ? 0 : Math.round(h / 2);
+  }
+
+  function surfaceTier(level) {
+    if (Theme.isGlass) {
+      if (level <= 1) return Theme.alpha(Theme.surface_container_low, 0.56);
+      if (level === 2) return Theme.alpha(Theme.surface_container, 0.64);
+      return Theme.alpha(Theme.surface_container_high, 0.74);
+    }
+    return Theme.tonalSurface(level);
+  }
+
   // pipewire audio peak monitor (only awake when something can actually see it)
   PwNodePeakMonitor {
     id: peakMonitor
@@ -206,7 +223,7 @@ BarPill {
     if (root.isCollapsed) return Theme.isTextIconSet ? Math.max(root.pillSize, barIcon.implicitWidth + 14) : root.pillSize;
     return row.implicitWidth + (root.hPad * 2);
   }
-  Behavior on implicitWidth { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
+  Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
   // keep popup anchored cleanly while the pill expands/collapses
   onWidthChanged: { if (popup.open) root.syncAnchor(); }
@@ -676,7 +693,7 @@ BarPill {
       font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
       font.weight: Theme.isTextIconSet ? Theme.fontWeightBold : Theme.fontWeightRegular
       color: root.isPlaying ? root.artAccent : Theme.textSecondary
-      Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+      Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
     }
 
     Text {
@@ -722,7 +739,7 @@ BarPill {
             return p > 0.01 ? p : 0;
           }
           width: 2
-          radius: 1
+          radius: root.isSharp ? 0 : 1
           color: root.artAccent
           anchors.verticalCenter: parent.verticalCenter
           height: (!root.isPlaying || bandEnergy <= 0.01) ? 2 : Math.max(3, Math.min(12, Math.round(2 + bandEnergy * 10)))
@@ -785,7 +802,7 @@ BarPill {
     id: popup
     // only grab keyboard focus when explicitly pinned or editing lyrics (never on passive hover!)
     wantsFocus: popup.open && (popup.pinned || (root.activeTab === "lyrics" && root.isEditingLyrics))
-    cardWidth: 404
+    cardWidth: 412
     cardHeight: Math.max(Theme.popupMinHeight, Math.min(Theme.popupMaxHeight, mediaContentLayout.implicitHeight + (Theme.popupPadding * 2)))
     onOpenChanged: {
       if (!open) {
@@ -867,7 +884,7 @@ BarPill {
         }
       }
 
-      // header + view tabs + player switcher / raise pill
+      // Header + Connected View Tabs + Player Switcher Pill
       RowLayout {
         Layout.fillWidth: true
         spacing: 6
@@ -879,24 +896,26 @@ BarPill {
           Rectangle {
             Layout.preferredWidth: 34
             Layout.preferredHeight: 34
-            radius: Theme.radiusMd
-            color: root.isPlaying ? Theme.alpha(root.artAccent, 0.20) : Theme.widgetBg
-            border.color: root.isPlaying ? Theme.alpha(root.artAccent, 0.45) : Theme.widgetBorder
-            border.width: 1
-            Behavior on color { ColorAnimation { duration: Theme.animNormal } }
+            radius: root.isSharp ? 0 : (root.isPlaying ? 10 : 17)
+            color: root.isPlaying ? Theme.alpha(root.artAccent, 0.22) : root.surfaceTier(2)
+            border.color: Theme.isOutlined ? (root.isPlaying ? root.artAccent : Theme.widgetBorder) : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
+
+            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Text {
               anchors.centerIn: parent
               text: Theme.iconMusic
               font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
-              font.pixelSize: Theme.fontSizeMd
+              font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
               color: root.isPlaying ? root.artAccent : Theme.textSecondary
             }
           }
 
           ColumnLayout {
             Layout.fillWidth: true
-            spacing: 1
+            spacing: 0
 
             RowLayout {
               Layout.fillWidth: true
@@ -909,7 +928,8 @@ BarPill {
               }
               Rectangle {
                 visible: root.hasActiveMedia
-                Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3
+                Layout.preferredWidth: 6; Layout.preferredHeight: 6
+                radius: root.pillR(height)
                 color: root.isPlaying ? root.artAccent : Theme.textSecondary
                 opacity: root.isPlaying ? 1.0 : 0.45
                 SequentialAnimation on opacity {
@@ -934,50 +954,55 @@ BarPill {
           }
         }
 
-        Rectangle {
-          radius: Theme.radiusPill
-          color: Theme.widgetBg
-          border.color: Theme.widgetBorder; border.width: 1
-          implicitHeight: 26
-          implicitWidth: tabRow.implicitWidth + 6
+        // Connected Player / Lyrics Tabs (uses dynamic artAccent)
+        Row {
+          spacing: Theme.connectedGap
 
-          Row {
-            id: tabRow
-            anchors.centerIn: parent
-            spacing: 2
+          Repeater {
+            model: [{ id: "player", label: "player" }, { id: "lyrics", label: "lyrics" }]
+            delegate: Rectangle {
+              required property var modelData
+              required property int index
+              readonly property bool isCur: root.activeTab === modelData.id
+              readonly property real outerR: root.pillR(26)
+              readonly property real seamR: root.isSharp ? 0 : Math.min(outerR, 5)
+              readonly property real lR: (isCur || index === 0) ? outerR : seamR
+              readonly property real rR: (isCur || index === 1) ? outerR : seamR
 
-            Repeater {
-              model: [{ id: "player", label: "player" }, { id: "lyrics", label: "lyrics" }]
-              delegate: Rectangle {
-                required property var modelData
-                readonly property bool isCur: root.activeTab === modelData.id
-                height: 20
-                implicitWidth: tTxt.implicitWidth + 14
-                radius: Theme.radiusPill
-                color: isCur ? root.artAccent : (tMouse.containsMouse ? Theme.pillHover : "transparent")
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+              height: 26
+              implicitWidth: tTxt.implicitWidth + 16
+              topLeftRadius: lR; bottomLeftRadius: lR
+              topRightRadius: rR; bottomRightRadius: rR
+              color: isCur ? root.artAccent : (tMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+              border.color: Theme.isOutlined ? (isCur ? root.artAccent : Theme.widgetBorder) : "transparent"
+              border.width: Theme.isOutlined ? 1 : 0
 
-                Text {
-                  id: tTxt
-                  anchors.centerIn: parent; text: modelData.label
-                  font.family: Theme.fontFamily; font.variableAxes: Theme.sansAxes
-                  font.pixelSize: 10; font.weight: isCur ? Theme.fontWeightBold : Theme.fontWeightMedium
-                  color: isCur ? root.onArtAccent : Theme.textSecondary
-                }
+              Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-                MouseArea {
-                  id: tMouse
-                  anchors.fill: parent
-                  hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                  onClicked: {
-                    root.activeTab = modelData.id;
-                    if (modelData.id === "lyrics") {
-                      root.ensureLyricsLoaded();
-                      Qt.callLater(() => lyricsReaderBox.scrollToActive(false, true));
-                    } else {
-                      root.isEditingLyrics = false;
-                      root.showLyricsPicker = false;
-                    }
+              Text {
+                id: tTxt
+                anchors.centerIn: parent; text: modelData.label
+                font.family: Theme.fontFamily; font.variableAxes: Theme.sansAxes
+                font.pixelSize: 10; font.weight: isCur ? Theme.fontWeightBold : Theme.fontWeightMedium
+                color: isCur ? root.onArtAccent : Theme.textSecondary
+              }
+
+              MouseArea {
+                id: tMouse
+                anchors.fill: parent
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  root.activeTab = modelData.id;
+                  if (modelData.id === "lyrics") {
+                    root.ensureLyricsLoaded();
+                    Qt.callLater(() => lyricsReaderBox.scrollToActive(false, true));
+                  } else {
+                    root.isEditingLyrics = false;
+                    root.showLyricsPicker = false;
                   }
                 }
               }
@@ -989,20 +1014,23 @@ BarPill {
         Rectangle {
           visible: root.activeList.length > 0
           readonly property bool interactive: root.activeList.length > 1 || root.canRaisePlayer
-          radius: Theme.radiusPill
-          color: (interactive && switchHover.containsMouse) ? Theme.pillHover : Theme.pillBg
-          border.color: (interactive && switchHover.containsMouse) ? Theme.alpha(root.artAccent, 0.5) : Theme.pillBorder
-          border.width: ((interactive && switchHover.containsMouse) || Theme.pillBorder.a > 0) ? 1 : 0
-          implicitWidth: Math.min(130, switchRow.implicitWidth + 16)
+          radius: root.pillR(26)
+          color: (interactive && switchHover.containsMouse) ? root.surfaceTier(3) : root.surfaceTier(2)
+          border.color: (interactive && switchHover.containsMouse)
+            ? Theme.alpha(root.artAccent, 0.5)
+            : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+          border.width: ((interactive && switchHover.containsMouse) || Theme.isOutlined) ? 1 : 0
+          implicitWidth: Math.min(126, switchRow.implicitWidth + 16)
           implicitHeight: 26
-          Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-          Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+
+          Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+          Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
           RowLayout {
             id: switchRow
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 14)
-            spacing: 5
+            spacing: 4
 
             Text {
               textFormat: Text.PlainText
@@ -1018,6 +1046,7 @@ BarPill {
               visible: root.activeList.length > 1
               text: (root.currentPlayerIdx + 1) + "/" + root.activeList.length
               font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes
+              font.features: ({ "tnum": 1 })
               font.weight: Theme.monoWeightRegular
               font.pixelSize: Theme.fontSizeXs
               color: Theme.textSecondary
@@ -1058,29 +1087,36 @@ BarPill {
         }
       }
 
-      Rectangle { Layout.fillWidth: true; height: Theme.popupDividerHeight; color: Theme.widgetBorder }
-
-      // active playback section
+      // Active Playback Section
       ColumnLayout {
         Layout.fillWidth: true
-        spacing: Theme.popupSpacing
+        spacing: 12
         visible: root.activeTab === "player" && root.hasActiveMedia
 
+        // Hero Album Art Card with Concentric Corners
         ClippingRectangle {
           id: heroCard
           Layout.fillWidth: true
-          implicitHeight: Math.max(110, heroRow.implicitHeight + 24)
-          radius: Theme.radiusLg
-          color: Theme.blend(Theme.cardBg, root.artAccent, root.isPlaying ? 0.13 : 0.04)
-          border.color: root.isPlaying ? Theme.alpha(root.artAccent, 0.34) : Theme.cardBorder; border.width: 1
-          Behavior on color { ColorAnimation { duration: Theme.animSlow; easing.type: Theme.animColorEasing } }
-          Behavior on border.color { ColorAnimation { duration: Theme.animSlow; easing.type: Theme.animColorEasing } }
+          implicitHeight: Math.max(114, heroRow.implicitHeight + 20)
+          radius: root.cardOuterR
+          color: Theme.blend(root.surfaceTier(1), root.artAccent, root.isPlaying ? 0.14 : 0.04)
+          border.color: Theme.isOutlined ? (root.isPlaying ? Theme.alpha(root.artAccent, 0.55) : Theme.cardBorder) : "transparent"
+          border.width: Theme.isOutlined ? 1 : 0
+
+          Behavior on color { ColorAnimation { duration: Theme.effectsDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsDefault } }
+
+          // subtle top glass highlight
+          Rectangle {
+            visible: Theme.isGlass
+            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+            height: 1; color: Theme.glassHighlight; z: 3
+          }
 
           // soft diagonal accent sheen behind the cover
           Rectangle {
             anchors.fill: parent
-            opacity: root.isPlaying ? 0.18 : 0.06
-            Behavior on opacity { NumberAnimation { duration: Theme.animSlow } }
+            opacity: root.isPlaying ? 0.18 : 0.05
+            Behavior on opacity { NumberAnimation { duration: Theme.effectsSlowDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsSlow } }
             gradient: Gradient {
               orientation: Gradient.Horizontal
               GradientStop { position: 0.0; color: root.artAccent }
@@ -1088,14 +1124,14 @@ BarPill {
             }
           }
 
-          // 24-band backdrop visualizer (gated so invisible bars never burn cpu)
+          // 24-band backdrop visualizer / EQ (gated so invisible bars never burn cpu)
           RowLayout {
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.leftMargin: 8; anchors.rightMargin: 8
-            height: 46; spacing: 3
+            anchors.leftMargin: 10; anchors.rightMargin: 10
+            height: 48; spacing: 3
             visible: Settings?.mediaWaveVisualizer ?? true
-            opacity: root.isPlaying ? 0.24 : 0.08
-            Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
+            opacity: root.isPlaying ? 0.26 : 0.08
+            Behavior on opacity { NumberAnimation { duration: Theme.effectsDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsDefault } }
 
             Repeater {
               model: 24
@@ -1103,12 +1139,12 @@ BarPill {
                 required property int index
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignBottom
-                radius: 2
+                radius: root.isSharp ? 0 : 2
                 readonly property bool animActive: popup.open && root.activeTab === "player" && root.isPlaying
                 readonly property real bandVal: (!animActive || !root.spectrumBands || root.spectrumBands.length !== 24)
                   ? 0.0
                   : ((root.spectrumBands[index] ?? 0) > 0.008 ? root.spectrumBands[index] : 0.0)
-                height: (!animActive || bandVal <= 0.008) ? 3 : Math.max(3, Math.min(44, Math.round(3 + bandVal * 41)))
+                height: (!animActive || bandVal <= 0.008) ? 3 : Math.max(3, Math.min(46, Math.round(3 + bandVal * 43)))
                 color: bandVal > 0.62 ? Theme.tertiary : root.artAccent
                 Behavior on height { NumberAnimation { duration: 75; easing.type: Theme.animColorEasing } }
               }
@@ -1118,17 +1154,14 @@ BarPill {
           RowLayout {
             id: heroRow
             anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: 12; spacing: 14
+            anchors.margins: 10; spacing: 14
 
             ClippingRectangle {
-              Layout.preferredWidth: 86; Layout.preferredHeight: 86
-              radius: Theme.radiusMd
-              color: Theme.widgetBg
-              border.color: root.isPlaying
-                ? Theme.alpha(root.artAccent, 0.45)
-                : (Theme.isGlass ? Theme.glassHighlight : Theme.cardBorder)
-              border.width: 1
-              Behavior on border.color { ColorAnimation { duration: Theme.animNormal } }
+              Layout.preferredWidth: 94; Layout.preferredHeight: 94
+              radius: root.heroArtR
+              color: root.surfaceTier(2)
+              border.color: Theme.isOutlined ? (root.isPlaying ? Theme.alpha(root.artAccent, 0.5) : Theme.widgetBorder) : "transparent"
+              border.width: Theme.isOutlined ? 1 : 0
 
               Image {
                 id: coverImage
@@ -1138,10 +1171,10 @@ BarPill {
                 cache: !String(source).startsWith("file:")
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                opacity: status === Image.Ready && source != "" ? 1.0 : 0.0
+                opacity: status === Image.Ready && source !== "" ? 1.0 : 0.0
                 scale: coverMouse.containsMouse ? 1.06 : 1.0
-                Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
-                Behavior on scale { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
+                Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
               }
 
               Text {
@@ -1156,18 +1189,18 @@ BarPill {
               Rectangle {
                 anchors.fill: parent
                 color: Theme.alpha(Theme.scrim, coverMouse.containsMouse ? 0.48 : 0.0)
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                   anchors.centerIn: parent
                   opacity: coverMouse.containsMouse ? 1.0 : 0.0
-                  scale: coverMouse.containsMouse ? 1.0 : 0.8
+                  scale: coverMouse.containsMouse ? 1.0 : 0.78
                   text: root.isPlaying ? Theme.iconPause : Theme.iconPlay
                   font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
                   font.pixelSize: Theme.fontSizeLg
                   color: Theme.on_surface
-                  Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
-                  Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animExpressiveEasing } }
+                  Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                  Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                 }
               }
 
@@ -1192,7 +1225,7 @@ BarPill {
                 textFormat: Text.PlainText
                 text: (root.cleanTitle || (root.player?.identity || "untitled stream")).toLowerCase()
                 font.family: Theme.fontDisplay; font.variableAxes: Theme.displayAxes
-                font.pixelSize: Theme.fontSizeMd; font.weight: Theme.fontWeightBold
+                font.pixelSize: Theme.fontSizeLg; font.weight: Theme.fontWeightBold
                 color: Theme.textPrimary; Layout.fillWidth: true
                 elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap
               }
@@ -1203,7 +1236,7 @@ BarPill {
                 font.family: Theme.fontFamily; font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeSm; font.weight: Theme.fontWeightDemiBold
                 color: root.artAccent; Layout.fillWidth: true; elide: Text.ElideRight
-                Behavior on color { ColorAnimation { duration: Theme.animNormal; easing.type: Theme.animColorEasing } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsDefault } }
               }
 
               Text {
@@ -1231,14 +1264,13 @@ BarPill {
           Rectangle {
             anchors.top: parent.top; anchors.right: parent.right
             anchors.margins: 8
-            height: 20
-            implicitWidth: volHudRow.implicitWidth + 12
-            radius: Theme.radiusPill
+            height: 22
+            implicitWidth: volHudRow.implicitWidth + 14
+            radius: root.pillR(height)
             color: Theme.alpha(Theme.scrim, 0.72)
-            border.color: Theme.alpha(root.artAccent, 0.45); border.width: 1
             opacity: root.volumeHudVisible ? 1.0 : 0.0
             visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+            Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Row {
               id: volHudRow
@@ -1246,11 +1278,11 @@ BarPill {
               spacing: 5
 
               Rectangle {
-                width: 26; height: 4; radius: 2
+                width: 28; height: 4; radius: root.pillR(height)
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.alpha(Theme.on_surface, 0.25)
                 Rectangle {
-                  height: parent.height; radius: 2
+                  height: parent.height; radius: root.pillR(height)
                   width: Math.max(0, Math.min(parent.width, parent.width * Math.min(1.0, root.volumeHudValue)))
                   color: root.artAccent
                 }
@@ -1259,6 +1291,7 @@ BarPill {
               Text {
                 text: Math.round(root.volumeHudValue * 100) + "%"
                 font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes
+                font.features: ({ "tnum": 1 })
                 font.pixelSize: 9; font.weight: Theme.monoWeightBold
                 color: Theme.on_surface
               }
@@ -1266,14 +1299,17 @@ BarPill {
           }
         }
 
-        // seekbar + timestamps (click right timestamp to flip total <-> remaining)
+        // Clean WavyProgress Seekbar + Tabular Timestamps
         ColumnLayout {
           Layout.fillWidth: true
           spacing: 2
 
           WavyProgress {
             id: progressTrack
-            Layout.fillWidth: true; Layout.preferredHeight: 20
+            Layout.fillWidth: true
+            Layout.preferredHeight: 28
+            primaryColor: root.artAccent
+            trackColor: root.surfaceTier(3)
             from: 0
             to: (root.hasLength && root.player) ? root.player.length : 1
             value: (root.hasLength && root.player) ? Math.min(root.trackPosition, root.player.length) : 0
@@ -1293,6 +1329,7 @@ BarPill {
             Text {
               text: root.formatTime(root.trackPosition)
               font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes
+              font.features: ({ "tnum": 1 })
               font.weight: Theme.monoWeightRegular; font.pixelSize: Theme.fontSizeXs
               color: Theme.textSecondary
             }
@@ -1318,10 +1355,11 @@ BarPill {
                 return root.formatTime(root.player.length);
               }
               font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes
+              font.features: ({ "tnum": 1 })
               font.weight: root.hasLength ? Theme.monoWeightRegular : Theme.monoWeightBold
               font.pixelSize: Theme.fontSizeXs
               color: root.hasLength ? (remMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary) : root.artAccent
-              Behavior on color { ColorAnimation { duration: Theme.animFast } }
+              Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
               MouseArea {
                 id: remMouse
@@ -1335,107 +1373,197 @@ BarPill {
           }
         }
 
-        // symmetrical transport controls: shuffle | prev | play/pause | next | repeat
-        RowLayout {
+        // Expressive Pill / Squircle Transport Dock (play/pause widens, neighbors respond)
+        Rectangle {
           Layout.fillWidth: true
-          spacing: 10
+          Layout.preferredHeight: 60
+          radius: root.isSharp ? 0 : Math.min(Theme.radiusLgIncreased, Math.round(height / 2))
+          color: root.surfaceTier(1)
+          border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+          border.width: Theme.isOutlined ? 1 : 0
 
-          Rectangle {
-            readonly property bool supported: root.canControl && (root.player?.shuffleSupported ?? false)
-            readonly property bool active: root.player?.shuffle ?? false
-            Layout.preferredWidth: Theme.popupActionHeight; Layout.preferredHeight: Theme.popupActionHeight
-            radius: active ? Theme.radiusMd : Theme.radiusPill
-            opacity: supported ? 1.0 : 0.0; enabled: supported
-            color: active ? Theme.alpha(root.artAccent, 0.22) : (shufMouse.containsMouse ? Theme.widgetHover : "transparent")
-            border.color: active ? Theme.alpha(root.artAccent, 0.4) : "transparent"; border.width: active ? 1 : 0
-            Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
+            spacing: 6
 
-            Text {
-              anchors.centerIn: parent; text: Theme.iconShuffle
-              font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes; font.pixelSize: Theme.fontSizeSm
-              color: parent.active ? root.artAccent : Theme.textSecondary
+            // Shuffle toggle pill/squircle
+            Rectangle {
+              readonly property bool supported: root.canControl && (root.player?.shuffleSupported ?? false)
+              readonly property bool active: root.player?.shuffle ?? false
+              Layout.preferredWidth: 36; Layout.preferredHeight: 36
+              radius: root.isSharp ? 0 : (active ? 11 : 18)
+              opacity: supported ? 1.0 : 0.0; enabled: supported
+              color: active ? Theme.alpha(root.artAccent, 0.22) : (shufMouse.containsMouse ? root.surfaceTier(3) : "transparent")
+              scale: shufMouse.pressed ? 0.90 : 1.0
+
+              Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+              Text {
+                anchors.centerIn: parent; text: Theme.iconShuffle
+                font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
+                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                color: parent.active ? root.artAccent : Theme.textSecondary
+              }
+              MouseArea {
+                id: shufMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: { if (root.player && root.canControl) root.player.shuffle = !root.player.shuffle; }
+              }
             }
-            MouseArea {
-              id: shufMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-              onClicked: { if (root.player && root.canControl) root.player.shuffle = !root.player.shuffle; }
+
+            Item { Layout.fillWidth: true }
+
+            // Responsive Connected Cluster: prev | play/pause | next
+            RowLayout {
+              spacing: 4
+
+              // Prev button (tucks slightly when play/pause widens)
+              Rectangle {
+                readonly property bool canPrev: root.canControl && (root.player?.canGoPrevious ?? false)
+                readonly property real outerR: root.pillR(44)
+                readonly property real seamR: root.isSharp ? 0 : (prevMouse.pressed ? outerR : (root.isPlaying ? 10 : 8))
+                Layout.preferredWidth: root.isPlaying ? 44 : 52
+                Layout.preferredHeight: 44
+                topLeftRadius: outerR; bottomLeftRadius: outerR
+                topRightRadius: seamR; bottomRightRadius: seamR
+                opacity: canPrev ? 1.0 : 0.42
+                color: prevMouse.pressed
+                  ? root.artAccent
+                  : (prevMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                scale: prevMouse.pressed ? 0.94 : 1.0
+
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                Text {
+                  anchors.centerIn: parent
+                  text: Theme.iconPrev
+                  font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
+                  font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
+                  color: prevMouse.pressed ? root.onArtAccent : Theme.on_surface
+                }
+                MouseArea {
+                  id: prevMouse; anchors.fill: parent; hoverEnabled: true
+                  enabled: parent.canPrev
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: root.player?.previous()
+                }
+              }
+
+              // Hero Play/Pause morphing pill <-> squircle
+              Rectangle {
+                readonly property bool canPlayToggle: root.canControl && (
+                  (root.player?.canTogglePlaying ?? false)
+                  || (root.isPlaying ? (root.player?.canPause ?? false) : (root.player?.canPlay ?? false))
+                )
+                Layout.preferredWidth: root.isPlaying ? 84 : 62
+                Layout.preferredHeight: 44
+                radius: root.isSharp ? 0 : (root.isPlaying ? 14 : 22)
+                opacity: canPlayToggle ? 1.0 : 0.45
+                color: playMouse.pressed
+                  ? Theme.statePress(root.artAccent, root.onArtAccent)
+                  : (playMouse.containsMouse ? Theme.stateHover(root.artAccent, root.onArtAccent) : root.artAccent)
+                scale: playMouse.pressed ? 0.94 : 1.0
+
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                Text {
+                  anchors.centerIn: parent
+                  text: root.isPlaying ? Theme.iconPause : Theme.iconPlay
+                  font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
+                  font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeXl
+                  font.weight: Theme.fontWeightBold
+                  color: root.onArtAccent
+                }
+                MouseArea {
+                  id: playMouse; anchors.fill: parent; hoverEnabled: true
+                  enabled: parent.canPlayToggle
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: root.togglePlayback()
+                }
+              }
+
+              // Next button (responds inversely with prev)
+              Rectangle {
+                readonly property bool canNext: root.canControl && (root.player?.canGoNext ?? false)
+                readonly property real outerR: root.pillR(44)
+                readonly property real seamR: root.isSharp ? 0 : (nextMouse.pressed ? outerR : (root.isPlaying ? 10 : 8))
+                Layout.preferredWidth: root.isPlaying ? 44 : 52
+                Layout.preferredHeight: 44
+                topLeftRadius: seamR; bottomLeftRadius: seamR
+                topRightRadius: outerR; bottomRightRadius: outerR
+                opacity: canNext ? 1.0 : 0.42
+                color: nextMouse.pressed
+                  ? root.artAccent
+                  : (nextMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                scale: nextMouse.pressed ? 0.94 : 1.0
+
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                Text {
+                  anchors.centerIn: parent
+                  text: Theme.iconNext
+                  font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
+                  font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
+                  color: nextMouse.pressed ? root.onArtAccent : Theme.on_surface
+                }
+                MouseArea {
+                  id: nextMouse; anchors.fill: parent; hoverEnabled: true
+                  enabled: parent.canNext
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: root.player?.next()
+                }
+              }
             }
-          }
 
-          Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true }
 
-          IconButton {
-            icon: Theme.iconPrev; iconSize: Theme.fontSizeMd; tooltip: "previous track"
-            enabled: root.canControl && (root.player?.canGoPrevious ?? false)
-            onClicked: root.player?.previous()
-          }
+            // Repeat toggle pill/squircle
+            Rectangle {
+              readonly property bool supported: root.canControl && (root.player?.loopSupported ?? false)
+              readonly property bool active: (root.player?.loopState ?? MprisLoopState.None) !== MprisLoopState.None
+              Layout.preferredWidth: 36; Layout.preferredHeight: 36
+              radius: root.isSharp ? 0 : (active ? 11 : 18)
+              opacity: supported ? 1.0 : 0.0; enabled: supported
+              color: active ? Theme.alpha(root.artAccent, 0.22) : (loopMouse.containsMouse ? root.surfaceTier(3) : "transparent")
+              scale: loopMouse.pressed ? 0.90 : 1.0
 
-          Rectangle {
-            readonly property bool canPlayToggle: root.canControl && (
-              (root.player?.canTogglePlaying ?? false)
-              || (root.isPlaying ? (root.player?.canPause ?? false) : (root.player?.canPlay ?? false))
-            )
-            Layout.preferredWidth: root.isPlaying ? 58 : 46; Layout.preferredHeight: 40
-            radius: root.isPlaying ? Theme.radiusMd : Theme.radiusPill
-            opacity: canPlayToggle ? 1.0 : 0.45
-            color: playMouse.pressed
-              ? Theme.statePress(root.artAccent, root.onArtAccent)
-              : (playMouse.containsMouse ? Theme.stateHover(root.artAccent, root.onArtAccent) : root.artAccent)
-            Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
-            Behavior on radius { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+              Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-            Text {
-              anchors.centerIn: parent
-              text: root.isPlaying ? Theme.iconPause : Theme.iconPlay
-              font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
-              font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeLg
-              font.weight: Theme.fontWeightBold; color: root.onArtAccent
-            }
-            MouseArea {
-              id: playMouse; anchors.fill: parent; hoverEnabled: true
-              enabled: parent.canPlayToggle
-              cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onClicked: root.togglePlayback()
-            }
-          }
-
-          IconButton {
-            icon: Theme.iconNext; iconSize: Theme.fontSizeMd; tooltip: "next track"
-            enabled: root.canControl && (root.player?.canGoNext ?? false)
-            onClicked: root.player?.next()
-          }
-
-          Item { Layout.fillWidth: true }
-
-          Rectangle {
-            readonly property bool supported: root.canControl && (root.player?.loopSupported ?? false)
-            readonly property bool active: (root.player?.loopState ?? MprisLoopState.None) !== MprisLoopState.None
-            Layout.preferredWidth: Theme.popupActionHeight; Layout.preferredHeight: Theme.popupActionHeight
-            radius: active ? Theme.radiusMd : Theme.radiusPill
-            opacity: supported ? 1.0 : 0.0; enabled: supported
-            color: active ? Theme.alpha(root.artAccent, 0.22) : (loopMouse.containsMouse ? Theme.widgetHover : "transparent")
-            border.color: active ? Theme.alpha(root.artAccent, 0.4) : "transparent"; border.width: active ? 1 : 0
-            Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-            Text {
-              anchors.centerIn: parent
-              text: (root.player?.loopState === MprisLoopState.Track) ? Theme.iconRepeatOne : Theme.iconRepeat
-              font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes; font.pixelSize: Theme.fontSizeSm
-              color: parent.active ? root.artAccent : Theme.textSecondary
-            }
-            MouseArea {
-              id: loopMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-              onClicked: root.cycleLoopState()
+              Text {
+                anchors.centerIn: parent
+                text: (root.player?.loopState === MprisLoopState.Track) ? Theme.iconRepeatOne : Theme.iconRepeat
+                font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
+                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                color: parent.active ? root.artAccent : Theme.textSecondary
+              }
+              MouseArea {
+                id: loopMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: root.cycleLoopState()
+              }
             }
           }
         }
 
-        // playback speed pills (hidden if player is locked at 1x)
+        // Connected Playback Speed Strip (hidden if player is locked at 1x)
         RowLayout {
           Layout.fillWidth: true
-          spacing: 6
+          spacing: 8
           visible: root.canChangeRate
 
           Text {
@@ -1445,37 +1573,57 @@ BarPill {
           }
           Item { Layout.fillWidth: true }
 
-          Repeater {
-            model: [0.75, 1.0, 1.25, 1.5, 2.0]
-            delegate: Rectangle {
-              required property real modelData
-              readonly property bool inRange: modelData >= (root.player?.minRate ?? 0.25) - 0.01
-                && modelData <= (root.player?.maxRate ?? 2.0) + 0.01
-              readonly property real curRate: root.player?.rate ?? 1.0
-              readonly property bool isCur: Math.abs(curRate - modelData) < 0.04
-              visible: inRange
-              height: 22; implicitWidth: spdTxt.implicitWidth + 14; radius: Theme.radiusPill
-              color: isCur ? Theme.alpha(root.artAccent, 0.22) : (spdMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-              border.color: isCur ? root.artAccent : Theme.pillBorder; border.width: 1
-              Behavior on color { ColorAnimation { duration: Theme.animFast } }
+          Row {
+            spacing: Theme.connectedGap
 
-              Text {
-                id: spdTxt; anchors.centerIn: parent
-                text: modelData === 1.0 ? "1x" : (modelData + "x")
-                font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes; font.pixelSize: 10
-                font.weight: isCur ? Theme.monoWeightBold : Theme.monoWeightMedium
-                color: isCur ? root.artAccent : Theme.textSecondary
-              }
-              MouseArea {
-                id: spdMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: root.setPlaybackSpeed(modelData)
+            Repeater {
+              model: [0.75, 1.0, 1.25, 1.5, 2.0]
+              delegate: Rectangle {
+                required property real modelData
+                required property int index
+                readonly property bool inRange: modelData >= (root.player?.minRate ?? 0.25) - 0.01
+                  && modelData <= (root.player?.maxRate ?? 2.0) + 0.01
+                readonly property real curRate: root.player?.rate ?? 1.0
+                readonly property bool isCur: Math.abs(curRate - modelData) < 0.04
+                readonly property real outerR: root.pillR(24)
+                readonly property real seamR: root.isSharp ? 0 : Math.min(outerR, 5)
+                readonly property real lR: (isCur || index === 0) ? outerR : seamR
+                readonly property real rR: (isCur || index === 4) ? outerR : seamR
+
+                visible: inRange
+                height: 24; implicitWidth: spdTxt.implicitWidth + 14
+                topLeftRadius: lR; bottomLeftRadius: lR
+                topRightRadius: rR; bottomRightRadius: rR
+                color: isCur ? root.artAccent : (spdMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                border.color: Theme.isOutlined ? (isCur ? root.artAccent : Theme.widgetBorder) : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
+
+                Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                Text {
+                  id: spdTxt; anchors.centerIn: parent
+                  text: modelData === 1.0 ? "1x" : (modelData + "x")
+                  font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes
+                  font.features: ({ "tnum": 1 })
+                  font.pixelSize: 10
+                  font.weight: isCur ? Theme.monoWeightBold : Theme.monoWeightMedium
+                  color: isCur ? root.onArtAccent : Theme.textSecondary
+                }
+                MouseArea {
+                  id: spdMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                  onClicked: root.setPlaybackSpeed(modelData)
+                }
               }
             }
           }
         }
       }
 
-      // lyrics tab view
+      // Lyrics Tab View
       ColumnLayout {
         id: lyricsSection
         Layout.fillWidth: true
@@ -1489,9 +1637,8 @@ BarPill {
           Layout.fillWidth: true; spacing: 4
 
           Rectangle {
-            height: 22; implicitWidth: Math.min(130, srcTxt.implicitWidth + 12); radius: Theme.radiusPill
-            color: root.lyricsSource === "custom" ? Theme.alpha(root.artAccent, 0.20) : Theme.surface_container_highest
-            border.color: root.lyricsSource === "custom" ? root.artAccent : Theme.outline_variant; border.width: 1
+            Layout.preferredHeight: 24; implicitWidth: Math.min(132, srcTxt.implicitWidth + 14); radius: root.pillR(24)
+            color: (root.lyricsSource === "custom" || root.lyricsStatusMsg !== "") ? Theme.alpha(root.artAccent, 0.22) : root.surfaceTier(2)
 
             Text {
               id: srcTxt
@@ -1541,16 +1688,20 @@ BarPill {
                 return "reset";
               }
 
-              visible: btnVis; height: 22; implicitWidth: lyrBtnTxt.implicitWidth + 12; radius: Theme.radiusPill
-              color: btnActive ? Theme.alpha(root.artAccent, 0.22) : (lyrBtnMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-              border.color: btnActive ? root.artAccent : Theme.pillBorder; border.width: 1
-              Behavior on color { ColorAnimation { duration: Theme.animFast } }
+              visible: btnVis; height: 24; implicitWidth: lyrBtnTxt.implicitWidth + 14
+              radius: root.isSharp ? 0 : (btnActive ? 8 : Math.round(height / 2))
+              color: btnActive ? root.artAccent : (lyrBtnMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+              border.color: Theme.isOutlined ? (btnActive ? root.artAccent : Theme.widgetBorder) : "transparent"
+              border.width: Theme.isOutlined ? 1 : 0
+
+              Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
               Text {
                 id: lyrBtnTxt; anchors.centerIn: parent; text: parent.btnLabel
                 font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes; font.pixelSize: 9
                 font.weight: parent.btnActive ? Theme.monoWeightBold : Theme.monoWeightMedium
-                color: parent.btnActive ? root.artAccent : Theme.textPrimary
+                color: parent.btnActive ? root.onArtAccent : Theme.textPrimary
               }
 
               MouseArea {
@@ -1585,14 +1736,17 @@ BarPill {
         // built-in .lrc / .txt file picker
         Rectangle {
           visible: root.showLyricsPicker
-          Layout.fillWidth: true; Layout.fillHeight: true; radius: Theme.radiusMd
-          color: Theme.cardBg; border.color: Theme.cardBorder; border.width: 1
+          Layout.fillWidth: true; Layout.fillHeight: true
+          radius: root.cardOuterR
+          color: root.surfaceTier(1)
+          border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+          border.width: Theme.isOutlined ? 1 : 0
 
           ColumnLayout {
-            anchors.fill: parent; anchors.margins: 8; spacing: 6
+            anchors.fill: parent; anchors.margins: 10; spacing: 8
 
-            RowLayout {
-              Layout.fillWidth: true; spacing: 4
+            Row {
+              Layout.fillWidth: true; spacing: Theme.connectedGap
               Repeater {
                 model: [
                   { label: "saved", dir: (Quickshell.env("XDG_DATA_HOME") || ((Quickshell.env("HOME") || "") + "/.local/share")) + "/quickshell/lyrics" },
@@ -1602,9 +1756,15 @@ BarPill {
                 ]
                 delegate: Rectangle {
                   required property var modelData
-                  height: 20; implicitWidth: dirQtxt.implicitWidth + 10; radius: Theme.radiusPill
-                  color: dirQMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
-                  border.color: Theme.pillBorder; border.width: 1
+                  required property int index
+                  readonly property real outerR: root.pillR(22)
+                  readonly property real seamR: root.isSharp ? 0 : Math.min(outerR, 5)
+                  height: 22; implicitWidth: dirQtxt.implicitWidth + 12
+                  topLeftRadius: index === 0 ? outerR : seamR
+                  bottomLeftRadius: index === 0 ? outerR : seamR
+                  topRightRadius: index === 3 ? outerR : seamR
+                  bottomRightRadius: index === 3 ? outerR : seamR
+                  color: dirQMouse.containsMouse ? Theme.alpha(root.artAccent, 0.22) : root.surfaceTier(2)
                   Text {
                     id: dirQtxt; anchors.centerIn: parent; text: modelData.label
                     font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes
@@ -1616,7 +1776,6 @@ BarPill {
                   }
                 }
               }
-              Item { Layout.fillWidth: true }
             }
 
             Text {
@@ -1648,11 +1807,12 @@ BarPill {
                 delegate: Rectangle {
                   required property var modelData
                   readonly property bool isDir: modelData.isDir === "true" || modelData.isDir === true
-                  width: ListView.view.width; height: 26; radius: Theme.radiusSm
-                  color: pickRowMouse.containsMouse ? Theme.widgetHover : "transparent"
+                  width: ListView.view.width; height: 28
+                  radius: root.isSharp ? 0 : Theme.innerRadius(root.cardOuterR, 10)
+                  color: pickRowMouse.containsMouse ? root.surfaceTier(2) : "transparent"
 
                   RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 6
+                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 6
                     Text {
                       text: isDir ? Theme.iconFolder : Theme.iconNote
                       font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
@@ -1678,11 +1838,14 @@ BarPill {
         // inline editable lyrics buffer with cursor-follow & live timestamp helper
         Rectangle {
           visible: !root.showLyricsPicker && root.isEditingLyrics
-          Layout.fillWidth: true; Layout.fillHeight: true; radius: Theme.radiusMd
-          color: Theme.cardBg; border.color: lyricsEditorInput.activeFocus ? root.artAccent : Theme.cardBorder; border.width: 1
+          Layout.fillWidth: true; Layout.fillHeight: true
+          radius: root.cardOuterR
+          color: root.surfaceTier(1)
+          border.color: lyricsEditorInput.activeFocus ? root.artAccent : (Theme.isOutlined ? Theme.cardBorder : "transparent")
+          border.width: (lyricsEditorInput.activeFocus || Theme.isOutlined) ? 1 : 0
 
           ColumnLayout {
-            anchors.fill: parent; anchors.margins: 8; spacing: 8
+            anchors.fill: parent; anchors.margins: 10; spacing: 8
 
             Flickable {
               id: editFlick
@@ -1722,14 +1885,14 @@ BarPill {
               // quick-stamp button for timing your own .lrc lines on the fly
               Rectangle {
                 visible: root.hasActiveMedia
-                height: 26; implicitWidth: stampTxt.implicitWidth + 14; radius: Theme.radiusPill
-                color: stampMouse.containsMouse ? Theme.alpha(root.artAccent, 0.22) : Theme.pillBg
-                border.color: stampMouse.containsMouse ? root.artAccent : Theme.pillBorder; border.width: 1
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                Layout.preferredHeight: 28; implicitWidth: stampTxt.implicitWidth + 16; radius: root.pillR(28)
+                color: stampMouse.containsMouse ? Theme.alpha(root.artAccent, 0.24) : root.surfaceTier(2)
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                 Text {
                   id: stampTxt; anchors.centerIn: parent
                   text: "+ " + root.formatTime(root.trackPosition)
                   font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes
+                  font.features: ({ "tnum": 1 })
                   font.weight: Theme.monoWeightBold; font.pixelSize: 9; color: root.artAccent
                 }
                 MouseArea {
@@ -1741,9 +1904,8 @@ BarPill {
               Item { Layout.fillWidth: true }
 
               Rectangle {
-                height: 26; implicitWidth: cnlTxt.implicitWidth + 16; radius: Theme.radiusPill
-                color: cnlMouse.containsMouse ? Theme.pillHover : Theme.pillBg
-                border.color: Theme.pillBorder; border.width: 1
+                Layout.preferredHeight: 28; implicitWidth: cnlTxt.implicitWidth + 18; radius: root.pillR(28)
+                color: cnlMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2)
                 Text {
                   id: cnlTxt; anchors.centerIn: parent; text: "cancel"
                   font.family: Theme.fontFamily; font.variableAxes: Theme.sansAxes
@@ -1759,7 +1921,7 @@ BarPill {
               }
 
               Rectangle {
-                height: 26; implicitWidth: savTxt.implicitWidth + 18; radius: Theme.radiusPill
+                Layout.preferredHeight: 28; implicitWidth: savTxt.implicitWidth + 20; radius: root.pillR(28)
                 color: savMouse.containsMouse ? Theme.stateHover(root.artAccent, root.onArtAccent) : root.artAccent
                 Text {
                   id: savTxt; anchors.centerIn: parent; text: "save .lrc"
@@ -1779,8 +1941,12 @@ BarPill {
         Rectangle {
           id: lyricsReaderBox
           visible: !root.showLyricsPicker && !root.isEditingLyrics
-          Layout.fillWidth: true; Layout.fillHeight: true; radius: Theme.radiusMd
-          color: Theme.cardBg; border.color: Theme.cardBorder; border.width: 1; clip: true
+          Layout.fillWidth: true; Layout.fillHeight: true
+          radius: root.cardOuterR
+          color: root.surfaceTier(1)
+          border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+          border.width: Theme.isOutlined ? 1 : 0
+          clip: true
 
           function scrollToActive(animate, force) {
             if (!force && (root.lyricsManualHold || lyricsScroller.moving || lyricsScroller.dragging)) return;
@@ -1810,7 +1976,7 @@ BarPill {
             visible: !root.hasTrack || root.lyricsLoading || root.parsedLrc.lines.length === 0
 
             Column {
-              anchors.centerIn: parent; spacing: 8; width: parent.width - 32
+              anchors.centerIn: parent; spacing: 10; width: parent.width - 32
               Text {
                 width: parent.width; horizontalAlignment: Text.AlignHCenter
                 text: !root.hasTrack ? "no active track" : (root.lyricsLoading ? "looking up lyrics..." : "no lyrics found for this track")
@@ -1823,9 +1989,8 @@ BarPill {
                 visible: root.hasTrack && !root.lyricsLoading
 
                 Rectangle {
-                  height: 26; implicitWidth: empPickTxt.implicitWidth + 16; radius: Theme.radiusPill
-                  color: empPickMouse.containsMouse ? Theme.pillHover : Theme.pillBg
-                  border.color: Theme.pillBorder; border.width: 1
+                  height: 28; implicitWidth: empPickTxt.implicitWidth + 18; radius: root.pillR(height)
+                  color: empPickMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2)
                   Text {
                     id: empPickTxt; anchors.centerIn: parent; text: "browse .lrc"
                     font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes
@@ -1838,7 +2003,7 @@ BarPill {
                 }
 
                 Rectangle {
-                  height: 26; implicitWidth: empWriteTxt.implicitWidth + 16; radius: Theme.radiusPill
+                  height: 28; implicitWidth: empWriteTxt.implicitWidth + 18; radius: root.pillR(height)
                   color: empWriteMouse.containsMouse ? Theme.stateHover(root.artAccent, root.onArtAccent) : root.artAccent
                   Text {
                     id: empWriteTxt; anchors.centerIn: parent; text: "write / paste"
@@ -1862,8 +2027,9 @@ BarPill {
             id: lrcScrollAnim
             target: lyricsScroller
             property: "contentY"
-            duration: 240
-            easing.type: Easing.OutCubic
+            duration: Theme.spatialFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialFast
           }
 
           Connections {
@@ -1898,17 +2064,17 @@ BarPill {
               readonly property bool isPast: root.parsedLrc.timed && root.activeLrcIndex > index
               readonly property bool isBreak: Boolean(modelData.isBreak)
               width: ListView.view.width
-              implicitHeight: lrcLineTxt.implicitHeight + (isBreak ? 4 : 8)
-              radius: Theme.radiusSm
+              implicitHeight: lrcLineTxt.implicitHeight + (isBreak ? 4 : 10)
+              radius: root.isSharp ? 0 : Theme.innerRadius(root.cardOuterR, 10)
               color: (isCurrent && !isBreak)
                 ? Theme.alpha(root.artAccent, 0.16)
-                : (lrcLineMouse.containsMouse && modelData.time >= 0 ? Theme.widgetHover : "transparent")
-              Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                : (lrcLineMouse.containsMouse && modelData.time >= 0 ? root.surfaceTier(2) : "transparent")
+              Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
               Text {
                 id: lrcLineTxt
                 anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 8; anchors.rightMargin: 8
+                anchors.leftMargin: 10; anchors.rightMargin: 10
                 textFormat: Text.PlainText
                 text: modelData.text
                 wrapMode: Text.Wrap
@@ -1917,8 +2083,8 @@ BarPill {
                 font.pixelSize: isBreak ? Theme.fontSizeXs : (isCurrent ? Theme.fontSizeMd : Theme.fontSizeSm)
                 font.weight: (isCurrent && !isBreak) ? Theme.fontWeightBold : Theme.fontWeightRegular
                 color: isCurrent ? root.artAccent : (isPast ? Theme.on_surface_variant : Theme.textPrimary)
-                opacity: isBreak ? (isCurrent ? 0.85 : 0.35) : (isPast ? 0.62 : 1.0)
-                Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                opacity: isBreak ? (isCurrent ? 0.85 : 0.35) : (isPast ? 0.6 : 1.0)
+                Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
               }
 
               MouseArea {
@@ -1938,32 +2104,32 @@ BarPill {
             }
           }
 
-          // soft top/bottom edge fades so lyrics don't hard-chop against the border
+          // soft top/bottom edge fades matched to tonal surface
           Rectangle {
             anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-            anchors.margins: 1; height: 18
+            height: 20
             visible: lyricsScroller.visible && lyricsScroller.contentY > 4
             gradient: Gradient {
-              GradientStop { position: 0.0; color: Theme.cardBg }
+              GradientStop { position: 0.0; color: root.surfaceTier(1) }
               GradientStop { position: 1.0; color: "transparent" }
             }
           }
 
           Rectangle {
             anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-            anchors.margins: 1; height: 22
+            height: 24
             visible: lyricsScroller.visible && (lyricsScroller.contentY + lyricsScroller.height < lyricsScroller.contentHeight - 4)
             gradient: Gradient {
               GradientStop { position: 0.0; color: "transparent" }
-              GradientStop { position: 1.0; color: Theme.cardBg }
+              GradientStop { position: 1.0; color: root.surfaceTier(1) }
             }
           }
 
           // snap-back pill when you scrolled ahead to read the chorus
           Rectangle {
             anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.margins: 8
-            height: 22; implicitWidth: syncTxt.implicitWidth + 14; radius: Theme.radiusPill
+            anchors.margins: 10
+            height: 24; implicitWidth: syncTxt.implicitWidth + 16; radius: root.pillR(height)
             color: syncMouse.containsMouse ? Theme.stateHover(root.artAccent, root.onArtAccent) : root.artAccent
             visible: lyricsScroller.visible && root.lyricsManualHold && root.parsedLrc.timed && root.activeLrcIndex >= 0
             Text {
@@ -1983,28 +2149,31 @@ BarPill {
         }
       }
 
-      // empty state card
+      // Empty State Card
       Rectangle {
-        Layout.fillWidth: true; implicitHeight: emptyCol.implicitHeight + 24
+        Layout.fillWidth: true; implicitHeight: emptyCol.implicitHeight + 28
         visible: root.activeTab === "player" && !root.hasActiveMedia
-        radius: Theme.radiusLg; color: Theme.cardBg; border.color: Theme.cardBorder; border.width: 1
+        radius: root.cardOuterR
+        color: root.surfaceTier(1)
+        border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+        border.width: Theme.isOutlined ? 1 : 0
 
         ColumnLayout {
           id: emptyCol
           anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: 12; spacing: 8
+          anchors.margins: 14; spacing: 10
 
           Rectangle {
             Layout.alignment: Qt.AlignHCenter
-            width: 44; height: 44; radius: 22
+            Layout.preferredWidth: 50; Layout.preferredHeight: 50
+            radius: root.pillR(50)
             color: Theme.primary_overlay
-            border.color: Theme.alpha(Theme.primary, 0.35); border.width: 1
 
             Text {
               anchors.centerIn: parent
               text: Theme.getVibe(Theme.kaoSilent, Theme.iconHeadphones, Theme.iconHeadphones)
               font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
-              font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeMd : Theme.fontSizeLg
+              font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeMd : Theme.fontSizeXl
               color: Theme.primary
             }
           }
@@ -2012,7 +2181,7 @@ BarPill {
           Text {
             text: "nothing playing"
             font.family: Theme.fontDisplay; font.variableAxes: Theme.displayAxes
-            font.weight: Theme.fontWeightBold; font.pixelSize: Theme.fontSizeSm
+            font.weight: Theme.fontWeightBold; font.pixelSize: Theme.fontSizeMd
             color: Theme.textPrimary; Layout.alignment: Qt.AlignHCenter
           }
 
@@ -2025,17 +2194,18 @@ BarPill {
           }
 
           RowLayout {
-            Layout.fillWidth: true; Layout.topMargin: 4; spacing: 8
+            Layout.fillWidth: true; Layout.topMargin: 2; spacing: 8
 
             Rectangle {
-              Layout.fillWidth: true; height: Theme.popupActionHeight + 2; radius: Theme.radiusMd
-              color: dropHover.containsMouse ? Theme.widgetHover : Theme.widgetBg
-              border.color: root.dropdownOpen ? Theme.alpha(Theme.primary, 0.6) : Theme.widgetBorder; border.width: 1
-              Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-              Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+              Layout.fillWidth: true; Layout.preferredHeight: 36
+              radius: root.pillR(36)
+              color: dropHover.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2)
+              border.color: root.dropdownOpen ? Theme.alpha(Theme.primary, 0.55) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+              border.width: (root.dropdownOpen || Theme.isOutlined) ? 1 : 0
+              Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
               RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 8
+                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
                 Text {
                   text: root.selectedApp?.icon || Theme.iconMusic
                   font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
@@ -2048,9 +2218,11 @@ BarPill {
                   color: Theme.textPrimary; Layout.fillWidth: true; elide: Text.ElideRight
                 }
                 Text {
-                  text: root.dropdownOpen ? Theme.iconChevronUp : Theme.iconChevronDown
+                  text: Theme.iconChevronDown
+                  rotation: root.dropdownOpen ? 180 : 0
                   font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes
                   font.pixelSize: Theme.fontSizeXs; color: Theme.textSecondary
+                  Behavior on rotation { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                 }
               }
               MouseArea {
@@ -2060,11 +2232,14 @@ BarPill {
             }
 
             Rectangle {
-              Layout.preferredWidth: 88; height: Theme.popupActionHeight + 2; radius: Theme.radiusMd
+              Layout.preferredWidth: 94; Layout.preferredHeight: 36
+              radius: root.pillR(36)
               color: launchHover.pressed
                 ? Theme.statePress(Theme.primary, Theme.on_primary)
                 : (launchHover.containsMouse ? Theme.stateHover(Theme.primary, Theme.on_primary) : Theme.primary)
-              Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+              scale: launchHover.pressed ? 0.94 : 1.0
+              Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+              Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
               RowLayout {
                 anchors.centerIn: parent; spacing: 5
@@ -2088,13 +2263,14 @@ BarPill {
 
           Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: root.dropdownOpen ? Math.min(drawerCol.implicitHeight + 8, 136) : 0
-            visible: Layout.preferredHeight > 0; clip: true; radius: Theme.radiusMd
-            color: Theme.widgetBg; border.color: Theme.widgetBorder; border.width: 1
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
+            Layout.preferredHeight: root.dropdownOpen ? Math.min(drawerCol.implicitHeight + 10, 144) : 0
+            visible: Layout.preferredHeight > 0.5; clip: true
+            radius: root.isSharp ? 0 : Theme.innerRadius(root.cardOuterR, 6)
+            color: root.surfaceTier(2)
+            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
 
             Flickable {
-              anchors.fill: parent; anchors.margins: 4
+              anchors.fill: parent; anchors.margins: 5
               contentWidth: width
               contentHeight: drawerCol.implicitHeight
               clip: true; boundsBehavior: Flickable.StopAtBounds
@@ -2107,12 +2283,13 @@ BarPill {
                     id: appRow
                     required property var modelData
                     readonly property bool isSelected: root.preferredAppId === modelData.id
-                    Layout.fillWidth: true; height: 28; radius: Theme.radiusSm
-                    color: itemHover.containsMouse ? Theme.widgetHover : (isSelected ? Theme.primary_overlay : "transparent")
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Layout.fillWidth: true; height: 28
+                    radius: root.isSharp ? 0 : Theme.innerRadius(root.cardOuterR, 10)
+                    color: itemHover.containsMouse ? root.surfaceTier(3) : (isSelected ? Theme.primary_overlay : "transparent")
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
-                      anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 6
+                      anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
                       Text {
                         text: modelData.icon
                         font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes

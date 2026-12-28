@@ -28,8 +28,8 @@ PanelWindow {
         bottom: barAtBottom ? (Theme.barHeight + 48) : 72
     }
 
-    implicitWidth: Math.max(360, osdCard.width + 40)
-    implicitHeight: 96
+    implicitWidth: Math.max(380, osdCard.width + 44)
+    implicitHeight: 100
 
     WlrLayershell.namespace: "quickshell:osd"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -63,9 +63,16 @@ PanelWindow {
     readonly property color activeColor: isMuted
         ? Theme.error
         : (isOverAmp ? Theme.warn : Theme.primary)
+    readonly property color activeContainer: isMuted
+        ? Theme.error_container
+        : (isOverAmp ? Theme.warn_container : Theme.primary_container)
+    readonly property color onActiveContainer: isMuted
+        ? Theme.on_error_container
+        : (isOverAmp ? Theme.on_warn_container : Theme.on_primary_container)
     readonly property color activeOverlay: isMuted
         ? Theme.error_overlay
         : (isOverAmp ? Theme.warn_overlay : Theme.primary_overlay)
+    readonly property real levelRatio: Math.min(1.0, Math.max(0.0, osdValue / effectiveMaxScale))
 
     property var sink: Pipewire.defaultAudioSink
     property var source: Pipewire.defaultAudioSource
@@ -225,38 +232,43 @@ PanelWindow {
     Rectangle {
         id: osdCard
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: osdRoot.revealed ? 0 : 16
-        width: Math.max(280, Math.min(350, 232 + iconBadge.width))
-        height: 58
-        radius: Theme.radiusPill
+        anchors.verticalCenterOffset: osdRoot.revealed ? 0 : 18
+        width: Math.max(296, Math.min(368, 248 + iconBadge.width))
+        height: 62
+        radius: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.radiusPill, Math.round(height / 2))
         color: Theme.popupBg
         border.color: osdRoot.isMuted
             ? Theme.error
-            : (osdRoot.isOverAmp ? Theme.warn : Theme.popupBorderColor)
-        border.width: Theme.popupBorderWidth
+            : (osdRoot.isOverAmp ? Theme.warn : (Theme.isGlass ? Theme.glassBorder : Theme.popupBorderColor))
+        border.width: (Theme.isOutlined || Theme.isOled || osdRoot.isMuted || osdRoot.isOverAmp)
+            ? Math.max(1, Theme.popupBorderWidth)
+            : (Theme.isGlass ? 1 : 0)
 
         opacity: osdRoot.revealed ? 1.0 : 0.0
         scale: osdRoot.revealed ? (cardMouseArea.containsMouse ? 1.02 : 1.0) : 0.90
 
-        Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.animNormal
-                easing.type: osdRoot.revealed ? Theme.animEasing : Theme.animEasingExit
+                duration: Theme.effectsFastDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.motionEffectsFast
             }
         }
         Behavior on scale {
             NumberAnimation {
-                duration: Theme.animNormal
-                easing.type: osdRoot.revealed ? Theme.animEasingEntrance : Theme.animEasingExit
+                duration: osdRoot.revealed ? Theme.spatialDefaultDuration : Theme.effectsDefaultDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: osdRoot.revealed ? Theme.motionSpatialDefault : Theme.motionEffectsDefault
             }
         }
         Behavior on anchors.verticalCenterOffset {
             NumberAnimation {
-                duration: Theme.animNormal
-                easing.type: osdRoot.revealed ? Theme.animEasing : Theme.animEasingExit
+                duration: osdRoot.revealed ? Theme.spatialDefaultDuration : Theme.effectsDefaultDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: osdRoot.revealed ? Theme.motionSpatialDefault : Theme.motionEffectsDefault
             }
         }
 
@@ -265,13 +277,13 @@ PanelWindow {
             visible: Theme.isTinted || Theme.isOutlined || osdRoot.isOverAmp || osdRoot.isMuted
             anchors.fill: parent
             anchors.margins: -4
-            radius: parent.radius
-            color: Theme.alpha(osdRoot.activeColor, 0.22)
+            radius: Theme.widgetRadius === 0 ? 0 : (parent.radius + 4)
+            color: Theme.alpha(osdRoot.activeColor, 0.20)
             z: -2
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
 
-        // clamp radius to height/2 so Theme.radiusPill (9999) doesn't turn width into -13698px
+        // clamp radius to height/2 so Theme.radiusPill (9999) doesn't turn width negative
         Rectangle {
             visible: Theme.isGlass && (Theme?.popupGlassHighlight ?? true)
             anchors.top: parent.top
@@ -297,33 +309,34 @@ PanelWindow {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 11
-            anchors.rightMargin: 14
-            anchors.topMargin: 9
-            anchors.bottomMargin: 9
+            anchors.leftMargin: 10
+            anchors.rightMargin: 16
+            anchors.topMargin: 10
+            anchors.bottomMargin: 10
             spacing: 12
 
             // dynamic icon / kaomoji badge (click to toggle mute)
             Rectangle {
                 id: iconBadge
-                Layout.preferredWidth: osdRoot.isKaomoji ? Math.max(38, iconText.implicitWidth + 18) : 38
-                Layout.preferredHeight: 38
+                Layout.preferredWidth: osdRoot.isKaomoji ? Math.max(42, iconText.implicitWidth + 18) : 42
+                Layout.preferredHeight: 42
                 width: Layout.preferredWidth
-                height: 38
-                radius: Theme.radiusPill
+                height: 42
+                radius: Theme.widgetRadius === 0 ? 0 : Math.min(Math.round(height / 2), Theme.innerRadius(osdCard.radius, 10))
                 color: iconMouse.pressed
-                    ? Theme.alpha(osdRoot.activeColor, 0.35)
-                    : (iconMouse.containsMouse ? Theme.alpha(osdRoot.activeColor, 0.25) : osdRoot.activeOverlay)
-                border.color: Theme.alpha(osdRoot.activeColor, iconMouse.containsMouse ? 0.55 : 0.28)
-                border.width: 1
+                    ? Theme.statePress(osdRoot.activeContainer, osdRoot.onActiveContainer)
+                    : (iconMouse.containsMouse ? Theme.stateHover(osdRoot.activeContainer, osdRoot.onActiveContainer) : osdRoot.activeContainer)
+                border.color: (Theme.isOutlined || iconMouse.containsMouse) ? osdRoot.activeColor : "transparent"
+                border.width: (Theme.isOutlined || iconMouse.containsMouse) ? 1 : 0
 
-                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 SequentialAnimation {
                     id: iconPopAnim
-                    NumberAnimation { target: iconText; property: "scale"; to: 1.18; duration: 90; easing.type: Easing.OutQuad }
-                    NumberAnimation { target: iconText; property: "scale"; to: 1.0; duration: 140; easing.type: Easing.OutBack }
+                    NumberAnimation { target: iconText; property: "scale"; to: 1.18; duration: Math.max(60, Math.round(Theme.effectsFastDuration * 0.6)); easing.type: Easing.OutQuad }
+                    NumberAnimation { target: iconText; property: "scale"; to: 1.0; duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast }
                 }
 
                 Text {
@@ -336,8 +349,8 @@ PanelWindow {
                     font.variableAxes: osdRoot.isKaomoji ? (Theme?.sansAxes ?? ({})) : (Theme?.iconAxes ?? ({}))
                     font.pixelSize: osdRoot.isKaomoji ? Theme.fontSizeXs : Theme.fontSizeLg
                     font.weight: osdRoot.isKaomoji ? (Theme?.fontWeightBold ?? Font.Bold) : (Theme?.fontWeightRegular ?? Font.Normal)
-                    color: osdRoot.activeColor
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    color: osdRoot.onActiveContainer
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                 }
 
                 MouseArea {
@@ -358,7 +371,7 @@ PanelWindow {
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 5
+                spacing: 4
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -366,8 +379,8 @@ PanelWindow {
 
                     Text {
                         text: osdRoot.osdType
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeSm
                         font.weight: Theme.fontWeightBold
                         color: osdRoot.isOverAmp ? Theme.warn : Theme.on_surface
@@ -376,7 +389,7 @@ PanelWindow {
                     Text {
                         visible: osdRoot.osdSubtitle !== ""
                         Layout.fillWidth: true
-                        text: "• " + osdRoot.osdSubtitle
+                        text: "· " + osdRoot.osdSubtitle
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
@@ -394,59 +407,107 @@ PanelWindow {
                         text: osdRoot.osdLabel
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
-                        font.pixelSize: Theme.fontSizeXs
+                        font.pixelSize: Theme.fontSizeSm
                         font.weight: Theme.monoWeightBold
                         color: osdRoot.activeColor
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                     }
                 }
 
-                // interactive progress track
+                // M3 Expressive gapped active/inactive track with vertical pill handle
                 Item {
                     id: trackContainer
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 12
+                    Layout.preferredHeight: 16
 
+                    readonly property bool hot: sliderDragArea.containsMouse || sliderDragArea.pressed
+                    readonly property real trackH: hot ? 10 : 8
+                    readonly property real trackR: Theme.widgetRadius === 0 ? 0 : (trackH / 2)
+                    readonly property real handleW: sliderDragArea.pressed ? 3 : 4
+                    readonly property real handleH: hot ? 16 : 14
+                    readonly property real gapHalf: 5
+                    readonly property real rawRatio: osdRoot.levelRatio
+                    property real shownRatio: rawRatio
+
+                    Behavior on shownRatio {
+                        enabled: !sliderDragArea.pressed
+                        NumberAnimation {
+                            duration: Theme.spatialFastDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.motionSpatialFast
+                        }
+                    }
+
+                    readonly property real handleCenterX: Math.max(handleW / 2, Math.min(width - handleW / 2, width * Math.max(0.0, Math.min(1.0, shownRatio))))
+                    readonly property real activeW: Math.max(0, handleCenterX - gapHalf)
+                    readonly property real inactiveX: Math.min(width, handleCenterX + gapHalf)
+                    readonly property real inactiveW: Math.max(0, width - inactiveX)
+
+                    // active filled segment
                     Rectangle {
-                        id: trackBg
+                        anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width
-                        height: sliderDragArea.containsMouse || sliderDragArea.pressed ? 8 : 6
-                        radius: Theme.radiusPill
-                        color: Theme.widgetBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
-                        clip: true
+                        width: trackContainer.activeW
+                        height: trackContainer.trackH
+                        radius: trackContainer.trackR
+                        color: osdRoot.activeColor
+                        visible: width > 1
 
-                        Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                        Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    }
 
-                        Rectangle {
-                            id: fillRect
-                            height: parent.height
-                            width: Math.round(parent.width * Math.min(1.0, Math.max(0.0, osdRoot.osdValue / osdRoot.effectiveMaxScale)))
-                            radius: Theme.radiusPill
-                            color: osdRoot.activeColor
+                    // inactive tonal segment
+                    Rectangle {
+                        x: trackContainer.inactiveX
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: trackContainer.inactiveW
+                        height: trackContainer.trackH
+                        radius: trackContainer.trackR
+                        color: Theme.alpha(osdRoot.activeColor, Theme.isLightMode ? 0.18 : 0.22)
+                        visible: width > 1
 
-                            Behavior on width {
-                                enabled: !sliderDragArea.pressed
-                                NumberAnimation {
-                                    duration: Theme.animFast
-                                    easing.type: Theme.animEasing
-                                }
-                            }
-                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        }
+                        Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    }
 
-                        // only show the 100% notch marker when volume ceiling is above 100%
-                        Rectangle {
-                            visible: osdRoot.isVolume && osdRoot.effectiveMaxScale > 100.0
-                            x: Math.round(parent.width * (100.0 / osdRoot.effectiveMaxScale)) - 1
-                            width: 2
-                            height: parent.height
-                            color: osdRoot.osdValue >= 100
-                                ? Theme.alpha(Theme.surface, 0.65)
-                                : Theme.alpha(Theme.on_surface_variant, 0.45)
-                        }
+                    // end stop dot at far right of inactive segment
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 4
+                        height: 4
+                        radius: Theme.widgetRadius === 0 ? 0 : 2
+                        color: osdRoot.activeColor
+                        visible: trackContainer.inactiveW > 10
+                    }
+
+                    // 100% unity notch when over-amplification is enabled
+                    Rectangle {
+                        visible: osdRoot.isVolume && osdRoot.effectiveMaxScale > 100.0
+                        x: Math.round(parent.width * (100.0 / osdRoot.effectiveMaxScale)) - 1
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2
+                        height: trackContainer.trackH + 2
+                        radius: Theme.widgetRadius === 0 ? 0 : 1
+                        color: osdRoot.osdValue >= 100
+                            ? Theme.alpha(Theme.surface, 0.72)
+                            : Theme.alpha(Theme.on_surface_variant, 0.50)
+                    }
+
+                    // expressive vertical pill handle bar
+                    Rectangle {
+                        x: trackContainer.handleCenterX - (width / 2)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: trackContainer.handleW
+                        height: trackContainer.handleH
+                        radius: Theme.widgetRadius === 0 ? 0 : (width / 2)
+                        color: osdRoot.activeColor
+
+                        Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                     }
 
                     MouseArea {

@@ -13,6 +13,23 @@ import Quickshell.Hyprland
 BarPill {
     id: root
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property real cardOuterR: isSharp ? 0 : Math.min(Theme.radiusLg, 16)
+    readonly property real innerCardR: isSharp ? 0 : Theme.innerRadius(cardOuterR, 6)
+
+    function pillR(h) {
+        return root.isSharp ? 0 : Math.round(h / 2);
+    }
+
+    function surfaceTier(level) {
+        if (Theme.isGlass) {
+            if (level <= 1) return Theme.alpha(Theme.surface_container_low, 0.56);
+            if (level === 2) return Theme.alpha(Theme.surface_container, 0.64);
+            return Theme.alpha(Theme.surface_container_high, 0.74);
+        }
+        return Theme.tonalSurface(level);
+    }
+
     active: popup.open
     hovered: nMouse.containsMouse
     pressed: nMouse.pressed
@@ -435,11 +452,11 @@ BarPill {
         anchors.bottom: target ? target.bottom : undefined
         anchors.margins: 2
         width: stMouse.containsMouse || stMouse.pressed ? 6 : 4
-        radius: width / 2
+        radius: root.isSharp ? 0 : Math.round(width / 2)
         color: stMouse.containsMouse || stMouse.pressed ? Theme.alpha(Theme.surface_container_highest, 0.6) : "transparent"
         visible: target ? (target.visible && target.contentHeight > target.height + 1) : false
 
-        Behavior on width { NumberAnimation { duration: Theme.animFast } }
+        Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
         readonly property real trackH: stRoot.height
         readonly property real ratio: stRoot.target ? Math.min(1, stRoot.target.height / Math.max(1, stRoot.target.contentHeight)) : 1
@@ -453,7 +470,7 @@ BarPill {
             y: (stRoot.trackH - stRoot.thumbH) * stRoot.scrollProgress
             radius: parent.radius
             color: Theme.primary
-            opacity: stMouse.pressed ? 1.0 : (stMouse.containsMouse ? 0.85 : 0.6)
+            opacity: stMouse.pressed ? 1.0 : (stMouse.containsMouse ? 0.85 : 0.55)
         }
 
         MouseArea {
@@ -487,25 +504,25 @@ BarPill {
         property bool danger: false
         signal clicked()
 
-        height: 24
-        implicitWidth: mChipRow.implicitWidth + 14
-        radius: Theme.radiusPill
+        height: 26
+        implicitWidth: mChipRow.implicitWidth + 16
+        radius: root.isSharp ? 0 : (mChip.selected ? 8 : Math.round(height / 2))
         color: {
-            if (mChip.selected) return mChip.danger ? Theme.error_overlay : Theme.primary_overlay;
-            if (mChipMouse.containsMouse) return Theme.widgetHover;
-            return Theme.pillBg;
+            if (mChip.selected) return mChip.danger ? Theme.error_overlay : Theme.primary;
+            if (mChipMouse.containsMouse) return root.surfaceTier(3);
+            return root.surfaceTier(2);
         }
         border.color: {
+            if (!Theme.isOutlined) return "transparent";
             if (mChip.selected) return mChip.danger ? Theme.error : Theme.primary;
-            if (mChipMouse.containsMouse) return Theme.primary;
             return Theme.widgetBorder;
         }
-        border.width: 1
-        scale: mChipMouse.pressed ? 0.95 : 1.0
+        border.width: Theme.isOutlined ? 1 : 0
+        scale: mChipMouse.pressed ? 0.94 : 1.0
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
         RowLayout {
             id: mChipRow
@@ -517,8 +534,8 @@ BarPill {
                 text: mChip.icon
                 font.family: Theme.fontIcon
                 font.variableAxes: Theme.iconAxes
-                font.pixelSize: 10
-                color: mChip.danger ? (Theme.error ?? "#ff5449") : (mChip.selected ? Theme.primary : Theme.on_surface_variant)
+                font.pixelSize: Theme.isTextIconSet ? 9 : 11
+                color: mChip.danger ? Theme.error : (mChip.selected ? Theme.on_primary : Theme.on_surface_variant)
             }
 
             Text {
@@ -527,7 +544,7 @@ BarPill {
                 font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs
                 font.weight: mChip.selected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                color: mChip.danger ? (Theme.error ?? "#ff5449") : (mChip.selected ? Theme.primary : Theme.on_surface_variant)
+                color: mChip.danger ? Theme.error : (mChip.selected ? Theme.on_primary : Theme.on_surface_variant)
             }
         }
 
@@ -552,10 +569,10 @@ BarPill {
             text: root.activeTab === "tasks" ? Theme.iconCheck : Theme.iconNote
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
-            font.pixelSize: Theme.fontSizeSm
+            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
             color: popup.open || nMouse.containsMouse ? Theme.primary : Theme.on_surface
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
 
         Text {
@@ -667,8 +684,8 @@ BarPill {
         screen: root.barScreen
         wantsFocus: popup.pinned
         keyboardFocusMode: (popup.open && popup.pinned) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-        cardWidth: Math.min(480, (popup.screen?.width ?? 1920) - 32)
-        cardHeight: Math.min(560, (popup.screen?.height ?? 1080) - 80)
+        cardWidth: Math.min(488, (popup.screen?.width ?? 1920) - 32)
+        cardHeight: Math.min(568, (popup.screen?.height ?? 1080) - 80)
         targetRelativeX: 0
         targetRelativeY: 0
 
@@ -697,25 +714,25 @@ BarPill {
                 event.accepted = true;
             }
 
-            // 1. unified header
+            // 1. Unified Header
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 8
 
                 Rectangle {
                     Layout.preferredWidth: 36
                     Layout.preferredHeight: 36
-                    radius: Theme.radiusMd
+                    radius: root.isSharp ? 0 : (root.activeTab === "tasks" ? 18 : 11)
                     color: Theme.primary_overlay
-                    border.color: Theme.alpha(Theme.primary, 0.35)
-                    border.width: 1
+
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
                     Text {
                         anchors.centerIn: parent
                         text: root.activeTab === "tasks" ? Theme.iconCheck : Theme.iconNote
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeLg
+                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeLg
                         color: Theme.primary
                     }
                 }
@@ -726,8 +743,8 @@ BarPill {
 
                     Text {
                         text: "scratchpad & tasks"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeMd
                         font.weight: Theme.fontWeightBold
                         color: Theme.on_surface
@@ -735,13 +752,13 @@ BarPill {
 
                     Text {
                         text: {
-                            if (root.copiedFeedback) return "copied to clipboard ✓";
+                            if (root.copiedFeedback) return "copied to clipboard";
                             if (!popup.pinned) return "preview mode • click to edit";
                             if (root.activeTab === "tasks" && root.pendingTasksCount === 0 && Theme.getFlavor) {
                                 return Theme.getFlavor("notes_empty", "zero pending tasks · clean slate");
                             }
                             return notesModel.count + (notesModel.count === 1 ? " note" : " notes")
-                                + "  •  " + root.pendingTasksCount + " pending " + (root.pendingTasksCount === 1 ? "task" : "tasks");
+                                + " · " + root.pendingTasksCount + " pending";
                         }
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
@@ -798,7 +815,7 @@ BarPill {
                 MiniChip {
                     visible: root.activeTab === "tasks" && root.completedTasksCount > 0
                     icon: Theme.iconTrash
-                    label: "clear done (" + root.completedTasksCount + ")"
+                    label: "clear (" + root.completedTasksCount + ")"
                     danger: true
                     onClicked: root.clearCompletedTasks()
                 }
@@ -814,89 +831,32 @@ BarPill {
                 }
             }
 
-            // 2. segmented tab bar
-            Rectangle {
+            // 2. Connected Segmented Tab Bar
+            ConnectedButtonGroup {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 36
-                radius: Theme.radiusPill
-                color: Theme.cardBg
-                border.color: Theme.cardBorder
-                border.width: 1
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 3
-                    spacing: 3
-
-                    Repeater {
-                        model: [
-                            { id: "notes", label: "scratchpad (" + notesModel.count + ")", icon: Theme.iconNote },
-                            { id: "tasks", label: root.pendingTasksCount > 0 ? ("tasks (" + root.pendingTasksCount + " todo)") : "tasks (all done)", icon: Theme.iconCheck }
-                        ]
-
-                        delegate: Rectangle {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            radius: Theme.radiusPill
-
-                            readonly property bool isSelected: root.activeTab === modelData.id
-
-                            color: isSelected
-                                ? Theme.primary_overlay
-                                : (segMouse.containsMouse ? Theme.widgetHover : "transparent")
-                            border.color: isSelected ? Theme.primary : "transparent"
-                            border.width: isSelected ? 1 : 0
-
-                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                Text {
-                                    text: modelData.icon
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    color: isSelected ? Theme.primary : Theme.on_surface_variant
-                                }
-
-                                Text {
-                                    text: modelData.label
-                                    font.family: Theme.fontDisplay
-                                    font.variableAxes: Theme.displayAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: isSelected ? Theme.primary : Theme.on_surface_variant
-                                }
-                            }
-
-                            MouseArea {
-                                id: segMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    popup.pinned = true;
-                                    root.activeTab = modelData.id;
-                                    root.focusActiveField();
-                                }
-                            }
-                        }
-                    }
+                fillWidth: true
+                accentSelected: true
+                buttonHeight: 34
+                model: [
+                    { value: "notes", label: "scratchpad (" + notesModel.count + ")", icon: Theme.isTextIconSet ? "" : Theme.iconNote },
+                    { value: "tasks", label: root.pendingTasksCount > 0 ? ("tasks (" + root.pendingTasksCount + " todo)") : "tasks (all done)", icon: Theme.isTextIconSet ? "" : Theme.iconCheck }
+                ]
+                currentValue: root.activeTab
+                onSelected: (val) => {
+                    popup.pinned = true;
+                    root.activeTab = val;
+                    root.focusActiveField();
                 }
             }
 
-            // 3. notes tab view
+            // 3. Notes Tab View
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 8
                 visible: root.activeTab === "notes"
 
-                // horizontal note tabs strip
+                // Sleek Horizontal Note Pills Strip
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: false
@@ -924,7 +884,7 @@ BarPill {
                         Row {
                             id: noteTabsRow
                             height: parent.height
-                            spacing: 6
+                            spacing: 4
 
                             Repeater {
                                 model: notesModel
@@ -936,17 +896,18 @@ BarPill {
                                     readonly property bool showClose: notesModel.count > 1 && (isCurrent || tabPillMouse.containsMouse || delTabMouse.containsMouse)
 
                                     height: 28
-                                    width: tabPillRow.implicitWidth + (showClose ? 14 : 20)
+                                    width: tabPillRow.implicitWidth + (showClose ? 14 : 22)
                                     anchors.verticalCenter: parent.verticalCenter
-                                    radius: Theme.radiusPill
+                                    radius: root.isSharp ? 0 : (isCurrent ? 9 : Math.round(height / 2))
                                     color: isCurrent
                                         ? Theme.primary_overlay
-                                        : (tabPillMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                                    border.color: isCurrent ? Theme.primary : Theme.cardBorder
-                                    border.width: 1
+                                        : (tabPillMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                                    border.color: (isCurrent || Theme.isOutlined) ? (isCurrent ? Theme.primary : Theme.widgetBorder) : "transparent"
+                                    border.width: (isCurrent || Theme.isOutlined) ? 1 : 0
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                                    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     RowLayout {
                                         id: tabPillRow
@@ -968,8 +929,8 @@ BarPill {
                                             visible: noteTabPill.showClose
                                             Layout.preferredWidth: 16
                                             Layout.preferredHeight: 16
-                                            radius: 8
-                                            color: delTabMouse.containsMouse ? (Theme.error ?? "#ff5449") : Theme.alpha(Theme.primary, 0.2)
+                                            radius: root.pillR(height)
+                                            color: delTabMouse.containsMouse ? Theme.error : Theme.alpha(Theme.primary, 0.22)
 
                                             Text {
                                                 anchors.centerIn: parent
@@ -1017,29 +978,31 @@ BarPill {
                     }
                 }
 
-                // unified notebook card
+                // Distraction-Free Tonal Notebook Card
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
-                    border.color: (noteArea.activeFocus || titleInput.activeFocus) ? Theme.primary : Theme.cardBorder
-                    border.width: 1
+                    radius: root.cardOuterR
+                    color: root.surfaceTier(1)
+                    border.color: (noteArea.activeFocus || titleInput.activeFocus)
+                        ? Theme.alpha(Theme.primary, 0.65)
+                        : (Theme.isOutlined ? Theme.cardBorder : "transparent")
+                    border.width: (noteArea.activeFocus || titleInput.activeFocus || Theme.isOutlined) ? 1 : 0
                     clip: true
 
-                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     ColumnLayout {
                         anchors.fill: parent
                         spacing: 0
 
-                        // fixed-height top bar so it never steals vertical height from the editor
-                        Item {
+                        // Subtle tonal top bar (zero harsh horizontal border)
+                        Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 38
-                            Layout.minimumHeight: 38
-                            Layout.maximumHeight: 38
-                            Layout.fillHeight: false
+                            Layout.preferredHeight: 40
+                            Layout.minimumHeight: 40
+                            Layout.maximumHeight: 40
+                            color: root.surfaceTier(2)
 
                             RowLayout {
                                 anchors.fill: parent
@@ -1051,7 +1014,7 @@ BarPill {
                                     text: Theme.iconEdit
                                     font.family: Theme.fontIcon
                                     font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeSm
+                                    font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
                                     color: titleInput.activeFocus ? Theme.primary : Theme.on_surface_variant
                                 }
 
@@ -1060,8 +1023,8 @@ BarPill {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 28
                                     verticalAlignment: TextInput.AlignVCenter
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
+                                    font.family: Theme.fontDisplay
+                                    font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeSm
                                     font.weight: Theme.fontWeightBold
                                     color: Theme.on_surface
@@ -1112,10 +1075,10 @@ BarPill {
                                         required property var modelData
                                         height: 22
                                         implicitWidth: snipTxt.implicitWidth + 12
-                                        radius: Theme.radiusPill
-                                        color: snipMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
-                                        border.color: snipMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                                        border.width: 1
+                                        radius: root.pillR(height)
+                                        color: snipMouse.containsMouse ? Theme.primary_overlay : root.surfaceTier(3)
+
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         Text {
                                             id: snipTxt
@@ -1152,14 +1115,7 @@ BarPill {
                             }
                         }
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 1
-                            Layout.fillHeight: false
-                            color: Theme.widgetBorder
-                        }
-
-                        // main note body editor (expands to fill 100% of remaining card height)
+                        // Calm, wide-margin body editor
                         Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -1167,7 +1123,7 @@ BarPill {
                             Flickable {
                                 id: noteFlick
                                 anchors.fill: parent
-                                anchors.margins: 10
+                                anchors.margins: 14
                                 contentWidth: width
                                 contentHeight: Math.max(height, noteArea.implicitHeight + 16)
                                 boundsBehavior: Flickable.StopAtBounds
@@ -1247,20 +1203,13 @@ BarPill {
                             SlimScrollTrack { target: noteFlick }
                         }
 
+                        // Subtle tonal status footer
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 1
-                            Layout.fillHeight: false
-                            color: Theme.widgetBorder
-                        }
-
-                        // fixed-height bottom status bar
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 28
-                            Layout.minimumHeight: 28
-                            Layout.maximumHeight: 28
-                            Layout.fillHeight: false
+                            Layout.preferredHeight: 30
+                            Layout.minimumHeight: 30
+                            Layout.maximumHeight: 30
+                            color: root.surfaceTier(2)
 
                             RowLayout {
                                 anchors.fill: parent
@@ -1269,7 +1218,7 @@ BarPill {
                                 spacing: 8
 
                                 Text {
-                                    text: root.noteWordCount + " words  •  " + root.noteCharCount + " chars  •  " + root.noteLineCount + " lines"
+                                    text: root.noteWordCount + " words · " + root.noteCharCount + " chars · " + root.noteLineCount + " lines"
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.weight: Theme.monoWeightRegular
@@ -1285,7 +1234,7 @@ BarPill {
                                     font.variableAxes: Theme.sansAxes
                                     font.pixelSize: 10
                                     font.weight: Theme.fontWeightMedium
-                                    color: clearNoteMouse.containsMouse ? (Theme.error ?? "#ff5449") : Theme.on_surface_variant
+                                    color: clearNoteMouse.containsMouse ? Theme.error : Theme.on_surface_variant
 
                                     MouseArea {
                                         id: clearNoteMouse
@@ -1302,7 +1251,7 @@ BarPill {
                                 }
 
                                 Text {
-                                    text: saveTimer.running ? "saving..." : (root.savedFeedback ? "saved ✓" : "synced")
+                                    text: saveTimer.running ? "saving..." : (root.savedFeedback ? "saved" : "synced")
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 9
@@ -1315,23 +1264,25 @@ BarPill {
                 }
             }
 
-            // 4. tasks tab view
+            // 4. Tasks Tab View
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 8
                 visible: root.activeTab === "tasks"
 
+                // Sleek Task Composer Capsule
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 40
+                    Layout.preferredHeight: 42
                     Layout.fillHeight: false
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
-                    border.color: taskInput.activeFocus ? Theme.primary : Theme.cardBorder
-                    border.width: 1
+                    radius: root.pillR(height)
+                    color: taskInput.activeFocus ? root.surfaceTier(2) : root.surfaceTier(1)
+                    border.color: taskInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.cardBorder : "transparent")
+                    border.width: (taskInput.activeFocus || Theme.isOutlined) ? 1 : 0
 
-                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         anchors.fill: parent
@@ -1340,20 +1291,14 @@ BarPill {
                         spacing: 8
 
                         Rectangle {
-                            height: 26
+                            Layout.preferredHeight: 28
                             implicitWidth: prioComposerRow.implicitWidth + 14
-                            radius: Theme.radiusPill
+                            radius: root.pillR(28)
                             color: {
                                 if (root.newPriority === "urgent") return Theme.error_overlay;
-                                if (root.newPriority === "low") return Theme.pillBg;
+                                if (root.newPriority === "low") return root.surfaceTier(3);
                                 return Theme.primary_overlay;
                             }
-                            border.color: {
-                                if (root.newPriority === "urgent") return Theme.error;
-                                if (root.newPriority === "low") return Theme.widgetBorder;
-                                return Theme.primary;
-                            }
-                            border.width: 1
 
                             RowLayout {
                                 id: prioComposerRow
@@ -1363,7 +1308,7 @@ BarPill {
                                 Rectangle {
                                     Layout.preferredWidth: 6
                                     Layout.preferredHeight: 6
-                                    radius: 3
+                                    radius: root.pillR(height)
                                     color: {
                                         if (root.newPriority === "urgent") return Theme.error;
                                         if (root.newPriority === "low") return Theme.on_surface_variant;
@@ -1434,14 +1379,17 @@ BarPill {
                         }
 
                         Rectangle {
-                            height: 28
-                            implicitWidth: addBtnTxt.implicitWidth + 16
-                            radius: Theme.radiusPill
-                            color: taskInput.text.trim() !== ""
+                            readonly property bool canAdd: taskInput.text.trim() !== ""
+                            Layout.preferredHeight: 30
+                            implicitWidth: addBtnTxt.implicitWidth + 18
+                            radius: root.pillR(30)
+                            color: canAdd
                                 ? Theme.primary
-                                : (addTaskMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                            border.color: taskInput.text.trim() !== "" ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
+                                : (addTaskMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                            scale: addTaskMouse.pressed ? 0.94 : 1.0
+
+                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 id: addBtnTxt
@@ -1451,7 +1399,7 @@ BarPill {
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 font.weight: Theme.fontWeightBold
-                                color: taskInput.text.trim() !== "" ? Theme.on_primary : Theme.on_surface_variant
+                                color: parent.canAdd ? Theme.on_primary : Theme.on_surface_variant
                             }
 
                             MouseArea {
@@ -1468,24 +1416,22 @@ BarPill {
                     }
                 }
 
+                // Connected Task Filter Strip + Gapped Progress Track
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: false
-                    spacing: 6
+                    spacing: 10
 
-                    Repeater {
+                    ConnectedButtonGroup {
+                        buttonHeight: 26
+                        accentSelected: true
                         model: [
-                            { id: "all", label: "all (" + root.totalTasksCount + ")" },
-                            { id: "todo", label: "todo (" + root.pendingTasksCount + ")" },
-                            { id: "done", label: "done (" + root.completedTasksCount + ")" }
+                            { value: "all", label: "all (" + root.totalTasksCount + ")" },
+                            { value: "todo", label: "todo (" + root.pendingTasksCount + ")" },
+                            { value: "done", label: "done (" + root.completedTasksCount + ")" }
                         ]
-
-                        delegate: MiniChip {
-                            required property var modelData
-                            label: modelData.label
-                            selected: root.taskFilter === modelData.id
-                            onClicked: root.taskFilter = modelData.id
-                        }
+                        currentValue: root.taskFilter
+                        onSelected: (val) => root.taskFilter = val
                     }
 
                     Item { Layout.fillWidth: true }
@@ -1503,34 +1449,43 @@ BarPill {
                             color: Theme.primary
                         }
 
-                        Rectangle {
-                            Layout.preferredWidth: 64
+                        Item {
+                            Layout.preferredWidth: 72
                             Layout.preferredHeight: 6
-                            radius: 3
-                            color: Theme.widgetBg
-                            border.color: Theme.widgetBorder
-                            border.width: 1
-                            clip: true
+                            readonly property real frac: root.completedTasksCount / Math.max(1, root.totalTasksCount)
+                            readonly property real activeW: width * frac
 
                             Rectangle {
-                                height: parent.height
-                                width: parent.width * (root.completedTasksCount / Math.max(1, root.totalTasksCount))
-                                radius: 3
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: parent.activeW
+                                radius: root.pillR(height)
                                 color: Theme.primary
+                                Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            }
 
-                                Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                            Rectangle {
+                                readonly property real startX: parent.activeW > 0 ? Math.min(parent.width, parent.activeW + 4) : 0
+                                x: startX
+                                width: Math.max(0, parent.width - startX)
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                radius: root.pillR(height)
+                                color: root.surfaceTier(3)
                             }
                         }
                     }
                 }
 
+                // Tonal Tasks List Container
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
-                    border.color: Theme.cardBorder
-                    border.width: 1
+                    radius: root.cardOuterR
+                    color: root.surfaceTier(1)
+                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
                     clip: true
 
                     ColumnLayout {
@@ -1587,22 +1542,21 @@ BarPill {
                             required property string priority
 
                             width: tasksListView.width
-                            implicitHeight: Math.max(40, taskTextEdit.implicitHeight + 18)
+                            implicitHeight: Math.max(42, taskTextEdit.implicitHeight + 20)
                             height: implicitHeight
-                            radius: Theme.radiusMd
-                            color: taskHover.hovered || taskTextEdit.activeFocus ? Theme.widgetHover : Theme.widgetBg
+                            radius: root.innerCardR
+                            color: taskHover.hovered || taskTextEdit.activeFocus ? root.surfaceTier(3) : root.surfaceTier(2)
                             border.color: {
                                 if (taskTextEdit.activeFocus) return Theme.primary;
-                                if (taskCard.done) return "transparent";
-                                if (taskHover.hovered) return Theme.primary;
-                                return Theme.widgetBorder;
+                                if (taskHover.hovered && !taskCard.done) return Theme.alpha(Theme.primary, 0.35);
+                                return Theme.isOutlined ? Theme.widgetBorder : "transparent";
                             }
-                            border.width: 1
-                            opacity: taskCard.done ? 0.62 : 1.0
+                            border.width: (taskTextEdit.activeFocus || (taskHover.hovered && !taskCard.done) || Theme.isOutlined) ? 1 : 0
+                            opacity: taskCard.done ? 0.58 : 1.0
 
-                            Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                            Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             HoverHandler { id: taskHover }
 
@@ -1612,16 +1566,20 @@ BarPill {
                                 anchors.rightMargin: 8
                                 spacing: 8
 
+                                // Morphing Checkbox (rounded-square -> circle when done)
                                 Rectangle {
                                     Layout.preferredWidth: 20
                                     Layout.preferredHeight: 20
                                     Layout.alignment: Qt.AlignVCenter
-                                    radius: 5
+                                    radius: root.isSharp ? 0 : (taskCard.done ? 10 : 6)
                                     color: taskCard.done ? Theme.primary : (chkMouse.containsMouse ? Theme.primary_overlay : "transparent")
                                     border.color: taskCard.done || chkMouse.containsMouse ? Theme.primary : Theme.outline
                                     border.width: taskCard.done ? 0 : 1.5
+                                    scale: chkMouse.pressed ? 0.88 : 1.0
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     Text {
                                         anchors.centerIn: parent
@@ -1647,18 +1605,12 @@ BarPill {
                                     Layout.preferredWidth: pBadgeText.implicitWidth + 12
                                     Layout.preferredHeight: 20
                                     Layout.alignment: Qt.AlignVCenter
-                                    radius: Theme.radiusPill
+                                    radius: root.pillR(height)
                                     color: {
                                         if (taskCard.priority === "urgent") return Theme.error_overlay;
-                                        if (taskCard.priority === "low") return Theme.pillBg;
+                                        if (taskCard.priority === "low") return root.surfaceTier(3);
                                         return Theme.primary_overlay;
                                     }
-                                    border.color: {
-                                        if (taskCard.priority === "urgent") return Theme.error;
-                                        if (taskCard.priority === "low") return Theme.widgetBorder;
-                                        return Theme.primary;
-                                    }
-                                    border.width: 1
 
                                     Text {
                                         id: pBadgeText
@@ -1733,7 +1685,7 @@ BarPill {
                                     iconColor: Theme.error
                                     iconSize: 10
                                     opacity: taskHover.hovered ? 1.0 : 0.35
-                                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                                    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                                     onClicked: root.removeTask(taskCard.sourceIdx)
                                 }
                             }

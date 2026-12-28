@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import ".."
+import "../controls"
 import "../services"
 import "../theme/confFormat.mjs" as ConfFmt
 import "wallpaperHelpers.mjs" as WpHelpers
@@ -51,28 +52,31 @@ ColumnLayout {
 
     // compact active wallpaper summary strip
     Rectangle {
+        readonly property bool isSharp: Theme.widgetRadius === 0
+        readonly property int outerR: isSharp ? 0 : Math.max(Theme.radiusMd, 12)
+
         Layout.fillWidth: true
-        Layout.preferredHeight: 42
+        Layout.preferredHeight: 46
         visible: (WallpaperService?.currentWallpaperPath ?? "") !== ""
-        radius: Theme.radiusMd
-        color: Theme.cardBg
-        border.color: Theme.cardBorder
-        border.width: 1
+        radius: outerR
+        color: Theme.tonalSurface(1)
+        border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+        border.width: Theme.isOutlined ? 1 : 0
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            spacing: 8
+            anchors.leftMargin: 7
+            anchors.rightMargin: 9
+            spacing: 10
 
             Rectangle {
-                Layout.preferredWidth: 44
-                Layout.preferredHeight: 28
-                radius: Theme.radiusSm
-                color: Theme.surface_container_high
+                Layout.preferredWidth: 50
+                Layout.preferredHeight: 32
+                radius: parent.parent.isSharp ? 0 : Math.max(3, Theme.innerRadius(parent.parent.outerR, 7))
+                color: Theme.tonalSurface(3)
                 clip: true
-                border.color: Theme.widgetBorder
-                border.width: 1
+                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 Image {
                     anchors.fill: parent
@@ -151,36 +155,32 @@ ColumnLayout {
             onCleared: localTab.searchQueryChangedByUser("")
         }
 
-        Repeater {
+        ConnectedButtonGroup {
+            buttonHeight: 38
+            accentSelected: false
+            currentValue: localTab.localMediaFilter
             model: [
-                { id: "all", label: "all" },
-                { id: "images", label: "img" },
-                { id: "gif", label: "gif" },
-                { id: "video", label: "vid" }
+                { value: "all", label: "all" },
+                { value: "images", label: "img" },
+                { value: "gif", label: "gif" },
+                { value: "video", label: "vid" }
             ]
-            delegate: WallpaperChip {
-                required property var modelData
-                label: modelData.label
-                chipHeight: 36
-                selected: localTab.localMediaFilter === modelData.id
-                inactiveBg: Theme.cardBg
-                onClicked: localTab.mediaFilterSelected(modelData.id)
-            }
+            onSelected: (val) => localTab.mediaFilterSelected(val)
         }
 
         WallpaperChip {
             icon: Theme.iconFilter
             label: localTab.localSortMode === "name" ? "a-z" : "dir"
-            chipHeight: 36
-            inactiveBg: Theme.cardBg
+            chipHeight: 38
+            inactiveBg: Theme.tonalSurface(2)
             onClicked: localTab.sortModeToggled()
         }
 
         WallpaperChip {
             icon: Theme.iconShuffle
             label: "random"
-            chipHeight: 36
-            inactiveBg: Theme.cardBg
+            chipHeight: 38
+            inactiveBg: Theme.tonalSurface(2)
             onClicked: localTab.rollRandomRequested()
         }
     }
@@ -224,7 +224,7 @@ ColumnLayout {
                 Layout.preferredHeight: 16
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
-                color: Theme.widgetBorder
+                color: Theme.alpha(Theme.outline_variant, 0.45)
             }
 
             Text {
@@ -252,7 +252,7 @@ ColumnLayout {
                 Layout.preferredHeight: 16
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
-                color: Theme.widgetBorder
+                color: Theme.alpha(Theme.outline_variant, 0.45)
             }
 
             Repeater {
@@ -271,7 +271,7 @@ ColumnLayout {
                 icon: Theme.iconTag
                 label: "+ tag"
                 chipHeight: 26
-                inactiveBg: Theme.cardBg
+                inactiveBg: Theme.tonalSurface(1)
                 onClicked: localTab.openTagStudioRequested()
             }
         }

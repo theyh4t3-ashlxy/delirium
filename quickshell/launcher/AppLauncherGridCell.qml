@@ -24,21 +24,26 @@ Item {
     signal actionsRequested(var app)
     signal pinToggleRequested(var app)
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int cellR: isSharp ? 0 : (gridCell.isSelected ? Theme.radiusLg : Theme.radiusMd)
+
     Rectangle {
         anchors.fill: parent
         anchors.margins: 4
-        radius: gridCell.isSelected ? Theme.radiusLg : Theme.radiusMd
+        radius: gridCell.cellR
         color: gridCell.isSelected
-            ? Theme.blend(Theme.cardBg, Theme.primary, 0.16)
-            : (gridCell.isHovered ? Theme.widgetHover : Theme.cardBg)
+            ? Theme.blend(Theme.tonalSurface(2), Theme.primary, 0.18)
+            : (gridCell.isHovered
+                ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                : (Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)))
         border.color: gridCell.isSelected
             ? Theme.alpha(Theme.primary, 0.65)
-            : (gridCell.isHovered ? Theme.alpha(Theme.primary, 0.3) : Theme.cardBorder)
-        border.width: 1
+            : (gridCell.isHovered ? Theme.alpha(Theme.primary, 0.32) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+        border.width: (gridCell.isSelected || gridCell.isHovered || Theme.isOutlined) ? 1 : 0
 
-        Behavior on radius { NumberAnimation { duration: Theme.animFast } }
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         Text {
             visible: gridCell.isPinned
@@ -61,10 +66,15 @@ Item {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: 42
                 Layout.preferredHeight: 42
-                radius: Theme.radiusMd
-                color: gridCell.isSelected ? Theme.primary_overlay : Theme.widgetBg
-                border.color: Theme.isGlass ? Theme.glassHighlight : Theme.widgetBorder
-                border.width: 1
+                radius: gridCell.isSharp ? 0 : Math.min(21, Math.max(Theme.radiusSm, Theme.innerRadius(gridCell.cellR, 8)))
+                color: gridCell.isSelected
+                    ? Theme.primary_overlay
+                    : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+                border.color: Theme.isGlass ? Theme.glassHighlight : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (Theme.isGlass || Theme.isOutlined) ? 1 : 0
+
+                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 IconImage {
                     anchors.centerIn: parent
@@ -72,7 +82,7 @@ Item {
                     height: 28
                     source: gridCell.iconSource
                     scale: (gridCell.isSelected || gridCell.isHovered) ? 1.1 : 1.0
-                    Behavior on scale { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
+                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                 }
             }
 
@@ -86,6 +96,8 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
                 Layout.fillWidth: true
+
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
             }
         }
 

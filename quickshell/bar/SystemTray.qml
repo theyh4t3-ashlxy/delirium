@@ -24,6 +24,12 @@ BarPill {
     pressScale: false
 
     readonly property int btnSize: Math.min(24, Math.max(18, pillSize - 8))
+    readonly property int itemRadius: {
+        if (Theme.barWidgetRadius === 0) return 0;
+        let outer = Math.min(Theme.barWidgetRadius, Math.round(pillSize / 2));
+        let pad = Math.max(2, Math.round((pillSize - btnSize) / 2));
+        return Math.min(Math.round(btnSize / 2), Theme.innerRadius(outer, pad));
+    }
     readonly property int activeSlotCount: itemCount === 0
         ? 0
         : (displayedItems.length + (itemCount > collapseThreshold ? 1 : 0))
@@ -35,8 +41,8 @@ BarPill {
     implicitWidth: Theme.isVertical ? pillSize : trayExtent
     implicitHeight: Theme.isVertical ? trayExtent : pillSize
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-    Behavior on implicitHeight { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+    Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+    Behavior on implicitHeight { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
     function showTooltipFor(itemData, anchorItem) {
         trayRoot.hoveredItem = itemData;
@@ -79,7 +85,7 @@ BarPill {
 
         width: trayRoot.btnSize
         height: trayRoot.btnSize
-        radius: Theme.radiusSm
+        radius: trayRoot.itemRadius
         color: tMouse.pressed
             ? Theme.widgetActive
             : (menuAnchor.visible
@@ -87,11 +93,13 @@ BarPill {
                 : (tMouse.containsMouse ? Theme.widgetHover : "transparent"))
         border.color: menuAnchor.visible
             ? Theme.primary
-            : (tMouse.containsMouse ? Theme.outline_variant : "transparent")
-        border.width: 1
+            : (tMouse.containsMouse ? Theme.alpha(Theme.outline_variant, 0.5) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+        border.width: (menuAnchor.visible || tMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+        scale: tMouse.pressed ? 0.9 : 1.0
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         Loader {
             anchors.centerIn: parent
@@ -101,7 +109,7 @@ BarPill {
                 height: 16
                 source: btnRoot.resolvedIconSource
                 scale: tMouse.containsMouse ? 1.08 : 1.0
-                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
             }
         }
 
@@ -159,13 +167,22 @@ BarPill {
     component TrayCollapseBtn: Rectangle {
         width: trayRoot.btnSize
         height: trayRoot.btnSize
-        radius: Theme.radiusSm
+        radius: trayRoot.itemRadius
         visible: trayRoot.itemCount > trayRoot.collapseThreshold
-        color: foldMouse.containsMouse
-            ? Theme.widgetHover
-            : (trayRoot.isCollapsedActive ? Theme.primary_overlay : "transparent")
-        border.color: trayRoot.isCollapsedActive ? Theme.alpha(Theme.primary, 0.5) : "transparent"
-        border.width: 1
+        color: foldMouse.pressed
+            ? Theme.widgetActive
+            : (foldMouse.containsMouse
+                ? Theme.widgetHover
+                : (trayRoot.isCollapsedActive ? Theme.primary_container : "transparent"))
+        border.color: (trayRoot.isCollapsedActive && Theme.isOutlined)
+            ? Theme.primary
+            : (foldMouse.containsMouse ? Theme.alpha(Theme.outline_variant, 0.5) : "transparent")
+        border.width: ((trayRoot.isCollapsedActive && Theme.isOutlined) || foldMouse.containsMouse) ? 1 : 0
+        scale: foldMouse.pressed ? 0.9 : 1.0
+
+        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         Text {
             anchors.centerIn: parent
@@ -178,7 +195,7 @@ BarPill {
             font.variableAxes: trayRoot.isCollapsedActive ? Theme.monoAxes : Theme.iconAxes
             font.pixelSize: trayRoot.isCollapsedActive ? 10 : 12
             font.weight: trayRoot.isCollapsedActive ? Theme.monoWeightBold : Theme.fontWeightBold
-            color: trayRoot.isCollapsedActive ? Theme.primary : Theme.on_surface_variant
+            color: trayRoot.isCollapsedActive ? Theme.on_primary_container : Theme.on_surface_variant
         }
 
         MouseArea {

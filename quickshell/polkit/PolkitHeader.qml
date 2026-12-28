@@ -15,6 +15,10 @@ Item {
     property bool peekBehind: false
     property bool showSettings: false
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int ctrlOuterR: isSharp ? 0 : 13
+    readonly property int ctrlInnerR: isSharp ? 0 : Theme.connectedInnerRadius
+
     signal dragDelta(real dx, real dy)
     signal dragReset()
     signal toggleDetailsRequested()
@@ -45,17 +49,19 @@ Item {
         anchors.fill: parent
         spacing: 12
 
-        // shield / app icon squircle
+        // shield / app icon squircle (concentric with dialog card)
         Rectangle {
-            Layout.preferredWidth: 42
-            Layout.preferredHeight: 42
-            radius: Theme.radiusMd
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 44
+            radius: headerRoot.isSharp ? 0 : Math.min(22, Math.max(Theme.radiusMd, Theme.innerRadius(Theme.radiusXl, 16)))
             color: headerRoot.isError ? Theme.error_overlay : Theme.primary_overlay
             border.color: headerRoot.isError
-                ? Theme.alpha(Theme.error, 0.55)
-                : Theme.alpha(Theme.primary, 0.45)
-            border.width: 1
+                ? Theme.alpha(Theme.error, 0.65)
+                : (Theme.isOutlined ? Theme.alpha(Theme.primary, 0.5) : "transparent")
+            border.width: (headerRoot.isError || Theme.isOutlined) ? 1 : 0
             Layout.alignment: Qt.AlignTop
+
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Image {
                 anchors.centerIn: parent
@@ -89,27 +95,29 @@ Item {
                     : "authentication required"
                 font.family: Theme.fontDisplay
                 font.variableAxes: Theme.displayAxes
-                font.pixelSize: Theme.fontSizeMd
+                font.pixelSize: Theme.fontSizeLg
                 font.weight: Theme.fontWeightBold
                 color: Theme.textPrimary
                 Layout.fillWidth: true
                 elide: Text.ElideRight
             }
 
-            // compact actionId + chevron chip that hugs its text width
+            // compact actionId + rotating chevron chip that hugs its text width
             Rectangle {
-                Layout.preferredWidth: Math.min(260, actChipRow.implicitWidth + 12)
-                Layout.preferredHeight: 20
-                radius: Theme.radiusSm
+                Layout.preferredWidth: Math.min(264, actChipRow.implicitWidth + 14)
+                Layout.preferredHeight: 22
+                radius: headerRoot.isSharp ? 0 : 11
                 color: actSubMouse.containsMouse || headerRoot.showDetails
-                    ? Theme.widgetHover
+                    ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(2))
                     : "transparent"
+
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     id: actChipRow
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
-                    anchors.leftMargin: 4
+                    anchors.leftMargin: 6
                     spacing: 5
 
                     Text {
@@ -126,13 +134,16 @@ Item {
                     }
 
                     Text {
-                        text: headerRoot.showDetails ? Theme.iconChevronUp : Theme.iconChevronDown
+                        text: Theme.iconChevronDown
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
                         font.pixelSize: Theme.fontSizeXs
                         color: (actSubMouse.containsMouse || headerRoot.showDetails)
                             ? Theme.primary
                             : Theme.textSecondary
+                        rotation: headerRoot.showDetails ? 180 : 0
+
+                        Behavior on rotation { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                     }
                 }
 
@@ -146,7 +157,7 @@ Item {
             }
         }
 
-        // top-right pills: user identity + peek + studio settings toggle
+        // top-right pills: user identity + connected peek/studio buttons
         RowLayout {
             Layout.alignment: Qt.AlignTop
             spacing: 6
@@ -155,10 +166,16 @@ Item {
             Rectangle {
                 height: 26
                 implicitWidth: idRow.implicitWidth + 14
-                radius: Theme.radiusPill
-                color: idMouse.containsMouse ? Theme.widgetHover : Theme.pillBg
-                border.color: Theme.pillBorder
-                border.width: 1
+                radius: headerRoot.ctrlOuterR
+                color: idMouse.containsMouse
+                    ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                    : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2))
+                border.color: (idMouse.containsMouse && headerRoot.identityCount > 1)
+                    ? Theme.alpha(Theme.primary, 0.4)
+                    : (Theme.isOutlined ? Theme.pillBorder : "transparent")
+                border.width: ((idMouse.containsMouse && headerRoot.identityCount > 1) || Theme.isOutlined) ? 1 : 0
+
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     id: idRow
@@ -193,65 +210,88 @@ Item {
                 }
             }
 
-            // distinct peek button so it doesn't look like a duplicate password eye
-            Rectangle {
-                Layout.preferredWidth: 26
-                Layout.preferredHeight: 26
-                radius: Theme.radiusPill
-                color: headerRoot.peekBehind
-                    ? Theme.primary_overlay
-                    : (peekMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                border.color: headerRoot.peekBehind
-                    ? Theme.alpha(Theme.primary, 0.55)
-                    : Theme.pillBorder
-                border.width: 1
+            // connected peek + studio settings controls
+            RowLayout {
+                spacing: Theme.connectedGap
 
-                Text {
-                    anchors.centerIn: parent
-                    text: Theme.iconExpand
-                    font.family: Theme.fontIcon
-                    font.variableAxes: Theme.iconAxes
-                    font.pixelSize: Theme.fontSizeXs
-                    color: headerRoot.peekBehind ? Theme.primary : Theme.textSecondary
+                Rectangle {
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 26
+                    topLeftRadius: headerRoot.ctrlOuterR
+                    bottomLeftRadius: headerRoot.ctrlOuterR
+                    topRightRadius: headerRoot.peekBehind ? headerRoot.ctrlOuterR : headerRoot.ctrlInnerR
+                    bottomRightRadius: headerRoot.peekBehind ? headerRoot.ctrlOuterR : headerRoot.ctrlInnerR
+                    color: headerRoot.peekBehind
+                        ? Theme.primary_overlay
+                        : (peekMouse.containsMouse
+                            ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                            : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2)))
+                    border.color: headerRoot.peekBehind
+                        ? Theme.alpha(Theme.primary, 0.55)
+                        : (peekMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.pillBorder : "transparent"))
+                    border.width: (headerRoot.peekBehind || peekMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                    Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: Theme.iconExpand
+                        font.family: Theme.fontIcon
+                        font.variableAxes: Theme.iconAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        color: headerRoot.peekBehind || peekMouse.containsMouse ? Theme.primary : Theme.textSecondary
+                    }
+
+                    MouseArea {
+                        id: peekMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: headerRoot.togglePeekRequested()
+                    }
                 }
 
-                MouseArea {
-                    id: peekMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: headerRoot.togglePeekRequested()
-                }
-            }
+                Rectangle {
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 26
+                    topLeftRadius: headerRoot.showSettings ? headerRoot.ctrlOuterR : headerRoot.ctrlInnerR
+                    bottomLeftRadius: headerRoot.showSettings ? headerRoot.ctrlOuterR : headerRoot.ctrlInnerR
+                    topRightRadius: headerRoot.ctrlOuterR
+                    bottomRightRadius: headerRoot.ctrlOuterR
+                    color: headerRoot.showSettings
+                        ? Theme.primary_overlay
+                        : (settingsBtnMouse.containsMouse
+                            ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                            : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2)))
+                    border.color: headerRoot.showSettings
+                        ? Theme.alpha(Theme.primary, 0.55)
+                        : (settingsBtnMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.pillBorder : "transparent"))
+                    border.width: (headerRoot.showSettings || settingsBtnMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-            // inline settings toggle button (expands popup dynamically)
-            Rectangle {
-                Layout.preferredWidth: 26
-                Layout.preferredHeight: 26
-                radius: Theme.radiusPill
-                color: headerRoot.showSettings
-                    ? Theme.primary_overlay
-                    : (settingsBtnMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                border.color: headerRoot.showSettings
-                    ? Theme.alpha(Theme.primary, 0.55)
-                    : Theme.pillBorder
-                border.width: 1
+                    Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-                Text {
-                    anchors.centerIn: parent
-                    text: Theme.iconSettings
-                    font.family: Theme.fontIcon
-                    font.variableAxes: Theme.iconAxes
-                    font.pixelSize: Theme.fontSizeXs
-                    color: headerRoot.showSettings ? Theme.primary : Theme.textSecondary
-                }
+                    Text {
+                        anchors.centerIn: parent
+                        text: Theme.iconSettings
+                        font.family: Theme.fontIcon
+                        font.variableAxes: Theme.iconAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        color: headerRoot.showSettings || settingsBtnMouse.containsMouse ? Theme.primary : Theme.textSecondary
+                        rotation: headerRoot.showSettings ? 90 : 0
+                        Behavior on rotation { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    }
 
-                MouseArea {
-                    id: settingsBtnMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: headerRoot.toggleSettingsRequested()
+                    MouseArea {
+                        id: settingsBtnMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: headerRoot.toggleSettingsRequested()
+                    }
                 }
             }
         }

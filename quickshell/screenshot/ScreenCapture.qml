@@ -22,6 +22,10 @@ BarPill {
     property var recentCaptures: []
     property string copiedCapturePath: ""
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int cardR: isSharp ? 0 : Theme.radiusLg
+    readonly property int tileR: isSharp ? 0 : Math.max(Theme.radiusSm, Theme.innerRadius(cardR, 10))
+
     Timer {
         id: copiedCaptureTimer
         interval: 1200
@@ -117,7 +121,7 @@ BarPill {
         return Math.max(pillSize, iconRow.implicitWidth + 16);
     }
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+    Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
     // let the popup close first so it doesn't photobomb the screenshot
     Timer {
@@ -177,21 +181,21 @@ BarPill {
 
         Layout.fillWidth: true
         Layout.preferredHeight: 54
-        radius: Theme.radiusMd
-        // using widgetBg/widgetHover/widgetBorder so pure-black and glass modes don't turn into opaque grey bricks
+        radius: root.isSharp ? 0 : (tileMouse.pressed ? Math.min(27, root.tileR + 6) : root.tileR)
         color: {
             if (tileMouse.pressed) return tileRoot.accentRed ? Theme.error : Theme.primary;
-            if (tileMouse.containsMouse) return tileRoot.accentRed ? Theme.error_overlay : Theme.widgetHover;
-            return Theme.widgetBg;
+            if (tileMouse.containsMouse) return tileRoot.accentRed ? Theme.error_overlay : (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3));
+            return Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2);
         }
         border.color: {
             if (tileMouse.containsMouse) return tileRoot.accentRed ? Theme.error : Theme.primary;
-            return Theme.widgetBorder;
+            return Theme.isOutlined ? Theme.widgetBorder : "transparent";
         }
-        border.width: 1
+        border.width: (tileMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         ColumnLayout {
             anchors.centerIn: parent
@@ -238,15 +242,18 @@ BarPill {
         signal clicked()
 
         Layout.fillWidth: fillWidth
-        Layout.preferredHeight: 24
+        Layout.preferredHeight: 26
         Layout.preferredWidth: fillWidth ? -1 : (chipRow.implicitWidth + 16)
-        radius: Theme.radiusPill
-        color: selected ? Theme.primary_overlay : (chipMouse.containsMouse ? Theme.widgetHover : "transparent")
-        border.color: selected ? Theme.primary : Theme.widgetBorder
-        border.width: 1
+        radius: root.isSharp ? 0 : (chipRoot.selected ? Math.min(13, Theme.radiusSm + 2) : 13)
+        color: selected
+            ? Theme.primary_overlay
+            : (chipMouse.containsMouse ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3)) : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+        border.color: selected ? Theme.primary : (chipMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+        border.width: (selected || chipMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         RowLayout {
             id: chipRow
@@ -297,7 +304,7 @@ BarPill {
             font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
             color: popup.open || cMouse.containsMouse ? Theme.primary : Theme.on_surface
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
 
         Text {
@@ -323,7 +330,7 @@ BarPill {
             id: pulseDot
             Layout.preferredWidth: 8
             Layout.preferredHeight: 8
-            radius: 4
+            radius: root.isSharp ? 0 : 4
             color: root.isRecording ? Theme.error : Theme.warn
 
             SequentialAnimation on opacity {
@@ -429,12 +436,12 @@ BarPill {
                 spacing: 8
 
                 Rectangle {
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 34
-                    radius: Theme.radiusMd
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
+                    radius: root.isSharp ? 0 : Math.min(18, Math.max(Theme.radiusSm, root.tileR + 2))
                     color: root.isRecording ? Theme.error_overlay : Theme.primary_overlay
-                    border.color: root.isRecording ? Theme.error : Theme.alpha(Theme.primary, 0.35)
-                    border.width: 1
+                    border.color: root.isRecording ? Theme.error : (Theme.isOutlined ? Theme.alpha(Theme.primary, 0.35) : "transparent")
+                    border.width: (root.isRecording || Theme.isOutlined) ? 1 : 0
 
                     Text {
                         anchors.centerIn: parent
@@ -452,8 +459,8 @@ BarPill {
 
                     Text {
                         text: root.showSettings ? "capture & overlay settings" : "screen capture & recorder"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeMd
                         font.weight: Theme.fontWeightBold
                         color: Theme.on_surface
@@ -474,12 +481,14 @@ BarPill {
                 }
 
                 Rectangle {
-                    height: 22
+                    height: 24
                     implicitWidth: statusText.implicitWidth + 14
-                    radius: Theme.radiusPill
+                    radius: root.isSharp ? 0 : 12
                     color: root.isRecording ? Theme.error_overlay : (root.isDelayRunning ? Theme.warn_overlay : Theme.primary_overlay)
-                    border.color: root.isRecording ? Theme.error : (root.isDelayRunning ? Theme.warn : Theme.primary)
-                    border.width: 1
+                    border.color: (root.isRecording || root.isDelayRunning || Theme.isOutlined)
+                        ? (root.isRecording ? Theme.error : (root.isDelayRunning ? Theme.warn : Theme.primary))
+                        : "transparent"
+                    border.width: (root.isRecording || root.isDelayRunning || Theme.isOutlined) ? 1 : 0
 
                     Text {
                         id: statusText
@@ -507,10 +516,10 @@ BarPill {
                 visible: root.showSettings
                 Layout.fillWidth: true
                 implicitHeight: Math.min(430, capSetCol.implicitHeight + 18)
-                radius: Theme.radiusMd
-                color: Theme.cardBg
-                border.color: Theme.cardBorder
-                border.width: 1
+                radius: root.cardR
+                color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
+                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
                 clip: true
 
                 Flickable {
@@ -641,7 +650,7 @@ BarPill {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 1
-                            color: Theme.widgetBorder
+                            color: Theme.alpha(Theme.outline_variant, 0.22)
                         }
 
                         RowLayout {
@@ -649,7 +658,7 @@ BarPill {
                             spacing: 6
 
                             Text {
-                                text: "format:"
+                                text: "format"
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
@@ -658,17 +667,18 @@ BarPill {
                                 Layout.fillWidth: true
                             }
 
-                            Repeater {
-                                model: ["png", "jpg", "webp"]
-                                delegate: MiniChip {
-                                    required property string modelData
-                                    label: modelData
-                                    selected: (Settings?.screenshotFormat || "png") === modelData
-                                    onClicked: {
-                                        if (Settings) {
-                                            Settings.screenshotFormat = modelData;
-                                            if (Settings.save) Settings.save();
-                                        }
+                            ConnectedButtonGroup {
+                                buttonHeight: 26
+                                currentValue: Settings?.screenshotFormat || "png"
+                                model: [
+                                    { value: "png", label: "png" },
+                                    { value: "jpg", label: "jpg" },
+                                    { value: "webp", label: "webp" }
+                                ]
+                                onSelected: (val) => {
+                                    if (Settings) {
+                                        Settings.screenshotFormat = String(val);
+                                        if (Settings.save) Settings.save();
                                     }
                                 }
                             }
@@ -696,7 +706,7 @@ BarPill {
                             spacing: 6
 
                             Text {
-                                text: "naming:"
+                                text: "naming"
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
@@ -705,20 +715,17 @@ BarPill {
                                 Layout.fillWidth: true
                             }
 
-                            Repeater {
+                            ConnectedButtonGroup {
+                                buttonHeight: 26
+                                currentValue: Settings?.screenshotFilenamePattern || "timestamp"
                                 model: [
-                                    { id: "timestamp", label: "Screenshot_date" },
-                                    { id: "compact", label: "shot_compact" }
+                                    { value: "timestamp", label: "Screenshot_date" },
+                                    { value: "compact", label: "shot_compact" }
                                 ]
-                                delegate: MiniChip {
-                                    required property var modelData
-                                    label: modelData.label
-                                    selected: (Settings?.screenshotFilenamePattern || "timestamp") === modelData.id
-                                    onClicked: {
-                                        if (Settings) {
-                                            Settings.screenshotFilenamePattern = modelData.id;
-                                            if (Settings.save) Settings.save();
-                                        }
+                                onSelected: (val) => {
+                                    if (Settings) {
+                                        Settings.screenshotFilenamePattern = String(val);
+                                        if (Settings.save) Settings.save();
                                     }
                                 }
                             }
@@ -727,7 +734,7 @@ BarPill {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 1
-                            color: Theme.widgetBorder
+                            color: Theme.alpha(Theme.outline_variant, 0.22)
                         }
 
                         RowLayout {
@@ -806,10 +813,10 @@ BarPill {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: 6
 
                             Text {
-                                text: "backdrop:"
+                                text: "backdrop"
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
@@ -818,17 +825,19 @@ BarPill {
                                 Layout.fillWidth: true
                             }
 
-                            Repeater {
-                                model: ["matugen", "wallpaper", "oled", "glass"]
-                                delegate: MiniChip {
-                                    required property string modelData
-                                    label: modelData
-                                    selected: (Settings?.screenshotPrettifyStyle || "matugen") === modelData
-                                    onClicked: {
-                                        if (Settings) {
-                                            Settings.screenshotPrettifyStyle = modelData;
-                                            if (Settings.save) Settings.save();
-                                        }
+                            ConnectedButtonGroup {
+                                buttonHeight: 26
+                                currentValue: Settings?.screenshotPrettifyStyle || "matugen"
+                                model: [
+                                    { value: "matugen", label: "matugen" },
+                                    { value: "wallpaper", label: "wallpaper" },
+                                    { value: "oled", label: "oled" },
+                                    { value: "glass", label: "glass" }
+                                ]
+                                onSelected: (val) => {
+                                    if (Settings) {
+                                        Settings.screenshotPrettifyStyle = String(val);
+                                        if (Settings.save) Settings.save();
                                     }
                                 }
                             }
@@ -874,10 +883,10 @@ BarPill {
                 visible: !root.showSettings
                 Layout.fillWidth: true
                 implicitHeight: shotCol.implicitHeight + 20
-                radius: Theme.radiusMd
-                color: Theme.cardBg
-                border.color: Theme.cardBorder
-                border.width: 1
+                radius: root.cardR
+                color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
+                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
                 clip: true
 
                 Rectangle {
@@ -909,8 +918,8 @@ BarPill {
 
                         Text {
                             text: "screenshot"
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
+                            font.family: Theme.fontDisplay
+                            font.variableAxes: Theme.displayAxes
                             font.pixelSize: Theme.fontSizeSm
                             font.weight: Theme.fontWeightBold
                             color: Theme.on_surface
@@ -918,23 +927,19 @@ BarPill {
 
                         Item { Layout.fillWidth: true }
 
-                        Repeater {
+                        ConnectedButtonGroup {
+                            buttonHeight: 24
+                            currentValue: root.captureDelaySec
                             model: [
-                                { label: "now", sec: 0 },
-                                { label: "3s", sec: 3 },
-                                { label: "5s", sec: 5 },
-                                { label: "10s", sec: 10 }
+                                { value: 0, label: "now" },
+                                { value: 3, label: "3s" },
+                                { value: 5, label: "5s" },
+                                { value: 10, label: "10s" }
                             ]
-
-                            delegate: MiniChip {
-                                required property var modelData
-                                label: modelData.label
-                                selected: root.captureDelaySec === modelData.sec
-                                onClicked: {
-                                    if (Settings) {
-                                        Settings.screenshotDelay = modelData.sec;
-                                        if (Settings.save) Settings.save();
-                                    }
+                            onSelected: (val) => {
+                                if (Settings) {
+                                    Settings.screenshotDelay = Number(val);
+                                    if (Settings.save) Settings.save();
                                 }
                             }
                         }
@@ -1046,7 +1051,7 @@ BarPill {
                         spacing: 5
 
                         Text {
-                            text: "output:"
+                            text: "output"
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular
@@ -1054,25 +1059,19 @@ BarPill {
                             color: Theme.on_surface_variant
                         }
 
-                        Repeater {
+                        ConnectedButtonGroup {
+                            fillWidth: true
+                            buttonHeight: 26
+                            currentValue: Settings?.screenshotDefaultAction || "both"
                             model: [
-                                { id: "both", label: "copy + save", icon: Theme.iconCheck },
-                                { id: "copy", label: "clipboard", icon: Theme.iconClipboard },
-                                { id: "save", label: "file only", icon: Theme.iconSave }
+                                { value: "both", label: "copy + save", icon: Theme.isTextIconSet ? "" : Theme.iconCheck },
+                                { value: "copy", label: "clipboard", icon: Theme.isTextIconSet ? "" : Theme.iconClipboard },
+                                { value: "save", label: "file only", icon: Theme.isTextIconSet ? "" : Theme.iconSave }
                             ]
-
-                            delegate: MiniChip {
-                                required property var modelData
-                                readonly property string curAction: Settings?.screenshotDefaultAction || "both"
-                                label: modelData.label
-                                icon: modelData.icon
-                                fillWidth: true
-                                selected: curAction === modelData.id
-                                onClicked: {
-                                    if (Settings) {
-                                        Settings.screenshotDefaultAction = modelData.id;
-                                        if (Settings.save) Settings.save();
-                                    }
+                            onSelected: (val) => {
+                                if (Settings) {
+                                    Settings.screenshotDefaultAction = String(val);
+                                    if (Settings.save) Settings.save();
                                 }
                             }
                         }
@@ -1096,10 +1095,10 @@ BarPill {
                 visible: !root.showSettings
                 Layout.fillWidth: true
                 implicitHeight: recCol.implicitHeight + 20
-                radius: Theme.radiusMd
-                color: Theme.cardBg
-                border.color: root.isRecording ? Theme.error : Theme.cardBorder
-                border.width: 1
+                radius: root.cardR
+                color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
+                border.color: root.isRecording ? Theme.error : (Theme.isOutlined ? Theme.cardBorder : "transparent")
+                border.width: (root.isRecording || Theme.isOutlined) ? 1 : 0
                 clip: true
 
                 Rectangle {
@@ -1131,8 +1130,8 @@ BarPill {
 
                         Text {
                             text: "screen recording"
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
+                            font.family: Theme.fontDisplay
+                            font.variableAxes: Theme.displayAxes
                             font.pixelSize: Theme.fontSizeSm
                             font.weight: Theme.fontWeightBold
                             color: Theme.on_surface
@@ -1155,7 +1154,7 @@ BarPill {
                         visible: root.isRecording
                         Layout.fillWidth: true
                         Layout.preferredHeight: 48
-                        radius: Theme.radiusSm
+                        radius: root.tileR
                         color: Theme.error_overlay
                         border.color: Theme.error
                         border.width: 1
@@ -1168,7 +1167,7 @@ BarPill {
                             Rectangle {
                                 Layout.preferredWidth: 8
                                 Layout.preferredHeight: 8
-                                radius: 4
+                                radius: root.isSharp ? 0 : 4
                                 color: Theme.error
 
                                 SequentialAnimation on opacity {
@@ -1192,7 +1191,7 @@ BarPill {
                             Rectangle {
                                 height: 30
                                 implicitWidth: stopTxt.implicitWidth + 18
-                                radius: Theme.radiusSm
+                                radius: root.isSharp ? 0 : 15
                                 color: stopMouse.containsMouse ? Theme.alpha(Theme.error, 0.85) : Theme.error
 
                                 Text {
@@ -1219,7 +1218,7 @@ BarPill {
                             Rectangle {
                                 height: 30
                                 implicitWidth: discTxt.implicitWidth + 16
-                                radius: Theme.radiusSm
+                                radius: root.isSharp ? 0 : 15
                                 color: discMouse.containsMouse ? Theme.error_overlay : "transparent"
                                 border.color: Theme.error
                                 border.width: 1
@@ -1288,7 +1287,7 @@ BarPill {
                         spacing: 6
 
                         Text {
-                            text: "audio:"
+                            text: "audio"
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular
@@ -1296,24 +1295,19 @@ BarPill {
                             color: Theme.on_surface_variant
                         }
 
-                        Repeater {
+                        ConnectedButtonGroup {
+                            fillWidth: true
+                            buttonHeight: 26
+                            currentValue: root.activeAudio
                             model: [
-                                { id: "both", label: "desktop + mic", icon: Theme.iconMic },
-                                { id: "desktop", label: "desktop", icon: Theme.iconVolHigh },
-                                { id: "mic", label: "mic", icon: Theme.iconMic },
-                                { id: "none", label: "muted", icon: Theme.iconVolMute }
+                                { value: "both", label: "desktop + mic", icon: Theme.isTextIconSet ? "" : Theme.iconMic },
+                                { value: "desktop", label: "desktop", icon: Theme.isTextIconSet ? "" : Theme.iconVolHigh },
+                                { value: "mic", label: "mic", icon: Theme.isTextIconSet ? "" : Theme.iconMic },
+                                { value: "none", label: "muted", icon: Theme.isTextIconSet ? "" : Theme.iconVolMute }
                             ]
-
-                            delegate: MiniChip {
-                                required property var modelData
-                                label: modelData.label
-                                icon: modelData.icon
-                                fillWidth: true
-                                selected: root.activeAudio === modelData.id
-                                onClicked: {
-                                    if (typeof ScreenRecService !== "undefined" && ScreenRecService) {
-                                        ScreenRecService.activeAudio = modelData.id;
-                                    }
+                            onSelected: (val) => {
+                                if (typeof ScreenRecService !== "undefined" && ScreenRecService) {
+                                    ScreenRecService.activeAudio = String(val);
                                 }
                             }
                         }
@@ -1326,10 +1320,10 @@ BarPill {
                 visible: !root.showSettings
                 Layout.fillWidth: true
                 implicitHeight: recentCol.implicitHeight + 18
-                radius: Theme.radiusMd
-                color: Theme.cardBg
-                border.color: Theme.cardBorder
-                border.width: 1
+                radius: root.cardR
+                color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
+                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 ColumnLayout {
                     id: recentCol
@@ -1406,12 +1400,12 @@ BarPill {
 
                                     width: 138
                                     height: 86
-                                    radius: Theme.radiusSm
-                                    color: Theme.surface_container_highest
+                                    radius: root.tileR
+                                    color: Theme.isGlass ? Theme.surface_container_highest : Theme.tonalSurface(2)
                                     border.color: justCopied
                                         ? Theme.primary
-                                        : (tileMouse.containsMouse ? Theme.alpha(Theme.primary, 0.7) : Theme.widgetBorder)
-                                    border.width: 1
+                                        : (tileMouse.containsMouse ? Theme.alpha(Theme.primary, 0.7) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                                    border.width: (justCopied || tileMouse.containsMouse || Theme.isOutlined) ? 1 : 0
                                     clip: true
 
                                     Image {
@@ -1506,7 +1500,7 @@ BarPill {
                                             visible: capTile.isImg
                                             width: 19
                                             height: 19
-                                            radius: 9.5
+                                            radius: root.isSharp ? 0 : Math.round(height / 2)
                                             color: editBtnMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.scrim, 0.78)
 
                                             Text {
@@ -1534,7 +1528,7 @@ BarPill {
                                             visible: capTile.isImg
                                             width: 19
                                             height: 19
-                                            radius: 9.5
+                                            radius: root.isSharp ? 0 : Math.round(height / 2)
                                             color: pinBtnMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.scrim, 0.78)
 
                                             Text {
@@ -1562,7 +1556,7 @@ BarPill {
                                             visible: capTile.isImg
                                             width: 19
                                             height: 19
-                                            radius: 9.5
+                                            radius: root.isSharp ? 0 : Math.round(height / 2)
                                             color: prettyBtnMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.scrim, 0.78)
 
                                             Text {
@@ -1589,7 +1583,7 @@ BarPill {
                                         Rectangle {
                                             width: 19
                                             height: 19
-                                            radius: 9.5
+                                            radius: root.isSharp ? 0 : Math.round(height / 2)
                                             color: openBtnMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.scrim, 0.78)
 
                                             Text {
@@ -1613,7 +1607,7 @@ BarPill {
                                         Rectangle {
                                             width: 19
                                             height: 19
-                                            radius: 9.5
+                                            radius: root.isSharp ? 0 : Math.round(height / 2)
                                             color: rmBtnMouse.containsMouse ? Theme.error : Theme.alpha(Theme.scrim, 0.78)
 
                                             Text {

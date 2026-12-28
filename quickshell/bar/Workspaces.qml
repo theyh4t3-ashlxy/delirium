@@ -26,7 +26,19 @@ BarPill {
         ? (wsCol.implicitHeight + trackPadding * 2)
         : pillSize
 
-    readonly property int dotRadius: Theme.barWidgetRadius === 0 ? 1 : (Theme.barWidgetRadius < 12 ? Math.min(4, Theme.barWidgetRadius) : Theme.radiusPill)
+    readonly property int dotRadius: Theme.barWidgetRadius === 0
+        ? 0
+        : (Theme.barWidgetRadius < 12
+            ? Math.min(4, Theme.barWidgetRadius, Math.round(Theme.workspaceDotSize / 2))
+            : Math.round(Theme.workspaceDotSize / 2))
+    readonly property int trackPad: 3
+    readonly property int trackThickness: Math.min(pillSize - 2, Math.max(Theme.workspaceDotSize, Theme.workspaceIndicatorSize) + trackPad * 2)
+    readonly property int trackRadius: Theme.barWidgetRadius === 0
+        ? 0
+        : Math.min(Theme.barWidgetRadius, Math.round(trackThickness / 2))
+    readonly property int popupInnerR: Theme.widgetRadius === 0
+        ? 0
+        : Theme.innerRadius(Theme.popupRadius, Theme.popupPadding)
 
     property var workspaceList: []
     property var workspaceMap: ({})
@@ -173,6 +185,19 @@ BarPill {
         implicitHeight: wsCol.implicitHeight
 
         Rectangle {
+            anchors.centerIn: parent
+            width: wsContainer.trackThickness
+            height: wsCol.implicitHeight + (wsContainer.trackPad * 2)
+            radius: wsContainer.trackRadius
+            visible: wsContainer.workspaceList.length > 0
+            color: Theme.isOled
+                ? Theme.surface_container_low
+                : (Theme.isLightMode ? Theme.alpha(Theme.on_surface, 0.06) : Theme.alpha(Theme.on_surface, 0.08))
+            border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.35) : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
+        }
+
+        Rectangle {
             id: fluidIndicatorV
             visible: wsContainer.workspaceList.length > 0 && wsContainer.wsMode !== "discrete"
             width: Theme.workspaceDotSize
@@ -191,15 +216,17 @@ BarPill {
             Behavior on topEdge {
                 enabled: wsContainer.fluidTrailActive
                 NumberAnimation {
-                    duration: wsContainer.movingForward ? Theme.workspaceTrailDuration : Theme.animFast
-                    easing.type: Theme.animEasing
+                    duration: wsContainer.movingForward ? Theme.workspaceTrailDuration : Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
                 }
             }
             Behavior on bottomEdge {
                 enabled: wsContainer.fluidTrailActive
                 NumberAnimation {
-                    duration: wsContainer.movingForward ? Theme.animFast : Theme.workspaceTrailDuration
-                    easing.type: Theme.animEasing
+                    duration: wsContainer.movingForward ? Theme.spatialFastDuration : Theme.workspaceTrailDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
                 }
             }
 
@@ -210,11 +237,11 @@ BarPill {
 
             Behavior on y {
                 enabled: wsContainer.wsMode === "slide" || (wsContainer.wsMode === "fluid-trail" && !wsContainer.fluidTrailActive)
-                NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
+                NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault }
             }
             Behavior on height {
                 enabled: wsContainer.wsMode === "slide" || (wsContainer.wsMode === "fluid-trail" && !wsContainer.fluidTrailActive)
-                NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }
+                NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast }
             }
         }
 
@@ -238,7 +265,7 @@ BarPill {
                     height: isFocused ? Theme.workspaceActiveSize : Theme.workspaceDotSize
 
                     Behavior on height {
-                        NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }
+                        NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast }
                     }
 
                     Rectangle {
@@ -251,10 +278,10 @@ BarPill {
                             : (parent.isActive ? Theme.on_surface_variant : Theme.outline_variant)
                         opacity: (wsContainer.wsMode !== "discrete" && parent.isFocused)
                             ? 0.25
-                            : (parent.isActive ? 0.9 : 0.4)
+                            : (parent.isActive ? 0.88 : 0.36)
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                     }
                 }
             }
@@ -268,6 +295,19 @@ BarPill {
         anchors.centerIn: parent
         implicitWidth: wsRow.implicitWidth
         implicitHeight: Math.max(Theme.workspaceDotSize, Theme.workspaceIndicatorSize)
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: wsRow.implicitWidth + (wsContainer.trackPad * 2)
+            height: wsContainer.trackThickness
+            radius: wsContainer.trackRadius
+            visible: wsContainer.workspaceList.length > 0
+            color: Theme.isOled
+                ? Theme.surface_container_low
+                : (Theme.isLightMode ? Theme.alpha(Theme.on_surface, 0.06) : Theme.alpha(Theme.on_surface, 0.08))
+            border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.35) : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
+        }
 
         Rectangle {
             id: fluidIndicatorH
@@ -288,15 +328,17 @@ BarPill {
             Behavior on leftEdge {
                 enabled: wsContainer.fluidTrailActive
                 NumberAnimation {
-                    duration: wsContainer.movingForward ? Theme.workspaceTrailDuration : Theme.animFast
-                    easing.type: Theme.animEasing
+                    duration: wsContainer.movingForward ? Theme.workspaceTrailDuration : Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
                 }
             }
             Behavior on rightEdge {
                 enabled: wsContainer.fluidTrailActive
                 NumberAnimation {
-                    duration: wsContainer.movingForward ? Theme.animFast : Theme.workspaceTrailDuration
-                    easing.type: Theme.animEasing
+                    duration: wsContainer.movingForward ? Theme.spatialFastDuration : Theme.workspaceTrailDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
                 }
             }
 
@@ -307,11 +349,11 @@ BarPill {
 
             Behavior on x {
                 enabled: wsContainer.wsMode === "slide" || (wsContainer.wsMode === "fluid-trail" && !wsContainer.fluidTrailActive)
-                NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
+                NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault }
             }
             Behavior on width {
                 enabled: wsContainer.wsMode === "slide" || (wsContainer.wsMode === "fluid-trail" && !wsContainer.fluidTrailActive)
-                NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }
+                NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast }
             }
         }
 
@@ -335,7 +377,7 @@ BarPill {
                     height: Theme.workspaceDotSize
 
                     Behavior on width {
-                        NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }
+                        NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast }
                     }
 
                     Rectangle {
@@ -348,10 +390,10 @@ BarPill {
                             : (parent.isActive ? Theme.on_surface_variant : Theme.outline_variant)
                         opacity: (wsContainer.wsMode !== "discrete" && parent.isFocused)
                             ? 0.25
-                            : (parent.isActive ? 0.9 : 0.4)
+                            : (parent.isActive ? 0.88 : 0.36)
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                     }
                 }
             }
@@ -477,12 +519,12 @@ BarPill {
                 spacing: 10
 
                 Rectangle {
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 34
-                    radius: Theme.radiusMd
-                    color: Theme.primary_overlay
-                    border.color: Theme.alpha(Theme.primary, 0.35)
-                    border.width: 1
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
+                    radius: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.radiusMd, Math.round(wsContainer.popupInnerR))
+                    color: Theme.primary_container
+                    border.color: Theme.isOutlined ? Theme.primary : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     Text {
                         anchors.centerIn: parent
@@ -490,7 +532,7 @@ BarPill {
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
                         font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeLg
-                        color: Theme.primary
+                        color: Theme.on_primary_container
                     }
                 }
 
@@ -500,8 +542,8 @@ BarPill {
 
                     Text {
                         text: "workspaces & scratchpad"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeMd
                         font.weight: Theme.fontWeightBold
                         color: Theme.on_surface
@@ -522,12 +564,12 @@ BarPill {
                 }
 
                 Rectangle {
-                    height: 22
-                    implicitWidth: wsBadgeTxt.implicitWidth + 14
-                    radius: Theme.radiusPill
-                    color: Theme.primary_overlay
-                    border.color: Theme.primary
-                    border.width: 1
+                    height: 24
+                    implicitWidth: wsBadgeTxt.implicitWidth + 16
+                    radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                    color: Theme.secondary_container
+                    border.color: Theme.isOutlined ? Theme.primary : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     Text {
                         id: wsBadgeTxt
@@ -537,19 +579,20 @@ BarPill {
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: Theme.fontSizeXs
                         font.weight: Theme.monoWeightBold
-                        color: Theme.primary
+                        color: Theme.on_secondary_container
                     }
                 }
             }
 
             // workspace grid container card
             Rectangle {
+                id: wsGridShell
                 Layout.fillWidth: true
                 implicitHeight: Math.min(workspaceGrid.implicitHeight + 20, Theme.popupWorkspaceMaxHeight)
-                radius: Theme.radiusMd
-                color: Theme.cardBg
-                border.color: Theme.cardBorder
-                border.width: 1
+                radius: wsContainer.popupInnerR
+                color: Theme.isOled ? Theme.surface_container_low : Theme.tonalSurface(1)
+                border.color: (Theme.isOutlined || Theme.isOled) ? Theme.cardBorder : "transparent"
+                border.width: (Theme.isOutlined || Theme.isOled) ? 1 : 0
                 clip: true
 
                 Rectangle {
@@ -595,20 +638,28 @@ BarPill {
                                 readonly property bool isCurrent: wsContainer.currentWsId === wsId
                                 readonly property int winCount: wsObj?.windows ?? 0
                                 readonly property bool hasWindows: winCount > 0
+                                readonly property int baseCardR: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(wsContainer.popupInnerR, 10)
 
                                 width: workspaceGrid.cardWidth
                                 height: Theme.popupCardHeight
-                                radius: Theme.radiusSm
+                                radius: Theme.widgetRadius === 0
+                                    ? 0
+                                    : Math.min(Math.round(height / 2), isCurrent ? (baseCardR + 6) : baseCardR)
                                 color: isCurrent
-                                    ? Theme.primary_overlay
-                                    : (cardMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
+                                    ? Theme.primary_container
+                                    : (cardMouse.pressed
+                                        ? Theme.statePress(Theme.tonalSurface(2), Theme.on_surface)
+                                        : (cardMouse.containsMouse ? Theme.tonalSurface(3) : Theme.tonalSurface(2)))
                                 border.color: isCurrent
-                                    ? Theme.primary
-                                    : (cardMouse.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder)
-                                border.width: 1
+                                    ? Theme.alpha(Theme.primary, Theme.isOutlined ? 1.0 : 0.65)
+                                    : (cardMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                                border.width: (isCurrent || cardMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                scale: cardMouse.pressed ? 0.97 : 1.0
 
-                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -618,14 +669,17 @@ BarPill {
                                     Rectangle {
                                         Layout.preferredWidth: Theme.popupCardIconSize
                                         Layout.preferredHeight: Theme.popupCardIconSize
-                                        radius: Theme.radiusSm
+                                        radius: Theme.widgetRadius === 0
+                                            ? 0
+                                            : Math.min(Math.round(Theme.popupCardIconSize / 2), Theme.innerRadius(cardDelegate.radius, Theme.popupCardPadding))
                                         color: isCurrent
                                             ? Theme.primary
-                                            : (hasWindows ? Theme.alpha(Theme.primary, 0.18) : Theme.cardBg)
-                                        border.color: isCurrent ? Theme.primary : Theme.widgetBorder
-                                        border.width: 1
+                                            : (hasWindows ? Theme.primary_overlay : Theme.tonalSurface(3))
+                                        border.color: (isCurrent || Theme.isOutlined) ? (isCurrent ? Theme.primary : Theme.widgetBorder) : "transparent"
+                                        border.width: Theme.isOutlined ? 1 : 0
 
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
                                         Text {
                                             text: wsId
@@ -648,7 +702,7 @@ BarPill {
                                             font.variableAxes: Theme.sansAxes
                                             font.pixelSize: Theme.fontSizeSm
                                             font.weight: isCurrent ? Theme.fontWeightBold : Theme.fontWeightDemiBold
-                                            color: isCurrent ? Theme.primary : Theme.on_surface
+                                            color: isCurrent ? Theme.on_primary_container : Theme.on_surface
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
@@ -673,7 +727,7 @@ BarPill {
                                             font.variableAxes: Theme.monoAxes
                                             font.weight: Theme.monoWeightRegular
                                             font.pixelSize: Theme.fontSizeXs
-                                            color: isCurrent ? Theme.primary : Theme.on_surface_variant
+                                            color: isCurrent ? Theme.on_primary_container : Theme.on_surface_variant
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
@@ -683,13 +737,13 @@ BarPill {
                                     Rectangle {
                                         Layout.preferredWidth: 22
                                         Layout.preferredHeight: 22
-                                        radius: Theme.radiusPill
+                                        radius: Theme.widgetRadius === 0 ? 0 : 11
                                         color: isCurrent
                                             ? Theme.primary
                                             : (cardMouse.containsMouse ? Theme.primary_overlay : "transparent")
                                         opacity: (isCurrent || cardMouse.containsMouse) ? 1.0 : 0.0
 
-                                        Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                                        Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         Text {
                                             anchors.centerIn: parent
@@ -732,20 +786,24 @@ BarPill {
 
             // scratchpad footer action (left-click toggles scratchpad, right-click stashes active window)
             Rectangle {
-                Layout.preferredHeight: 36
+                Layout.preferredHeight: 38
                 Layout.fillWidth: true
-                radius: Theme.radiusMd
-                color: specialMouse.containsMouse ? Theme.primary_overlay : Theme.cardBg
-                border.color: specialMouse.containsMouse ? Theme.primary : Theme.cardBorder
-                border.width: 1
+                radius: Theme.widgetRadius === 0 ? 0 : Math.min(Math.round(height / 2), wsContainer.popupInnerR)
+                color: specialMouse.pressed
+                    ? Theme.statePress(Theme.primary_container, Theme.on_primary_container)
+                    : (specialMouse.containsMouse ? Theme.primary_container : Theme.tonalSurface(2))
+                border.color: (specialMouse.containsMouse || Theme.isOutlined) ? Theme.primary : (Theme.isOled ? Theme.cardBorder : "transparent")
+                border.width: (specialMouse.containsMouse || Theme.isOutlined || Theme.isOled) ? 1 : 0
+                scale: specialMouse.pressed ? 0.985 : 1.0
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
                     spacing: 8
 
                     Text {
@@ -753,7 +811,7 @@ BarPill {
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
                         font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
-                        color: Theme.primary
+                        color: specialMouse.containsMouse ? Theme.on_primary_container : Theme.primary
                     }
 
                     Text {
@@ -762,7 +820,7 @@ BarPill {
                         font.variableAxes: Theme.sansAxes
                         font.pixelSize: Theme.fontSizeXs
                         font.weight: Theme.fontWeightBold
-                        color: Theme.on_surface
+                        color: specialMouse.containsMouse ? Theme.on_primary_container : Theme.on_surface
                         Layout.fillWidth: true
                     }
 
@@ -774,7 +832,9 @@ BarPill {
                         font.variableAxes: Theme.monoAxes
                         font.weight: Theme.monoWeightRegular
                         font.pixelSize: Theme.fontSizeXs
-                        color: wsContainer.scratchpadWindows > 0 ? Theme.primary : Theme.on_surface_variant
+                        color: specialMouse.containsMouse
+                            ? Theme.on_primary_container
+                            : (wsContainer.scratchpadWindows > 0 ? Theme.primary : Theme.on_surface_variant)
                     }
                 }
 

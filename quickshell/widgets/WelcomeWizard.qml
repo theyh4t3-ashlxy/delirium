@@ -18,6 +18,28 @@ PanelWindow {
     property bool open: false
     readonly property bool isOpen: root.open
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property real dialogR: isSharp ? 0 : Math.max(16, Math.min(24, Theme.radiusLgIncreased))
+    readonly property real sectionR: isSharp ? 0 : Theme.innerRadius(dialogR, 8)
+    readonly property real innerItemR: isSharp ? 0 : Theme.innerRadius(sectionR, 6)
+
+    function pillR(h) {
+        return root.isSharp ? 0 : Math.round(h / 2);
+    }
+
+    function surfaceTier(level) {
+        if (Theme.isGlass) {
+            if (level <= 1) return Theme.alpha(Theme.surface_container_low, 0.56);
+            if (level === 2) return Theme.alpha(Theme.surface_container, 0.64);
+            return Theme.alpha(Theme.surface_container_high, 0.74);
+        }
+        return Theme.tonalSurface(level);
+    }
+
+    property int _prevStep: 0
+    property real stepSlideX: 0
+    property real stepFade: 1.0
+
     function checkShouldOpen() {
         if (!Settings?.showWelcomeWizard) {
             root.open = false;
@@ -70,6 +92,16 @@ PanelWindow {
     onCurrentStepChanged: {
         if (Settings && Settings.welcomeWizardStep !== currentStep) {
             Settings.welcomeWizardStep = currentStep;
+        }
+        let dir = currentStep >= _prevStep ? 1 : -1;
+        _prevStep = currentStep;
+        if (root.isOpen) {
+            stepSlideAnim.from = dir * 24;
+            stepSlideAnim.to = 0;
+            stepFadeAnim.from = 0.0;
+            stepFadeAnim.to = 1.0;
+            stepTransAnim.restart();
+            flickBody.contentY = 0;
         }
     }
     readonly property int totalSteps: 5
@@ -170,6 +202,26 @@ PanelWindow {
         Quickshell.execDetached([root.cliPath, "shell", shellName]);
     }
 
+    ParallelAnimation {
+        id: stepTransAnim
+        NumberAnimation {
+            id: stepSlideAnim
+            target: root
+            property: "stepSlideX"
+            duration: Theme.spatialDefaultDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialDefault
+        }
+        NumberAnimation {
+            id: stepFadeAnim
+            target: root
+            property: "stepFade"
+            duration: Theme.effectsFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsFast
+        }
+    }
+
     anchors {
         top: true
         bottom: true
@@ -186,7 +238,7 @@ PanelWindow {
 
     property real animReveal: isOpen ? 1.0 : 0.0
     Behavior on animReveal {
-        NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing }
+        NumberAnimation { duration: Theme.effectsDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsDefault }
     }
 
     function close() {
@@ -218,7 +270,10 @@ PanelWindow {
 
     onIsOpenChanged: {
         if (isOpen) {
+            _prevStep = 0;
             currentStep = 0;
+            stepSlideX = 0;
+            stepFade = 1.0;
             checkBrainShell();
             focusTrap.forceActiveFocus();
         }
@@ -258,28 +313,27 @@ PanelWindow {
             visible: Theme.isTinted || Theme.isOutlined
             anchors.fill: dialogCard
             anchors.margins: -6
-            radius: dialogCard.radius + 6
+            radius: root.isSharp ? 0 : (dialogCard.radius + 6)
             color: Theme.alpha(Theme.primary, 0.22)
         }
 
         Rectangle {
             id: dialogCard
-            width: Math.min(860, Math.max(660, ((typeof root !== "undefined" && root && root.screen) ? root.screen.width : 1920) - 80))
-            height: Math.min(650, Math.max(520, ((typeof root !== "undefined" && root && root.screen) ? root.screen.height : 1080) - 100))
+            width: Math.min(868, Math.max(660, ((typeof root !== "undefined" && root && root.screen) ? root.screen.width : 1920) - 80))
+            height: Math.min(660, Math.max(520, ((typeof root !== "undefined" && root && root.screen) ? root.screen.height : 1080) - 100))
             anchors.centerIn: parent
 
-            radius: Theme.radiusLg
+            radius: root.dialogR
             color: Theme.popupBg
-            border.color: Theme.popupBorderColor
-            border.width: Theme.popupBorderWidth
+            border.color: Theme.isOutlined ? Theme.popupBorderColor : "transparent"
+            border.width: Theme.isOutlined ? Math.max(1, Theme.popupBorderWidth) : 0
             clip: true
 
             scale: 0.94 + (0.06 * root.animReveal)
             Behavior on scale {
-                NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance }
+                NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault }
             }
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Rectangle {
                 visible: Theme.isGlass
@@ -296,20 +350,18 @@ PanelWindow {
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Theme.popupPadding
-                spacing: Theme.popupSpacing
+                spacing: 12
 
-                // header matching BarStudio, ScreenCapture, Bluetooth, and NetworkStatus
+                // Hero Header
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
 
                     Rectangle {
-                        Layout.preferredWidth: 36
-                        Layout.preferredHeight: 36
-                        radius: Theme.radiusMd
+                        Layout.preferredWidth: 40
+                        Layout.preferredHeight: 40
+                        radius: root.isSharp ? 0 : 12
                         color: Theme.primary_overlay
-                        border.color: Theme.alpha(Theme.primary, 0.35)
-                        border.width: 1
 
                         Text {
                             anchors.centerIn: parent
@@ -330,20 +382,18 @@ PanelWindow {
 
                             Text {
                                 text: "welcome to lost"
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.pixelSize: Theme.fontSizeMd
+                                font.family: Theme.fontDisplay
+                                font.variableAxes: Theme.displayAxes
+                                font.pixelSize: Theme.fontSizeLg
                                 font.weight: Theme.fontWeightBold
                                 color: Theme.on_surface
                             }
 
                             Rectangle {
-                                height: 20
-                                implicitWidth: sysTag.implicitWidth + 12
-                                radius: Theme.radiusPill
+                                Layout.preferredHeight: 20
+                                implicitWidth: sysTag.implicitWidth + 14
+                                radius: root.pillR(20)
                                 color: Theme.primary_overlay
-                                border.color: Theme.alpha(Theme.primary, 0.4)
-                                border.width: 1
 
                                 Text {
                                     id: sysTag
@@ -371,12 +421,10 @@ PanelWindow {
                     }
 
                     Rectangle {
-                        height: 24
-                        implicitWidth: stepBadgeTxt.implicitWidth + 14
-                        radius: Theme.radiusPill
-                        color: Theme.widgetBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredHeight: 26
+                        implicitWidth: stepBadgeTxt.implicitWidth + 16
+                        radius: root.pillR(26)
+                        color: root.surfaceTier(2)
 
                         Text {
                             id: stepBadgeTxt
@@ -384,6 +432,7 @@ PanelWindow {
                             text: "step " + (root.currentStep + 1) + "/" + root.totalSteps
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
+                            font.features: ({ "tnum": 1 })
                             font.pixelSize: Theme.fontSizeXs
                             font.weight: Theme.monoWeightBold
                             color: Theme.primary
@@ -391,14 +440,14 @@ PanelWindow {
                     }
 
                     Rectangle {
-                        Layout.preferredWidth: 28
-                        Layout.preferredHeight: 28
-                        radius: Theme.radiusPill
-                        color: closeMouse.containsMouse ? Theme.error_overlay : Theme.pillBg
-                        border.color: closeMouse.containsMouse ? Theme.error : Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredWidth: 30
+                        Layout.preferredHeight: 30
+                        radius: root.pillR(height)
+                        color: closeMouse.containsMouse ? Theme.error_overlay : root.surfaceTier(2)
+                        scale: closeMouse.pressed ? 0.90 : 1.0
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         Text {
                             anchors.centerIn: parent
@@ -419,19 +468,14 @@ PanelWindow {
                     }
                 }
 
-                // step breadcrumbs pill bar
-                Rectangle {
+                // Hero Connected Step Progress Strip + Gapped Progress Track
+                ColumnLayout {
                     Layout.fillWidth: true
-                    implicitHeight: 42
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
-                    border.color: Theme.cardBorder
-                    border.width: 1
+                    spacing: 6
 
                     RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 5
-                        spacing: 6
+                        Layout.fillWidth: true
+                        spacing: Theme.connectedGap
 
                         Repeater {
                             model: [
@@ -444,19 +488,30 @@ PanelWindow {
 
                             delegate: Rectangle {
                                 required property var modelData
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                radius: Theme.radiusPill
                                 readonly property bool isActive: root.currentStep === modelData.step
                                 readonly property bool isPassed: root.currentStep > modelData.step
+                                readonly property real outerR: root.pillR(36)
+                                readonly property real seamR: root.isSharp ? 0 : Math.min(outerR, 6)
+                                readonly property real lR: (isActive || modelData.step === 0) ? outerR : seamR
+                                readonly property real rR: (isActive || modelData.step === 4) ? outerR : seamR
 
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 36
+                                topLeftRadius: lR; bottomLeftRadius: lR
+                                topRightRadius: rR; bottomRightRadius: rR
                                 color: isActive
                                     ? Theme.primary
-                                    : (isPassed ? Theme.primary_overlay : (stepMouse.containsMouse ? Theme.widgetHover : "transparent"))
-                                border.color: isActive || isPassed ? Theme.primary : "transparent"
-                                border.width: isPassed && !isActive ? 1 : 0
+                                    : (isPassed ? Theme.primary_overlay : (stepMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2)))
+                                border.color: Theme.isOutlined ? (isActive || isPassed ? Theme.primary : Theme.widgetBorder) : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
+                                scale: stepMouse.pressed ? 0.96 : 1.0
 
-                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 RowLayout {
                                     anchors.centerIn: parent
@@ -491,9 +546,37 @@ PanelWindow {
                             }
                         }
                     }
+
+                    // Gapped overall progress track
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 4
+                        readonly property real frac: (root.currentStep + 1) / root.totalSteps
+                        readonly property real activeW: width * frac
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: parent.activeW
+                            radius: root.pillR(height)
+                            color: Theme.primary
+                            Behavior on width { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+                        }
+
+                        Rectangle {
+                            readonly property real startX: parent.activeW < parent.width ? Math.min(parent.width, parent.activeW + 5) : parent.width
+                            x: startX
+                            width: Math.max(0, parent.width - startX)
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            radius: root.pillR(height)
+                            color: root.surfaceTier(2)
+                        }
+                    }
                 }
 
-                // scrollable step content area
+                // Scrollable Step Content Area with Spatial Transition
                 Flickable {
                     id: flickBody
                     Layout.fillWidth: true
@@ -506,21 +589,23 @@ PanelWindow {
                     ColumnLayout {
                         id: stepContentCol
                         width: flickBody.width
-                        spacing: Theme.popupSpacing
+                        spacing: 12
+                        opacity: root.stepFade
+                        transform: Translate { x: root.stepSlideX }
 
                         // step 0: matugen & live palette extraction
                         ColumnLayout {
                             visible: root.currentStep === 0
                             Layout.fillWidth: true
-                            spacing: Theme.popupSpacing
+                            spacing: 12
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: swatchCol.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.cardBg
-                                border.color: Theme.cardBorder
-                                border.width: 1
+                                implicitHeight: swatchCol.implicitHeight + 28
+                                radius: root.sectionR
+                                color: root.surfaceTier(1)
+                                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
                                 clip: true
 
                                 Rectangle {
@@ -535,7 +620,7 @@ PanelWindow {
                                 ColumnLayout {
                                     id: swatchCol
                                     anchors.fill: parent
-                                    anchors.margins: 12
+                                    anchors.margins: 14
                                     spacing: 10
 
                                     RowLayout {
@@ -552,8 +637,8 @@ PanelWindow {
 
                                         Text {
                                             text: "ambient matugen palette"
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
+                                            font.family: Theme.fontDisplay
+                                            font.variableAxes: Theme.displayAxes
                                             font.pixelSize: Theme.fontSizeSm
                                             font.weight: Theme.fontWeightBold
                                             color: Theme.on_surface
@@ -561,13 +646,23 @@ PanelWindow {
 
                                         Item { Layout.fillWidth: true }
 
-                                        Text {
-                                            text: "vibrancy " + Math.round((Theme.wallpaperVibrancy ?? 0.5) * 100) + "%"
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.weight: Theme.monoWeightRegular
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: Theme.primary
+                                        Rectangle {
+                                            Layout.preferredHeight: 22
+                                            implicitWidth: vibTxt.implicitWidth + 14
+                                            radius: root.pillR(22)
+                                            color: Theme.primary_overlay
+
+                                            Text {
+                                                id: vibTxt
+                                                anchors.centerIn: parent
+                                                text: "vibrancy " + Math.round((Theme.wallpaperVibrancy ?? 0.5) * 100) + "%"
+                                                font.family: Theme.fontMono
+                                                font.variableAxes: Theme.monoAxes
+                                                font.features: ({ "tnum": 1 })
+                                                font.weight: Theme.monoWeightBold
+                                                font.pixelSize: 10
+                                                color: Theme.primary
+                                            }
                                         }
                                     }
 
@@ -599,13 +694,13 @@ PanelWindow {
                                             delegate: Rectangle {
                                                 required property var modelData
                                                 Layout.fillWidth: true
-                                                height: 54
-                                                radius: Theme.radiusSm
+                                                height: 60
+                                                radius: root.innerItemR
                                                 color: modelData.c
-                                                border.color: Theme.widgetBorder
-                                                border.width: 1
+                                                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                                                border.width: Theme.isOutlined ? 1 : 0
 
-                                                Behavior on color { ColorAnimation { duration: Theme.animNormal; easing.type: Theme.animColorEasing } }
+                                                Behavior on color { ColorAnimation { duration: Theme.effectsDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsDefault } }
 
                                                 ColumnLayout {
                                                     anchors.centerIn: parent
@@ -621,11 +716,11 @@ PanelWindow {
                                                     }
                                                     Text {
                                                         Layout.alignment: Qt.AlignHCenter
-                                                        text: String(modelData.c).toUpperCase()
+                                                        text: String(modelData.c).toLowerCase()
                                                         font.family: Theme.fontMono
                                                         font.variableAxes: Theme.monoAxes
                                                         font.weight: Theme.monoWeightRegular
-                                                        font.pixelSize: Theme.fontSizeXs
+                                                        font.pixelSize: 10
                                                         color: Theme.alpha(modelData.onC, 0.78)
                                                     }
                                                 }
@@ -637,86 +732,45 @@ PanelWindow {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                spacing: Theme.popupSpacing
+                                spacing: 12
 
                                 // dark / light mode card
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    implicitHeight: modeCol.implicitHeight + 24
-                                    radius: Theme.radiusMd
-                                    color: Theme.cardBg
-                                    border.color: Theme.cardBorder
-                                    border.width: 1
+                                    implicitHeight: modeCol.implicitHeight + 28
+                                    radius: root.sectionR
+                                    color: root.surfaceTier(1)
+                                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                    border.width: Theme.isOutlined ? 1 : 0
 
                                     ColumnLayout {
                                         id: modeCol
                                         anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 8
+                                        anchors.margins: 14
+                                        spacing: 10
 
                                         Text {
                                             text: "appearance mode"
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
+                                            font.family: Theme.fontDisplay
+                                            font.variableAxes: Theme.displayAxes
                                             font.pixelSize: Theme.fontSizeSm
                                             font.weight: Theme.fontWeightBold
                                             color: Theme.on_surface
                                         }
 
-                                        RowLayout {
+                                        ConnectedButtonGroup {
                                             Layout.fillWidth: true
-                                            spacing: 8
-
-                                            Repeater {
-                                                model: [
-                                                    { id: "dark", label: "dark mode", icon: Theme.iconMoon },
-                                                    { id: "light", label: "light mode", icon: Theme.iconSun }
-                                                ]
-
-                                                delegate: Rectangle {
-                                                    required property var modelData
-                                                    readonly property bool isSel: (Settings?.matugenMode ?? "dark") === modelData.id
-                                                    Layout.fillWidth: true
-                                                    height: 30
-                                                    radius: Theme.radiusPill
-                                                    color: isSel ? Theme.primary : (modeChipMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                                    border.color: isSel ? Theme.primary : Theme.widgetBorder
-                                                    border.width: 1
-
-                                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                                    RowLayout {
-                                                        anchors.centerIn: parent
-                                                        spacing: 5
-                                                        Text {
-                                                            visible: !Theme.isTextIconSet
-                                                            text: modelData.icon
-                                                            font.family: Theme.fontIcon
-                                                            font.variableAxes: Theme.iconAxes
-                                                            font.pixelSize: Theme.fontSizeXs
-                                                            color: parent.parent.isSel ? Theme.on_primary : Theme.primary
-                                                        }
-                                                        Text {
-                                                            text: modelData.label
-                                                            font.family: Theme.fontFamily
-                                                            font.variableAxes: Theme.sansAxes
-                                                            font.pixelSize: Theme.fontSizeXs
-                                                            font.weight: parent.parent.isSel ? Theme.fontWeightBold : Theme.fontWeightDemiBold
-                                                            color: parent.parent.isSel ? Theme.on_primary : Theme.on_surface
-                                                        }
-                                                    }
-
-                                                    MouseArea {
-                                                        id: modeChipMouse
-                                                        anchors.fill: parent
-                                                        hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: {
-                                                            if (typeof WallpaperService !== "undefined" && WallpaperService?.setMode) {
-                                                                WallpaperService.setMode(modelData.id);
-                                                            }
-                                                        }
-                                                    }
+                                            fillWidth: true
+                                            accentSelected: true
+                                            buttonHeight: 34
+                                            model: [
+                                                { value: "dark", label: "dark mode", icon: Theme.isTextIconSet ? "" : Theme.iconMoon },
+                                                { value: "light", label: "light mode", icon: Theme.isTextIconSet ? "" : Theme.iconSun }
+                                            ]
+                                            currentValue: Settings?.matugenMode ?? "dark"
+                                            onSelected: (val) => {
+                                                if (typeof WallpaperService !== "undefined" && WallpaperService?.setMode) {
+                                                    WallpaperService.setMode(val);
                                                 }
                                             }
                                         }
@@ -725,14 +779,18 @@ PanelWindow {
 
                                 // wallpaper dice roller card
                                 Rectangle {
-                                    Layout.preferredWidth: 220
-                                    implicitHeight: modeCol.implicitHeight + 24
-                                    radius: Theme.radiusMd
-                                    color: rollMouse.pressed ? Theme.primary : (rollMouse.containsMouse ? Theme.primary_overlay : Theme.cardBg)
-                                    border.color: Theme.primary
-                                    border.width: 1
+                                    Layout.preferredWidth: 236
+                                    implicitHeight: modeCol.implicitHeight + 28
+                                    radius: root.sectionR
+                                    color: rollMouse.pressed
+                                        ? Theme.primary
+                                        : (rollMouse.containsMouse ? Theme.primary_overlay : root.surfaceTier(1))
+                                    border.color: (rollMouse.containsMouse || Theme.isOutlined) ? Theme.primary : "transparent"
+                                    border.width: (rollMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                    scale: rollMouse.pressed ? 0.96 : 1.0
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     ColumnLayout {
                                         anchors.centerIn: parent
@@ -750,8 +808,8 @@ PanelWindow {
                                             }
                                             Text {
                                                 text: "roll wallpaper"
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
+                                                font.family: Theme.fontDisplay
+                                                font.variableAxes: Theme.displayAxes
                                                 font.pixelSize: Theme.fontSizeSm
                                                 font.weight: Theme.fontWeightBold
                                                 color: rollMouse.pressed ? Theme.on_primary : Theme.primary
@@ -786,73 +844,43 @@ PanelWindow {
                             // matugen scheme selector card
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: schemeCol.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.cardBg
-                                border.color: Theme.cardBorder
-                                border.width: 1
+                                implicitHeight: schemeCol.implicitHeight + 28
+                                radius: root.sectionR
+                                color: root.surfaceTier(1)
+                                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
 
                                 ColumnLayout {
                                     id: schemeCol
                                     anchors.fill: parent
-                                    anchors.margins: 12
-                                    spacing: 8
+                                    anchors.margins: 14
+                                    spacing: 10
 
                                     Text {
                                         text: "matugen color algorithm"
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
+                                        font.family: Theme.fontDisplay
+                                        font.variableAxes: Theme.displayAxes
                                         font.pixelSize: Theme.fontSizeSm
                                         font.weight: Theme.fontWeightBold
                                         color: Theme.on_surface
                                     }
 
-                                    RowLayout {
+                                    ConnectedButtonGroup {
                                         Layout.fillWidth: true
-                                        spacing: 6
-
-                                        Repeater {
-                                            model: [
-                                                { id: "scheme-tonal-spot", name: "tonal-spot" },
-                                                { id: "scheme-vibrant", name: "vibrant" },
-                                                { id: "scheme-expressive", name: "expressive" },
-                                                { id: "scheme-neutral", name: "neutral" },
-                                                { id: "scheme-fidelity", name: "fidelity" }
-                                            ]
-
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                readonly property bool isSel: (Settings?.matugenScheme ?? "scheme-tonal-spot") === modelData.id
-                                                Layout.fillWidth: true
-                                                height: 30
-                                                radius: Theme.radiusPill
-                                                color: isSel ? Theme.primary : (schemeMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                                border.color: isSel ? Theme.primary : Theme.widgetBorder
-                                                border.width: 1
-
-                                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: modelData.name
-                                                    font.family: Theme.fontMono
-                                                    font.variableAxes: Theme.monoAxes
-                                                    font.pixelSize: Theme.fontSizeXs
-                                                    font.weight: isSel ? Theme.monoWeightBold : Theme.monoWeightBold
-                                                    color: isSel ? Theme.on_primary : Theme.on_surface
-                                                }
-
-                                                MouseArea {
-                                                    id: schemeMouse
-                                                    anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        if (typeof WallpaperService !== "undefined" && WallpaperService?.setScheme) {
-                                                            WallpaperService.setScheme(modelData.id);
-                                                        }
-                                                    }
-                                                }
+                                        fillWidth: true
+                                        accentSelected: true
+                                        buttonHeight: 34
+                                        model: [
+                                            { value: "scheme-tonal-spot", label: "tonal-spot" },
+                                            { value: "scheme-vibrant", label: "vibrant" },
+                                            { value: "scheme-expressive", label: "expressive" },
+                                            { value: "scheme-neutral", label: "neutral" },
+                                            { value: "scheme-fidelity", label: "fidelity" }
+                                        ]
+                                        currentValue: Settings?.matugenScheme ?? "scheme-tonal-spot"
+                                        onSelected: (val) => {
+                                            if (typeof WallpaperService !== "undefined" && WallpaperService?.setScheme) {
+                                                WallpaperService.setScheme(val);
                                             }
                                         }
                                     }
@@ -864,30 +892,30 @@ PanelWindow {
                         ColumnLayout {
                             visible: root.currentStep === 1
                             Layout.fillWidth: true
-                            spacing: Theme.popupSpacing
+                            spacing: 12
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                spacing: Theme.popupSpacing
+                                spacing: 12
 
                                 // quickshell classic card
                                 Rectangle {
                                     id: qsCard
                                     Layout.fillWidth: true
-                                    implicitHeight: qsCol.implicitHeight + 24
-                                    radius: Theme.radiusMd
+                                    implicitHeight: qsCol.implicitHeight + 28
+                                    radius: root.sectionR
                                     readonly property bool isSelected: root.activeShellName === "quickshell"
-                                    color: isSelected ? Theme.primary_overlay : Theme.cardBg
-                                    border.color: isSelected ? Theme.primary : Theme.cardBorder
-                                    border.width: isSelected ? 2 : 1
+                                    color: isSelected ? Theme.primary_overlay : root.surfaceTier(1)
+                                    border.color: isSelected ? Theme.primary : (Theme.isOutlined ? Theme.cardBorder : "transparent")
+                                    border.width: (isSelected || Theme.isOutlined) ? (isSelected ? 1.5 : 1) : 0
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     ColumnLayout {
                                         id: qsCol
                                         anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 8
+                                        anchors.margins: 14
+                                        spacing: 10
 
                                         RowLayout {
                                             spacing: 8
@@ -900,25 +928,25 @@ PanelWindow {
                                             }
                                             Text {
                                                 text: "quickshell classic"
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
+                                                font.family: Theme.fontDisplay
+                                                font.variableAxes: Theme.displayAxes
                                                 font.pixelSize: Theme.fontSizeSm
                                                 font.weight: Theme.fontWeightBold
                                                 color: Theme.on_surface
                                                 Layout.fillWidth: true
                                             }
                                             Rectangle {
-                                                height: 20
+                                                Layout.preferredHeight: 20
                                                 implicitWidth: qsStateTxt.implicitWidth + 12
-                                                radius: Theme.radiusPill
-                                                color: qsCard.isSelected ? Theme.primary : Theme.widgetBg
+                                                radius: root.pillR(20)
+                                                color: qsCard.isSelected ? Theme.primary : root.surfaceTier(2)
                                                 Text {
                                                     id: qsStateTxt
                                                     anchors.centerIn: parent
                                                     text: qsCard.isSelected ? "active" : "standby"
                                                     font.family: Theme.fontMono
                                                     font.variableAxes: Theme.monoAxes
-                                                    font.pixelSize: Theme.fontSizeXs
+                                                    font.pixelSize: 10
                                                     font.weight: Theme.monoWeightBold
                                                     color: qsCard.isSelected ? Theme.on_primary : Theme.on_surface_variant
                                                 }
@@ -938,11 +966,14 @@ PanelWindow {
 
                                         Rectangle {
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 30
-                                            radius: Theme.radiusPill
-                                            color: qsCard.isSelected ? Theme.primary : (qsBtnMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                            border.color: qsCard.isSelected ? Theme.primary : Theme.widgetBorder
-                                            border.width: 1
+                                            Layout.preferredHeight: 34
+                                            radius: root.isSharp ? 0 : (qsCard.isSelected ? 10 : 17)
+                                            color: qsCard.isSelected ? Theme.primary : (qsBtnMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                                            scale: qsBtnMouse.pressed ? 0.96 : 1.0
+
+                                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                             Text {
                                                 anchors.centerIn: parent
@@ -969,20 +1000,20 @@ PanelWindow {
                                 Rectangle {
                                     id: bsCard
                                     Layout.fillWidth: true
-                                    implicitHeight: bsCol.implicitHeight + 24
-                                    radius: Theme.radiusMd
+                                    implicitHeight: bsCol.implicitHeight + 28
+                                    radius: root.sectionR
                                     readonly property bool isSelected: root.activeShellName === "brain_shell"
-                                    color: isSelected ? Theme.primary_overlay : Theme.cardBg
-                                    border.color: isSelected ? Theme.primary : Theme.cardBorder
-                                    border.width: isSelected ? 2 : 1
+                                    color: isSelected ? Theme.primary_overlay : root.surfaceTier(1)
+                                    border.color: isSelected ? Theme.primary : (Theme.isOutlined ? Theme.cardBorder : "transparent")
+                                    border.width: (isSelected || Theme.isOutlined) ? (isSelected ? 1.5 : 1) : 0
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     ColumnLayout {
                                         id: bsCol
                                         anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 8
+                                        anchors.margins: 14
+                                        spacing: 10
 
                                         RowLayout {
                                             spacing: 8
@@ -995,25 +1026,25 @@ PanelWindow {
                                             }
                                             Text {
                                                 text: "brain_shell cyberdeck"
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
+                                                font.family: Theme.fontDisplay
+                                                font.variableAxes: Theme.displayAxes
                                                 font.pixelSize: Theme.fontSizeSm
                                                 font.weight: Theme.fontWeightBold
                                                 color: Theme.on_surface
                                                 Layout.fillWidth: true
                                             }
                                             Rectangle {
-                                                height: 20
+                                                Layout.preferredHeight: 20
                                                 implicitWidth: bsStateTxt.implicitWidth + 12
-                                                radius: Theme.radiusPill
-                                                color: bsCard.isSelected ? Theme.primary : Theme.widgetBg
+                                                radius: root.pillR(20)
+                                                color: bsCard.isSelected ? Theme.primary : root.surfaceTier(2)
                                                 Text {
                                                     id: bsStateTxt
                                                     anchors.centerIn: parent
                                                     text: bsCard.isSelected ? "active" : "standby"
                                                     font.family: Theme.fontMono
                                                     font.variableAxes: Theme.monoAxes
-                                                    font.pixelSize: Theme.fontSizeXs
+                                                    font.pixelSize: 10
                                                     font.weight: Theme.monoWeightBold
                                                     color: bsCard.isSelected ? Theme.on_primary : Theme.on_surface_variant
                                                 }
@@ -1033,11 +1064,14 @@ PanelWindow {
 
                                         Rectangle {
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 30
-                                            radius: Theme.radiusPill
-                                            color: bsCard.isSelected ? Theme.primary : (bsBtnMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                            border.color: bsCard.isSelected ? Theme.primary : Theme.widgetBorder
-                                            border.width: 1
+                                            Layout.preferredHeight: 34
+                                            radius: root.isSharp ? 0 : (bsCard.isSelected ? 10 : 17)
+                                            color: bsCard.isSelected ? Theme.primary : (bsBtnMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                                            scale: bsBtnMouse.pressed ? 0.96 : 1.0
+
+                                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                             Text {
                                                 anchors.centerIn: parent
@@ -1070,138 +1104,83 @@ PanelWindow {
                                 }
                             }
 
-                            // live bar style + icon set customizer right inside the wizard
+                            // live bar style + icon set customizer
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: styleCol.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.cardBg
-                                border.color: Theme.cardBorder
-                                border.width: 1
+                                implicitHeight: styleCol.implicitHeight + 28
+                                radius: root.sectionR
+                                color: root.surfaceTier(1)
+                                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
 
                                 ColumnLayout {
                                     id: styleCol
                                     anchors.fill: parent
-                                    anchors.margins: 12
-                                    spacing: 8
+                                    anchors.margins: 14
+                                    spacing: 10
 
                                     Text {
                                         text: "bar surface material & icon set"
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
+                                        font.family: Theme.fontDisplay
+                                        font.variableAxes: Theme.displayAxes
                                         font.pixelSize: Theme.fontSizeSm
                                         font.weight: Theme.fontWeightBold
                                         color: Theme.on_surface
                                     }
 
-                                    RowLayout {
+                                    ConnectedButtonGroup {
                                         Layout.fillWidth: true
-                                        spacing: 6
-
-                                        Repeater {
-                                            model: [
-                                                { id: "glass", label: "glass" },
-                                                { id: "frosted", label: "frosted" },
-                                                { id: "islands", label: "islands" },
-                                                { id: "outlined", label: "outlined" },
-                                                { id: "tinted", label: "tinted" },
-                                                { id: "oled", label: "oled" },
-                                                { id: "solid", label: "solid" }
-                                            ]
-
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                readonly property bool isSel: Theme.barStyle === modelData.id
-                                                Layout.fillWidth: true
-                                                height: 30
-                                                radius: Theme.radiusPill
-                                                color: isSel ? Theme.primary : (bsStyleMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                                border.color: isSel ? Theme.primary : Theme.widgetBorder
-                                                border.width: 1
-
-                                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: modelData.label
-                                                    font.family: Theme.fontFamily
-                                                    font.variableAxes: Theme.sansAxes
-                                                    font.pixelSize: Theme.fontSizeXs
-                                                    font.weight: isSel ? Theme.fontWeightBold : Theme.fontWeightDemiBold
-                                                    color: isSel ? Theme.on_primary : Theme.on_surface
-                                                }
-
-                                                MouseArea {
-                                                    id: bsStyleMouse
-                                                    anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        if (Settings) {
-                                                            Settings.barStyle = modelData.id;
-                                                            if (Settings.save) Settings.save();
-                                                        }
-                                                    }
-                                                }
+                                        fillWidth: true
+                                        accentSelected: true
+                                        buttonHeight: 32
+                                        model: [
+                                            { value: "glass", label: "glass" },
+                                            { value: "frosted", label: "frosted" },
+                                            { value: "islands", label: "islands" },
+                                            { value: "outlined", label: "outlined" },
+                                            { value: "tinted", label: "tinted" },
+                                            { value: "oled", label: "oled" },
+                                            { value: "solid", label: "solid" }
+                                        ]
+                                        currentValue: Theme.barStyle
+                                        onSelected: (val) => {
+                                            if (Settings) {
+                                                Settings.barStyle = val;
+                                                if (Settings.save) Settings.save();
                                             }
                                         }
                                     }
 
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        spacing: 6
+                                        spacing: 8
 
                                         Text {
-                                            text: "icons:"
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.weight: Theme.fontWeightRegular
+                                            text: "icons"
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.weight: Theme.monoWeightRegular
                                             font.pixelSize: Theme.fontSizeXs
                                             color: Theme.on_surface_variant
                                         }
 
-                                        Repeater {
+                                        ConnectedButtonGroup {
+                                            Layout.fillWidth: true
+                                            fillWidth: true
+                                            accentSelected: true
+                                            buttonHeight: 32
                                             model: [
-                                                { id: "material", label: "material" },
-                                                { id: "windows", label: "segoe icons" },
-                                                { id: "kaomoji", label: "kaomoji (•̀ᴗ•́)و" },
-                                                { id: "text", label: "minimal text" }
+                                                { value: "material", label: "material" },
+                                                { value: "windows", label: "segoe icons" },
+                                                { value: "kaomoji", label: "kaomoji (•̀ᴗ•́)و" },
+                                                { value: "text", label: "minimal text" }
                                             ]
-
-                                            delegate: Rectangle {
-                                                required property var modelData
-                                                readonly property bool isSel: Theme.iconSet === modelData.id
-                                                Layout.fillWidth: true
-                                                height: 30
-                                                radius: Theme.radiusPill
-                                                color: isSel ? Theme.primary : (icSetMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                                border.color: isSel ? Theme.primary : Theme.widgetBorder
-                                                border.width: 1
-
-                                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: modelData.label
-                                                    font.family: Theme.fontFamily
-                                                    font.variableAxes: Theme.sansAxes
-                                                    font.pixelSize: Theme.fontSizeXs
-                                                    font.weight: isSel ? Theme.fontWeightBold : Theme.fontWeightDemiBold
-                                                    color: isSel ? Theme.on_primary : Theme.on_surface
-                                                }
-
-                                                MouseArea {
-                                                    id: icSetMouse
-                                                    anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        if (Settings) {
-                                                            Settings.iconSet = modelData.id;
-                                                            Settings.vibeStyle = (modelData.id === "kaomoji" || modelData.id === "text") ? modelData.id : "icon";
-                                                            if (Settings.save) Settings.save();
-                                                        }
-                                                    }
+                                            currentValue: Theme.iconSet
+                                            onSelected: (val) => {
+                                                if (Settings) {
+                                                    Settings.iconSet = val;
+                                                    Settings.vibeStyle = (val === "kaomoji" || val === "text") ? val : "icon";
+                                                    if (Settings.save) Settings.save();
                                                 }
                                             }
                                         }
@@ -1214,26 +1193,26 @@ PanelWindow {
                         ColumnLayout {
                             visible: root.currentStep === 2
                             Layout.fillWidth: true
-                            spacing: Theme.popupSpacing
+                            spacing: 12
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                spacing: Theme.popupSpacing
+                                spacing: 12
 
                                 // preferred editor card
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    implicitHeight: edCol.implicitHeight + 24
-                                    radius: Theme.radiusMd
-                                    color: Theme.cardBg
-                                    border.color: Theme.cardBorder
-                                    border.width: 1
+                                    implicitHeight: edCol.implicitHeight + 28
+                                    radius: root.sectionR
+                                    color: root.surfaceTier(1)
+                                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                    border.width: Theme.isOutlined ? 1 : 0
 
                                     ColumnLayout {
                                         id: edCol
                                         anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 8
+                                        anchors.margins: 14
+                                        spacing: 10
 
                                         RowLayout {
                                             spacing: 6
@@ -1246,55 +1225,25 @@ PanelWindow {
                                             }
                                             Text {
                                                 text: "preferred config editor"
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
+                                                font.family: Theme.fontDisplay
+                                                font.variableAxes: Theme.displayAxes
                                                 font.pixelSize: Theme.fontSizeSm
                                                 font.weight: Theme.fontWeightBold
                                                 color: Theme.on_surface
                                             }
                                         }
 
-                                        RowLayout {
+                                        ConnectedButtonGroup {
                                             Layout.fillWidth: true
-                                            spacing: 6
-
-                                            Repeater {
-                                                model: [
-                                                    { id: "micro", label: "micro" },
-                                                    { id: "nvim", label: "neovim" }
-                                                ]
-
-                                                delegate: Rectangle {
-                                                    required property var modelData
-                                                    readonly property bool isSel: root.prefEditor === modelData.id
-                                                    Layout.fillWidth: true
-                                                    height: 30
-                                                    radius: Theme.radiusPill
-                                                    color: isSel ? Theme.primary : (edChipMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                                    border.color: isSel ? Theme.primary : Theme.widgetBorder
-                                                    border.width: 1
-
-                                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                                    Text {
-                                                        anchors.centerIn: parent
-                                                        text: modelData.label
-                                                        font.family: Theme.fontMono
-                                                        font.variableAxes: Theme.monoAxes
-                                                        font.pixelSize: Theme.fontSizeXs
-                                                        font.weight: isSel ? Theme.monoWeightBold : Theme.monoWeightBold
-                                                        color: isSel ? Theme.on_primary : Theme.on_surface
-                                                    }
-
-                                                    MouseArea {
-                                                        id: edChipMouse
-                                                        anchors.fill: parent
-                                                        hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: root.saveEditor(modelData.id)
-                                                    }
-                                                }
-                                            }
+                                            fillWidth: true
+                                            accentSelected: true
+                                            buttonHeight: 34
+                                            model: [
+                                                { value: "micro", label: "micro" },
+                                                { value: "nvim", label: "neovim" }
+                                            ]
+                                            currentValue: root.prefEditor
+                                            onSelected: (val) => root.saveEditor(val)
                                         }
 
                                         Text {
@@ -1313,17 +1262,17 @@ PanelWindow {
                                 // preferred file manager card
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    implicitHeight: fmCol.implicitHeight + 24
-                                    radius: Theme.radiusMd
-                                    color: Theme.cardBg
-                                    border.color: Theme.cardBorder
-                                    border.width: 1
+                                    implicitHeight: fmCol.implicitHeight + 28
+                                    radius: root.sectionR
+                                    color: root.surfaceTier(1)
+                                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                    border.width: Theme.isOutlined ? 1 : 0
 
                                     ColumnLayout {
                                         id: fmCol
                                         anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 8
+                                        anchors.margins: 14
+                                        spacing: 10
 
                                         RowLayout {
                                             spacing: 6
@@ -1336,51 +1285,26 @@ PanelWindow {
                                             }
                                             Text {
                                                 text: "preferred file manager"
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
+                                                font.family: Theme.fontDisplay
+                                                font.variableAxes: Theme.displayAxes
                                                 font.pixelSize: Theme.fontSizeSm
                                                 font.weight: Theme.fontWeightBold
                                                 color: Theme.on_surface
                                             }
                                         }
 
-                                        RowLayout {
+                                        ConnectedButtonGroup {
                                             Layout.fillWidth: true
-                                            spacing: 6
-
-                                            Repeater {
-                                                model: ["yazi", "dolphin", "nautilus"]
-                                                delegate: Rectangle {
-                                                    required property var modelData
-                                                    readonly property bool isSel: root.prefFm === modelData
-                                                    Layout.fillWidth: true
-                                                    height: 30
-                                                    radius: Theme.radiusPill
-                                                    color: isSel ? Theme.primary : (fmChipMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                                    border.color: isSel ? Theme.primary : Theme.widgetBorder
-                                                    border.width: 1
-
-                                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                                    Text {
-                                                        anchors.centerIn: parent
-                                                        text: modelData
-                                                        font.family: Theme.fontMono
-                                                        font.variableAxes: Theme.monoAxes
-                                                        font.pixelSize: Theme.fontSizeXs
-                                                        font.weight: isSel ? Theme.monoWeightBold : Theme.monoWeightBold
-                                                        color: isSel ? Theme.on_primary : Theme.on_surface
-                                                    }
-
-                                                    MouseArea {
-                                                        id: fmChipMouse
-                                                        anchors.fill: parent
-                                                        hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: root.saveFileManager(modelData)
-                                                    }
-                                                }
-                                            }
+                                            fillWidth: true
+                                            accentSelected: true
+                                            buttonHeight: 34
+                                            model: [
+                                                { value: "yazi", label: "yazi" },
+                                                { value: "dolphin", label: "dolphin" },
+                                                { value: "nautilus", label: "nautilus" }
+                                            ]
+                                            currentValue: root.prefFm
+                                            onSelected: (val) => root.saveFileManager(val)
                                         }
 
                                         Text {
@@ -1400,16 +1324,16 @@ PanelWindow {
                             // hardware telemetry card
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: hwCol.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.cardBg
-                                border.color: Theme.cardBorder
-                                border.width: 1
+                                implicitHeight: hwCol.implicitHeight + 28
+                                radius: root.sectionR
+                                color: root.surfaceTier(1)
+                                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
 
                                 ColumnLayout {
                                     id: hwCol
                                     anchors.fill: parent
-                                    anchors.margins: 12
+                                    anchors.margins: 14
                                     spacing: 10
 
                                     RowLayout {
@@ -1423,8 +1347,8 @@ PanelWindow {
                                         }
                                         Text {
                                             text: "hardware telemetry & thermal containment"
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
+                                            font.family: Theme.fontDisplay
+                                            font.variableAxes: Theme.displayAxes
                                             font.pixelSize: Theme.fontSizeSm
                                             font.weight: Theme.fontWeightBold
                                             color: Theme.on_surface
@@ -1445,11 +1369,9 @@ PanelWindow {
                                             delegate: Rectangle {
                                                 required property var modelData
                                                 Layout.fillWidth: true
-                                                height: 54
-                                                radius: Theme.radiusSm
-                                                color: Theme.widgetBg
-                                                border.color: Theme.widgetBorder
-                                                border.width: 1
+                                                height: 58
+                                                radius: root.innerItemR
+                                                color: root.surfaceTier(2)
 
                                                 ColumnLayout {
                                                     anchors.centerIn: parent
@@ -1484,20 +1406,20 @@ PanelWindow {
                         ColumnLayout {
                             visible: root.currentStep === 3
                             Layout.fillWidth: true
-                            spacing: Theme.popupSpacing
+                            spacing: 12
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: bindCol.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.cardBg
-                                border.color: Theme.cardBorder
-                                border.width: 1
+                                implicitHeight: bindCol.implicitHeight + 28
+                                radius: root.sectionR
+                                color: root.surfaceTier(1)
+                                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
 
                                 ColumnLayout {
                                     id: bindCol
                                     anchors.fill: parent
-                                    anchors.margins: 12
+                                    anchors.margins: 14
                                     spacing: 10
 
                                     RowLayout {
@@ -1511,8 +1433,8 @@ PanelWindow {
                                         }
                                         Text {
                                             text: "core keybindings • click any row to test live"
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
+                                            font.family: Theme.fontDisplay
+                                            font.variableAxes: Theme.displayAxes
                                             font.pixelSize: Theme.fontSizeSm
                                             font.weight: Theme.fontWeightBold
                                             color: Theme.on_surface
@@ -1538,27 +1460,29 @@ PanelWindow {
                                             delegate: Rectangle {
                                                 required property var modelData
                                                 Layout.fillWidth: true
-                                                implicitHeight: 54
-                                                radius: Theme.radiusSm
-                                                color: testMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg
-                                                border.color: testMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                                                border.width: 1
+                                                implicitHeight: 56
+                                                radius: root.innerItemR
+                                                color: testMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2)
+                                                border.color: (testMouse.containsMouse || Theme.isOutlined)
+                                                    ? (testMouse.containsMouse ? Theme.alpha(Theme.primary, 0.55) : Theme.widgetBorder)
+                                                    : "transparent"
+                                                border.width: (testMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                                scale: testMouse.pressed ? 0.97 : 1.0
 
-                                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                                 RowLayout {
                                                     anchors.fill: parent
-                                                    anchors.leftMargin: 10
-                                                    anchors.rightMargin: 10
+                                                    anchors.leftMargin: 12
+                                                    anchors.rightMargin: 12
                                                     spacing: 10
 
                                                     Rectangle {
-                                                        height: 26
+                                                        Layout.preferredHeight: 26
                                                         implicitWidth: keyTxt.implicitWidth + 14
-                                                        radius: Theme.radiusSm
+                                                        radius: root.pillR(26)
                                                         color: Theme.primary_overlay
-                                                        border.color: Theme.alpha(Theme.primary, 0.4)
-                                                        border.width: 1
 
                                                         Text {
                                                             id: keyTxt
@@ -1577,8 +1501,8 @@ PanelWindow {
                                                         spacing: 1
                                                         Text {
                                                             text: modelData.desc
-                                                            font.family: Theme.fontFamily
-                                                            font.variableAxes: Theme.sansAxes
+                                                            font.family: Theme.fontDisplay
+                                                            font.variableAxes: Theme.displayAxes
                                                             font.pixelSize: Theme.fontSizeSm
                                                             font.weight: Theme.fontWeightBold
                                                             color: Theme.on_surface
@@ -1596,12 +1520,10 @@ PanelWindow {
                                                     }
 
                                                     Rectangle {
-                                                        height: 24
-                                                        implicitWidth: testLbl.implicitWidth + 14
-                                                        radius: Theme.radiusPill
-                                                        color: testMouse.containsMouse ? Theme.primary : "transparent"
-                                                        border.color: Theme.primary
-                                                        border.width: 1
+                                                        Layout.preferredHeight: 24
+                                                        implicitWidth: testLbl.implicitWidth + 16
+                                                        radius: root.pillR(24)
+                                                        color: testMouse.containsMouse ? Theme.primary : root.surfaceTier(3)
 
                                                         Text {
                                                             id: testLbl
@@ -1629,16 +1551,14 @@ PanelWindow {
 
                                     Rectangle {
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: 36
-                                        radius: Theme.radiusSm
-                                        color: Theme.widgetBg
-                                        border.color: Theme.widgetBorder
-                                        border.width: 1
+                                        Layout.preferredHeight: 38
+                                        radius: root.innerItemR
+                                        color: root.surfaceTier(2)
 
                                         RowLayout {
                                             anchors.fill: parent
-                                            anchors.leftMargin: 10
-                                            anchors.rightMargin: 10
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
                                             spacing: 8
 
                                             Text {
@@ -1651,7 +1571,7 @@ PanelWindow {
 
                                             Text {
                                                 Layout.fillWidth: true
-                                                text: "home-row window navigation: SUPER + I (up), SUPER + K (down), SUPER + J (left), SUPER + L (right)"
+                                                text: "home-row window navigation: super + i (up), super + k (down), super + j (left), super + l (right)"
                                                 font.family: Theme.fontMono
                                                 font.variableAxes: Theme.monoAxes
                                                 font.weight: Theme.monoWeightRegular
@@ -1669,21 +1589,21 @@ PanelWindow {
                         ColumnLayout {
                             visible: root.currentStep === 4
                             Layout.fillWidth: true
-                            spacing: Theme.popupSpacing
+                            spacing: 12
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: launchCol.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.cardBg
-                                border.color: Theme.cardBorder
-                                border.width: 1
+                                implicitHeight: launchCol.implicitHeight + 28
+                                radius: root.sectionR
+                                color: root.surfaceTier(1)
+                                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
 
                                 ColumnLayout {
                                     id: launchCol
                                     anchors.fill: parent
-                                    anchors.margins: 12
-                                    spacing: 10
+                                    anchors.margins: 14
+                                    spacing: 12
 
                                     RowLayout {
                                         spacing: 6
@@ -1696,8 +1616,8 @@ PanelWindow {
                                         }
                                         Text {
                                             text: "launchpad • 4 terminal commands to rule the desktop"
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
+                                            font.family: Theme.fontDisplay
+                                            font.variableAxes: Theme.displayAxes
                                             font.pixelSize: Theme.fontSizeSm
                                             font.weight: Theme.fontWeightBold
                                             color: Theme.on_surface
@@ -1721,11 +1641,9 @@ PanelWindow {
                                             delegate: Rectangle {
                                                 required property var modelData
                                                 Layout.fillWidth: true
-                                                implicitHeight: 58
-                                                radius: Theme.radiusSm
-                                                color: Theme.widgetBg
-                                                border.color: Theme.widgetBorder
-                                                border.width: 1
+                                                implicitHeight: 60
+                                                radius: root.innerItemR
+                                                color: root.surfaceTier(2)
 
                                                 RowLayout {
                                                     anchors.fill: parent
@@ -1734,12 +1652,10 @@ PanelWindow {
                                                     spacing: 12
 
                                                     Rectangle {
-                                                        height: 28
+                                                        Layout.preferredHeight: 28
                                                         implicitWidth: cmdTxt.implicitWidth + 16
-                                                        radius: Theme.radiusSm
+                                                        radius: root.pillR(28)
                                                         color: Theme.primary_overlay
-                                                        border.color: Theme.alpha(Theme.primary, 0.4)
-                                                        border.width: 1
 
                                                         Text {
                                                             id: cmdTxt
@@ -1758,8 +1674,8 @@ PanelWindow {
                                                         spacing: 2
                                                         Text {
                                                             text: modelData.title
-                                                            font.family: Theme.fontFamily
-                                                            font.variableAxes: Theme.sansAxes
+                                                            font.family: Theme.fontDisplay
+                                                            font.variableAxes: Theme.displayAxes
                                                             font.pixelSize: Theme.fontSizeSm
                                                             font.weight: Theme.fontWeightBold
                                                             color: Theme.on_surface
@@ -1780,16 +1696,18 @@ PanelWindow {
                                         }
                                     }
 
-                                    // big launch button
+                                    // Expressive launch CTA pill
                                     Rectangle {
                                         Layout.fillWidth: true
-                                        implicitHeight: 46
-                                        radius: Theme.radiusMd
-                                        color: ctaMouse.pressed ? Theme.widgetActive : (ctaMouse.containsMouse ? Theme.alpha(Theme.primary, 0.88) : Theme.primary)
-                                        border.color: Theme.primary
-                                        border.width: 1
+                                        implicitHeight: 48
+                                        radius: root.isSharp ? 0 : Math.min(24, Math.round(implicitHeight / 2))
+                                        color: ctaMouse.pressed
+                                            ? Theme.statePress(Theme.primary, Theme.on_primary)
+                                            : (ctaMouse.containsMouse ? Theme.stateHover(Theme.primary, Theme.on_primary) : Theme.primary)
+                                        scale: ctaMouse.pressed ? 0.97 : 1.0
 
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         RowLayout {
                                             anchors.centerIn: parent
@@ -1803,8 +1721,8 @@ PanelWindow {
                                             }
                                             Text {
                                                 text: "lock configuration & engage desktop"
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
+                                                font.family: Theme.fontDisplay
+                                                font.variableAxes: Theme.displayAxes
                                                 font.pixelSize: Theme.fontSizeSm
                                                 font.weight: Theme.fontWeightBold
                                                 color: Theme.on_primary
@@ -1825,26 +1743,28 @@ PanelWindow {
                     }
                 }
 
-                // footer navigation bar
+                // Footer Expressive Navigation Pill Bar
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
 
                     Rectangle {
                         visible: root.currentStep > 0
-                        height: 32
-                        implicitWidth: backRow.implicitWidth + 20
-                        radius: Theme.radiusPill
-                        color: backMouse.containsMouse ? Theme.pillHover : Theme.pillBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredHeight: 36
+                        implicitWidth: backRow.implicitWidth + 24
+                        radius: root.pillR(36)
+                        color: backMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2)
+                        border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
+                        scale: backMouse.pressed ? 0.94 : 1.0
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             id: backRow
                             anchors.centerIn: parent
-                            spacing: 5
+                            spacing: 6
                             Text {
                                 text: Theme.iconChevronLeft
                                 font.family: Theme.fontIcon
@@ -1883,27 +1803,34 @@ PanelWindow {
                     Item { Layout.fillWidth: true }
 
                     Rectangle {
-                        height: 32
-                        implicitWidth: nextRow.implicitWidth + 22
-                        radius: Theme.radiusPill
-                        color: nextMouse.containsMouse ? Theme.alpha(Theme.primary, 0.88) : Theme.primary
+                        readonly property bool isLastStep: root.currentStep === root.totalSteps - 1
+                        Layout.preferredHeight: 36
+                        implicitWidth: nextRow.implicitWidth + (isLastStep ? 30 : 24)
+                        radius: root.isSharp ? 0 : (isLastStep ? 11 : Math.round(36 / 2))
+                        color: nextMouse.pressed
+                            ? Theme.statePress(Theme.primary, Theme.on_primary)
+                            : (nextMouse.containsMouse ? Theme.stateHover(Theme.primary, Theme.on_primary) : Theme.primary)
+                        scale: nextMouse.pressed ? 0.94 : 1.0
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             id: nextRow
                             anchors.centerIn: parent
                             spacing: 6
                             Text {
-                                text: root.currentStep === root.totalSteps - 1 ? "finish & launch" : "next step"
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
+                                text: parent.parent.isLastStep ? "finish & launch" : "next step"
+                                font.family: Theme.fontDisplay
+                                font.variableAxes: Theme.displayAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 font.weight: Theme.fontWeightBold
                                 color: Theme.on_primary
                             }
                             Text {
-                                text: root.currentStep === root.totalSteps - 1 ? Theme.iconCheck : Theme.iconChevronRight
+                                text: parent.parent.isLastStep ? Theme.iconCheck : Theme.iconChevronRight
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
                                 font.pixelSize: Theme.fontSizeXs

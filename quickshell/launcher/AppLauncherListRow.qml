@@ -31,49 +31,63 @@ Rectangle {
     signal pinToggleRequested(var app)
     signal refocusSearchRequested()
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int iconBoxSize: appDelegate.rowDensity === "compact" ? 32 : 38
+    readonly property real rowPad: Math.max(4, Math.round((appDelegate.rowHeightPx - iconBoxSize) / 2))
+    readonly property real outerR: isSharp
+        ? 0
+        : Math.min(Math.round(height / 2), appDelegate.isSelected ? Theme.radiusLg : Theme.radiusMd)
+
     implicitHeight: appDelegate.rowHeightPx
-    radius: appDelegate.isSelected ? Theme.radiusLg : Theme.radiusMd
+    radius: appDelegate.outerR
     color: appDelegate.isSelected
-        ? Theme.blend(Theme.cardBg, Theme.primary, 0.15)
-        : (appDelegate.isHovered ? Theme.widgetHover : "transparent")
+        ? Theme.blend(Theme.tonalSurface(2), Theme.primary, 0.16)
+        : (appDelegate.isHovered
+            ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(2))
+            : "transparent")
     border.color: appDelegate.isSelected
         ? Theme.alpha(Theme.primary, 0.55)
-        : (appDelegate.isHovered ? Theme.widgetBorder : "transparent")
-    border.width: 1
+        : (appDelegate.isHovered ? Theme.alpha(Theme.primary, 0.25) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+    border.width: (appDelegate.isSelected || appDelegate.isHovered || Theme.isOutlined) ? 1 : 0
 
-    Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     Rectangle {
         anchors.left: parent.left
-        anchors.leftMargin: 4
+        anchors.leftMargin: 5
         anchors.verticalCenter: parent.verticalCenter
         width: 3
-        height: appDelegate.isSelected ? 22 : 0
-        radius: Theme.radiusPill
+        height: appDelegate.isSelected ? Math.min(24, Math.max(14, appDelegate.height * 0.42)) : 0
+        radius: appDelegate.isSharp ? 0 : 2
         color: Theme.primary
 
-        Behavior on height { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
+        Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
     }
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: appDelegate.isSelected ? 14 : 10
+        anchors.leftMargin: appDelegate.isSelected ? 15 : 10
         anchors.rightMargin: 10
         spacing: 12
 
-        Behavior on anchors.leftMargin { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+        Behavior on anchors.leftMargin { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
         Rectangle {
-            Layout.preferredWidth: appDelegate.rowDensity === "compact" ? 32 : 38
-            Layout.preferredHeight: appDelegate.rowDensity === "compact" ? 32 : 38
-            radius: Theme.radiusMd
-            color: appDelegate.isSelected ? Theme.primary_overlay : Theme.widgetBg
+            Layout.preferredWidth: appDelegate.iconBoxSize
+            Layout.preferredHeight: appDelegate.iconBoxSize
+            radius: appDelegate.isSharp ? 0 : Math.min(Math.round(appDelegate.iconBoxSize / 2), Math.max(Theme.radiusSm, Theme.innerRadius(appDelegate.outerR, appDelegate.rowPad)))
+            color: appDelegate.isSelected
+                ? Theme.primary_overlay
+                : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
             border.color: appDelegate.isSelected
-                ? Theme.alpha(Theme.primary, 0.4)
-                : (Theme.isGlass ? Theme.glassHighlight : Theme.cardBorder)
-            border.width: 1
+                ? Theme.alpha(Theme.primary, 0.35)
+                : (Theme.isGlass ? Theme.glassHighlight : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+            border.width: (appDelegate.isSelected || Theme.isGlass || Theme.isOutlined) ? 1 : 0
+
+            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             IconImage {
                 anchors.centerIn: parent
@@ -82,7 +96,7 @@ Rectangle {
                 source: appDelegate.iconSource
                 scale: (appDelegate.isSelected || appDelegate.isHovered) ? 1.08 : 1.0
 
-                Behavior on scale { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
             }
         }
 
@@ -99,11 +113,13 @@ Rectangle {
                     text: LHelpers.fmtText(appDelegate.app?.name ?? "", appDelegate.textCase)
                     font.family: Theme.fontDisplay
                     font.variableAxes: Theme.displayAxes
-                    font.pixelSize: Theme.fontSizeSm
+                    font.pixelSize: appDelegate.isSelected ? Math.round(Theme.fontSizeSm + 0.5) : Theme.fontSizeSm
                     font.weight: appDelegate.isSelected ? Theme.fontWeightBold : Theme.fontWeightDemiBold
                     color: appDelegate.isSelected ? Theme.primary : Theme.textPrimary
                     elide: Text.ElideRight
                     Layout.fillWidth: true
+
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                 }
 
                 // terminal indicator badge if app.runInTerminal is true
@@ -111,7 +127,7 @@ Rectangle {
                     visible: Boolean(appDelegate.app?.runInTerminal)
                     height: 16
                     implicitWidth: termBadgeTxt.implicitWidth + 8
-                    radius: Theme.radiusPill
+                    radius: appDelegate.isSharp ? 0 : Math.round(height / 2)
                     color: Theme.tertiary_overlay
 
                     Text {
@@ -137,10 +153,10 @@ Rectangle {
                             readonly property color tagCol: hasColor ? modelData.color : Theme.textSecondary
                             height: 18
                             width: tagRowInner.implicitWidth + 10
-                            radius: Theme.radiusPill
-                            color: hasColor ? Theme.alpha(tagCol, 0.16) : Theme.pillBg
-                            border.color: hasColor ? Theme.alpha(tagCol, 0.55) : Theme.pillBorder
-                            border.width: 1
+                            radius: appDelegate.isSharp ? 0 : Math.round(height / 2)
+                            color: hasColor ? Theme.alpha(tagCol, 0.16) : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(3))
+                            border.color: hasColor ? Theme.alpha(tagCol, 0.45) : (Theme.isOutlined ? Theme.pillBorder : "transparent")
+                            border.width: (hasColor || Theme.isOutlined) ? 1 : 0
 
                             Row {
                                 id: tagRowInner
@@ -152,7 +168,7 @@ Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 6
                                     height: 6
-                                    radius: 3
+                                    radius: appDelegate.isSharp ? 0 : 3
                                     color: tagCol
                                 }
 
@@ -193,8 +209,12 @@ Rectangle {
             visible: appDelegate.isPinned || appDelegate.isHovered || appDelegate.isSelected
             Layout.preferredWidth: 26
             Layout.preferredHeight: 26
-            radius: Theme.radiusPill
-            color: pinMouse.containsMouse ? Theme.primary_overlay : "transparent"
+            radius: appDelegate.isSharp ? 0 : Math.round(height / 2)
+            color: pinMouse.pressed
+                ? Theme.statePress(Theme.primary_overlay, Theme.primary)
+                : (pinMouse.containsMouse ? Theme.primary_overlay : "transparent")
+
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Text {
                 anchors.centerIn: parent
@@ -203,7 +223,7 @@ Rectangle {
                 font.variableAxes: Theme.iconAxes
                 font.pixelSize: Theme.fontSizeXs
                 color: appDelegate.isPinned ? Theme.primary : Theme.textSecondary
-                opacity: appDelegate.isPinned ? 1.0 : 0.55
+                opacity: appDelegate.isPinned ? 1.0 : 0.6
             }
 
             MouseArea {
@@ -223,10 +243,16 @@ Rectangle {
             visible: appDelegate.isHovered || appDelegate.isSelected
             Layout.preferredWidth: 26
             Layout.preferredHeight: 26
-            radius: Theme.radiusPill
-            color: actMenuMouse.containsMouse ? Theme.widgetActive : Theme.widgetBg
-            border.color: appDelegate.hasActions ? Theme.alpha(Theme.primary, 0.4) : Theme.widgetBorder
-            border.width: 1
+            radius: appDelegate.isSharp ? 0 : Math.round(height / 2)
+            color: actMenuMouse.pressed
+                ? Theme.widgetActive
+                : (actMenuMouse.containsMouse ? Theme.primary_overlay : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(3)))
+            border.color: appDelegate.hasActions
+                ? Theme.alpha(Theme.primary, 0.4)
+                : (actMenuMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+            border.width: (appDelegate.hasActions || actMenuMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Text {
                 anchors.centerIn: parent
@@ -255,7 +281,7 @@ Rectangle {
             visible: appDelegate.isSelected
             implicitWidth: launchRow.implicitWidth + 14
             implicitHeight: 24
-            radius: Theme.radiusPill
+            radius: appDelegate.isSharp ? 0 : Math.round(implicitHeight / 2)
             color: Theme.primary
 
             RowLayout {

@@ -14,10 +14,13 @@ Item {
     property var statusBarItem: null
     property var burstAnim: null
 
+    readonly property bool isSharp: (root?.shapePreset === "sharp") || ((root?.shapePreset ?? "theme") === "theme" && Theme.widgetRadius === 0)
+    readonly property int restingBorderW: (Theme.isOutlined || (root?.cardBorderWidth ?? 1) > 1) ? Math.max(1, root?.cardBorderWidth ?? 1) : 0
+
     anchors.fill: parent
     visible: opacity > 0.01 && !(root?.zenMode ?? false)
     opacity: (lockSurface?.optionsOpen ?? false) ? 1.0 : 0.0
-    Behavior on opacity { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
+    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     function fmtIdleSecs(sec: int): string {
         let s = Math.max(0, Math.round(sec));
@@ -55,9 +58,13 @@ Item {
                     property bool selected: false
                     signal clicked()
 
+                    readonly property real maxCap: drawerOverlay.isSharp ? 0 : 14
+                    readonly property real selectedR: drawerOverlay.isSharp ? 0 : Math.min(maxCap, Math.max(6, Math.round(28 * 0.34)))
+
                     Layout.fillWidth: true
                     Layout.preferredHeight: 28
-                    radius: selected ? root.uiRadiusMd : root.uiRadiusPill
+                    radius: selected ? selectedR : maxCap
+                    scale: cMouse.pressed ? 0.96 : 1.0
                     opacity: root.studioLocked ? 0.55 : 1.0
                     color: selected
                         ? root.uiAccentOverlay
@@ -65,11 +72,12 @@ Item {
                     border.color: selected
                         ? Theme.alpha(root.uiAccent, 0.65)
                         : (cMouse.containsMouse ? Theme.alpha(root.uiAccent, 0.35) : root.uiWidgetBorder)
-                    border.width: 1
+                    border.width: (selected || cMouse.containsMouse) ? 1 : drawerOverlay.restingBorderW
 
-                    Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         anchors.centerIn: parent
@@ -159,12 +167,12 @@ Item {
                         }
 
                         Rectangle {
-                            height: 18
+                            height: 20
                             implicitWidth: valTxt.implicitWidth + 10
-                            radius: root.uiRadiusPill
+                            radius: drawerOverlay.isSharp ? 0 : 10
                             color: sMouse.pressed ? root.uiAccentOverlay : root.uiWidgetBg
                             border.color: sMouse.pressed ? Theme.alpha(root.uiAccent, 0.5) : root.uiWidgetBorder
-                            border.width: 1
+                            border.width: sMouse.pressed ? 1 : drawerOverlay.restingBorderW
 
                             Text {
                                 id: valTxt
@@ -174,52 +182,62 @@ Item {
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 font.weight: Theme.monoWeightBold
+                                font.features: ({ "tnum": 1 })
                                 color: root.uiAccent
                             }
                         }
                     }
 
                     Item {
+                        id: sTrackWrap
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 20
+                        Layout.preferredHeight: 22
+
+                        readonly property real trackGap: 4
+                        readonly property real handleW: sMouse.pressed ? 5 : 4
+                        readonly property real handleX: Math.max(handleW / 2, Math.min(width - handleW / 2, width * sRoot.ratio))
+                        readonly property real trackH: sMouse.pressed ? 12 : (sMouse.containsMouse ? 10 : 8)
 
                         Rectangle {
                             anchors.left: parent.left
-                            anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            height: sMouse.pressed ? 14 : (sMouse.containsMouse ? 12 : 8)
-                            radius: root.uiRadiusPill
-                            color: root.uiWidgetBg
-                            border.color: sMouse.containsMouse ? Theme.alpha(root.uiAccent, 0.35) : root.uiWidgetBorder
-                            border.width: 1
+                            height: parent.trackH
+                            width: Math.max(0, parent.handleX - (parent.handleW / 2) - parent.trackGap)
+                            radius: drawerOverlay.isSharp ? 0 : Math.round(height / 2)
+                            color: sMouse.pressed
+                                ? Theme.statePress(root.uiAccent, root.uiOnAccent)
+                                : (sMouse.containsMouse ? Theme.stateHover(root.uiAccent, root.uiOnAccent) : root.uiAccent)
+                            visible: width > 2
 
-                            Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
-
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                width: Math.max(parent.height, parent.width * sRoot.ratio)
-                                radius: root.uiRadiusPill
-                                color: sMouse.pressed
-                                    ? Theme.statePress(root.uiAccent, root.uiOnAccent)
-                                    : (sMouse.containsMouse ? Theme.stateHover(root.uiAccent, root.uiOnAccent) : root.uiAccent)
-
-                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                            }
+                            Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                         }
 
                         Rectangle {
-                            width: sMouse.pressed ? 6 : 4
-                            height: sMouse.pressed ? 20 : (sMouse.containsMouse ? 18 : 14)
-                            radius: root.uiRadiusPill
-                            color: root.uiTextPrimary
+                            anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            x: Math.max(0, Math.min(parent.width - width, (parent.width * sRoot.ratio) - (width / 2)))
+                            height: parent.trackH
+                            width: Math.max(0, parent.width - parent.handleX - (parent.handleW / 2) - parent.trackGap)
+                            radius: drawerOverlay.isSharp ? 0 : Math.round(height / 2)
+                            color: root.uiWidgetBg
+                            border.color: sMouse.containsMouse ? Theme.alpha(root.uiAccent, 0.35) : root.uiWidgetBorder
+                            border.width: Theme.isOutlined ? 1 : 0
+                            visible: width > 2
 
-                            Behavior on width { NumberAnimation { duration: Theme.animFast } }
-                            Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animExpressiveEasing } }
+                            Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        }
+
+                        Rectangle {
+                            width: parent.handleW
+                            height: sMouse.pressed ? 22 : (sMouse.containsMouse ? 20 : 16)
+                            radius: drawerOverlay.isSharp ? 0 : Math.round(width / 2)
+                            color: root.uiAccent
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: parent.handleX - (width / 2)
+
+                            Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                         }
 
                         MouseArea {
@@ -251,11 +269,11 @@ Item {
 
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32
-                    radius: root.uiRadiusSm
+                    radius: drawerOverlay.isSharp ? 0 : Math.min(16, root.uiRadiusSm)
                     opacity: root.studioLocked ? 0.55 : 1.0
                     color: rowMouse.containsMouse ? root.uiWidgetHover : "transparent"
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         anchors.fill: parent
@@ -329,9 +347,9 @@ Item {
                     Rectangle {
                         width: 22
                         height: 22
-                        radius: root.uiRadiusSm
+                        radius: drawerOverlay.isSharp ? 0 : Math.min(11, root.uiRadiusSm)
                         color: root.isValidHex(hRoot.hexValue) ? Qt.color(hRoot.hexValue) : hRoot.fallbackColor
-                        border.color: Theme.alpha(root.uiTextPrimary, 0.35)
+                        border.color: Theme.alpha(root.uiTextPrimary, Theme.isOutlined ? 0.45 : 0.20)
                         border.width: 1
                     }
 
@@ -355,12 +373,12 @@ Item {
 
                         Layout.preferredWidth: 102
                         Layout.preferredHeight: 28
-                        radius: root.uiRadiusSm
+                        radius: drawerOverlay.isSharp ? 0 : Math.min(14, root.uiRadiusSm)
                         color: hexIn.activeFocus ? root.uiWidgetHover : root.uiWidgetBg
                         border.color: isInvalid
                             ? root.uiError
                             : (hexIn.activeFocus ? root.uiAccent : root.uiWidgetBorder)
-                        border.width: hexIn.activeFocus || isInvalid ? 2 : 1
+                        border.width: (hexIn.activeFocus || isInvalid) ? 2 : drawerOverlay.restingBorderW
 
                         TextInput {
                             id: hexIn
@@ -434,10 +452,10 @@ Item {
                         visible: hRoot.allowEmpty && hRoot.hexValue !== ""
                         width: 22
                         height: 22
-                        radius: root.uiRadiusSm
+                        radius: drawerOverlay.isSharp ? 0 : Math.min(11, root.uiRadiusSm)
                         color: clearHexMa.containsMouse ? root.uiWidgetHover : root.uiWidgetBg
                         border.color: root.uiWidgetBorder
-                        border.width: 1
+                        border.width: drawerOverlay.restingBorderW
 
                         Text {
                             anchors.centerIn: parent
@@ -486,16 +504,17 @@ Item {
         anchors.rightMargin: 32
         width: Math.min(438, Math.max(280, parent.width - 48))
         height: Math.max(180, Math.min(parent.height - anchors.topMargin - 24, optionsLayout.implicitHeight + (Theme.popupPadding * 2)))
-        radius: root.uiRadiusLg
+        radius: drawerOverlay.isSharp ? 0 : root.uiRadiusLg
         color: root.uiPopupBg
         border.color: root.uiPopupBorder
-        border.width: Theme.popupBorderWidth
+        border.width: Theme.isOutlined ? Math.max(1, Theme.popupBorderWidth) : (Theme.isGlass ? 1 : 0)
         scale: (lockSurface?.optionsOpen ?? false) ? 1.0 : 0.95
         transformOrigin: Item.TopRight
         clip: true
 
         // frosted top rim highlight
         Rectangle {
+            visible: Theme.isGlass
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
@@ -507,9 +526,9 @@ Item {
             z: 5
         }
 
-        Behavior on scale { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animEasingEntrance } }
-        Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on scale { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+        Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         MouseArea {
                             anchors.fill: parent
@@ -593,17 +612,21 @@ Item {
 
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 36
+                                    Layout.preferredHeight: 38
                                     opacity: root.studioLocked ? 0.5 : 1.0
-                                    radius: surpriseMouse.pressed ? root.uiRadiusPill : root.uiRadiusMd
+                                    scale: surpriseMouse.pressed ? 0.98 : 1.0
+                                    radius: drawerOverlay.isSharp
+                                        ? 0
+                                        : (surpriseMouse.pressed ? 19 : Math.min(19, Math.max(8, root.uiRadiusMd)))
                                     color: surpriseMouse.pressed
                                         ? Theme.statePress(root.uiAccent, root.uiOnAccent)
                                         : (surpriseMouse.containsMouse
                                             ? Theme.stateHover(root.uiAccent, root.uiOnAccent)
                                             : root.uiAccent)
 
-                                    Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     RowLayout {
                                         anchors.centerIn: parent
@@ -669,7 +692,7 @@ Item {
                                 Rectangle {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: Theme.popupDividerHeight
-                                    color: root.uiWidgetBorder
+                                    color: Theme.alpha(Theme.outline_variant, 0.28)
                                 }
 
                                 // tab 1: presets, position, stack order, stage width, corner shape
@@ -833,10 +856,10 @@ Item {
                                                 required property int index
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: 30
-                                                radius: root.uiRadiusSm
+                                                radius: drawerOverlay.isSharp ? 0 : Math.min(15, root.uiRadiusSm)
                                                 color: root.uiWidgetBg
                                                 border.color: root.uiWidgetBorder
-                                                border.width: 1
+                                                border.width: drawerOverlay.restingBorderW
                                                 opacity: root.studioLocked ? 0.55 : 1.0
 
                                                 RowLayout {
@@ -1576,10 +1599,10 @@ Item {
                                                     readonly property bool isCur: root.localWallpaperOverride === wpPath
                                                     width: 92
                                                     height: 58
-                                                    radius: root.uiRadiusSm
+                                                    radius: drawerOverlay.isSharp ? 0 : Math.min(16, root.uiRadiusSm)
                                                     color: root.uiWidgetBg
                                                     border.color: isCur ? root.uiAccent : (wpItemMa.containsMouse ? Theme.alpha(root.uiAccent, 0.55) : root.uiWidgetBorder)
-                                                    border.width: isCur ? 2 : 1
+                                                    border.width: isCur ? 2 : (wpItemMa.containsMouse ? 1 : drawerOverlay.restingBorderW)
                                                     clip: true
 
                                                     Image {
@@ -1703,10 +1726,10 @@ Item {
                                                 required property string modelData
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: 14
-                                                radius: root.uiRadiusPill
+                                                radius: drawerOverlay.isSharp ? 0 : 7
                                                 color: root.isValidHex(modelData) ? modelData : "transparent"
-                                                border.color: Theme.alpha(root.uiTextPrimary, 0.25)
-                                                border.width: 1
+                                                border.color: Theme.alpha(root.uiTextPrimary, 0.20)
+                                                border.width: Theme.isOutlined ? 1 : 0
                                             }
                                         }
                                     }
@@ -1976,13 +1999,13 @@ Item {
                                     Rectangle {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: Theme.popupActionHeight + 2
-                                        radius: root.uiRadiusMd
+                                        radius: drawerOverlay.isSharp ? 0 : Math.min(17, root.uiRadiusMd)
                                         opacity: root.studioLocked ? 0.5 : 1.0
                                         color: shuffleMouse.pressed
                                             ? root.uiWidgetActive
                                             : (shuffleMouse.containsMouse ? root.uiWidgetHover : root.uiWidgetBg)
                                         border.color: shuffleMouse.containsMouse ? Theme.alpha(root.uiAccent, 0.55) : root.uiWidgetBorder
-                                        border.width: 1
+                                        border.width: shuffleMouse.containsMouse ? 1 : drawerOverlay.restingBorderW
 
                                         RowLayout {
                                             anchors.fill: parent
@@ -2385,10 +2408,10 @@ Item {
                                             visible: root.locked
                                             Layout.fillWidth: true
                                             implicitHeight: lockHintTxt.implicitHeight + 12
-                                            radius: root.uiRadiusSm
+                                            radius: drawerOverlay.isSharp ? 0 : Math.min(14, root.uiRadiusSm)
                                             color: root.uiWarnOverlay
                                             border.color: Theme.alpha(root.uiWarn, 0.45)
-                                            border.width: 1
+                                            border.width: Theme.isOutlined ? 1 : 0
 
                                             Text {
                                                 id: lockHintTxt
@@ -2726,10 +2749,10 @@ Item {
                                     Rectangle {
                                         Layout.fillWidth: true
                                         implicitHeight: sddmInfoTxt.implicitHeight + 14
-                                        radius: root.uiRadiusSm
+                                        radius: drawerOverlay.isSharp ? 0 : Math.min(14, root.uiRadiusSm)
                                         color: root.uiWidgetBg
                                         border.color: root.uiWidgetBorder
-                                        border.width: 1
+                                        border.width: drawerOverlay.restingBorderW
 
                                         Text {
                                             id: sddmInfoTxt
@@ -2747,13 +2770,13 @@ Item {
                                     Rectangle {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: Theme.popupActionHeight + 2
-                                        radius: root.uiRadiusMd
+                                        radius: drawerOverlay.isSharp ? 0 : Math.min(17, root.uiRadiusMd)
                                         opacity: root.studioLocked ? 0.5 : 1.0
                                         color: syncSddmMa.pressed
                                             ? root.uiAccent
                                             : (syncSddmMa.containsMouse ? root.uiAccentOverlay : root.uiWidgetBg)
                                         border.color: Theme.alpha(root.uiAccent, 0.55)
-                                        border.width: 1
+                                        border.width: (syncSddmMa.containsMouse || Theme.isOutlined) ? 1 : drawerOverlay.restingBorderW
 
                                         RowLayout {
                                             anchors.fill: parent

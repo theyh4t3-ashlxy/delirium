@@ -18,12 +18,15 @@ Item {
 
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 48
-            Layout.preferredHeight: 48
-            radius: Theme.radiusPill
-            color: Theme.widgetBg
-            border.color: Theme.widgetBorder
-            border.width: 1
+            Layout.preferredWidth: 52
+            Layout.preferredHeight: 52
+            radius: Theme.widgetRadius === 0 ? 0 : (emptyRoot.loading ? 16 : 26)
+            color: emptyRoot.loading ? Theme.primary_overlay : Theme.tonalSurface(2)
+            border.color: Theme.isOutlined ? (emptyRoot.loading ? Theme.primary : Theme.widgetBorder) : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
+
+            Behavior on radius { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Text {
                 anchors.centerIn: parent

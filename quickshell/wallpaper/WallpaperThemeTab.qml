@@ -21,6 +21,8 @@ Flickable {
 
     component WpSettingCard: Rectangle {
         id: sCard
+        readonly property bool isSharp: Theme.widgetRadius === 0
+        readonly property int cardRadius: isSharp ? 0 : Math.max(Theme.radiusMd, 14)
         property string title: ""
         property string icon: ""
         property string badge: ""
@@ -31,10 +33,10 @@ Flickable {
 
         Layout.fillWidth: true
         implicitHeight: cardCol.implicitHeight + 24
-        radius: Theme.radiusMd
-        color: Theme.cardBg
-        border.color: Theme.cardBorder
-        border.width: 1
+        radius: cardRadius
+        color: Theme.tonalSurface(1)
+        border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+        border.width: Theme.isOutlined ? 1 : 0
         clip: true
 
         Rectangle {
@@ -79,12 +81,12 @@ Flickable {
 
                 Rectangle {
                     visible: sCard.badge !== ""
-                    height: 20
+                    height: 22
                     implicitWidth: cardBadgeText.implicitWidth + 14
-                    radius: Theme.radiusPill
+                    radius: sCard.isSharp ? 0 : 11
                     color: Theme.primary_overlay
-                    border.color: Theme.alpha(Theme.primary, 0.35)
-                    border.width: 1
+                    border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.35) : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     Text {
                         id: cardBadgeText
@@ -94,20 +96,24 @@ Flickable {
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: Theme.fontSizeXs
                         font.weight: Theme.monoWeightBold
+                        font.features: ({ "tnum": 1 })
                         color: Theme.primary
                     }
                 }
 
                 Rectangle {
                     visible: sCard.actionLabel !== ""
-                    height: 22
+                    height: 24
                     implicitWidth: actionRow.implicitWidth + 14
-                    radius: Theme.radiusPill
-                    color: sActionMouse.containsMouse ? Theme.primary : Theme.widgetBg
-                    border.color: sActionMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
+                    radius: sCard.isSharp ? 0 : (sActionMouse.pressed ? 8 : 12)
+                    scale: sActionMouse.pressed ? 0.95 : 1.0
+                    color: sActionMouse.containsMouse ? Theme.primary : Theme.tonalSurface(3)
+                    border.color: sActionMouse.containsMouse ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                    border.width: (sActionMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         id: actionRow
@@ -146,7 +152,7 @@ Flickable {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
-                color: Theme.widgetBorder
+                color: Theme.alpha(Theme.outline_variant, 0.28)
                 visible: sCard.title !== ""
             }
         }
@@ -174,26 +180,18 @@ Flickable {
             icon: Theme.iconPalette
             badge: (WallpaperService?.currentMode ?? "dark") + " • " + (WallpaperService?.currentSchemeType ?? "scheme-tonal-spot").replace("scheme-", "")
 
-            RowLayout {
+            ConnectedButtonGroup {
                 Layout.fillWidth: true
-                spacing: 8
-
-                WallpaperChip {
-                    icon: Theme.iconMoon
-                    label: "dark mode"
-                    selected: WallpaperService?.currentMode === "dark"
-                    fillWidth: true
-                    chipHeight: 30
-                    onClicked: if (WallpaperService?.setMode) WallpaperService.setMode("dark")
-                }
-
-                WallpaperChip {
-                    icon: Theme.iconSun
-                    label: "light mode"
-                    selected: WallpaperService?.currentMode === "light"
-                    fillWidth: true
-                    chipHeight: 30
-                    onClicked: if (WallpaperService?.setMode) WallpaperService.setMode("light")
+                buttonHeight: 32
+                fillWidth: true
+                accentSelected: false
+                currentValue: WallpaperService?.currentMode ?? "dark"
+                model: [
+                    { value: "dark", label: "dark mode", icon: Theme.isTextIconSet ? "" : Theme.iconMoon },
+                    { value: "light", label: "light mode", icon: Theme.isTextIconSet ? "" : Theme.iconSun }
+                ]
+                onSelected: (val) => {
+                    if (WallpaperService?.setMode) WallpaperService.setMode(val);
                 }
             }
 
@@ -239,12 +237,12 @@ Flickable {
                 Rectangle {
                     Layout.preferredWidth: 32
                     Layout.preferredHeight: 32
-                    radius: Theme.radiusPill
+                    radius: Theme.widgetRadius === 0 ? 0 : 16
                     color: {
                         let h = hexField.text.trim();
                         return (h.startsWith("#") && (h.length === 7 || h.length === 9)) ? h : Theme.primary;
                     }
-                    border.color: Theme.on_surface
+                    border.color: Theme.alpha(Theme.on_surface, Theme.isOutlined ? 0.85 : 0.25)
                     border.width: 1
                 }
 
@@ -301,13 +299,18 @@ Flickable {
                             required property string modelData
                             Layout.fillWidth: true
                             Layout.preferredHeight: 24
-                            radius: Theme.radiusPill
+                            radius: Theme.widgetRadius === 0 ? 0 : 12
                             color: modelData
-                            border.color: hexField.text === modelData ? Theme.on_surface : Theme.widgetBorder
-                            border.width: hexField.text === modelData ? 2 : 1
+                            scale: seedDotMa.pressed ? 0.90 : (seedDotMa.containsMouse ? 1.08 : 1.0)
+                            border.color: hexField.text === modelData ? Theme.on_surface : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                            border.width: hexField.text === modelData ? 2 : (Theme.isOutlined ? 1 : 0)
+
+                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
                             MouseArea {
+                                id: seedDotMa
                                 anchors.fill: parent
+                                hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     hexField.text = modelData;
@@ -342,23 +345,26 @@ Flickable {
                     delegate: Rectangle {
                         required property var modelData
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 30
-                        radius: Theme.radiusSm
-                        color: swatchMa.containsMouse ? Theme.widgetHover : Theme.widgetBg
-                        border.color: swatchMa.containsMouse ? modelData.col : Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredHeight: 32
+                        radius: Theme.widgetRadius === 0 ? 0 : Math.min(16, Math.max(6, Theme.innerRadius(Theme.radiusMd, 2)))
+                        color: swatchMa.containsMouse ? Theme.tonalSurface(3) : Theme.tonalSurface(2)
+                        border.color: swatchMa.containsMouse ? modelData.col : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (swatchMa.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.margins: 5
+                            anchors.margins: 6
                             spacing: 6
 
                             Rectangle {
-                                Layout.preferredWidth: 16
-                                Layout.preferredHeight: 16
-                                radius: Theme.radiusPill
+                                Layout.preferredWidth: 18
+                                Layout.preferredHeight: 18
+                                radius: Theme.widgetRadius === 0 ? 0 : 9
                                 color: modelData.col
-                                border.color: Theme.alpha(Theme.on_surface, 0.25)
+                                border.color: Theme.alpha(Theme.on_surface, 0.20)
                                 border.width: 1
                             }
 
@@ -420,29 +426,21 @@ Flickable {
 
                     GroupLabel { text: "resize mode" }
 
-                    RowLayout {
+                    ConnectedButtonGroup {
                         Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: [
-                                { label: "crop", val: "crop" },
-                                { label: "fit", val: "fit" },
-                                { label: "stretch", val: "stretch" },
-                                { label: "center", val: "no" }
-                            ]
-
-                            delegate: WallpaperChip {
-                                required property var modelData
-                                label: modelData.label
-                                selected: (Settings?.awwwResize ?? "crop") === modelData.val
-                                fillWidth: true
-                                chipHeight: 26
-                                onClicked: {
-                                    themeTab.saveAwwSettingRequested(() => Settings.awwwResize = modelData.val);
-                                    if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
-                                }
-                            }
+                        buttonHeight: 28
+                        fillWidth: true
+                        accentSelected: false
+                        currentValue: Settings?.awwwResize ?? "crop"
+                        model: [
+                            { label: "crop", value: "crop" },
+                            { label: "fit", value: "fit" },
+                            { label: "stretch", value: "stretch" },
+                            { label: "center", value: "no" }
+                        ]
+                        onSelected: (val) => {
+                            themeTab.saveAwwSettingRequested(() => Settings.awwwResize = val);
+                            if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
                         }
                     }
                 }
@@ -886,31 +884,23 @@ Flickable {
 
                     GroupLabel { text: "video aspect & panscan" }
 
-                    RowLayout {
+                    ConnectedButtonGroup {
                         Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: [
-                                { label: "crop (fill)", val: 1.0 },
-                                { label: "balanced", val: 0.5 },
-                                { label: "letterbox", val: 0.0 }
-                            ]
-
-                            delegate: WallpaperChip {
-                                required property var modelData
-                                label: modelData.label
-                                selected: Math.abs((Settings?.mpvPanscan ?? 1.0) - modelData.val) < 0.05
-                                fillWidth: true
-                                chipHeight: 28
-                                onClicked: {
-                                    if (Settings) {
-                                        Settings.mpvPanscan = modelData.val;
-                                        if (Settings.save) Settings.save();
-                                    }
-                                    if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
-                                }
+                        buttonHeight: 28
+                        fillWidth: true
+                        accentSelected: false
+                        currentValue: Math.abs((Settings?.mpvPanscan ?? 1.0) - 0.5) < 0.05 ? 0.5 : ((Settings?.mpvPanscan ?? 1.0) < 0.25 ? 0.0 : 1.0)
+                        model: [
+                            { label: "crop (fill)", value: 1.0 },
+                            { label: "balanced", value: 0.5 },
+                            { label: "letterbox", value: 0.0 }
+                        ]
+                        onSelected: (val) => {
+                            if (Settings) {
+                                Settings.mpvPanscan = val;
+                                if (Settings.save) Settings.save();
                             }
+                            if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
                         }
                     }
                 }
@@ -921,38 +911,22 @@ Flickable {
 
                     GroupLabel { text: "video audio" }
 
-                    RowLayout {
+                    ConnectedButtonGroup {
                         Layout.fillWidth: true
-                        spacing: 6
-
-                        WallpaperChip {
-                            icon: Theme.iconVolMute
-                            label: "mute"
-                            selected: !(Settings?.mpvAudio ?? false)
-                            fillWidth: true
-                            chipHeight: 28
-                            onClicked: {
-                                if (Settings) {
-                                    Settings.mpvAudio = false;
-                                    if (Settings.save) Settings.save();
-                                }
-                                if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
+                        buttonHeight: 28
+                        fillWidth: true
+                        accentSelected: false
+                        currentValue: Boolean(Settings?.mpvAudio ?? false)
+                        model: [
+                            { icon: Theme.isTextIconSet ? "" : Theme.iconVolMute, label: "mute", value: false },
+                            { icon: Theme.isTextIconSet ? "" : Theme.iconVolHigh, label: "ambient sound", value: true }
+                        ]
+                        onSelected: (val) => {
+                            if (Settings) {
+                                Settings.mpvAudio = val;
+                                if (Settings.save) Settings.save();
                             }
-                        }
-
-                        WallpaperChip {
-                            icon: Theme.iconVolHigh
-                            label: "ambient sound"
-                            selected: Settings?.mpvAudio ?? false
-                            fillWidth: true
-                            chipHeight: 28
-                            onClicked: {
-                                if (Settings) {
-                                    Settings.mpvAudio = true;
-                                    if (Settings.save) Settings.save();
-                                }
-                                if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
-                            }
+                            if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
                         }
                     }
                 }

@@ -13,6 +13,12 @@ import Quickshell.Hyprland
 BarPill {
     id: root
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
+    function tonalCard(level) {
+        return Theme.alpha(Theme.tonalSurface(level), Theme.isGlass ? Math.min(Theme.cardOpacity, 0.42 + level * 0.10) : Theme.cardOpacity);
+    }
+
     readonly property bool isFloatingBar: (Settings?.barFloating ?? false) || Theme.isIslands
     readonly property int effectiveBarMargin: isFloatingBar ? ((Settings?.barMargin > 0) ? Settings.barMargin : 8) : 0
 
@@ -49,7 +55,9 @@ BarPill {
 
     readonly property var connectedDevices: sortedDevices.filter(d => d.connected)
     readonly property bool hasConnectedDevice: connectedDevices.length > 0
-    readonly property string primaryDeviceName: hasConnectedDevice ? (connectedDevices[0].name || "connected").toLowerCase() : ""
+    readonly property var primaryDevice: hasConnectedDevice ? connectedDevices[0] : null
+    readonly property string primaryDeviceName: primaryDevice ? (primaryDevice.name || "connected").toLowerCase() : ""
+    readonly property int primaryBatteryPct: primaryDevice ? getDeviceBatteryPct(primaryDevice) : -1
 
     // WirePlumber BlueZ audio profile map keyed by normalized MAC/name
     property var audioProfilesByAddr: ({})
@@ -139,7 +147,13 @@ BarPill {
         return Math.max(pillSize, btRow.implicitWidth + 16);
     }
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+    Behavior on implicitWidth {
+        NumberAnimation {
+            duration: Theme.spatialFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialFast
+        }
+    }
 
     function getDeviceBatteryPct(dev) {
         if (!dev || !dev.connected) return -1;
@@ -189,7 +203,13 @@ BarPill {
             font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
             color: !root.isPowered ? Theme.on_surface_variant : (root.hasConnectedDevice || popup.open || btMouse.containsMouse ? Theme.primary : Theme.on_surface)
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
         }
 
         Text {
@@ -257,10 +277,10 @@ BarPill {
     PopupPanel {
         id: popup
         screen: root.barScreen
-        cardWidth: 424
+        cardWidth: 428
         cardHeight: (root.isPowered && root.sortedDevices.length > 0)
-            ? Math.min(500, Math.max(250, 128 + Math.min(330, devCol.implicitHeight)))
-            : 280
+            ? Math.min(540, Math.max(280, (root.hasConnectedDevice ? 202 : 136) + Math.min(340, devCol.implicitHeight)))
+            : 300
 
         onOpenChanged: {
             if (open) root.refreshAudioProfiles();
@@ -270,20 +290,19 @@ BarPill {
             anchors.fill: parent
             spacing: Theme.popupSpacing
 
-            // header
+            // Header
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
 
                 Rectangle {
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 34
-                    radius: Theme.radiusMd
-                    color: !root.isPowered ? Theme.widgetBg : Theme.primary_overlay
-                    border.color: !root.isPowered ? Theme.widgetBorder : Theme.alpha(Theme.primary, 0.35)
-                    border.width: 1
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: root.isSharp ? 0 : (root.isPowered ? Math.round(height / 2) : Math.min(Math.round(height / 2), 10))
+                    color: !root.isPowered ? root.tonalCard(2) : Theme.primary_overlay
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Text {
                         anchors.centerIn: parent
@@ -312,7 +331,7 @@ BarPill {
                         text: {
                             if (!root.isPowered) return "adapter powered down · radio silence";
                             if (root.isDiscovering) return "scanning nearby airwaves...";
-                            if (root.hasConnectedDevice) return "linked to " + root.primaryDeviceName;
+                            if (root.hasConnectedDevice) return root.connectedDevices.length + " connected · " + root.primaryDeviceName;
                             return root.sortedDevices.length + " known device" + (root.sortedDevices.length === 1 ? "" : "s");
                         }
                         textFormat: Text.PlainText
@@ -320,19 +339,17 @@ BarPill {
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
                         font.pixelSize: Theme.fontSizeXs
-                        color: Theme.on_surface_variant
+                        color: root.isDiscovering ? Theme.warn : Theme.on_surface_variant
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                 }
 
                 Rectangle {
-                    height: 22
+                    height: 24
                     implicitWidth: statusText.implicitWidth + 14
-                    radius: Theme.radiusPill
-                    color: !root.isPowered ? Theme.widgetBg : (root.isDiscovering ? Theme.warn_overlay : Theme.primary_overlay)
-                    border.color: !root.isPowered ? Theme.widgetBorder : (root.isDiscovering ? Theme.warn : Theme.primary)
-                    border.width: 1
+                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                    color: !root.isPowered ? root.tonalCard(2) : (root.isDiscovering ? Theme.warn_overlay : Theme.primary_overlay)
 
                     Text {
                         id: statusText
@@ -361,15 +378,169 @@ BarPill {
                 }
             }
 
-            // main devices card
+            // Crisp connected hero card when at least one device is linked
             Rectangle {
+                id: heroBtCard
+                visible: root.isPowered && root.hasConnectedDevice
+                Layout.fillWidth: true
+                implicitHeight: heroBtRow.implicitHeight + 20
+                readonly property real outerR: root.isSharp ? 0 : Theme.radiusLg
+                radius: outerR
+                color: Theme.blend(root.tonalCard(1), Theme.primary, Theme.isLightMode ? 0.10 : 0.14)
+                border.width: Theme.isOutlined ? 1 : 0
+                border.color: Theme.alpha(Theme.primary, 0.5)
+
+                RowLayout {
+                    id: heroBtRow
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 10
+
+                    Rectangle {
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 36
+                        radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.innerRadius(heroBtCard.outerR, 10))
+                        color: Theme.alpha(Theme.primary, 0.22)
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: root.getDeviceIcon(root.primaryDevice)
+                            font.family: Theme.fontIcon
+                            font.variableAxes: Theme.iconAxes
+                            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
+                            color: Theme.primary
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+
+                        Text {
+                            text: root.primaryDeviceName
+                            textFormat: Text.PlainText
+                            font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
+                            font.pixelSize: Theme.fontSizeSm
+                            font.weight: Theme.fontWeightBold
+                            color: Theme.primary
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+
+                        Text {
+                            text: root.primaryBatteryPct >= 0
+                                ? ("connected · battery " + root.primaryBatteryPct + "%")
+                                : "active link · tap to manage"
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: 10
+                            color: root.primaryBatteryPct >= 0 && root.primaryBatteryPct <= 20 ? Theme.error : Theme.on_surface_variant
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    Rectangle {
+                        visible: root.primaryBatteryPct >= 0
+                        height: 22
+                        implicitWidth: heroBatTxt.implicitWidth + 12
+                        radius: root.isSharp ? 0 : Math.round(height / 2)
+                        color: root.tonalCard(0)
+
+                        Text {
+                            id: heroBatTxt
+                            anchors.centerIn: parent
+                            text: root.primaryBatteryPct + "%"
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: 10
+                            font.weight: Theme.monoWeightBold
+                            color: Theme.getBatteryColor(root.primaryBatteryPct, false)
+                        }
+                    }
+
+                    Rectangle {
+                        height: 28
+                        implicitWidth: heroDiscTxt.implicitWidth + 14
+                        radius: root.isSharp ? 0 : Math.round(height / 2)
+                        color: heroDiscMa.containsMouse ? Theme.error_overlay : root.tonalCard(0)
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                        Text {
+                            id: heroDiscTxt
+                            anchors.centerIn: parent
+                            text: "disconnect"
+                            font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
+                            font.pixelSize: Theme.fontSizeXs
+                            font.weight: Theme.fontWeightBold
+                            color: heroDiscMa.containsMouse ? Theme.error : Theme.on_surface
+                        }
+
+                        MouseArea {
+                            id: heroDiscMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (root.primaryDevice?.disconnect) root.primaryDevice.disconnect();
+                                profileRefreshDelayTimer.restart();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Main devices card
+            Rectangle {
+                id: listCard
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Theme.radiusMd
-                color: Theme.cardBg
+                readonly property real outerR: root.isSharp ? 0 : Theme.radiusLg
+                radius: outerR
+                color: root.tonalCard(1)
+                border.width: Theme.isOutlined ? 1 : 0
                 border.color: Theme.cardBorder
-                border.width: 1
                 clip: true
+
+                // Subtle scanning progress bar along top edge
+                Item {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 3
+                    visible: root.isDiscovering
+                    z: 2
+                    clip: true
+
+                    Rectangle {
+                        id: scanBarTrack
+                        anchors.fill: parent
+                        color: Theme.alpha(Theme.primary, 0.14)
+                    }
+
+                    Rectangle {
+                        id: scanRunner
+                        width: Math.max(48, parent.width * 0.28)
+                        height: parent.height
+                        radius: root.isSharp ? 0 : Math.round(height / 2)
+                        color: Theme.primary
+                        x: -width
+
+                        SequentialAnimation on x {
+                            running: root.isDiscovering
+                            loops: Animation.Infinite
+                            NumberAnimation {
+                                from: -scanRunner.width
+                                to: listCard.width
+                                duration: 1250
+                                easing.type: Easing.InOutCubic
+                            }
+                        }
+                    }
+                }
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -379,14 +550,6 @@ BarPill {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
-
-                        Text {
-                            text: Theme.iconBluetooth
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
-                            color: Theme.primary
-                        }
 
                         Text {
                             text: "devices (" + root.sortedDevices.length + ")"
@@ -399,41 +562,26 @@ BarPill {
 
                         Item { Layout.fillWidth: true }
 
-                        Rectangle {
+                        ConnectedButtonGroup {
                             visible: root.isPowered
-                            height: 24
-                            implicitWidth: pairFilterTxt.implicitWidth + 12
-                            radius: Theme.radiusPill
-                            color: root.pairedOnlyFilter ? Theme.primary_overlay : "transparent"
-                            border.color: root.pairedOnlyFilter ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
-
-                            Text {
-                                id: pairFilterTxt
-                                anchors.centerIn: parent
-                                text: "paired"
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 10
-                                font.weight: root.pairedOnlyFilter ? Theme.monoWeightBold : Theme.monoWeightRegular
-                                color: root.pairedOnlyFilter ? Theme.primary : Theme.on_surface_variant
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.pairedOnlyFilter = !root.pairedOnlyFilter
-                            }
+                            buttonHeight: 24
+                            model: [
+                                { label: "all", value: false },
+                                { label: "paired", value: true }
+                            ]
+                            currentValue: root.pairedOnlyFilter
+                            onSelected: (val) => root.pairedOnlyFilter = Boolean(val)
                         }
 
                         Rectangle {
                             visible: root.isPowered && root.adapter !== null
                             height: 24
                             implicitWidth: discTxt.implicitWidth + 12
-                            radius: Theme.radiusPill
-                            color: root.adapter?.discoverable ? Theme.primary_overlay : "transparent"
-                            border.color: root.adapter?.discoverable ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
+                            radius: root.isSharp ? 0 : ((root.adapter?.discoverable) ? Math.min(Math.round(height / 2), 7) : Math.round(height / 2))
+                            color: root.adapter?.discoverable ? Theme.primary_overlay : root.tonalCard(2)
+
+                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 id: discTxt
@@ -442,6 +590,7 @@ BarPill {
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: 10
+                                font.weight: root.adapter?.discoverable ? Theme.monoWeightBold : Theme.monoWeightRegular
                                 color: root.adapter?.discoverable ? Theme.primary : Theme.on_surface_variant
                             }
 
@@ -458,10 +607,11 @@ BarPill {
                             visible: root.isPowered && root.adapter !== null
                             height: 24
                             implicitWidth: scanChipRow.implicitWidth + 14
-                            radius: Theme.radiusPill
-                            color: root.isDiscovering ? Theme.primary_overlay : (scanMouse.containsMouse ? Theme.widgetHover : "transparent")
-                            border.color: root.isDiscovering ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
+                            radius: root.isSharp ? 0 : (root.isDiscovering ? Math.min(Math.round(height / 2), 7) : Math.round(height / 2))
+                            color: root.isDiscovering ? Theme.primary : (scanMouse.containsMouse ? root.tonalCard(3) : root.tonalCard(2))
+
+                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             RowLayout {
                                 id: scanChipRow
@@ -474,7 +624,15 @@ BarPill {
                                     font.family: Theme.fontIcon
                                     font.variableAxes: Theme.iconAxes
                                     font.pixelSize: Theme.fontSizeXs
-                                    color: root.isDiscovering ? Theme.primary : Theme.on_surface_variant
+                                    color: root.isDiscovering ? Theme.on_primary : Theme.on_surface_variant
+
+                                    RotationAnimator on rotation {
+                                        running: root.isDiscovering
+                                        from: 0
+                                        to: 360
+                                        duration: 1400
+                                        loops: Animation.Infinite
+                                    }
                                 }
 
                                 Text {
@@ -482,8 +640,8 @@ BarPill {
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
                                     font.pixelSize: Theme.fontSizeXs
-                                    font.weight: root.isDiscovering ? Theme.fontWeightBold : Theme.fontWeightRegular
-                                    color: root.isDiscovering ? Theme.primary : Theme.on_surface_variant
+                                    font.weight: root.isDiscovering ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                    color: root.isDiscovering ? Theme.on_primary : Theme.on_surface_variant
                                 }
                             }
 
@@ -520,19 +678,27 @@ BarPill {
                                 delegate: Rectangle {
                                     id: btDeviceDelegate
                                     required property var modelData
+                                    property bool menuOpen: false
                                     readonly property int batPct: root.getDeviceBatteryPct(modelData)
                                     readonly property string addrKey: String(modelData?.address || "").toUpperCase()
                                     readonly property var wpProfInfo: root.audioProfilesByAddr[addrKey] ?? null
                                     readonly property bool hasAudioProfiles: Boolean(modelData?.connected && wpProfInfo && wpProfInfo.list && wpProfInfo.list.length > 1)
+                                    readonly property bool hasMenuActions: Boolean(modelData?.paired || modelData?.connected)
+                                    readonly property real rowOuterR: root.isSharp ? 0 : Math.min(Theme.radiusMd, Theme.innerRadius(listCard.outerR, 10))
 
                                     width: devCol.width
-                                    implicitHeight: devInnerCol.implicitHeight + 14
-                                    radius: Theme.radiusMd
-                                    color: modelData.connected ? Theme.primary_overlay : (dMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                    border.color: modelData.connected ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+                                    implicitHeight: devInnerCol.implicitHeight + 16
+                                    radius: rowOuterR
+                                    color: modelData.connected
+                                        ? Theme.primary_overlay
+                                        : (dMouse.containsMouse ? root.tonalCard(3) : root.tonalCard(2))
+                                    border.width: (modelData.connected || dMouse.containsMouse || btDeviceDelegate.menuOpen || Theme.isOutlined) ? 1 : 0
+                                    border.color: modelData.connected
+                                        ? Theme.alpha(Theme.primary, 0.55)
+                                        : (dMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     MouseArea {
                                         id: dMouse
@@ -553,19 +719,23 @@ BarPill {
                                         id: devInnerCol
                                         anchors.fill: parent
                                         anchors.margins: 8
-                                        spacing: 6
+                                        spacing: 7
 
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 10
 
                                             Rectangle {
-                                                Layout.preferredWidth: 32
-                                                Layout.preferredHeight: 32
-                                                radius: Theme.radiusSm
-                                                color: modelData.connected ? Theme.alpha(Theme.primary, 0.22) : Theme.cardBg
-                                                border.color: modelData.connected ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
-                                                border.width: 1
+                                                Layout.preferredWidth: 34
+                                                Layout.preferredHeight: 34
+                                                radius: root.isSharp
+                                                    ? 0
+                                                    : (modelData.connected
+                                                        ? Math.round(height / 2)
+                                                        : Math.min(Math.round(height / 2), Math.max(6, Theme.innerRadius(btDeviceDelegate.rowOuterR, 8))))
+                                                color: modelData.connected ? Theme.alpha(Theme.primary, 0.22) : root.tonalCard(1)
+
+                                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
                                                 Text {
                                                     anchors.centerIn: parent
@@ -610,7 +780,7 @@ BarPill {
 
                                                     Text {
                                                         visible: modelData.trusted
-                                                        text: "• trusted"
+                                                        text: "· trusted"
                                                         font.family: Theme.fontMono
                                                         font.variableAxes: Theme.monoAxes
                                                         font.pixelSize: 10
@@ -619,7 +789,7 @@ BarPill {
 
                                                     Text {
                                                         visible: btDeviceDelegate.batPct >= 0
-                                                        text: "• " + btDeviceDelegate.batPct + "%"
+                                                        text: "· " + btDeviceDelegate.batPct + "%"
                                                         font.family: Theme.fontMono
                                                         font.variableAxes: Theme.monoAxes
                                                         font.pixelSize: 10
@@ -629,95 +799,192 @@ BarPill {
                                                 }
                                             }
 
-                                            // uniform framed trust toggle button
-                                            Rectangle {
-                                                visible: modelData.paired || modelData.connected
-                                                Layout.preferredWidth: 26
-                                                Layout.preferredHeight: 26
-                                                radius: Theme.radiusSm
-                                                color: modelData.trusted
-                                                    ? Theme.primary_overlay
-                                                    : (trustMa.containsMouse ? Theme.widgetHover : Theme.cardBg)
-                                                border.color: modelData.trusted
-                                                    ? Theme.alpha(Theme.primary, 0.55)
-                                                    : (trustMa.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
-                                                border.width: 1
-
-                                                Text {
-                                                    anchors.centerIn: parent
-                                                    text: Theme.iconShield
-                                                    font.family: Theme.fontIcon
-                                                    font.variableAxes: Theme.iconAxes
-                                                    font.pixelSize: 12
-                                                    color: modelData.trusted ? Theme.primary : Theme.on_surface_variant
+                                            // SplitButton for paired/connected devices, single pill for unpaired discovery
+                                            SplitButton {
+                                                visible: btDeviceDelegate.hasMenuActions
+                                                buttonHeight: 28
+                                                isAccent: modelData.connected
+                                                filled: false
+                                                checked: btDeviceDelegate.menuOpen
+                                                label: {
+                                                    if (modelData.pairing) return "cancel";
+                                                    if (modelData.connected) return "linked";
+                                                    return "connect";
                                                 }
-
-                                                MouseArea {
-                                                    id: trustMa
-                                                    anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: modelData.trusted = !modelData.trusted
+                                                onClicked: {
+                                                    if (modelData.pairing && modelData.cancelPair) {
+                                                        modelData.cancelPair();
+                                                    } else if (modelData.connected && modelData.disconnect) {
+                                                        modelData.disconnect();
+                                                    } else if (modelData.connect) {
+                                                        modelData.connect();
+                                                    }
+                                                    profileRefreshDelayTimer.restart();
                                                 }
+                                                onTrailingClicked: btDeviceDelegate.menuOpen = !btDeviceDelegate.menuOpen
                                             }
 
-                                            // connect / pair / disconnect pill
                                             Rectangle {
-                                                height: 26
-                                                implicitWidth: actTxt.implicitWidth + 14
-                                                radius: Theme.radiusPill
-                                                color: actMouse.containsMouse
-                                                    ? (modelData.connected ? Theme.error_overlay : Theme.primary)
-                                                    : (modelData.connected ? "transparent" : Theme.primary_overlay)
-                                                border.color: actMouse.containsMouse && modelData.connected ? Theme.error : Theme.primary
-                                                border.width: 1
+                                                visible: !btDeviceDelegate.hasMenuActions
+                                                height: 28
+                                                implicitWidth: pairActTxt.implicitWidth + 16
+                                                radius: root.isSharp ? 0 : Math.round(height / 2)
+                                                color: pairActMa.containsMouse ? Theme.primary : Theme.primary_overlay
+
+                                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                                 Text {
-                                                    id: actTxt
+                                                    id: pairActTxt
                                                     anchors.centerIn: parent
-                                                    text: {
-                                                        if (modelData.pairing) return "cancel";
-                                                        if (modelData.connected) return actMouse.containsMouse ? "disconnect" : "linked";
-                                                        return modelData.paired ? "connect" : "pair";
-                                                    }
+                                                    text: modelData.pairing ? "cancel" : "pair"
                                                     font.family: Theme.fontFamily
                                                     font.variableAxes: Theme.sansAxes
                                                     font.pixelSize: Theme.fontSizeXs
                                                     font.weight: Theme.fontWeightBold
-                                                    color: actMouse.containsMouse
-                                                        ? (modelData.connected ? Theme.error : Theme.on_primary)
-                                                        : Theme.primary
+                                                    color: pairActMa.containsMouse ? Theme.on_primary : Theme.primary
                                                 }
 
                                                 MouseArea {
-                                                    id: actMouse
+                                                    id: pairActMa
                                                     anchors.fill: parent
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
                                                     onClicked: {
                                                         if (modelData.pairing && modelData.cancelPair) {
                                                             modelData.cancelPair();
-                                                        } else if (modelData.connected && modelData.disconnect) {
-                                                            modelData.disconnect();
-                                                        } else if (!modelData.paired && modelData.pair) {
+                                                        } else if (modelData.pair) {
                                                             modelData.trusted = true;
                                                             modelData.pair();
-                                                        } else if (modelData.connect) {
-                                                            modelData.connect();
                                                         }
                                                         profileRefreshDelayTimer.restart();
                                                     }
                                                 }
                                             }
+                                        }
 
-                                            IconButton {
+                                        // Inline expanded menu actions (trust / disconnect / forget)
+                                        RowLayout {
+                                            visible: btDeviceDelegate.menuOpen && btDeviceDelegate.hasMenuActions
+                                            Layout.fillWidth: true
+                                            spacing: Theme.connectedGap
+
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                height: 26
+                                                readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                                                readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                                                topLeftRadius: outerR
+                                                bottomLeftRadius: outerR
+                                                topRightRadius: modelData.trusted ? outerR : innerR
+                                                bottomRightRadius: modelData.trusted ? outerR : innerR
+                                                color: modelData.trusted ? Theme.primary_overlay : root.tonalCard(1)
+
+                                                RowLayout {
+                                                    anchors.centerIn: parent
+                                                    spacing: 4
+                                                    Text {
+                                                        visible: !Theme.isTextIconSet
+                                                        text: Theme.iconShield
+                                                        font.family: Theme.fontIcon
+                                                        font.variableAxes: Theme.iconAxes
+                                                        font.pixelSize: 11
+                                                        color: modelData.trusted ? Theme.primary : Theme.on_surface_variant
+                                                    }
+                                                    Text {
+                                                        text: modelData.trusted ? "trusted" : "trust"
+                                                        font.family: Theme.fontMono
+                                                        font.variableAxes: Theme.monoAxes
+                                                        font.pixelSize: 10
+                                                        font.weight: modelData.trusted ? Theme.monoWeightBold : Theme.monoWeightMedium
+                                                        color: modelData.trusted ? Theme.primary : Theme.on_surface_variant
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: modelData.trusted = !modelData.trusted
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                visible: modelData.connected
+                                                Layout.fillWidth: true
+                                                height: 26
+                                                readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                                                readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                                                topLeftRadius: innerR
+                                                bottomLeftRadius: innerR
+                                                topRightRadius: outerR
+                                                bottomRightRadius: outerR
+                                                color: menuDiscMa.containsMouse ? Theme.error_overlay : root.tonalCard(1)
+
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "disconnect"
+                                                    font.family: Theme.fontMono
+                                                    font.variableAxes: Theme.monoAxes
+                                                    font.pixelSize: 10
+                                                    font.weight: Theme.monoWeightBold
+                                                    color: menuDiscMa.containsMouse ? Theme.error : Theme.on_surface
+                                                }
+
+                                                MouseArea {
+                                                    id: menuDiscMa
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        if (modelData.disconnect) modelData.disconnect();
+                                                        btDeviceDelegate.menuOpen = false;
+                                                        profileRefreshDelayTimer.restart();
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle {
                                                 visible: modelData.paired && !modelData.connected && modelData.forget !== undefined
-                                                icon: Theme.iconTrash
-                                                iconSize: 12
-                                                implicitWidth: 26
-                                                implicitHeight: 26
-                                                tooltip: "forget device"
-                                                onClicked: if (modelData.forget) modelData.forget()
+                                                Layout.fillWidth: true
+                                                height: 26
+                                                readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                                                readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                                                topLeftRadius: innerR
+                                                bottomLeftRadius: innerR
+                                                topRightRadius: outerR
+                                                bottomRightRadius: outerR
+                                                color: forgetMa.containsMouse ? Theme.error_overlay : root.tonalCard(1)
+
+                                                RowLayout {
+                                                    anchors.centerIn: parent
+                                                    spacing: 4
+                                                    Text {
+                                                        visible: !Theme.isTextIconSet
+                                                        text: Theme.iconTrash
+                                                        font.family: Theme.fontIcon
+                                                        font.variableAxes: Theme.iconAxes
+                                                        font.pixelSize: 11
+                                                        color: forgetMa.containsMouse ? Theme.error : Theme.on_surface_variant
+                                                    }
+                                                    Text {
+                                                        text: "forget"
+                                                        font.family: Theme.fontMono
+                                                        font.variableAxes: Theme.monoAxes
+                                                        font.pixelSize: 10
+                                                        font.weight: Theme.monoWeightBold
+                                                        color: forgetMa.containsMouse ? Theme.error : Theme.on_surface_variant
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: forgetMa
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        if (modelData.forget) modelData.forget();
+                                                        btDeviceDelegate.menuOpen = false;
+                                                    }
+                                                }
                                             }
                                         }
 
@@ -725,50 +992,36 @@ BarPill {
                                         RowLayout {
                                             visible: btDeviceDelegate.hasAudioProfiles
                                             Layout.fillWidth: true
-                                            spacing: 5
+                                            spacing: 6
 
                                             Text {
-                                                text: "codec:"
+                                                text: "codec"
                                                 font.family: Theme.fontMono
                                                 font.variableAxes: Theme.monoAxes
                                                 font.pixelSize: 10
                                                 color: Theme.on_surface_variant
                                             }
 
-                                            Repeater {
-                                                model: btDeviceDelegate.wpProfInfo ? btDeviceDelegate.wpProfInfo.list : []
-
-                                                delegate: Rectangle {
-                                                    required property var modelData
-                                                    readonly property bool isCur: modelData.name === (btDeviceDelegate.wpProfInfo?.cur || "")
-                                                    height: 20
-                                                    implicitWidth: cpTxt.implicitWidth + 10
-                                                    radius: Theme.radiusPill
-                                                    color: isCur ? Theme.primary : Theme.cardBg
-                                                    border.color: isCur ? Theme.primary : Theme.widgetBorder
-                                                    border.width: 1
-
-                                                    Text {
-                                                        id: cpTxt
-                                                        anchors.centerIn: parent
-                                                        text: root.shortProfileLabel(modelData.name)
-                                                        font.family: Theme.fontMono
-                                                        font.variableAxes: Theme.monoAxes
-                                                        font.pixelSize: 10
-                                                        font.weight: isCur ? Theme.monoWeightBold : Theme.monoWeightRegular
-                                                        color: isCur ? Theme.on_primary : Theme.on_surface_variant
+                                            ConnectedButtonGroup {
+                                                buttonHeight: 22
+                                                accentSelected: true
+                                                model: {
+                                                    let src = btDeviceDelegate.wpProfInfo ? btDeviceDelegate.wpProfInfo.list : [];
+                                                    return src.map(p => ({ label: root.shortProfileLabel(p.name), value: p.index, name: p.name }));
+                                                }
+                                                currentValue: {
+                                                    let info = btDeviceDelegate.wpProfInfo;
+                                                    if (!info || !info.list) return -1;
+                                                    for (let i = 0; i < info.list.length; i++) {
+                                                        if (info.list[i].name === info.cur) return info.list[i].index;
                                                     }
-
-                                                    MouseArea {
-                                                        anchors.fill: parent
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: {
-                                                            let cid = btDeviceDelegate.wpProfInfo?.id;
-                                                            if (cid) {
-                                                                Quickshell.execDetached(["wpctl", "set-profile", String(cid), String(modelData.index)]);
-                                                                profileRefreshDelayTimer.restart();
-                                                            }
-                                                        }
+                                                    return -1;
+                                                }
+                                                onSelected: (profIdx) => {
+                                                    let cid = btDeviceDelegate.wpProfInfo?.id;
+                                                    if (cid) {
+                                                        Quickshell.execDetached(["wpctl", "set-profile", String(cid), String(profIdx)]);
+                                                        profileRefreshDelayTimer.restart();
                                                     }
                                                 }
                                             }
@@ -790,12 +1043,10 @@ BarPill {
 
                             Rectangle {
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.preferredWidth: 48
-                                Layout.preferredHeight: 48
-                                radius: Theme.radiusPill
-                                color: Theme.widgetBg
-                                border.color: Theme.widgetBorder
-                                border.width: 1
+                                Layout.preferredWidth: 52
+                                Layout.preferredHeight: 52
+                                radius: root.isSharp ? 0 : Math.round(height / 2)
+                                color: root.tonalCard(2)
 
                                 Text {
                                     anchors.centerIn: parent
@@ -803,7 +1054,7 @@ BarPill {
                                     font.family: Theme.fontIcon
                                     font.variableAxes: Theme.iconAxes
                                     font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeMd : Theme.fontSizeTitle
-                                    color: Theme.on_surface_variant
+                                    color: root.isDiscovering ? Theme.primary : Theme.on_surface_variant
                                 }
                             }
 

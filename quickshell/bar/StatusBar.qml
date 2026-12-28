@@ -380,7 +380,7 @@ PanelWindow {
         pressed: lMouse.pressed
         implicitWidth: root.isVertical ? pillSize : Math.max(pillSize, launcherText.implicitWidth + 16)
         implicitHeight: root.isVertical ? Math.max(pillSize, launcherText.implicitHeight + 12) : pillSize
-        Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+        Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
         Text {
             id: launcherText
             anchors.centerIn: parent
@@ -391,7 +391,7 @@ PanelWindow {
             font.variableAxes: Theme.iconAxes
             font.pixelSize: Theme.isTextIconSet ? (root.isVertical ? Theme.fontSizeXs : Theme.fontSizeSm) : Theme.fontSizeLg
             color: root.launcherOpen || lMouse.containsMouse ? Theme.primary : Theme.on_surface
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
         MouseArea {
             id: lMouse
@@ -510,7 +510,7 @@ PanelWindow {
         height: Math.round(implicitHeight)
         clip: zoneRoot.maxSpan > 0 && ((zoneRoot.vertical ? zoneGrid.implicitHeight : zoneGrid.implicitWidth) > zoneRoot.maxSpan)
 
-        Behavior on width { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
+        Behavior on width { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
 
         GridLayout {
             id: zoneGrid
@@ -524,12 +524,13 @@ PanelWindow {
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
                 implicitWidth: zoneRoot.vertical ? (Theme.barHeight - 8) : (recRowC.implicitWidth + 18)
                 implicitHeight: Theme.barHeight - 8
-                radius: Theme.barWidgetRadius
-                color: recMouseC.pressed ? Theme.error : (recMouseC.containsMouse ? Theme.alpha(Theme.error, 0.28) : Theme.error_overlay)
-                border.color: Theme.error
-                border.width: 1
+                radius: Theme.barWidgetRadius === 0 ? 0 : Math.min(Theme.barWidgetRadius, Math.round(implicitHeight / 2))
+                color: recMouseC.pressed ? Theme.error : (recMouseC.containsMouse ? Theme.alpha(Theme.error, 0.28) : Theme.error_container)
+                border.color: (recMouseC.containsMouse || Theme.isOutlined) ? Theme.error : "transparent"
+                border.width: (recMouseC.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     id: recRowC
@@ -539,8 +540,8 @@ PanelWindow {
                     Rectangle {
                         Layout.preferredWidth: zoneRoot.vertical ? 10 : 8
                         Layout.preferredHeight: zoneRoot.vertical ? 10 : 8
-                        radius: 5
-                        color: recMouseC.pressed ? Theme.on_error : Theme.error
+                        radius: Layout.preferredWidth / 2
+                        color: recMouseC.pressed ? Theme.on_error : Theme.on_error_container
 
                         SequentialAnimation on opacity {
                             loops: Animation.Infinite
@@ -557,7 +558,7 @@ PanelWindow {
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: Theme.fontSizeXs
                         font.weight: Theme.monoWeightBold
-                        color: recMouseC.pressed ? Theme.on_error : Theme.error
+                        color: recMouseC.pressed ? Theme.on_error : Theme.on_error_container
                     }
                 }
 
@@ -588,24 +589,33 @@ PanelWindow {
                     readonly property int trayH: showTray ? (Theme.barHeight - 4) : (Theme.barHeight - 8)
                     readonly property int trayRadius: {
                         if (!showTray) return 0;
+                        if (Theme.barWidgetRadius === 0) return 0;
                         if ((Settings?.barRadius ?? 0) > 0) return Math.min(Settings.barRadius, Math.floor(trayH / 2));
-                        if (Theme.barWidgetRadius >= 999) return Theme.radiusPill;
-                        return Theme.barWidgetRadius === 0 ? 0 : Math.min(Theme.radiusLg, Theme.barWidgetRadius + 2);
+                        if (Theme.barWidgetRadius >= 999) return Math.floor(trayH / 2);
+                        return Math.min(Theme.radiusLg, Theme.barWidgetRadius + 2, Math.floor(trayH / 2));
                     }
 
                     Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
                     implicitWidth: zoneRoot.vertical ? Math.max(Theme.barHeight - 6, clusterFlow.implicitWidth + trayPad * 2) : (clusterFlow.implicitWidth + trayPad * 2)
                     implicitHeight: zoneRoot.vertical ? (clusterFlow.implicitHeight + trayPad * 2) : Math.max(trayH, clusterFlow.implicitHeight)
                     radius: trayRadius
-                    color: showTray ? Theme.barClusterBg : "transparent"
-                    border.color: showTray ? Theme.barClusterBorder : "transparent"
+                    color: showTray
+                        ? ((Theme.isFloatingOrIsland || Theme.isGlass || Theme.isOled || Theme.isMonochrome) ? Theme.barClusterBg : Theme.tonalSurface(2))
+                        : "transparent"
+                    border.color: {
+                        if (!showTray) return "transparent";
+                        if (Theme.isOutlined) return Theme.primary;
+                        if (Theme.isGlass) return Theme.glassHighlight;
+                        if (Theme.isOled) return Theme.barBorderColor;
+                        return trayHover.hovered ? Theme.alpha(Theme.outline_variant, 0.55) : "transparent";
+                    }
                     border.width: (showTray && border.color !== "transparent" && border.color.a > 0) ? 1 : 0
 
                     scale: showTray && (Settings?.bentoHoverLift ?? true) && trayHover.hovered ? 1.015 : 1.0
                     HoverHandler { id: trayHover }
-                    Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutQuad } }
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Rectangle {
                         visible: clusterTray.showTray && Theme.isTinted
@@ -712,9 +722,9 @@ PanelWindow {
                                         radius: 1
                                         color: modHover.hovered ? Theme.primary : Theme.alpha(Theme.outline_variant, 0.45)
 
-                                        Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                                        Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                        Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                                     }
                                 }
                             }
@@ -748,7 +758,7 @@ PanelWindow {
             smooth: true
 
             property color fillColor: Theme.cornerFill
-            Behavior on fillColor { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on fillColor { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
             property real glowOpacity: Theme.isOutlined ? 1.0 : 0.85
 
             SequentialAnimation on glowOpacity {
@@ -813,11 +823,13 @@ PanelWindow {
             radius: root.effectiveBarRadius
             clip: root.isFloating && root.effectiveBarRadius > 0 && !root.isIslandMode
             color: (root.isIslandMode || !root.isFloating) ? "transparent" : Theme.barBg
-            border.color: (root.isIslandMode || !root.isFloating) ? "transparent" : Theme.barBorderColor
+            border.color: (root.isIslandMode || !root.isFloating)
+                ? "transparent"
+                : ((Theme.isOutlined || Theme.isOled || Theme.isGlass) ? Theme.barBorderColor : "transparent")
             border.width: (root.isIslandMode || !root.isFloating || border.color === "transparent" || border.color.a === 0) ? 0 : 1
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             // scroll on empty bar space to cycle workspaces via Settings' Lua-aware dispatcher
             WheelHandler {

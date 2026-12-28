@@ -272,11 +272,9 @@ Scope {
             property real animProgress: shouldShow ? 1.0 : 0.0
             Behavior on animProgress {
                 NumberAnimation {
-                    duration: Theme.animCurve === "hyprland"
-                        ? (win.shouldShow ? 260 : 190)
-                        : Theme.expressiveFast
-                    easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
-                    easing.bezierCurve: win.shouldShow ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
+                    duration: win.shouldShow ? Theme.spatialFastDuration : Theme.effectsDefaultDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: win.shouldShow ? Theme.motionSpatialFast : Theme.motionEffectsDefault
                 }
             }
 
@@ -304,7 +302,7 @@ Scope {
                     : Theme.scrim
                 opacity: (dialogState.peekBehind ? 0.06 : (Theme.isLightMode ? 0.62 : 0.56)) * win.animProgress
 
-                Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 MouseArea {
                     anchors.fill: parent
@@ -312,43 +310,44 @@ Scope {
                 }
             }
 
-            // floating authentication card
+            // floating elevated authentication card
             Rectangle {
                 id: card
+                readonly property bool isSharp: Theme.widgetRadius <= 0
                 readonly property bool compactCard: Settings?.polkitCompactMode ?? false
-                width: Math.min((dialogState.showSettings ? 540 : 480), parent.width - 32)
+                width: Math.min((dialogState.showSettings ? 544 : 484), parent.width - 32)
                 implicitHeight: cardLayout.implicitHeight + (compactCard ? 28 : 40)
                 height: implicitHeight
                 x: Math.max(16, Math.min(parent.width - width - 16, ((parent.width - width) / 2) + win.dragOffsetX))
                 y: Math.max(16, Math.min(parent.height - height - 16, ((parent.height - height) / 2) + win.dragOffsetY))
 
                 scale: 0.94 + (0.06 * win.animProgress)
-                opacity: (dialogState.peekBehind ? 0.25 : 1.0) * win.animProgress
+                opacity: (dialogState.peekBehind ? 0.25 : 1.0) * Math.min(1.0, win.animProgress * 1.15)
 
-                radius: Theme.radiusXl
+                radius: Theme.popupRadius <= 0 ? 0 : Theme.radiusXl
                 color: Theme.popupBg
                 border.color: dialogState.isError
                     ? Theme.error
-                    : (pwInput.activeFocus ? Theme.alpha(Theme.primary, 0.65) : Theme.popupBorderColor)
-                border.width: dialogState.isError ? 2 : Theme.popupBorderWidth
+                    : (pwInput.activeFocus ? Theme.alpha(Theme.primary, 0.55) : (Theme.isOutlined ? Theme.popupBorderColor : "transparent"))
+                border.width: dialogState.isError ? 2 : (pwInput.activeFocus ? 1 : (Theme.isOutlined ? Theme.popupBorderWidth : 0))
 
                 Behavior on width {
                     NumberAnimation {
-                        duration: Theme.animCurve === "hyprland" ? (dialogState.showSettings ? 260 : 190) : Theme.expressiveFast
-                        easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
-                        easing.bezierCurve: dialogState.showSettings ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
                     }
                 }
                 Behavior on height {
                     enabled: !settingsPanel.heightAnimating
                     NumberAnimation {
-                        duration: Theme.animCurve === "hyprland" ? 220 : Theme.animFast
-                        easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
-                        easing.bezierCurve: Theme.motionFocusGlide
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
                     }
                 }
-                Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 transform: Translate { id: cardShake }
 
@@ -472,11 +471,11 @@ Scope {
                     Rectangle {
                         visible: dialogState.waitingForBiometric
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 44
-                        radius: Theme.radiusMd
+                        Layout.preferredHeight: 46
+                        radius: card.isSharp ? 0 : Theme.radiusLg
                         color: Theme.primary_overlay
-                        border.color: Theme.alpha(Theme.primary, 0.55)
-                        border.width: 1
+                        border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.55) : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
 
                         RowLayout {
                             anchors.centerIn: parent
@@ -503,23 +502,25 @@ Scope {
                         }
                     }
 
-                    // password input bar
+                    // password input capsule
                     Rectangle {
                         id: inputContainer
                         visible: !dialogState.waitingForBiometric
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 46
-                        radius: Theme.radiusMd
-                        color: pwInput.activeFocus ? Theme.pillHover : Theme.pillBg
+                        Layout.preferredHeight: 48
+                        radius: card.isSharp ? 0 : Math.min(24, Theme.radiusLg)
+                        color: pwInput.activeFocus
+                            ? (Theme.isGlass ? Theme.pillHover : Theme.tonalSurface(3))
+                            : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2))
                         border.color: dialogState.isError
                             ? Theme.error
                             : (dialogState.capsLockActive && dialogState.passwordText.length > 0
                                 ? Theme.warn
-                                : (pwInput.activeFocus ? Theme.primary : Theme.pillBorder))
-                        border.width: (pwInput.activeFocus || dialogState.isError || dialogState.capsLockActive) ? 2 : 1
+                                : (pwInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.pillBorder : "transparent")))
+                        border.width: (pwInput.activeFocus || dialogState.isError || (dialogState.capsLockActive && dialogState.passwordText.length > 0)) ? 2 : (Theme.isOutlined ? 1 : 0)
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.fill: parent
@@ -612,11 +613,11 @@ Scope {
 
                             Rectangle {
                                 visible: dialogState.capsLockActive
-                                height: 20
-                                implicitWidth: capsTxt.implicitWidth + 10
-                                radius: Theme.radiusPill
+                                height: 22
+                                implicitWidth: capsTxt.implicitWidth + 12
+                                radius: card.isSharp ? 0 : 11
                                 color: Theme.warn_overlay
-                                border.color: Theme.alpha(Theme.warn, 0.65)
+                                border.color: Theme.alpha(Theme.warn, 0.55)
                                 border.width: 1
 
                                 Text {
@@ -715,15 +716,17 @@ Scope {
                         Rectangle {
                             implicitWidth: cancelLbl.implicitWidth + 28
                             height: 36
-                            radius: cancelMouse.pressed ? Theme.radiusPill : Theme.radiusMd
+                            radius: card.isSharp ? 0 : (cancelMouse.pressed ? Math.min(18, Theme.radiusSm + 2) : 18)
                             color: cancelMouse.pressed
                                 ? Theme.widgetActive
-                                : (cancelMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                            border.color: cancelMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder
-                            border.width: 1
+                                : (cancelMouse.containsMouse
+                                    ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                                    : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                            border.color: cancelMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                            border.width: (cancelMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                            Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 id: cancelLbl
@@ -733,7 +736,7 @@ Scope {
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 font.weight: Theme.fontWeightDemiBold
-                                color: Theme.textSecondary
+                                color: cancelMouse.containsMouse ? Theme.on_surface : Theme.textSecondary
                             }
 
                             MouseArea {
@@ -747,18 +750,18 @@ Scope {
 
                         Rectangle {
                             readonly property bool canAuth: dialogState.waitingForInput && !dialogState.isSubmitting
-                            implicitWidth: authBtnRow.implicitWidth + 28
+                            implicitWidth: authBtnRow.implicitWidth + 30
                             height: 36
                             opacity: canAuth ? 1.0 : 0.55
-                            radius: authMouse.pressed ? Theme.radiusPill : Theme.radiusMd
+                            radius: card.isSharp ? 0 : (authMouse.pressed ? Math.min(18, Theme.radiusSm + 2) : 18)
                             color: authMouse.pressed
                                 ? Theme.statePress(Theme.primary, Theme.on_primary)
                                 : (authMouse.containsMouse
                                     ? Theme.stateHover(Theme.primary, Theme.on_primary)
                                     : Theme.primary)
 
-                            Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             RowLayout {
                                 id: authBtnRow

@@ -8,8 +8,10 @@ ColumnLayout {
     property string icon: ""
     property string subtitle: ""
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
     Layout.fillWidth: true
-    Layout.topMargin: 8
+    Layout.topMargin: 10
     Layout.bottomMargin: 2
     spacing: 3
 
@@ -21,17 +23,17 @@ ColumnLayout {
             visible: catHdr.icon !== ""
             Layout.preferredWidth: 24
             Layout.preferredHeight: 24
-            radius: Theme.radiusSm
+            radius: catHdr.isSharp ? 0 : Theme.innerRadius(Theme.radiusMd, 2)
             color: Theme.primary_overlay
-            border.color: Theme.alpha(Theme.primary, 0.35)
-            border.width: 1
+            border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.5) : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
 
             Text {
                 anchors.centerIn: parent
                 text: catHdr.icon
                 font.family: Theme.fontIcon
                 font.variableAxes: Theme.iconAxes
-                font.pixelSize: Theme.fontSizeXs
+                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
                 color: Theme.primary
             }
         }
@@ -49,7 +51,9 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             height: 1
-            color: Theme.widgetBorder
+            color: Theme.isOutlined
+                ? Theme.widgetBorder
+                : Theme.alpha(Theme.outline_variant, Theme.isLightMode ? 0.30 : 0.22)
             Layout.alignment: Qt.AlignVCenter
         }
     }

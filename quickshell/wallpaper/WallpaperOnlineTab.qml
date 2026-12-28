@@ -88,9 +88,9 @@ ColumnLayout {
 
         WallpaperChip {
             label: "native"
-            chipHeight: 36
+            chipHeight: 38
             selected: onlineTab.onlineResolution === onlineTab.nativeRes && !onlineTab.onlineShowSavedOnly
-            inactiveBg: Theme.cardBg
+            inactiveBg: Theme.tonalSurface(2)
             onClicked: {
                 resField.text = onlineTab.nativeRes;
                 onlineTab.fetchRequested(onlineSearchField.text, onlineTab.onlineSorting, 1, onlineTab.nativeRes);
@@ -108,9 +108,9 @@ ColumnLayout {
         WallpaperChip {
             icon: Theme.iconHeart
             label: "favs (" + onlineTab.wallhavenFavs.length + ")"
-            chipHeight: 36
+            chipHeight: 38
             selected: onlineTab.onlineShowSavedOnly
-            inactiveBg: Theme.cardBg
+            inactiveBg: Theme.tonalSurface(2)
             onClicked: onlineTab.toggleSavedOnlyRequested()
         }
     }
@@ -118,12 +118,12 @@ ColumnLayout {
     // optional collapsible api key strip (persisted in wallhaven.conf)
     Rectangle {
         Layout.fillWidth: true
-        Layout.preferredHeight: 44
+        Layout.preferredHeight: 46
         visible: onlineTab.showApiKeyRow
-        radius: Theme.radiusMd
-        color: Theme.cardBg
-        border.color: Theme.cardBorder
-        border.width: 1
+        radius: Theme.widgetRadius === 0 ? 0 : Math.max(Theme.radiusMd, 12)
+        color: Theme.tonalSurface(1)
+        border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+        border.width: Theme.isOutlined ? 1 : 0
 
         RowLayout {
             anchors.fill: parent
@@ -311,47 +311,101 @@ ColumnLayout {
 
         Item { Layout.fillWidth: true }
 
-        WallpaperChip {
-            icon: Theme.iconChevronLeft
-            chipHeight: 28
+        RowLayout {
             visible: !onlineTab.onlineShowSavedOnly
-            opacity: onlineTab.onlinePage > 1 ? 1.0 : 0.4
-            onClicked: {
-                if (onlineTab.onlinePage > 1 && !onlineTab.isOnlineLoading) {
-                    onlineTab.fetchRequested(onlineSearchField.text, onlineTab.onlineSorting, onlineTab.onlinePage - 1, resField.text);
+            spacing: Theme.connectedGap
+
+            readonly property real outerR: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.connectedOuterRadius, 14)
+            readonly property real innerR: Theme.widgetRadius === 0 ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+
+            Rectangle {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                topLeftRadius: parent.outerR
+                bottomLeftRadius: parent.outerR
+                topRightRadius: parent.innerR
+                bottomRightRadius: parent.innerR
+                opacity: onlineTab.onlinePage > 1 ? 1.0 : 0.4
+                scale: prevPgMa.pressed ? 0.92 : 1.0
+                color: prevPgMa.containsMouse && onlineTab.onlinePage > 1 ? Theme.tonalSurface(3) : Theme.tonalSurface(2)
+                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
+
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                Text {
+                    anchors.centerIn: parent
+                    text: Theme.iconChevronLeft
+                    font.family: Theme.fontIcon
+                    font.variableAxes: Theme.iconAxes
+                    font.pixelSize: Theme.fontSizeXs
+                    color: prevPgMa.containsMouse && onlineTab.onlinePage > 1 ? Theme.primary : Theme.on_surface_variant
+                }
+
+                MouseArea {
+                    id: prevPgMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: onlineTab.onlinePage > 1 && !onlineTab.isOnlineLoading
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: onlineTab.fetchRequested(onlineSearchField.text, onlineTab.onlineSorting, onlineTab.onlinePage - 1, resField.text)
                 }
             }
-        }
 
-        Rectangle {
-            Layout.preferredHeight: 28
-            Layout.preferredWidth: pageText.implicitWidth + 14
-            visible: !onlineTab.onlineShowSavedOnly
-            radius: Theme.radiusPill
-            color: Theme.widgetBg
-            border.color: Theme.widgetBorder
-            border.width: 1
+            Rectangle {
+                Layout.preferredHeight: 28
+                Layout.preferredWidth: pageText.implicitWidth + 14
+                radius: parent.innerR
+                color: Theme.tonalSurface(2)
+                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
-            Text {
-                id: pageText
-                anchors.centerIn: parent
-                text: onlineTab.onlinePage + "/" + onlineTab.onlineTotalPages
-                font.family: Theme.fontMono
-                font.variableAxes: Theme.monoAxes
-                font.pixelSize: Theme.fontSizeXs
-                font.weight: Theme.monoWeightBold
-                color: Theme.primary
+                Text {
+                    id: pageText
+                    anchors.centerIn: parent
+                    text: onlineTab.onlinePage + "/" + onlineTab.onlineTotalPages
+                    font.family: Theme.fontMono
+                    font.variableAxes: Theme.monoAxes
+                    font.pixelSize: Theme.fontSizeXs
+                    font.weight: Theme.monoWeightBold
+                    font.features: ({ "tnum": 1 })
+                    color: Theme.primary
+                }
             }
-        }
 
-        WallpaperChip {
-            icon: Theme.iconChevronRight
-            chipHeight: 28
-            visible: !onlineTab.onlineShowSavedOnly
-            opacity: onlineTab.onlinePage < onlineTab.onlineTotalPages ? 1.0 : 0.4
-            onClicked: {
-                if (!onlineTab.isOnlineLoading && onlineTab.onlinePage < onlineTab.onlineTotalPages) {
-                    onlineTab.fetchRequested(onlineSearchField.text, onlineTab.onlineSorting, onlineTab.onlinePage + 1, resField.text);
+            Rectangle {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                topLeftRadius: parent.innerR
+                bottomLeftRadius: parent.innerR
+                topRightRadius: parent.outerR
+                bottomRightRadius: parent.outerR
+                opacity: onlineTab.onlinePage < onlineTab.onlineTotalPages ? 1.0 : 0.4
+                scale: nextPgMa.pressed ? 0.92 : 1.0
+                color: nextPgMa.containsMouse && onlineTab.onlinePage < onlineTab.onlineTotalPages ? Theme.tonalSurface(3) : Theme.tonalSurface(2)
+                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
+
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                Text {
+                    anchors.centerIn: parent
+                    text: Theme.iconChevronRight
+                    font.family: Theme.fontIcon
+                    font.variableAxes: Theme.iconAxes
+                    font.pixelSize: Theme.fontSizeXs
+                    color: nextPgMa.containsMouse && onlineTab.onlinePage < onlineTab.onlineTotalPages ? Theme.primary : Theme.on_surface_variant
+                }
+
+                MouseArea {
+                    id: nextPgMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: !onlineTab.isOnlineLoading && onlineTab.onlinePage < onlineTab.onlineTotalPages
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: onlineTab.fetchRequested(onlineSearchField.text, onlineTab.onlineSorting, onlineTab.onlinePage + 1, resField.text)
                 }
             }
         }

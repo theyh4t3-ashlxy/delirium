@@ -14,6 +14,8 @@ Rectangle {
     property var cornerHover: null
     property var burstAnim: null
 
+    readonly property bool isSharp: (root?.shapePreset === "sharp") || ((root?.shapePreset ?? "theme") === "theme" && Theme.widgetRadius === 0)
+
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: 32
@@ -25,17 +27,17 @@ Rectangle {
         || barHoverDetect.containsMouse
     )) ? 1.0 : 0.0
     visible: opacity > 0.01
-    height: 36
-    implicitWidth: statusRow.implicitWidth + 22
-    radius: root?.uiRadiusPill ?? Theme.radiusSm
+    height: 38
+    implicitWidth: statusRow.implicitWidth + 20
+    radius: isSharp ? 0 : Math.min(root?.uiRadiusPill ?? Theme.radiusPill, Math.round(height / 2))
     color: lockSurface?.optionsOpen ? (root?.uiWidgetActive ?? Theme.surface) : (root?.uiPillBg ?? Theme.surface)
     border.color: lockSurface?.optionsOpen ? Theme.alpha(root?.uiAccent ?? Theme.accent, 0.55) : (root?.uiPillBorder ?? "transparent")
-    border.width: (lockSurface?.optionsOpen || (root?.uiPillBorder?.a ?? 0) > 0) ? 1 : 0
+    border.width: (lockSurface?.optionsOpen || Theme.isOutlined || (root?.cardBorderWidth ?? 1) > 1) ? Math.max(1, root?.cardBorderWidth ?? 1) : 0
 
-    Behavior on anchors.topMargin { NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance } }
-    Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
-    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+    Behavior on anchors.topMargin { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     MouseArea {
         id: barHoverDetect
@@ -51,12 +53,14 @@ Rectangle {
 
         Rectangle {
             visible: (root?.kbLayoutShort ?? "") !== ""
-            height: 22
+            height: 24
             implicitWidth: kbRow.implicitWidth + 12
-            radius: root?.uiRadiusPill ?? Theme.radiusSm
+            radius: statusBar.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.innerRadius(statusBar.radius, 7))
             color: kbMouse.containsMouse ? (root?.uiWidgetHover ?? Theme.surface) : (root?.uiWidgetBg ?? Theme.surface)
-            border.color: root?.uiWidgetBorder ?? "transparent"
-            border.width: 1
+            border.color: kbMouse.containsMouse ? Theme.alpha(root?.uiAccent ?? Theme.accent, 0.45) : (root?.uiWidgetBorder ?? "transparent")
+            border.width: (kbMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             RowLayout {
                 id: kbRow
@@ -119,6 +123,7 @@ Rectangle {
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeXs
                     font.weight: Theme.monoWeightMedium
+                    font.features: ({ "tnum": 1 })
                     color: root?.uiTextPrimary ?? Theme.on_surface
                 }
             }
@@ -203,6 +208,7 @@ Rectangle {
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeXs
                     font.weight: Theme.monoWeightMedium
+                    font.features: ({ "tnum": 1 })
                     color: root?.uiTextPrimary ?? Theme.on_surface
                 }
             }

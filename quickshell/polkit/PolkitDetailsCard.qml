@@ -9,13 +9,15 @@ Rectangle {
     property string cookie: ""
     property bool copied: false
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
     signal copyRequested()
 
     implicitHeight: detailsCol.implicitHeight + 20
-    radius: Theme.radiusMd
-    color: Theme.widgetBg
-    border.color: Theme.widgetBorder
-    border.width: 1
+    radius: detailsRoot.isSharp ? 0 : Theme.radiusMd
+    color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)
+    border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+    border.width: Theme.isOutlined ? 1 : 0
 
     ColumnLayout {
         id: detailsCol
@@ -28,7 +30,7 @@ Rectangle {
             spacing: 8
 
             Text {
-                text: "action id:"
+                text: "action id"
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
                 font.pixelSize: Theme.fontSizeXs
@@ -48,12 +50,18 @@ Rectangle {
             }
 
             Rectangle {
-                height: 22
-                implicitWidth: copyIdRow.implicitWidth + 12
-                radius: Theme.radiusPill
-                color: detailsRoot.copied ? Theme.primary_overlay : Theme.pillBg
-                border.color: Theme.alpha(Theme.primary, 0.45)
-                border.width: 1
+                height: 24
+                implicitWidth: copyIdRow.implicitWidth + 14
+                radius: detailsRoot.isSharp ? 0 : 12
+                color: detailsRoot.copied
+                    ? Theme.primary_overlay
+                    : (copyIdMouse.containsMouse ? Theme.tonalSurface(4) : Theme.tonalSurface(3))
+                border.color: (detailsRoot.copied || copyIdMouse.containsMouse)
+                    ? Theme.alpha(Theme.primary, 0.5)
+                    : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (detailsRoot.copied || copyIdMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     id: copyIdRow
@@ -78,7 +86,9 @@ Rectangle {
                 }
 
                 MouseArea {
+                    id: copyIdMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: detailsRoot.copyRequested()
                 }
@@ -91,7 +101,7 @@ Rectangle {
             spacing: 8
 
             Text {
-                text: "cookie:"
+                text: "cookie"
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
                 font.pixelSize: Theme.fontSizeXs
@@ -105,7 +115,7 @@ Rectangle {
                 font.variableAxes: Theme.monoAxes
                 font.weight: Theme.monoWeightRegular
                 font.pixelSize: Theme.fontSizeXs
-                color: Theme.on_surface_disabled
+                color: Theme.textSecondary
                 elide: Text.ElideMiddle
                 Layout.fillWidth: true
             }

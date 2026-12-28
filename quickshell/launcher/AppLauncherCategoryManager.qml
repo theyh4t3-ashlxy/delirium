@@ -16,6 +16,10 @@ ColumnLayout {
     property string activeManagingCatId: ""
     property var availableIcons: []
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int cardR: isSharp ? 0 : Theme.radiusLg
+    readonly property int innerItemR: isSharp ? 0 : Math.max(Theme.radiusSm, Theme.innerRadius(cardR, 10))
+
     property string categoryAppFilter: ""
     property string newCategoryIcon: "terminal"
     property string newCategoryColor: ""
@@ -79,10 +83,14 @@ ColumnLayout {
         Rectangle {
             Layout.preferredWidth: 30
             Layout.preferredHeight: 30
-            radius: Theme.radiusPill
-            color: managerBackHover.containsMouse ? Theme.widgetHover : Theme.widgetBg
-            border.color: Theme.widgetBorder
-            border.width: 1
+            radius: mgrRoot.isSharp ? 0 : 15
+            color: managerBackHover.containsMouse
+                ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+            border.color: managerBackHover.containsMouse ? Theme.alpha(Theme.primary, 0.4) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+            border.width: (managerBackHover.containsMouse || Theme.isOutlined) ? 1 : 0
+
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Text {
                 anchors.centerIn: parent
@@ -90,7 +98,7 @@ ColumnLayout {
                 font.family: Theme.fontIcon
                 font.variableAxes: Theme.iconAxes
                 font.pixelSize: Theme.fontSizeSm
-                color: Theme.textPrimary
+                color: managerBackHover.containsMouse ? Theme.primary : Theme.textPrimary
             }
 
             MouseArea {
@@ -116,10 +124,12 @@ ColumnLayout {
         Rectangle {
             Layout.preferredWidth: 58
             Layout.preferredHeight: 28
-            radius: Theme.radiusPill
-            color: doneHover.containsMouse
-                ? Theme.stateHover(Theme.primary, Theme.on_primary)
-                : Theme.primary
+            radius: mgrRoot.isSharp ? 0 : 14
+            color: doneHover.pressed
+                ? Theme.statePress(Theme.primary, Theme.on_primary)
+                : (doneHover.containsMouse ? Theme.stateHover(Theme.primary, Theme.on_primary) : Theme.primary)
+
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             Text {
                 anchors.centerIn: parent
@@ -144,7 +154,7 @@ ColumnLayout {
     Rectangle {
         Layout.fillWidth: true
         Layout.preferredHeight: Theme.popupDividerHeight
-        color: Theme.widgetBorder
+        color: Theme.alpha(Theme.outline_variant, 0.22)
     }
 
     ColumnLayout {
@@ -156,10 +166,10 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: createCatCol.implicitHeight + 20
-            radius: Theme.radiusLg
-            color: Theme.cardBg
-            border.color: Theme.cardBorder
-            border.width: 1
+            radius: mgrRoot.cardR
+            color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
+            border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
 
             ColumnLayout {
                 id: createCatCol
@@ -173,17 +183,22 @@ ColumnLayout {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusMd
-                        color: Theme.widgetBg
-                        border.color: newCatInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredHeight: 34
+                        radius: mgrRoot.isSharp ? 0 : Math.min(17, mgrRoot.innerItemR + 4)
+                        color: newCatInput.activeFocus
+                            ? (Theme.isGlass ? Theme.pillHover : Theme.tonalSurface(3))
+                            : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+                        border.color: newCatInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (newCatInput.activeFocus || Theme.isOutlined) ? 1 : 0
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         TextInput {
                             id: newCatInput
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
                             verticalAlignment: TextInput.AlignVCenter
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
@@ -215,11 +230,13 @@ ColumnLayout {
                     Rectangle {
                         readonly property bool canAdd: newCatInput.text.trim().length > 0
                         Layout.preferredWidth: 66
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusPill
-                        color: canAdd ? Theme.primary : Theme.widgetBg
-                        border.color: canAdd ? "transparent" : Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredHeight: 34
+                        radius: mgrRoot.isSharp ? 0 : 17
+                        color: canAdd ? Theme.primary : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+                        border.color: (!canAdd && Theme.isOutlined) ? Theme.widgetBorder : "transparent"
+                        border.width: (!canAdd && Theme.isOutlined) ? 1 : 0
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         Text {
                             anchors.centerIn: parent
@@ -263,12 +280,15 @@ ColumnLayout {
                                 readonly property bool isCurrent: mgrRoot.newCategoryIcon === modelData.key
                                 width: 30
                                 height: 26
-                                radius: isCurrent ? Theme.radiusMd : Theme.radiusPill
+                                radius: mgrRoot.isSharp ? 0 : (isCurrent ? Math.min(13, Theme.radiusSm + 2) : 13)
                                 color: isCurrent
                                     ? Theme.primary_overlay
-                                    : (iconHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                border.color: isCurrent ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
+                                    : (iconHover.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                                border.color: isCurrent ? Theme.primary : (iconHover.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                                border.width: (isCurrent || iconHover.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 Text {
                                     anchors.centerIn: parent
@@ -314,12 +334,16 @@ ColumnLayout {
                 readonly property bool isEditing: mgrRoot.editingCatId === modelData.id
                 readonly property string normColor: ConfFmt.normalizeTagColor(modelData.color)
                 readonly property color catAccent: normColor !== "" ? normColor : Theme.primary
+                readonly property int rowR: mgrRoot.isSharp ? 0 : (isEditing ? Theme.radiusLg : Theme.radiusMd)
                 width: catManageList.width
-                implicitHeight: isEditing ? (editCatCol.implicitHeight + 20) : 50
-                radius: Theme.radiusMd
-                color: Theme.cardBg
-                border.color: isEditing ? catAccent : (normColor !== "" ? Theme.alpha(catAccent, 0.4) : Theme.cardBorder)
-                border.width: 1
+                implicitHeight: isEditing ? (editCatCol.implicitHeight + 20) : 52
+                radius: rowR
+                color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(isEditing ? 2 : 1)
+                border.color: isEditing ? catAccent : (normColor !== "" ? Theme.alpha(catAccent, 0.38) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+                border.width: (isEditing || normColor !== "" || Theme.isOutlined) ? 1 : 0
+
+                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 ColumnLayout {
                     id: editCatCol
@@ -335,12 +359,10 @@ ColumnLayout {
                         spacing: 10
 
                         Rectangle {
-                            Layout.preferredWidth: 30
-                            Layout.preferredHeight: 30
-                            radius: Theme.radiusSm
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
+                            radius: mgrRoot.isSharp ? 0 : Math.min(16, Math.max(Theme.radiusSm, Theme.innerRadius(catRowCard.rowR, 8)))
                             color: Theme.alpha(catRowCard.catAccent, 0.16)
-                            border.color: Theme.alpha(catRowCard.catAccent, 0.45)
-                            border.width: 1
 
                             Text {
                                 anchors.centerIn: parent
@@ -369,10 +391,10 @@ ColumnLayout {
                             Rectangle {
                                 visible: catRowCard.isEditing
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 26
-                                radius: Theme.radiusSm
-                                color: Theme.widgetBg
-                                border.color: Theme.primary
+                                Layout.preferredHeight: 28
+                                radius: mgrRoot.isSharp ? 0 : Theme.radiusSm
+                                color: Theme.tonalSurface(3)
+                                border.color: editCatNameInput.activeFocus ? Theme.primary : Theme.alpha(Theme.primary, 0.45)
                                 border.width: 1
 
                                 TextInput {
@@ -409,10 +431,14 @@ ColumnLayout {
                         Rectangle {
                             Layout.preferredWidth: 52
                             Layout.preferredHeight: 28
-                            radius: Theme.radiusPill
-                            color: catRowCard.isEditing ? Theme.primary : (editBtnHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                            border.color: catRowCard.isEditing ? "transparent" : Theme.widgetBorder
-                            border.width: 1
+                            radius: mgrRoot.isSharp ? 0 : 14
+                            color: catRowCard.isEditing
+                                ? Theme.primary
+                                : (editBtnHover.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                            border.color: (editBtnHover.containsMouse && !catRowCard.isEditing) ? Theme.alpha(Theme.primary, 0.4) : (!catRowCard.isEditing && Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                            border.width: ((editBtnHover.containsMouse && !catRowCard.isEditing) || (!catRowCard.isEditing && Theme.isOutlined)) ? 1 : 0
+
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 anchors.centerIn: parent
@@ -448,10 +474,12 @@ ColumnLayout {
                         Rectangle {
                             Layout.preferredWidth: 82
                             Layout.preferredHeight: 28
-                            radius: Theme.radiusPill
-                            color: manageAppsHover.containsMouse ? Theme.primary_overlay : Theme.widgetBg
-                            border.color: manageAppsHover.containsMouse ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
+                            radius: mgrRoot.isSharp ? 0 : 14
+                            color: manageAppsHover.containsMouse ? Theme.primary_overlay : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+                            border.color: manageAppsHover.containsMouse ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                            border.width: (manageAppsHover.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 anchors.centerIn: parent
@@ -508,10 +536,14 @@ ColumnLayout {
                                     readonly property bool isCur: mgrRoot.editCatIcon === modelData.key
                                     width: 26
                                     height: 24
-                                    radius: Theme.radiusPill
-                                    color: isCur ? Theme.primary_overlay : Theme.widgetBg
-                                    border.color: isCur ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+                                    radius: mgrRoot.isSharp ? 0 : (isCur ? 7 : 12)
+                                    color: isCur ? Theme.primary_overlay : Theme.tonalSurface(3)
+                                    border.color: isCur ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                    border.width: (isCur || Theme.isOutlined) ? 1 : 0
+
+                                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.icon
@@ -549,16 +581,21 @@ ColumnLayout {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 38
-            color: Theme.pillBg
-            radius: Theme.radiusPill
-            border.color: catAppFilterInput.activeFocus ? Theme.primary : Theme.pillBorder
-            border.width: 1
+            Layout.preferredHeight: 40
+            color: catAppFilterInput.activeFocus
+                ? (Theme.isGlass ? Theme.pillHover : Theme.tonalSurface(3))
+                : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2))
+            radius: mgrRoot.isSharp ? 0 : 20
+            border.color: catAppFilterInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.pillBorder : "transparent")
+            border.width: (catAppFilterInput.activeFocus || Theme.isOutlined) ? 1 : 0
+
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
                 spacing: 8
 
                 Text {
@@ -607,17 +644,21 @@ ColumnLayout {
             model: LHelpers.filterAssignApps(DesktopEntries?.applications?.values ?? [], mgrRoot.categoryAppFilter)
 
             delegate: Rectangle {
+                id: pickRow
                 required property var modelData
+                readonly property bool isChecked: LHelpers.isAppInCategory(modelData, Settings?.launcherCustomCategories ?? [], mgrRoot.activeManagingCatId)
+                readonly property int rowR: mgrRoot.isSharp ? 0 : (isChecked ? Theme.radiusLg : Theme.radiusMd)
                 width: catAppPickList.width
-                implicitHeight: 44
-                radius: Theme.radiusMd
+                implicitHeight: 46
+                radius: rowR
                 color: isChecked
                     ? Theme.primary_overlay
-                    : (rowHover.containsMouse ? Theme.widgetHover : Theme.cardBg)
-                border.color: isChecked ? Theme.alpha(Theme.primary, 0.5) : Theme.cardBorder
-                border.width: 1
+                    : (rowHover.containsMouse ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(2)) : (Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)))
+                border.color: isChecked ? Theme.alpha(Theme.primary, 0.5) : (rowHover.containsMouse ? Theme.alpha(Theme.primary, 0.25) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+                border.width: (isChecked || rowHover.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                readonly property bool isChecked: LHelpers.isAppInCategory(modelData, Settings?.launcherCustomCategories ?? [], mgrRoot.activeManagingCatId)
+                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     anchors.fill: parent
@@ -628,8 +669,8 @@ ColumnLayout {
                     Rectangle {
                         Layout.preferredWidth: 30
                         Layout.preferredHeight: 30
-                        radius: Theme.radiusSm
-                        color: Theme.widgetBg
+                        radius: mgrRoot.isSharp ? 0 : Math.min(15, Math.max(Theme.radiusSm, Theme.innerRadius(pickRow.rowR, 8)))
+                        color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)
 
                         IconImage {
                             anchors.centerIn: parent
@@ -653,10 +694,13 @@ ColumnLayout {
                     Rectangle {
                         Layout.preferredWidth: 22
                         Layout.preferredHeight: 22
-                        radius: Theme.radiusSm
-                        color: isChecked ? Theme.primary : "transparent"
-                        border.color: isChecked ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
+                        radius: mgrRoot.isSharp ? 0 : (isChecked ? 7 : 11)
+                        color: isChecked ? Theme.primary : Theme.tonalSurface(3)
+                        border.color: isChecked ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (isChecked || Theme.isOutlined) ? 1 : 0
+
+                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         Text {
                             anchors.centerIn: parent

@@ -32,6 +32,7 @@ ColumnLayout {
     property bool showSaveInput: false
     property string hoveredDesc: ""
     readonly property bool inputFocused: nameInput.activeFocus
+    readonly property bool isSharp: Theme.widgetRadius <= 0
 
     signal saveRequested(string name)
     signal applyRequested(string id)
@@ -95,10 +96,10 @@ ColumnLayout {
             Rectangle {
                 Layout.preferredWidth: root.compact ? 132 : 164
                 Layout.preferredHeight: 24
-                radius: root.inputRadius
-                color: root.chipBg
-                border.color: nameInput.activeFocus ? root.accentColor : root.chipBorder
-                border.width: 1
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.inputRadius)
+                color: (Theme.isGlass || Theme.isOled) ? root.chipBg : Theme.tonalSurface(2)
+                border.color: nameInput.activeFocus ? root.accentColor : (Theme.isOutlined ? root.chipBorder : "transparent")
+                border.width: (nameInput.activeFocus || Theme.isOutlined) ? 1 : 0
 
                 Text {
                     anchors.fill: parent
@@ -138,10 +139,20 @@ ColumnLayout {
             Rectangle {
                 height: 24
                 implicitWidth: saveConfirmTxt.implicitWidth + 12
-                radius: root.pillRadius
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.pillRadius)
                 readonly property bool canSave: nameInput.text.trim().length > 0
-                color: canSave ? root.accentColor : root.chipBg
+                color: canSave
+                    ? (saveConfirmMouse.pressed ? Theme.statePress(root.accentColor, root.onAccentColor) : (saveConfirmMouse.containsMouse ? Theme.stateHover(root.accentColor, root.onAccentColor) : root.accentColor))
+                    : ((Theme.isGlass || Theme.isOled) ? root.chipBg : Theme.tonalSurface(2))
                 opacity: canSave ? 1.0 : 0.55
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
 
                 Text {
                     id: saveConfirmTxt
@@ -155,7 +166,9 @@ ColumnLayout {
                 }
 
                 MouseArea {
+                    id: saveConfirmMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     enabled: !root.disabled && parent.canSave
                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: root.submitSave()
@@ -165,10 +178,21 @@ ColumnLayout {
             Rectangle {
                 Layout.preferredWidth: 24
                 Layout.preferredHeight: 24
-                radius: root.pillRadius
-                color: cancelMouse.containsMouse ? Theme.error_overlay : root.chipBg
-                border.color: cancelMouse.containsMouse ? Theme.error : root.chipBorder
-                border.width: 1
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.pillRadius)
+                readonly property color cancelBase: (Theme.isGlass || Theme.isOled) ? root.chipBg : Theme.tonalSurface(2)
+                color: cancelMouse.pressed
+                    ? Theme.statePress(Theme.error_overlay, Theme.error)
+                    : (cancelMouse.containsMouse ? Theme.error_overlay : cancelBase)
+                border.color: cancelMouse.containsMouse ? Theme.error : (Theme.isOutlined ? root.chipBorder : "transparent")
+                border.width: (cancelMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
 
                 Text {
                     anchors.centerIn: parent
@@ -197,14 +221,29 @@ ColumnLayout {
         Rectangle {
             visible: !root.showSaveInput
             height: 24
-            implicitWidth: saveBtnRow.implicitWidth + 12
-            radius: root.pillRadius
+            implicitWidth: saveBtnRow.implicitWidth + 14
+            radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.pillRadius)
             opacity: root.disabled ? 0.45 : 1.0
-            color: saveBtnMouse.containsMouse ? root.accentOverlay : "transparent"
-            border.color: saveBtnMouse.containsMouse ? root.accentColor : root.chipBorder
-            border.width: 1
+            color: saveBtnMouse.pressed
+                ? Theme.statePress(root.accentOverlay, root.accentColor)
+                : (saveBtnMouse.containsMouse ? Theme.stateHover(root.accentOverlay, root.accentColor) : root.accentOverlay)
+            border.color: saveBtnMouse.containsMouse ? root.accentColor : (Theme.isOutlined ? root.chipBorder : "transparent")
+            border.width: (saveBtnMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
+            Behavior on border.color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
 
             Row {
                 id: saveBtnRow
@@ -256,15 +295,48 @@ ColumnLayout {
                 required property var modelData
                 readonly property bool isCurrent: root.activeId === modelData.id
                 readonly property bool isUserPreset: !modelData.isBuiltin
-                height: 24
+                readonly property real maxR: Math.round(height / 2)
+                readonly property real targetPillR: Math.min(maxR, root.pillRadius)
+                readonly property color baseBg: isCurrent
+                    ? root.accentColor
+                    : ((Theme.isGlass || Theme.isOled) ? root.chipBg : Theme.tonalSurface(2))
+                height: 25
                 implicitWidth: chipRow.implicitWidth + 14
-                radius: root.pillRadius
+                radius: root.isSharp
+                    ? 0
+                    : (isCurrent ? targetPillR : Math.min(targetPillR, Math.max(Theme.connectedInnerRadius + 2, 6)))
                 opacity: root.disabled ? 0.55 : 1.0
-                color: isCurrent ? root.accentColor : (chipMouse.containsMouse ? root.chipHover : root.chipBg)
-                border.color: isCurrent ? root.accentColor : (isUserPreset ? Theme.alpha(root.accentColor, 0.48) : root.chipBorder)
+                color: {
+                    if (chipMouse.pressed) return Theme.statePress(baseBg, isCurrent ? root.onAccentColor : root.textPrimary);
+                    if (chipMouse.containsMouse) return Theme.stateHover(baseBg, isCurrent ? root.onAccentColor : root.textPrimary);
+                    return baseBg;
+                }
+                border.color: isCurrent
+                    ? (Theme.isOutlined ? root.accentColor : "transparent")
+                    : (isUserPreset ? Theme.alpha(root.accentColor, 0.48) : (chipMouse.containsMouse ? Theme.alpha(root.accentColor, 0.35) : (Theme.isOutlined ? root.chipBorder : "transparent")))
                 border.width: (border.color === "transparent" || border.color.a === 0) ? 0 : 1
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on radius {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
 
                 MouseArea {
                     id: chipMouse
@@ -289,7 +361,7 @@ ColumnLayout {
                         visible: isUserPreset
                         width: 5
                         height: 5
-                        radius: 2.5
+                        radius: root.isSharp ? 0 : Math.round(height / 2)
                         anchors.verticalCenter: parent.verticalCenter
                         color: isCurrent ? root.onAccentColor : root.accentColor
                     }
@@ -308,7 +380,7 @@ ColumnLayout {
                         visible: isUserPreset && !root.disabled
                         width: 14
                         height: 14
-                        radius: 7
+                        radius: root.isSharp ? 0 : Math.round(height / 2)
                         anchors.verticalCenter: parent.verticalCenter
                         color: delBtnMouse.containsMouse
                             ? (isCurrent ? Theme.alpha(root.onAccentColor, 0.25) : Theme.error_overlay)

@@ -9,8 +9,14 @@ import Quickshell.Services.UPower
 PopupPanel {
     id: root
 
-    cardWidth: 420
+    cardWidth: 424
     cardHeight: Math.min(Theme.popupMaxHeight ?? 720, Math.round(layoutContent.implicitHeight + (Theme.popupPadding * 2)))
+
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
+    function tonalCard(level) {
+        return Theme.alpha(Theme.tonalSurface(level), Theme.isGlass ? Math.min(Theme.cardOpacity, 0.42 + level * 0.10) : Theme.cardOpacity);
+    }
 
     property var device: UPower.displayDevice
     readonly property var physicalBattery: {
@@ -49,7 +55,7 @@ PopupPanel {
     property string dgpuState: ""
     property string dgpuControl: ""
 
-    // ThinkPad fanctl telemetry
+    // hardware fanctl telemetry
     property bool fanAvailable: false
     property real cpuTemp: 0
     property real nvmeTemp: 0
@@ -73,6 +79,10 @@ PopupPanel {
         if (pct <= 30) return Theme.warn;
         return Theme.primary;
     }
+
+    onPctChanged: batRing.requestPaint()
+    onBatAccentChanged: batRing.requestPaint()
+    onStopThreshChanged: batRing.requestPaint()
 
     readonly property real watts: {
         let rate = Math.abs(device?.changeRate ?? physicalBattery?.changeRate ?? 0);
@@ -217,72 +227,22 @@ PopupPanel {
         runBatteryAction(["set-profile", profileId]);
     }
 
+    readonly property int brightnessClosestPreset: {
+        let b = BrightnessService?.percent ?? 0;
+        let opts = [25, 50, 75, 100];
+        for (let i = 0; i < opts.length; i++) {
+            if (Math.abs(b - opts[i]) <= 3) return opts[i];
+        }
+        return -1;
+    }
+
     Component.onCompleted: refreshHardwareStats()
 
     onOpenChanged: {
         if (open) {
             root.actionError = "";
             refreshHardwareStats();
-        }
-    }
-
-    component ProfilePill: Rectangle {
-        id: pPill
-        property string label: ""
-        property string icon: ""
-        property bool isCurrent: false
-        property bool available: true
-        signal clicked()
-
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.preferredHeight: 34
-        implicitHeight: 34
-        opacity: available ? 1.0 : 0.38
-        radius: isCurrent ? Theme.radiusMd : Theme.radiusPill
-        color: isCurrent
-            ? Theme.primary_overlay
-            : (pMouse.pressed ? Theme.widgetActive : (pMouse.containsMouse && available ? Theme.widgetHover : Theme.widgetBg))
-        border.color: isCurrent
-            ? Theme.alpha(Theme.primary, 0.72)
-            : (pMouse.containsMouse && available ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
-        border.width: 1
-
-        Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-        RowLayout {
-            anchors.centerIn: parent
-            spacing: 5
-
-            Text {
-                visible: pPill.icon !== ""
-                text: pPill.icon
-                font.family: Theme.fontIcon
-                font.variableAxes: Theme.iconAxes
-                font.pixelSize: Theme.fontSizeXs
-                color: pPill.isCurrent ? Theme.primary : Theme.textSecondary
-            }
-
-            Text {
-                text: pPill.label
-                font.family: Theme.fontFamily
-                font.variableAxes: Theme.sansAxes
-                font.pixelSize: Theme.fontSizeXs
-                font.weight: pPill.isCurrent ? Theme.fontWeightBold : Theme.fontWeightMedium
-                color: pPill.isCurrent ? Theme.primary : Theme.textSecondary
-            }
-        }
-
-        MouseArea {
-            id: pMouse
-            anchors.fill: parent
-            hoverEnabled: pPill.available
-            cursorShape: pPill.available ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: {
-                if (pPill.available) pPill.clicked();
-            }
+            batRing.requestPaint();
         }
     }
 
@@ -296,21 +256,26 @@ PopupPanel {
         signal clicked()
 
         Layout.fillWidth: fillWidth
-        Layout.preferredHeight: 24
+        Layout.preferredHeight: 26
         implicitWidth: mcRow.implicitWidth + 14
-        radius: Theme.radiusPill
+        readonly property real pillR: root.isSharp ? 0 : Math.round(height / 2)
+        readonly property real sqR: root.isSharp ? 0 : Math.min(pillR, 8)
+        radius: selected ? sqR : pillR
         color: {
             if (mcMouse.pressed) return danger ? Theme.error : Theme.primary;
             if (selected) return danger ? Theme.error_overlay : Theme.primary_overlay;
-            return mcMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg;
+            return mcMouse.containsMouse ? root.tonalCard(3) : root.tonalCard(2);
         }
-        border.width: 1
+        border.width: (selected || mcMouse.containsMouse || Theme.isOutlined) ? 1 : 0
         border.color: {
-            if (selected) return danger ? Theme.error : Theme.primary;
-            return mcMouse.containsMouse ? Theme.alpha(danger ? Theme.error : Theme.primary, 0.5) : Theme.widgetBorder;
+            if (selected) return danger ? Theme.error : Theme.alpha(Theme.primary, 0.72);
+            if (mcMouse.containsMouse) return Theme.alpha(danger ? Theme.error : Theme.primary, 0.45);
+            return Theme.widgetBorder;
         }
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         RowLayout {
             id: mcRow
@@ -361,28 +326,10 @@ PopupPanel {
             width: parent.width
             spacing: Theme.popupSpacing
 
-            // top header
+            // Hero header
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
-
-                Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    radius: Theme.radiusMd
-                    color: Theme.alpha(root.batAccent, 0.16)
-                    border.color: Theme.alpha(root.batAccent, 0.4)
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: Theme.getBatteryIcon(root.pct, root.isCharging, root.isSaver, false)
-                        font.family: Theme.fontIcon
-                        font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeLg
-                        color: root.batAccent
-                    }
-                }
 
                 ColumnLayout {
                     spacing: 1
@@ -399,7 +346,7 @@ PopupPanel {
 
                     Text {
                         text: {
-                            let devTag = root.batKernelName ? (root.batKernelName.toLowerCase() + " • ") : "";
+                            let devTag = root.batKernelName ? (root.batKernelName.toLowerCase() + " · ") : "";
                             return devTag + root.activeProfile + " (" + root.powerBackend + ")";
                         }
                         font.family: Theme.fontMono
@@ -415,10 +362,8 @@ PopupPanel {
                 Rectangle {
                     height: 24
                     implicitWidth: badgeText.implicitWidth + 14
-                    radius: Theme.radiusPill
+                    radius: root.isSharp ? 0 : Math.round(height / 2)
                     color: Theme.alpha(root.batAccent, 0.18)
-                    border.color: Theme.alpha(root.batAccent, 0.5)
-                    border.width: 1
 
                     Text {
                         id: badgeText
@@ -440,48 +385,135 @@ PopupPanel {
                 }
             }
 
+            // Live hero circular ring gauge card
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Theme.popupDividerHeight
-                color: Theme.widgetBorder
-            }
+                implicitHeight: gaugeCol.implicitHeight + 24
+                radius: root.isSharp ? 0 : Theme.radiusLg
+                color: Theme.blend(root.tonalCard(1), root.batAccent, root.isCharging ? 0.14 : (root.pct <= 20 ? 0.10 : 0.05))
+                border.width: Theme.isOutlined ? 1 : 0
+                border.color: Theme.alpha(root.batAccent, root.isCharging ? 0.55 : 0.35)
 
-            // live hero gauge card
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: gaugeCol.implicitHeight + 22
-                radius: Theme.radiusLg
-                color: Theme.blend(Theme.cardBg, root.batAccent, root.isCharging ? 0.14 : 0.05)
-                border.color: Theme.alpha(root.batAccent, root.isCharging ? 0.4 : 0.22)
-                border.width: 1
-
-                Behavior on color { ColorAnimation { duration: Theme.animSlow; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animSlow; easing.type: Theme.animColorEasing } }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
 
                 ColumnLayout {
                     id: gaugeCol
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: 11
-                    spacing: 9
+                    anchors.margins: 12
+                    spacing: 10
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        spacing: 12
 
-                        Text {
-                            text: root.pct + "%"
-                            font.family: Theme.fontDisplay
-                            font.variableAxes: Theme.displayAxes
-                            font.pixelSize: Math.round(32 * Theme.fontScale)
-                            font.weight: Theme.fontWeightBold
-                            color: root.batAccent
+                        Item {
+                            Layout.preferredWidth: 66
+                            Layout.preferredHeight: 66
+
+                            Canvas {
+                                id: batRing
+                                anchors.fill: parent
+                                property color ringAccent: root.batAccent
+                                property color trackColor: Theme.alpha(Theme.on_surface, 0.11)
+                                property color capColor: Theme.textPrimary
+                                onRingAccentChanged: requestPaint()
+                                onTrackColorChanged: requestPaint()
+                                onVisibleChanged: if (visible) requestPaint()
+                                onPaint: {
+                                    let ctx = getContext("2d");
+                                    if (!ctx) return;
+                                    ctx.clearRect(0, 0, width, height);
+                                    let cx = width / 2;
+                                    let cy = height / 2;
+                                    let r = Math.min(cx, cy) - 5;
+                                    let lw = 6;
+                                    ctx.lineWidth = lw;
+                                    ctx.lineCap = "round";
+
+                                    ctx.beginPath();
+                                    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                                    ctx.strokeStyle = trackColor.toString();
+                                    ctx.stroke();
+
+                                    let frac = Math.max(0.0, Math.min(1.0, root.pct / 100.0));
+                                    if (frac > 0.005) {
+                                        ctx.beginPath();
+                                        ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+                                        ctx.strokeStyle = ringAccent.toString();
+                                        ctx.stroke();
+                                    }
+
+                                    // charge cap notch on ring
+                                    if (root.stopThresh > 0 && root.stopThresh < 100) {
+                                        let ang = -Math.PI / 2 + Math.PI * 2 * (root.stopThresh / 100.0);
+                                        let x1 = cx + Math.cos(ang) * (r - 5);
+                                        let y1 = cy + Math.sin(ang) * (r - 5);
+                                        let x2 = cx + Math.cos(ang) * (r + 5);
+                                        let y2 = cy + Math.sin(ang) * (r + 5);
+                                        ctx.beginPath();
+                                        ctx.moveTo(x1, y1);
+                                        ctx.lineTo(x2, y2);
+                                        ctx.lineWidth = 2;
+                                        ctx.strokeStyle = capColor.toString();
+                                        ctx.stroke();
+                                    }
+                                }
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: Theme.getBatteryIcon(root.pct, root.isCharging, root.isSaver, false)
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeLg
+                                color: root.batAccent
+                            }
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
+
+                            RowLayout {
+                                spacing: 8
+
+                                Text {
+                                    text: root.pct + "%"
+                                    font.family: Theme.fontDisplay
+                                    font.variableAxes: Theme.displayAxes
+                                    font.pixelSize: Math.round(30 * Theme.fontScale)
+                                    font.weight: Theme.fontWeightBold
+                                    color: root.batAccent
+                                }
+
+                                Rectangle {
+                                    visible: root.watts > 0
+                                    height: 22
+                                    implicitWidth: wattTxt.implicitWidth + 12
+                                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                                    color: root.tonalCard(0)
+                                    Layout.alignment: Qt.AlignVCenter
+
+                                    Text {
+                                        id: wattTxt
+                                        anchors.centerIn: parent
+                                        text: (root.isCharging ? "+" : "-") + root.watts + " W"
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.pixelSize: 10
+                                        font.weight: Theme.monoWeightBold
+                                        color: root.batAccent
+                                    }
+                                }
+                            }
 
                             Text {
                                 text: {
@@ -520,59 +552,53 @@ PopupPanel {
                                 color: Theme.textSecondary
                             }
                         }
-
-                        Rectangle {
-                            visible: root.watts > 0
-                            height: 24
-                            implicitWidth: wattTxt.implicitWidth + 14
-                            radius: Theme.radiusPill
-                            color: Theme.pillBg
-                            border.color: Theme.pillBorder
-                            border.width: 1
-                            Layout.alignment: Qt.AlignVCenter
-
-                            Text {
-                                id: wattTxt
-                                anchors.centerIn: parent
-                                text: (root.isCharging ? "+" : "-") + root.watts + " W"
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.monoWeightBold
-                                color: root.batAccent
-                            }
-                        }
                     }
 
-                    // pill gauge with charge threshold marker
-                    Rectangle {
+                    // Thick gapped pill gauge with charge cap marker
+                    Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 12
-                        radius: Theme.radiusPill
-                        color: Theme.widgetBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
-                        clip: true
+                        Layout.preferredHeight: 10
+                        readonly property real frac: Math.max(0.0, Math.min(1.0, root.pct / 100.0))
+                        readonly property real trackR: root.isSharp ? 0 : Math.round(height / 2)
+                        readonly property real fillW: Math.max(0, width * frac)
+                        readonly property real gapPx: (fillW > 2 && fillW < width - 6) ? 3 : 0
 
                         Rectangle {
-                            width: Math.max(parent.height, parent.width * (root.pct / 100.0))
-                            height: parent.height
-                            radius: Theme.radiusPill
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: parent.fillW
+                            visible: width > 1
+                            radius: parent.trackR
                             color: root.batAccent
 
                             Behavior on width {
                                 NumberAnimation {
-                                    duration: Theme.animNormal
-                                    easing.type: Theme.animEasing
+                                    duration: Theme.spatialDefaultDuration
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.motionSpatialDefault
                                 }
                             }
                         }
 
                         Rectangle {
+                            anchors.left: parent.left
+                            anchors.leftMargin: parent.fillW + parent.gapPx
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            visible: width > 1
+                            radius: parent.trackR
+                            color: Theme.alpha(Theme.on_surface, Theme.isLightMode ? 0.12 : 0.14)
+                        }
+
+                        Rectangle {
                             visible: root.stopThresh > 0 && root.stopThresh < 100
                             x: Math.round(parent.width * (root.stopThresh / 100.0)) - 1
+                            y: -1
                             width: 2
-                            height: parent.height
+                            height: parent.height + 2
+                            radius: root.isSharp ? 0 : 1
                             color: Theme.textPrimary
                             opacity: 0.85
                         }
@@ -606,7 +632,7 @@ PopupPanel {
                 }
             }
 
-            // hardware telemetry bento row
+            // Hardware telemetry bento row (borderless tonal tiles)
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
@@ -635,10 +661,10 @@ PopupPanel {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         implicitHeight: 58
-                        radius: Theme.radiusMd
-                        color: Theme.cardBg
+                        radius: root.isSharp ? 0 : Theme.radiusMd
+                        color: root.tonalCard(1)
+                        border.width: Theme.isOutlined ? 1 : 0
                         border.color: Theme.cardBorder
-                        border.width: 1
 
                         ColumnLayout {
                             anchors.centerIn: parent
@@ -649,6 +675,7 @@ PopupPanel {
                                 spacing: 4
 
                                 Text {
+                                    visible: !Theme.isTextIconSet
                                     text: modelData.icon
                                     font.family: Theme.fontIcon
                                     font.variableAxes: Theme.iconAxes
@@ -680,14 +707,14 @@ PopupPanel {
                 }
             }
 
-            // display brightness card
+            // Display brightness card
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: brightCol.implicitHeight + 18
-                radius: Theme.radiusLg
-                color: Theme.cardBg
+                implicitHeight: brightCol.implicitHeight + 20
+                radius: root.isSharp ? 0 : Theme.radiusLg
+                color: root.tonalCard(1)
+                border.width: Theme.isOutlined ? 1 : 0
                 border.color: Theme.cardBorder
-                border.width: 1
 
                 ColumnLayout {
                     id: brightCol
@@ -695,13 +722,14 @@ PopupPanel {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: 10
-                    spacing: 7
+                    spacing: 8
 
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
 
                         Text {
+                            visible: !Theme.isTextIconSet
                             text: Theme.iconSun
                             font.family: Theme.fontIcon
                             font.variableAxes: Theme.iconAxes
@@ -740,56 +768,30 @@ PopupPanel {
                         onMoved: (val) => BrightnessService.setBrightnessPercent(Math.round(val))
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: [25, 50, 75, 100]
-
-                            delegate: Rectangle {
-                                required property int modelData
-                                readonly property bool isCur: Math.abs((BrightnessService?.percent ?? 0) - modelData) <= 3
-                                Layout.fillWidth: true
-                                height: 22
-                                radius: Theme.radiusPill
-                                color: isCur
-                                    ? Theme.primary_overlay
-                                    : (bChipMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                border.color: isCur ? Theme.alpha(Theme.primary, 0.65) : Theme.widgetBorder
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData + "%"
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: 10
-                                    font.weight: isCur ? Theme.monoWeightBold : Theme.monoWeightMedium
-                                    color: isCur ? Theme.primary : Theme.textSecondary
-                                }
-
-                                MouseArea {
-                                    id: bChipMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: BrightnessService.setBrightnessPercent(modelData)
-                                }
-                            }
-                        }
+                    ConnectedButtonGroup {
+                        fillWidth: true
+                        buttonHeight: 26
+                        accentSelected: true
+                        model: [
+                            { label: "25%", value: 25 },
+                            { label: "50%", value: 50 },
+                            { label: "75%", value: 75 },
+                            { label: "100%", value: 100 }
+                        ]
+                        currentValue: root.brightnessClosestPreset
+                        onSelected: (val) => BrightnessService.setBrightnessPercent(val)
                     }
                 }
             }
 
-            // power profile, intel epp, turbo & battery threshold card
+            // Power profile, intel epp, turbo & battery threshold card
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: ppdCol.implicitHeight + 18
-                radius: Theme.radiusLg
-                color: Theme.cardBg
+                implicitHeight: ppdCol.implicitHeight + 20
+                radius: root.isSharp ? 0 : Theme.radiusLg
+                color: root.tonalCard(1)
+                border.width: (root.isCpuLocked || Theme.isOutlined) ? 1 : 0
                 border.color: root.isCpuLocked ? Theme.error : Theme.cardBorder
-                border.width: 1
 
                 ColumnLayout {
                     id: ppdCol
@@ -797,7 +799,7 @@ PopupPanel {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: 10
-                    spacing: 8
+                    spacing: 9
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -815,12 +817,10 @@ PopupPanel {
 
                         Rectangle {
                             visible: root.eppMode !== ""
-                            height: 20
-                            implicitWidth: eppBadgeTxt.implicitWidth + 10
-                            radius: Theme.radiusPill
+                            height: 22
+                            implicitWidth: eppBadgeTxt.implicitWidth + 12
+                            radius: root.isSharp ? 0 : Math.round(height / 2)
                             color: Theme.primary_overlay
-                            border.color: Theme.alpha(Theme.primary, 0.35)
-                            border.width: 1
 
                             Text {
                                 id: eppBadgeTxt
@@ -829,6 +829,7 @@ PopupPanel {
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: 10
+                                font.weight: Theme.monoWeightMedium
                                 color: Theme.primary
                             }
                         }
@@ -843,44 +844,23 @@ PopupPanel {
                         }
                     }
 
+                    // Connected expressive power profile selector pills
+                    ConnectedButtonGroup {
+                        fillWidth: true
+                        buttonHeight: 34
+                        accentSelected: true
+                        model: [
+                            { label: "saver", icon: Theme.isTextIconSet ? "" : Theme.iconMoon, value: "power-saver", disabled: root.availableProfiles.indexOf("power-saver") === -1 },
+                            { label: "balanced", icon: Theme.isTextIconSet ? "" : Theme.iconSparkles, value: "balanced", disabled: root.availableProfiles.indexOf("balanced") === -1 },
+                            { label: "perf", icon: Theme.isTextIconSet ? "" : Theme.iconFlame, value: "performance", disabled: !root.hasPerfProfile }
+                        ]
+                        currentValue: root.activeProfile
+                        onSelected: (val) => root.switchPowerProfile(val)
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
-
-                        ProfilePill {
-                            label: "saver"
-                            icon: Theme.iconMoon
-                            available: root.availableProfiles.indexOf("power-saver") !== -1
-                            isCurrent: root.activeProfile === "power-saver"
-                            onClicked: root.switchPowerProfile("power-saver")
-                        }
-
-                        ProfilePill {
-                            label: "balanced"
-                            icon: Theme.iconSparkles
-                            available: root.availableProfiles.indexOf("balanced") !== -1
-                            isCurrent: root.activeProfile === "balanced"
-                            onClicked: root.switchPowerProfile("balanced")
-                        }
-
-                        ProfilePill {
-                            label: "performance"
-                            icon: Theme.iconFlame
-                            available: root.hasPerfProfile
-                            isCurrent: root.activeProfile === "performance"
-                            onClicked: root.switchPowerProfile("performance")
-                        }
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        color: Theme.widgetBorder
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 5
 
                         Text {
                             text: "charge limit"
@@ -888,25 +868,22 @@ PopupPanel {
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: 10
                             color: Theme.textSecondary
-                            Layout.rightMargin: 2
                         }
 
-                        MiniActionChip {
-                            label: "cap 80%"
-                            selected: root.stopThresh === 80
-                            onClicked: root.runBatteryAction(["set-thresholds", "75", "80"])
-                        }
-
-                        MiniActionChip {
-                            label: "travel 90%"
-                            selected: root.stopThresh === 90
-                            onClicked: root.runBatteryAction(["set-thresholds", "85", "90"])
-                        }
-
-                        MiniActionChip {
-                            label: "full 100%"
-                            selected: root.stopThresh >= 100
-                            onClicked: root.runBatteryAction(["set-thresholds", "95", "100"])
+                        ConnectedButtonGroup {
+                            fillWidth: true
+                            buttonHeight: 26
+                            model: [
+                                { label: "cap 80%", value: 80 },
+                                { label: "travel 90%", value: 90 },
+                                { label: "full 100%", value: 100 }
+                            ]
+                            currentValue: root.stopThresh >= 100 ? 100 : (root.stopThresh === 90 ? 90 : (root.stopThresh === 80 ? 80 : -1))
+                            onSelected: (val) => {
+                                if (val === 80) root.runBatteryAction(["set-thresholds", "75", "80"]);
+                                else if (val === 90) root.runBatteryAction(["set-thresholds", "85", "90"]);
+                                else root.runBatteryAction(["set-thresholds", "95", "100"]);
+                            }
                         }
                     }
 
@@ -915,15 +892,13 @@ PopupPanel {
                         visible: root.actionError !== ""
                         Layout.fillWidth: true
                         implicitHeight: errTxt.implicitHeight + 10
-                        radius: Theme.radiusSm
+                        radius: root.isSharp ? 0 : Theme.radiusSm
                         color: Theme.error_overlay
-                        border.color: Theme.error
-                        border.width: 1
 
                         Text {
                             id: errTxt
                             anchors.fill: parent
-                            anchors.margins: 5
+                            anchors.margins: 6
                             text: root.actionError
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
@@ -935,42 +910,55 @@ PopupPanel {
                 }
             }
 
-            // collapsible ThinkPad thermals, fan curve & system monitors pill
+            // Collapsible hardware thermals, fan curve & system monitors pill
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 28
-                radius: Theme.radiusPill
+                Layout.preferredHeight: 32
+                readonly property real pillR: root.isSharp ? 0 : Math.round(height / 2)
+                readonly property real sqR: root.isSharp ? 0 : Math.min(pillR, 10)
+                radius: root.showDiagnostics ? sqR : pillR
                 color: root.isCpuLocked
                     ? Theme.error_overlay
-                    : (mouseDiag.containsMouse ? Theme.pillHover : Theme.pillBg)
+                    : (mouseDiag.containsMouse ? root.tonalCard(2) : root.tonalCard(1))
+                border.width: (root.showDiagnostics || root.isCpuLocked || Theme.isOutlined) ? 1 : 0
                 border.color: root.isCpuLocked
                     ? Theme.error
-                    : (root.showDiagnostics ? Theme.alpha(Theme.primary, 0.45) : Theme.pillBorder)
-                border.width: (root.showDiagnostics || root.isCpuLocked || Theme.pillBorder.a > 0) ? 1 : 0
+                    : (root.showDiagnostics ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder)
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     anchors.centerIn: parent
                     spacing: 6
 
                     Text {
-                        text: root.showDiagnostics ? Theme.iconChevronUp : Theme.iconChevronDown
+                        visible: !Theme.isTextIconSet
+                        text: Theme.iconChevronDown
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
                         font.pixelSize: Theme.fontSizeXs
                         color: root.isCpuLocked ? Theme.error : Theme.primary
+                        rotation: root.showDiagnostics ? 180 : 0
+
+                        Behavior on rotation {
+                            NumberAnimation {
+                                duration: Theme.spatialFastDuration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.motionSpatialFast
+                            }
+                        }
                     }
 
                     Text {
                         text: {
-                            if (root.isCpuLocked) return "400mhz lock detected • click to unstick";
+                            if (root.isCpuLocked) return "400mhz lock detected · click to unstick";
                             let bits = [];
                             if (root.cpuTemp > 0) bits.push(root.cpuTemp.toFixed(0) + "°C");
                             if (root.fanRpm > 0) bits.push(root.fanRpm + " rpm");
                             if (root.cpuMhz > 0) bits.push(root.cpuMhz + " mhz");
                             bits.push("load " + root.cpuLoad);
-                            return root.showDiagnostics ? "hide hardware & monitors" : bits.join("  •  ");
+                            return root.showDiagnostics ? "hide hardware & monitors" : bits.join("  ·  ");
                         }
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
@@ -992,7 +980,7 @@ PopupPanel {
                 }
             }
 
-            // ThinkPad thermals, fanctl curve switcher, dGPU state & btop/nvtop launchers
+            // Hardware thermals, fanctl curve switcher, dGPU state & btop/nvtop launchers
             ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.showDiagnostics
@@ -1001,23 +989,24 @@ PopupPanel {
                 Rectangle {
                     visible: root.fanAvailable || root.dgpuState !== ""
                     Layout.fillWidth: true
-                    implicitHeight: thermCol.implicitHeight + 16
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
+                    implicitHeight: thermCol.implicitHeight + 18
+                    radius: root.isSharp ? 0 : Theme.radiusMd
+                    color: root.tonalCard(1)
+                    border.width: (root.isCpuLocked || Theme.isOutlined) ? 1 : 0
                     border.color: root.isCpuLocked ? Theme.error : Theme.cardBorder
-                    border.width: 1
 
                     ColumnLayout {
                         id: thermCol
                         anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 7
+                        anchors.margins: 9
+                        spacing: 8
 
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 6
 
                             Text {
+                                visible: !Theme.isTextIconSet
                                 text: Theme.iconThermo
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
@@ -1032,7 +1021,7 @@ PopupPanel {
                                     if (root.nvmeTemp > 0) segs.push("nvme " + root.nvmeTemp.toFixed(0) + "°c");
                                     if (root.fanAvailable) segs.push("fan " + root.fanRpm + " rpm (" + root.fanMode + ")");
                                     if (root.acOnlineState !== -1) segs.push(root.acOnlineState === 1 ? "ac" : "bat");
-                                    return segs.join(" • ");
+                                    return segs.join(" · ");
                                 }
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
@@ -1045,12 +1034,12 @@ PopupPanel {
 
                             Rectangle {
                                 visible: root.dgpuState !== ""
-                                implicitWidth: dgpuTxt.implicitWidth + 10
-                                implicitHeight: 18
-                                radius: Theme.radiusPill
-                                color: mouseDgpu.containsMouse ? Theme.widgetHover : "transparent"
-                                border.color: root.dgpuState === "active" ? Theme.warn : Theme.alpha(Theme.primary, 0.45)
-                                border.width: 1
+                                implicitWidth: dgpuTxt.implicitWidth + 12
+                                implicitHeight: 20
+                                radius: root.isSharp ? 0 : Math.round(height / 2)
+                                color: mouseDgpu.containsMouse
+                                    ? root.tonalCard(3)
+                                    : (root.dgpuState === "active" ? Theme.warn_overlay : Theme.primary_overlay)
 
                                 Text {
                                     id: dgpuTxt
@@ -1126,25 +1115,33 @@ PopupPanel {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 36
-                    spacing: 8
+                    Layout.preferredHeight: 38
+                    spacing: Theme.connectedGap
 
                     Rectangle {
                         visible: root.hasDgpu
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        radius: Theme.radiusMd
-                        color: mouseNvtop.containsMouse ? Theme.widgetHover : Theme.widgetBg
+                        readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                        readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                        topLeftRadius: outerR
+                        bottomLeftRadius: outerR
+                        topRightRadius: mouseNvtop.containsMouse ? outerR : innerR
+                        bottomRightRadius: mouseNvtop.containsMouse ? outerR : innerR
+                        color: mouseNvtop.containsMouse ? root.tonalCard(2) : root.tonalCard(1)
+                        border.width: (mouseNvtop.containsMouse || Theme.isOutlined) ? 1 : 0
                         border.color: mouseNvtop.containsMouse ? Theme.alpha(Theme.primary, 0.5) : Theme.widgetBorder
-                        border.width: 1
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.centerIn: parent
                             spacing: 6
 
                             Text {
+                                visible: !Theme.isTextIconSet
                                 text: Theme.iconTerminal
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
@@ -1177,18 +1174,26 @@ PopupPanel {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        radius: Theme.radiusMd
-                        color: mouseBtop.containsMouse ? Theme.widgetHover : Theme.widgetBg
+                        readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                        readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                        topLeftRadius: root.hasDgpu ? (mouseBtop.containsMouse ? outerR : innerR) : outerR
+                        bottomLeftRadius: root.hasDgpu ? (mouseBtop.containsMouse ? outerR : innerR) : outerR
+                        topRightRadius: outerR
+                        bottomRightRadius: outerR
+                        color: mouseBtop.containsMouse ? root.tonalCard(2) : root.tonalCard(1)
+                        border.width: (mouseBtop.containsMouse || Theme.isOutlined) ? 1 : 0
                         border.color: mouseBtop.containsMouse ? Theme.alpha(Theme.primary, 0.5) : Theme.widgetBorder
-                        border.width: 1
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.centerIn: parent
                             spacing: 6
 
                             Text {
+                                visible: !Theme.isTextIconSet
                                 text: Theme.iconCpu
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
@@ -1197,7 +1202,7 @@ PopupPanel {
                             }
 
                             Text {
-                                text: "btop  •  load " + root.cpuLoad
+                                text: "btop · load " + root.cpuLoad
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: Theme.fontSizeXs

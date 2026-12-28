@@ -9,13 +9,35 @@ Rectangle {
     property bool checked: false
     signal toggled()
 
-    width: parent ? parent.width : 0
-    implicitHeight: subtitle !== "" ? 46 : 36
-    height: implicitHeight
-    radius: Theme.radiusSm
-    color: trMouse.containsMouse ? Theme.widgetHover : "transparent"
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int rowRadius: isSharp ? 0 : Theme.radiusMd
 
-    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+    width: parent ? parent.width : 0
+    implicitHeight: subtitle !== "" ? 48 : 38
+    height: implicitHeight
+    radius: rowRadius
+    color: {
+        if (trMouse.pressed) return Theme.alpha(Theme.on_surface, 0.12);
+        if (trMouse.containsMouse) return Theme.alpha(Theme.on_surface, 0.08);
+        return "transparent";
+    }
+    border.width: (Theme.isOutlined && trMouse.containsMouse) ? 1 : 0
+    border.color: Theme.alpha(Theme.primary, 0.45)
+
+    Behavior on color {
+        ColorAnimation {
+            duration: Theme.effectsFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsFast
+        }
+    }
+    Behavior on border.color {
+        ColorAnimation {
+            duration: Theme.effectsFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsFast
+        }
+    }
 
     Rectangle {
         id: trIcon
@@ -25,19 +47,36 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: 28
         height: 28
-        radius: Theme.radiusSm
-        color: trRoot.checked ? Theme.primary_overlay : Theme.widgetBg
-        border.color: trRoot.checked ? Theme.alpha(Theme.primary, 0.4) : Theme.widgetBorder
-        border.width: 1
+        radius: trRoot.isSharp ? 0 : (trRoot.checked ? Math.round(height / 2) : Theme.innerRadius(trRoot.rowRadius, 2))
+        color: trRoot.checked
+            ? Theme.primary_overlay
+            : ((Theme.isGlass || Theme.isOled) ? Theme.widgetBg : Theme.tonalSurface(2))
+        border.color: trRoot.checked
+            ? (Theme.isOutlined ? Theme.alpha(Theme.primary, 0.65) : "transparent")
+            : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+        border.width: Theme.isOutlined ? 1 : 0
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on radius {
+            NumberAnimation {
+                duration: Theme.spatialFastDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.motionSpatialFast
+            }
+        }
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.effectsFastDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.motionEffectsFast
+            }
+        }
 
         Text {
             anchors.centerIn: parent
             text: trRoot.icon
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
-            font.pixelSize: Theme.fontSizeXs
+            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
             color: trRoot.checked ? Theme.primary : Theme.textSecondary
         }
     }
@@ -48,6 +87,8 @@ Rectangle {
         anchors.rightMargin: 6
         anchors.verticalCenter: parent.verticalCenter
         enabled: false
+        hoveredHint: trMouse.containsMouse
+        pressedHint: trMouse.pressed
         checked: trRoot.checked
 
         Binding {

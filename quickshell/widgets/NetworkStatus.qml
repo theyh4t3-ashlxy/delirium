@@ -14,6 +14,12 @@ import Quickshell.Hyprland
 BarPill {
     id: root
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
+    function tonalCard(level) {
+        return Theme.alpha(Theme.tonalSurface(level), Theme.isGlass ? Math.min(Theme.cardOpacity, 0.42 + level * 0.10) : Theme.cardOpacity);
+    }
+
     readonly property bool isFloatingBar: (Settings?.barFloating ?? false) || Theme.isIslands
     readonly property int effectiveBarMargin: isFloatingBar ? ((Settings?.barMargin > 0) ? Settings.barMargin : 8) : 0
 
@@ -291,7 +297,13 @@ BarPill {
         return Math.max(pillSize, netRow.implicitWidth + 16);
     }
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+    Behavior on implicitWidth {
+        NumberAnimation {
+            duration: Theme.spatialFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialFast
+        }
+    }
 
     function isTargetMonitorActive() {
         return BarHelpers.isTargetMonitorActive(root.barScreen, root.barMonitor, Quickshell.screens.length, Hyprland.focusedMonitor);
@@ -317,12 +329,12 @@ BarPill {
     }
 
     function getConnectionText() {
-        if (root.hotspotActive) return "wi-fi hotspot broadcasting" + (root.hotspotName ? (" • " + root.hotspotName.toLowerCase()) : "");
-        if (root.anyVpnActive) return "vpn tunnel active • " + (root.ip4Addr || root.ifaceName);
-        if (!NetworkService.isConnected) return Theme.getFlavor("network_off", "disconnected • offline");
-        if (NetworkService.isWiredConnected) return Theme.getFlavor("network_on", "wired ethernet • link up");
+        if (root.hotspotActive) return "wi-fi hotspot broadcasting" + (root.hotspotName ? (" · " + root.hotspotName.toLowerCase()) : "");
+        if (root.anyVpnActive) return "vpn tunnel active · " + (root.ip4Addr || root.ifaceName);
+        if (!NetworkService.isConnected) return Theme.getFlavor("network_off", "disconnected · offline");
+        if (NetworkService.isWiredConnected) return Theme.getFlavor("network_on", "wired ethernet · link up");
 
-        let txt = "connected • " + root.activeSignalPct + "% signal";
+        let txt = "connected · " + root.activeSignalPct + "% signal";
         if (NetworkService.rawActiveSsid && NetworkService.rawActiveSsid !== NetworkService.activeSsid) {
             txt += " (" + NetworkService.rawActiveSsid.toLowerCase() + ")";
         }
@@ -353,7 +365,13 @@ BarPill {
                     ? Theme.on_surface_variant
                     : (popup.open || netMouse.containsMouse || root.anyVpnActive ? Theme.primary : Theme.on_surface))
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
         }
 
         Text {
@@ -447,8 +465,8 @@ BarPill {
     PopupPanel {
         id: popup
         screen: root.barScreen
-        cardWidth: 420
-        cardHeight: 540
+        cardWidth: 428
+        cardHeight: 556
 
         onOpenChanged: {
             if (open) {
@@ -465,20 +483,19 @@ BarPill {
             anchors.fill: parent
             spacing: Theme.popupSpacing
 
-            // header
+            // Header
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
 
                 Rectangle {
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 34
-                    radius: Theme.radiusMd
-                    color: root.hotspotActive ? Theme.warn_overlay : (!NetworkService.isConnected ? Theme.widgetBg : Theme.primary_overlay)
-                    border.color: root.hotspotActive ? Theme.warn : (!NetworkService.isConnected ? Theme.widgetBorder : Theme.alpha(Theme.primary, 0.35))
-                    border.width: 1
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: root.isSharp ? 0 : (NetworkService.isConnected ? Math.round(height / 2) : Math.min(Math.round(height / 2), 10))
+                    color: root.hotspotActive ? Theme.warn_overlay : (!NetworkService.isConnected ? root.tonalCard(2) : Theme.primary_overlay)
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Text {
                         anchors.centerIn: parent
@@ -510,19 +527,17 @@ BarPill {
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
                         font.pixelSize: Theme.fontSizeXs
-                        color: Theme.on_surface_variant
+                        color: root.hotspotActive ? Theme.warn : Theme.on_surface_variant
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                 }
 
                 Rectangle {
-                    height: 22
+                    height: 24
                     implicitWidth: statusText.implicitWidth + 14
-                    radius: Theme.radiusPill
-                    color: !NetworkService.isConnected ? Theme.widgetBg : Theme.primary_overlay
-                    border.color: !NetworkService.isConnected ? Theme.widgetBorder : Theme.primary
-                    border.width: 1
+                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                    color: !NetworkService.isConnected ? root.tonalCard(2) : (root.hotspotActive ? Theme.warn_overlay : Theme.primary_overlay)
 
                     Text {
                         id: statusText
@@ -534,7 +549,7 @@ BarPill {
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: Theme.fontSizeXs
                         font.weight: Theme.monoWeightBold
-                        color: !NetworkService.isConnected ? Theme.on_surface_variant : Theme.primary
+                        color: !NetworkService.isConnected ? Theme.on_surface_variant : (root.hotspotActive ? Theme.warn : Theme.primary)
                     }
                 }
 
@@ -551,93 +566,35 @@ BarPill {
                 }
             }
 
-            // segmented tabs: wi-fi | vpn | hotspot
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-
-                Repeater {
-                    model: [
-                        { id: "wifi", label: "wi-fi", icon: Theme.iconWifi, badge: "" },
-                        { id: "vpn", label: root.anyVpnActive ? "vpn (on)" : "vpn", icon: Theme.iconShield, badge: root.vpnProfiles.length > 0 ? String(root.vpnProfiles.length) : "" },
-                        { id: "hotspot", label: root.hotspotActive ? "hotspot (on)" : "hotspot", icon: Theme.iconRadio, badge: "" }
-                    ]
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool isTab: root.activeTab === modelData.id
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 30
-                        radius: Theme.radiusPill
-                        color: isTab
-                            ? (modelData.id === "hotspot" && root.hotspotActive ? Theme.warn : Theme.primary)
-                            : (tabMouse.containsMouse ? Theme.widgetHover : Theme.cardBg)
-                        border.color: isTab ? "transparent" : Theme.cardBorder
-                        border.width: 1
-
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-
-                        RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 5
-
-                            Text {
-                                visible: !Theme.isTextIconSet
-                                text: modelData.icon
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                color: isTab ? Theme.on_primary : Theme.on_surface_variant
-                            }
-
-                            Text {
-                                text: modelData.label
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: isTab ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                color: isTab ? Theme.on_primary : Theme.on_surface
-                            }
-
-                            Text {
-                                visible: modelData.badge !== ""
-                                text: modelData.badge
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
-                                font.weight: Theme.monoWeightBold
-                                color: isTab ? Theme.on_primary : Theme.primary
-                            }
-                        }
-
-                        MouseArea {
-                            id: tabMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                // don't hijack the hotspot tab with the qr sheet so the stop button stays one click away
-                                root.activeTab = modelData.id;
-                                root.showQrSheet = false;
-                            }
-                        }
-                    }
+            // Connected segmented tabs: wi-fi | vpn | hotspot
+            ConnectedButtonGroup {
+                fillWidth: true
+                buttonHeight: 32
+                accentSelected: true
+                model: [
+                    { id: "wifi", value: "wifi", label: "wi-fi", icon: Theme.isTextIconSet ? "" : Theme.iconWifi },
+                    { id: "vpn", value: "vpn", label: root.anyVpnActive ? "vpn (on)" : (root.vpnProfiles.length > 0 ? ("vpn · " + root.vpnProfiles.length) : "vpn"), icon: Theme.isTextIconSet ? "" : Theme.iconShield },
+                    { id: "hotspot", value: "hotspot", label: root.hotspotActive ? "hotspot (on)" : "hotspot", icon: Theme.isTextIconSet ? "" : Theme.iconRadio }
+                ]
+                currentValue: root.activeTab
+                onSelected: (val) => {
+                    // don't hijack the hotspot tab with the qr sheet so the stop button stays one click away
+                    root.activeTab = String(val);
+                    root.showQrSheet = false;
                 }
             }
 
-            // dismissible error banner for nmcli / script errors
+            // Dismissible error banner for nmcli / script errors
             Rectangle {
                 visible: root.statusError !== ""
                 Layout.fillWidth: true
-                implicitHeight: Math.max(26, netErrTxt.implicitHeight + 10)
-                radius: Theme.radiusSm
+                implicitHeight: Math.max(28, netErrTxt.implicitHeight + 10)
+                radius: root.isSharp ? 0 : Theme.radiusSm
                 color: Theme.error_overlay
-                border.color: Theme.error
-                border.width: 1
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 8
+                    anchors.leftMargin: 10
                     anchors.rightMargin: 4
                     spacing: 6
 
@@ -661,15 +618,17 @@ BarPill {
                 }
             }
 
-            // inline wi-fi qr share sheet
+            // Inline wi-fi qr share sheet
             Rectangle {
+                id: qrSheet
                 visible: root.showQrSheet
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Theme.radiusMd
-                color: Theme.cardBg
+                readonly property real outerR: root.isSharp ? 0 : Theme.radiusLg
+                radius: outerR
+                color: root.tonalCard(1)
+                border.width: Theme.isOutlined ? 1 : 0
                 border.color: Theme.primary
-                border.width: 1
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -704,10 +663,9 @@ BarPill {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredWidth: 216
                         Layout.preferredHeight: 216
-                        radius: Theme.radiusMd
+                        radius: root.isSharp ? 0 : Theme.innerRadius(qrSheet.outerR, 6)
+                        // Functional high-contrast quiet zone so mobile scanners can read the QR matrix
                         color: "#ffffff"
-                        border.color: Theme.outline_variant
-                        border.width: 1
 
                         Canvas {
                             id: qrCanvas
@@ -746,11 +704,9 @@ BarPill {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 30
-                            radius: Theme.radiusSm
-                            color: Theme.widgetBg
-                            border.color: Theme.widgetBorder
-                            border.width: 1
+                            height: 32
+                            radius: root.isSharp ? 0 : Theme.radiusSm
+                            color: root.tonalCard(0)
 
                             Text {
                                 anchors.centerIn: parent
@@ -777,12 +733,12 @@ BarPill {
 
                         Rectangle {
                             visible: root.qrPassword !== ""
-                            height: 30
-                            implicitWidth: cpPassTxt.implicitWidth + 16
-                            radius: Theme.radiusPill
+                            height: 32
+                            implicitWidth: cpPassTxt.implicitWidth + 18
+                            radius: root.isSharp ? 0 : Math.round(height / 2)
                             color: root.qrCopied ? Theme.primary : Theme.primary_overlay
-                            border.color: Theme.primary
-                            border.width: 1
+
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 id: cpPassTxt
@@ -810,35 +766,39 @@ BarPill {
                 }
             }
 
-            // wi-fi tab
+            // Wi-Fi tab
             ColumnLayout {
                 visible: root.activeTab === "wifi" && !root.showQrSheet
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 8
 
-                // active connection card + ip/dns/speed telemetry
+                // Connected hero status card + ip/dns/speed telemetry
                 Rectangle {
                     id: activeCard
                     Layout.fillWidth: true
+                    readonly property real outerR: root.isSharp ? 0 : Theme.radiusLg
                     implicitHeight: isRenamingActive
                         ? 64
-                        : (activeTelemetryRow.visible ? (activeDnsRow.visible ? 92 : 78) : 58)
-                    color: NetworkService.isConnected ? Theme.primary_overlay : Theme.cardBg
-                    radius: Theme.radiusMd
-                    border.color: NetworkService.isConnected ? Theme.primary : Theme.cardBorder
-                    border.width: 1
+                        : (activeTelemetryRow.visible ? (activeDnsRow.visible ? 102 : 84) : 60)
+                    color: NetworkService.isConnected
+                        ? Theme.blend(root.tonalCard(1), Theme.primary, Theme.isLightMode ? 0.10 : 0.14)
+                        : root.tonalCard(1)
+                    radius: outerR
+                    border.width: Theme.isOutlined ? 1 : 0
+                    border.color: NetworkService.isConnected ? Theme.alpha(Theme.primary, 0.55) : Theme.cardBorder
                     clip: true
 
                     property bool isRenamingActive: false
+                    property bool menuOpen: false
 
-                    Behavior on implicitHeight { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on implicitHeight { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.margins: 10
-                        spacing: 4
+                        spacing: 6
                         visible: !activeCard.isRenamingActive
 
                         RowLayout {
@@ -846,12 +806,10 @@ BarPill {
                             spacing: 10
 
                             Rectangle {
-                                Layout.preferredWidth: 32
-                                Layout.preferredHeight: 32
-                                radius: Theme.radiusSm
-                                color: NetworkService.isConnected ? Theme.alpha(Theme.primary, 0.22) : Theme.widgetBg
-                                border.color: NetworkService.isConnected ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
-                                border.width: 1
+                                Layout.preferredWidth: 36
+                                Layout.preferredHeight: 36
+                                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.innerRadius(activeCard.outerR, 10))
+                                color: NetworkService.isConnected ? Theme.alpha(Theme.primary, 0.22) : root.tonalCard(2)
 
                                 Text {
                                     anchors.centerIn: parent
@@ -887,8 +845,8 @@ BarPill {
                                     text: !NetworkService.isConnected
                                         ? "no active network interface"
                                         : (NetworkService.isWiredConnected
-                                            ? ("wired interface active" + (root.ifaceName ? (" • " + root.ifaceName) : ""))
-                                            : ("signal " + root.activeSignalPct + "%" + (root.ifaceName ? (" • " + root.ifaceName) : "")))
+                                            ? ("wired interface active" + (root.ifaceName ? (" · " + root.ifaceName) : ""))
+                                            : ("signal " + root.activeSignalPct + "%" + (root.ifaceName ? (" · " + root.ifaceName) : "")))
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 10
@@ -898,71 +856,119 @@ BarPill {
                                 }
                             }
 
-                            RowLayout {
+                            // Connected actions SplitButton (click disconnects, trailing menu toggles alias/qr)
+                            SplitButton {
                                 visible: NetworkService.isWifiConnected
-                                spacing: 4
+                                buttonHeight: 28
+                                isAccent: true
+                                checked: activeCard.menuOpen
+                                label: "linked"
+                                onClicked: {
+                                    const iface = NetworkService.wifiDevice?.name;
+                                    if (iface) Quickshell.execDetached(["nmcli", "dev", "disconnect", "iface", iface]);
+                                }
+                                onTrailingClicked: activeCard.menuOpen = !activeCard.menuOpen
+                            }
+                        }
 
-                                Rectangle {
-                                    Layout.preferredWidth: 24
-                                    Layout.preferredHeight: 24
-                                    radius: Theme.radiusSm
-                                    color: aliasMa.containsMouse ? Theme.widgetHover : Theme.widgetBg
-                                    border.color: aliasMa.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
-                                    border.width: 1
+                        // Expandable connected action strip (rename alias | qr | disconnect)
+                        RowLayout {
+                            visible: NetworkService.isWifiConnected && activeCard.menuOpen
+                            Layout.fillWidth: true
+                            spacing: Theme.connectedGap
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 24
+                                readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                                readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                                topLeftRadius: outerR
+                                bottomLeftRadius: outerR
+                                topRightRadius: innerR
+                                bottomRightRadius: innerR
+                                color: aliasMa.containsMouse ? root.tonalCard(3) : root.tonalCard(0)
+
+                                RowLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 4
                                     Text {
-                                        anchors.centerIn: parent
+                                        visible: !Theme.isTextIconSet
                                         text: Theme.iconEdit
-                                        font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes; font.pixelSize: 11
-                                        color: Theme.textSecondary
+                                        font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes; font.pixelSize: 10
+                                        color: Theme.primary
                                     }
-                                    MouseArea {
-                                        id: aliasMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            aliasEditInput.text = Settings?.getNetworkAlias(NetworkService.rawActiveSsid) || "";
-                                            activeCard.isRenamingActive = true;
-                                            aliasEditInput.forceActiveFocus();
-                                        }
+                                    Text {
+                                        text: "alias"
+                                        font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes; font.pixelSize: 10
+                                        color: Theme.on_surface
                                     }
                                 }
 
-                                Rectangle {
-                                    Layout.preferredWidth: 24
-                                    Layout.preferredHeight: 24
-                                    radius: Theme.radiusSm
-                                    color: qrBtnMa.containsMouse ? Theme.widgetHover : Theme.widgetBg
-                                    border.color: qrBtnMa.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
-                                    border.width: 1
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: Theme.iconGrid
-                                        font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes; font.pixelSize: 11
-                                        color: Theme.textSecondary
-                                    }
-                                    MouseArea {
-                                        id: qrBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.fetchWifiQr()
+                                MouseArea {
+                                    id: aliasMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        aliasEditInput.text = Settings?.getNetworkAlias(NetworkService.rawActiveSsid) || "";
+                                        activeCard.isRenamingActive = true;
+                                        activeCard.menuOpen = false;
+                                        aliasEditInput.forceActiveFocus();
                                     }
                                 }
                             }
 
                             Rectangle {
-                                visible: NetworkService.isWifiConnected
+                                Layout.fillWidth: true
                                 height: 24
-                                implicitWidth: discTxt.implicitWidth + 14
-                                radius: Theme.radiusPill
-                                color: discMouse.containsMouse ? Theme.error_overlay : "transparent"
-                                border.color: discMouse.containsMouse ? Theme.error : Theme.primary
-                                border.width: 1
+                                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.connectedInnerRadius)
+                                color: qrBtnMa.containsMouse ? root.tonalCard(3) : root.tonalCard(0)
+
+                                RowLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 4
+                                    Text {
+                                        visible: !Theme.isTextIconSet
+                                        text: Theme.iconQr
+                                        font.family: Theme.fontIcon; font.variableAxes: Theme.iconAxes; font.pixelSize: 10
+                                        color: Theme.primary
+                                    }
+                                    Text {
+                                        text: "share qr"
+                                        font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes; font.pixelSize: 10
+                                        color: Theme.on_surface
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: qrBtnMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        activeCard.menuOpen = false;
+                                        root.fetchWifiQr();
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 24
+                                readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                                readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                                topLeftRadius: innerR
+                                bottomLeftRadius: innerR
+                                topRightRadius: outerR
+                                bottomRightRadius: outerR
+                                color: discMouse.containsMouse ? Theme.error_overlay : root.tonalCard(0)
 
                                 Text {
-                                    id: discTxt
                                     anchors.centerIn: parent
-                                    text: discMouse.containsMouse ? "disconnect" : "linked"
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: 10
-                                    font.weight: Theme.fontWeightBold
-                                    color: discMouse.containsMouse ? Theme.error : Theme.primary
+                                    text: "disconnect"
+                                    font.family: Theme.fontMono; font.variableAxes: Theme.monoAxes; font.pixelSize: 10
+                                    font.weight: Theme.monoWeightBold
+                                    color: discMouse.containsMouse ? Theme.error : Theme.on_surface
                                 }
 
                                 MouseArea {
@@ -973,6 +979,7 @@ BarPill {
                                     onClicked: {
                                         const iface = NetworkService.wifiDevice?.name;
                                         if (iface) Quickshell.execDetached(["nmcli", "dev", "disconnect", "iface", iface]);
+                                        activeCard.menuOpen = false;
                                     }
                                 }
                             }
@@ -981,7 +988,7 @@ BarPill {
                         // live ipv4 / gateway / speed strip
                         RowLayout {
                             id: activeTelemetryRow
-                            visible: NetworkService.isConnected && root.ip4Addr !== ""
+                            visible: NetworkService.isConnected && root.ip4Addr !== "" && !activeCard.menuOpen
                             Layout.fillWidth: true
                             spacing: 8
 
@@ -1031,17 +1038,17 @@ BarPill {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 32
-                            radius: Theme.radiusSm
-                            color: Theme.widgetBg
+                            height: 34
+                            radius: root.isSharp ? 0 : Theme.radiusSm
+                            color: root.tonalCard(0)
+                            border.width: (aliasEditInput.activeFocus || Theme.isOutlined) ? 1 : 0
                             border.color: aliasEditInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
 
                             TextInput {
                                 id: aliasEditInput
                                 anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
                                 verticalAlignment: TextInput.AlignVCenter
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
@@ -1082,15 +1089,53 @@ BarPill {
                     }
                 }
 
-                // available networks + saved profiles toggle card
+                // Available networks + saved profiles toggle card
                 Rectangle {
+                    id: netListCard
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
+                    readonly property real outerR: root.isSharp ? 0 : Theme.radiusLg
+                    radius: outerR
+                    color: root.tonalCard(1)
+                    border.width: Theme.isOutlined ? 1 : 0
                     border.color: Theme.cardBorder
-                    border.width: 1
                     clip: true
+
+                    // Subtle scanning indicator bar along top edge while busy or searching empty AP list
+                    Item {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        height: 3
+                        visible: root.busyAction || (NetworkService.wifiEnabled && !root.showSavedManager && root.sortedNetworks.length === 0)
+                        z: 2
+                        clip: true
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: Theme.alpha(Theme.primary, 0.14)
+                        }
+
+                        Rectangle {
+                            id: wifiScanRunner
+                            width: Math.max(48, parent.width * 0.28)
+                            height: parent.height
+                            radius: root.isSharp ? 0 : Math.round(height / 2)
+                            color: Theme.primary
+                            x: -width
+
+                            SequentialAnimation on x {
+                                running: root.busyAction || (NetworkService.wifiEnabled && !root.showSavedManager && root.sortedNetworks.length === 0)
+                                loops: Animation.Infinite
+                                NumberAnimation {
+                                    from: -wifiScanRunner.width
+                                    to: netListCard.width
+                                    duration: 1200
+                                    easing.type: Easing.InOutCubic
+                                }
+                            }
+                        }
+                    }
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -1113,32 +1158,14 @@ BarPill {
                                 Layout.fillWidth: true
                             }
 
-                            Rectangle {
-                                height: 24
-                                implicitWidth: savedChipTxt.implicitWidth + 14
-                                radius: Theme.radiusPill
-                                color: root.showSavedManager ? Theme.primary_overlay : (savedMouse.containsMouse ? Theme.widgetHover : "transparent")
-                                border.color: root.showSavedManager ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
-
-                                Text {
-                                    id: savedChipTxt
-                                    anchors.centerIn: parent
-                                    text: root.showSavedManager ? "nearby" : ("saved (" + root.savedProfiles.length + ")")
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: 10
-                                    font.weight: root.showSavedManager ? Theme.fontWeightBold : Theme.fontWeightRegular
-                                    color: root.showSavedManager ? Theme.primary : Theme.on_surface_variant
-                                }
-
-                                MouseArea {
-                                    id: savedMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.showSavedManager = !root.showSavedManager
-                                }
+                            ConnectedButtonGroup {
+                                buttonHeight: 24
+                                model: [
+                                    { label: "nearby", value: false },
+                                    { label: "saved (" + root.savedProfiles.length + ")", value: true }
+                                ]
+                                currentValue: root.showSavedManager
+                                onSelected: (val) => root.showSavedManager = Boolean(val)
                             }
 
                             IconButton {
@@ -1176,10 +1203,10 @@ BarPill {
                                 readonly property bool isAct: modelData.active === "true"
                                 width: savedList.width
                                 height: 42
-                                radius: Theme.radiusSm
-                                color: isAct ? Theme.primary_overlay : Theme.widgetBg
-                                border.color: isAct ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
+                                radius: root.isSharp ? 0 : Math.min(Theme.radiusMd, Theme.innerRadius(netListCard.outerR, 10))
+                                color: isAct ? Theme.primary_overlay : root.tonalCard(2)
+                                border.width: (isAct || Theme.isOutlined) ? 1 : 0
+                                border.color: isAct ? Theme.alpha(Theme.primary, 0.55) : Theme.widgetBorder
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -1200,8 +1227,8 @@ BarPill {
                                     }
 
                                     IconButton {
-                                        icon: Theme.iconGrid
-                                        iconSize: 11
+                                        icon: Theme.iconQr
+                                        iconSize: 12
                                         tooltip: "qr code"
                                         onClicked: root.fetchWifiQr(modelData.uuid || modelData.name)
                                     }
@@ -1239,18 +1266,36 @@ BarPill {
                                 readonly property bool isSecured: (modelData.security !== undefined && modelData.security !== 0) || (modelData.flags !== undefined && modelData.flags > 0)
                                 readonly property string aliasName: Settings?.getNetworkAlias(networkName) || ""
                                 readonly property string displayName: (aliasName !== "" ? aliasName : (networkName !== "" ? networkName : "hidden network")).toLowerCase()
+                                readonly property real rowOuterR: root.isSharp ? 0 : Math.min(Theme.radiusMd, Theme.innerRadius(netListCard.outerR, 10))
 
                                 property bool isExpanded: false
 
                                 width: netList.width
-                                height: isExpanded ? 94 : 52
-                                color: isItemConnected ? Theme.primary_overlay : (itemHover.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                                radius: Theme.radiusMd
-                                border.color: (isItemConnected || netItem.isExpanded) ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
+                                height: isExpanded ? 96 : 52
+                                color: isItemConnected
+                                    ? Theme.primary_overlay
+                                    : (itemHover.containsMouse ? root.tonalCard(3) : root.tonalCard(2))
+                                radius: rowOuterR
+                                border.width: (isItemConnected || netItem.isExpanded || itemHover.containsMouse || Theme.isOutlined) ? 1 : 0
+                                border.color: (isItemConnected || netItem.isExpanded)
+                                    ? Theme.alpha(Theme.primary, 0.58)
+                                    : (itemHover.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
                                 clip: true
 
-                                Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                                Behavior on height {
+                                    NumberAnimation {
+                                        duration: Theme.spatialFastDuration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Theme.motionSpatialFast
+                                    }
+                                }
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Theme.effectsFastDuration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Theme.motionEffectsFast
+                                    }
+                                }
 
                                 onIsExpandedChanged: {
                                     if (isExpanded && !isItemConnected) pwdInput.forceActiveFocus();
@@ -1274,12 +1319,16 @@ BarPill {
                                         spacing: 10
 
                                         Rectangle {
-                                            Layout.preferredWidth: 32
-                                            Layout.preferredHeight: 32
-                                            radius: Theme.radiusSm
-                                            color: netItem.isItemConnected ? Theme.alpha(Theme.primary, 0.22) : Theme.cardBg
-                                            border.color: netItem.isItemConnected ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
-                                            border.width: 1
+                                            Layout.preferredWidth: 34
+                                            Layout.preferredHeight: 34
+                                            radius: root.isSharp
+                                                ? 0
+                                                : (netItem.isItemConnected
+                                                    ? Math.round(height / 2)
+                                                    : Math.min(Math.round(height / 2), Math.max(6, Theme.innerRadius(netItem.rowOuterR, 8))))
+                                            color: netItem.isItemConnected ? Theme.alpha(Theme.primary, 0.22) : root.tonalCard(1)
+
+                                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
                                             Text {
                                                 anchors.centerIn: parent
@@ -1310,7 +1359,7 @@ BarPill {
                                             RowLayout {
                                                 spacing: 4
                                                 Text {
-                                                    text: (netItem.isItemConnected ? "connected • " : "") + netItem.sigPct + "% signal" + (netItem.isSecured && !netItem.isItemConnected ? " • secured" : "")
+                                                    text: (netItem.isItemConnected ? "connected · " : "") + netItem.sigPct + "% signal" + (netItem.isSecured && !netItem.isItemConnected ? " · secured" : "")
                                                     font.family: Theme.fontMono
                                                     font.variableAxes: Theme.monoAxes
                                                     font.pixelSize: Theme.fontSizeXs
@@ -1320,14 +1369,23 @@ BarPill {
                                         }
 
                                         IconButton {
-                                            icon: netItem.isItemConnected ? Theme.iconClose : (netItem.isExpanded ? Theme.iconChevronUp : Theme.iconChevronDown)
+                                            icon: netItem.isItemConnected ? Theme.iconClose : Theme.iconChevronDown
                                             iconSize: Theme.fontSizeXs
+                                            rotation: (!netItem.isItemConnected && netItem.isExpanded) ? 180 : 0
                                             onClicked: {
                                                 if (netItem.isItemConnected) {
                                                     const iface = NetworkService.wifiDevice?.name;
                                                     if (iface) Quickshell.execDetached(["nmcli", "dev", "disconnect", "iface", iface]);
                                                 } else {
                                                     netItem.isExpanded = !netItem.isExpanded;
+                                                }
+                                            }
+
+                                            Behavior on rotation {
+                                                NumberAnimation {
+                                                    duration: Theme.spatialFastDuration
+                                                    easing.type: Easing.BezierSpline
+                                                    easing.bezierCurve: Theme.motionSpatialFast
                                                 }
                                             }
                                         }
@@ -1340,17 +1398,17 @@ BarPill {
 
                                         Rectangle {
                                             Layout.fillWidth: true
-                                            height: 30
-                                            radius: Theme.radiusSm
-                                            color: Theme.cardBg
+                                            height: 32
+                                            radius: root.isSharp ? 0 : Theme.radiusSm
+                                            color: root.tonalCard(0)
+                                            border.width: (pwdInput.activeFocus || Theme.isOutlined) ? 1 : 0
                                             border.color: pwdInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                                            border.width: 1
 
                                             TextInput {
                                                 id: pwdInput
                                                 anchors.fill: parent
-                                                anchors.leftMargin: 8
-                                                anchors.rightMargin: 8
+                                                anchors.leftMargin: 10
+                                                anchors.rightMargin: 10
                                                 verticalAlignment: TextInput.AlignVCenter
                                                 echoMode: showPwdBtn.showPassword ? TextInput.Normal : TextInput.Password
                                                 font.family: Theme.fontFamily
@@ -1382,13 +1440,13 @@ BarPill {
                                         }
 
                                         Rectangle {
-                                            height: 30
-                                            implicitWidth: connTxt.implicitWidth + 16
-                                            radius: Theme.radiusPill
+                                            height: 32
+                                            implicitWidth: connTxt.implicitWidth + 18
+                                            radius: root.isSharp ? 0 : Math.round(height / 2)
                                             opacity: root.busyAction ? 0.55 : 1.0
-                                            color: connectBtnMouse.containsMouse ? Theme.primary_overlay : Theme.primary
-                                            border.color: Theme.primary
-                                            border.width: 1
+                                            color: connectBtnMouse.containsMouse ? Theme.stateHover(Theme.primary, Theme.on_primary) : Theme.primary
+
+                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                             Text {
                                                 id: connTxt
@@ -1398,7 +1456,7 @@ BarPill {
                                                 font.variableAxes: Theme.sansAxes
                                                 font.pixelSize: Theme.fontSizeXs
                                                 font.weight: Theme.fontWeightBold
-                                                color: connectBtnMouse.containsMouse ? Theme.primary : Theme.on_primary
+                                                color: Theme.on_primary
                                             }
 
                                             MouseArea {
@@ -1456,15 +1514,17 @@ BarPill {
                 }
             }
 
-            // vpn tab
+            // VPN tab
             Rectangle {
+                id: vpnCard
                 visible: root.activeTab === "vpn" && !root.showQrSheet
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Theme.radiusMd
-                color: Theme.cardBg
+                readonly property real outerR: root.isSharp ? 0 : Theme.radiusLg
+                radius: outerR
+                color: root.tonalCard(1)
+                border.width: Theme.isOutlined ? 1 : 0
                 border.color: Theme.cardBorder
-                border.width: 1
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -1510,11 +1570,11 @@ BarPill {
                             required property var modelData
                             readonly property bool isAct: modelData.active === "true"
                             width: vpnList.width
-                            height: 52
-                            radius: Theme.radiusMd
-                            color: isAct ? Theme.primary_overlay : Theme.widgetBg
-                            border.color: isAct ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
+                            height: 54
+                            radius: root.isSharp ? 0 : Math.min(Theme.radiusMd, Theme.innerRadius(vpnCard.outerR, 10))
+                            color: isAct ? Theme.primary_overlay : root.tonalCard(2)
+                            border.width: (isAct || Theme.isOutlined) ? 1 : 0
+                            border.color: isAct ? Theme.alpha(Theme.primary, 0.55) : Theme.widgetBorder
 
                             RowLayout {
                                 anchors.fill: parent
@@ -1547,7 +1607,7 @@ BarPill {
                                     }
 
                                     Text {
-                                        text: modelData.type + (isAct ? " • tunnel up" : " • inactive")
+                                        text: modelData.type + (isAct ? " · tunnel up" : " · inactive")
                                         font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
                                         font.pixelSize: 10
@@ -1609,16 +1669,18 @@ BarPill {
                 }
             }
 
-            // hotspot tab
+            // Hotspot tab
             Rectangle {
                 id: hotspotTab
                 visible: root.activeTab === "hotspot" && !root.showQrSheet
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Theme.radiusMd
-                color: Theme.cardBg
+                radius: root.isSharp ? 0 : Theme.radiusLg
+                color: root.hotspotActive
+                    ? Theme.blend(root.tonalCard(1), Theme.warn, 0.10)
+                    : root.tonalCard(1)
+                border.width: (root.hotspotActive || Theme.isOutlined) ? 1 : 0
                 border.color: root.hotspotActive ? Theme.warn : Theme.cardBorder
-                border.width: 1
 
                 readonly property bool hsPassValid: {
                     let len = hsPassIn.text.length;
@@ -1632,14 +1694,24 @@ BarPill {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 10
 
-                        Text {
-                            text: Theme.iconRadio
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeLg
-                            color: root.hotspotActive ? Theme.warn : Theme.primary
+                        Rectangle {
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 36
+                            radius: root.isSharp ? 0 : (root.hotspotActive ? Math.round(height / 2) : 10)
+                            color: root.hotspotActive ? Theme.warn_overlay : Theme.primary_overlay
+
+                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: Theme.iconRadio
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeLg
+                                color: root.hotspotActive ? Theme.warn : Theme.primary
+                            }
                         }
 
                         ColumnLayout {
@@ -1670,11 +1742,14 @@ BarPill {
                         }
 
                         Rectangle {
-                            height: 30
-                            implicitWidth: hsBtnTxt.implicitWidth + 18
-                            radius: Theme.radiusPill
+                            height: 32
+                            implicitWidth: hsBtnTxt.implicitWidth + 20
+                            radius: root.isSharp ? 0 : (root.hotspotActive ? Math.min(Math.round(height / 2), 9) : Math.round(height / 2))
                             opacity: (root.busyAction || (!root.hotspotActive && !hotspotTab.hsPassValid)) ? 0.55 : 1.0
                             color: root.hotspotActive ? Theme.error : Theme.primary
+
+                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 id: hsBtnTxt
@@ -1718,16 +1793,16 @@ BarPill {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusSm
-                        color: Theme.widgetBg
+                        Layout.preferredHeight: 34
+                        radius: root.isSharp ? 0 : Theme.radiusSm
+                        color: root.tonalCard(0)
+                        border.width: (hsSsidIn.activeFocus || Theme.isOutlined) ? 1 : 0
                         border.color: hsSsidIn.activeFocus ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
 
                         TextInput {
                             id: hsSsidIn
                             anchors.fill: parent
-                            anchors.margins: 8
+                            anchors.margins: 9
                             verticalAlignment: TextInput.AlignVCenter
                             text: Settings?.hotspotSsid || "quickshell-ap"
                             font.family: Theme.fontMono
@@ -1758,16 +1833,16 @@ BarPill {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 32
-                            radius: Theme.radiusSm
-                            color: Theme.widgetBg
+                            Layout.preferredHeight: 34
+                            radius: root.isSharp ? 0 : Theme.radiusSm
+                            color: root.tonalCard(0)
+                            border.width: (hsPassIn.activeFocus || Theme.isOutlined) ? 1 : 0
                             border.color: hsPassIn.activeFocus ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
 
                             TextInput {
                                 id: hsPassIn
                                 anchors.fill: parent
-                                anchors.margins: 8
+                                anchors.margins: 9
                                 verticalAlignment: TextInput.AlignVCenter
                                 echoMode: hsShowPassBtn.reveal ? TextInput.Normal : TextInput.Password
                                 text: Settings?.hotspotPassword || ""
@@ -1791,18 +1866,21 @@ BarPill {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusPill
-                        color: hsQrMouse.containsMouse ? Theme.primary_overlay : Theme.widgetBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredHeight: 34
+                        radius: root.isSharp ? 0 : Math.round(height / 2)
+                        color: hsQrMouse.containsMouse ? Theme.primary_overlay : root.tonalCard(2)
+                        border.width: (hsQrMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                        border.color: hsQrMouse.containsMouse ? Theme.alpha(Theme.primary, 0.5) : Theme.widgetBorder
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.centerIn: parent
                             spacing: 6
 
                             Text {
-                                text: Theme.iconGrid
+                                visible: !Theme.isTextIconSet
+                                text: Theme.iconQr
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
                                 font.pixelSize: Theme.fontSizeXs
@@ -1814,8 +1892,8 @@ BarPill {
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.fontWeightMedium
-                                color: Theme.on_surface
+                                font.weight: Theme.fontWeightBold
+                                color: hsQrMouse.containsMouse ? Theme.primary : Theme.on_surface
                             }
                         }
 

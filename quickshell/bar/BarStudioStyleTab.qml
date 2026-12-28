@@ -38,8 +38,8 @@ Item {
             id: gridCol
             width: parent.width - 10
             columns: width >= 700 ? 2 : 1
-            columnSpacing: Theme.popupSpacing + 2
-            rowSpacing: Theme.popupSpacing
+            columnSpacing: Theme.popupSpacing + 4
+            rowSpacing: Theme.popupSpacing + 2
 
             // Left Column: Material, Floating/Islands & Scoops
             ColumnLayout {
@@ -63,15 +63,29 @@ Item {
                         onSelected: (val) => Settings.barStyle = StyleEngine.normalizeBarStyle(val)
                     }
 
-                    Text {
+                    Rectangle {
                         width: parent.width
-                        text: root.selectedMaterialMeta ? (root.selectedMaterialMeta.label + " — " + root.selectedMaterialMeta.desc) : ""
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightRegular
-                        font.pixelSize: Theme.fontSizeXs
-                        color: Theme.textSecondary
-                        elide: Text.ElideRight
+                        implicitHeight: matDescTxt.implicitHeight + 12
+                        radius: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.radiusSm, 10)
+                        color: Theme.tonalSurface(2)
+                        border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
+
+                        Text {
+                            id: matDescTxt
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 6
+                            text: root.selectedMaterialMeta ? (root.selectedMaterialMeta.label + " — " + root.selectedMaterialMeta.desc) : ""
+                            font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
+                            font.weight: Theme.fontWeightRegular
+                            font.pixelSize: Theme.fontSizeXs
+                            color: Theme.textSecondary
+                            wrapMode: Text.WordWrap
+                        }
                     }
 
                     RowDivider {}

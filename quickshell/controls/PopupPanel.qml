@@ -98,7 +98,9 @@ PanelWindow {
         ? (Theme?.popupBorderWidth ?? 1)
         : (_useScoopSeamOutline ? Math.max(1, Theme?.scoopBorderWidth ?? 1) : 0)
     readonly property color effectiveBorderColor: (Theme?.popupBorderWidth ?? 1) > 0
-        ? (Theme?.popupBorderColor ?? "transparent")
+        ? ((Theme?.isOutlined || Theme?.isGlass || Theme?.isTinted || (Theme?.popupBorderWidth ?? 1) > 1)
+            ? (Theme?.popupBorderColor ?? "transparent")
+            : Theme.alpha(Theme?.popupBorderColor ?? "transparent", Theme?.isLightMode ? 0.36 : 0.28))
         : (_useScoopSeamOutline ? (Theme?.scoopBorderColor ?? "transparent") : "transparent")
 
     // coordinate shorthands for the welded vector contour
@@ -149,6 +151,7 @@ PanelWindow {
     }
 
     property real morphProgress: 0.0
+    property real effectsProgress: 0.0
 
     ParallelAnimation {
         id: morphAnim
@@ -156,24 +159,23 @@ PanelWindow {
             id: numAnim
             target: root
             property: "morphProgress"
-            duration: root.open ? (Theme?.expressiveDefault ?? 260) : (Theme?.expressiveFast ?? 160)
-            easing.type: {
-                if (Theme?.animCurve === "hyprland") {
-                    return Easing.BezierSpline;
-                }
-                if (root.open) {
-                    if (Theme?.animCurve === "expressive" || Theme?.animCurve === "spline" || Theme?.animCurve === "bezier") {
-                        return Easing.BezierSpline;
-                    }
-                    return Theme?.animEasing ?? Easing.OutCubic;
-                }
-                return Theme?.animEasingExit ?? Easing.InCubic;
-            }
+            duration: root.open ? (Theme?.spatialDefaultDuration ?? 420) : (Theme?.spatialFastDuration ?? 260)
+            easing.type: Easing.BezierSpline
             easing.bezierCurve: Theme?.animCurve === "hyprland"
                 ? (root.open ? (Theme?.motionHyprlandIn ?? [0.18, 0.00, 0.36, 0.99, 1.0, 1.0]) : (Theme?.motionHyprlandOut ?? [0.23, 0.83, 0.70, 0.99, 1.0, 1.0]))
-                : ((Theme?.animCurve === "expressive" || Theme?.animCurve === "spline" || Theme?.animCurve === "bezier")
-                    ? (Theme?.motionExpressiveDefault ?? [0.34, 1.45, 0.22, 1.0, 1.0, 1.0])
-                    : (Theme?.animBezierPoints ?? [0.25, 0.1, 0.25, 1.0, 1.0, 1.0]))
+                : (root.open
+                    ? (Theme?.motionSpatialDefault ?? [0.38, 1.21, 0.22, 1.0, 1.0, 1.0])
+                    : (Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0]))
+        }
+        NumberAnimation {
+            id: effAnim
+            target: root
+            property: "effectsProgress"
+            duration: root.open ? (Theme?.effectsDefaultDuration ?? 200) : (Theme?.effectsFastDuration ?? 150)
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: root.open
+                ? (Theme?.motionEffectsDefault ?? [0.34, 0.80, 0.34, 1.0, 1.0, 1.0])
+                : (Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0])
         }
     }
 
@@ -184,9 +186,12 @@ PanelWindow {
         }
         let targetProgress = open ? 1.0 : 0.0;
         let distance = Math.abs(targetProgress - root.morphProgress);
-        let baseDuration = open ? (Theme?.expressiveDefault ?? 260) : (Theme?.expressiveFast ?? 160);
-        numAnim.duration = Math.max(50, Math.round(baseDuration * Math.max(0.25, distance)));
+        let spatialBase = open ? (Theme?.spatialDefaultDuration ?? 420) : (Theme?.spatialFastDuration ?? 240);
+        let effectsBase = open ? (Theme?.effectsDefaultDuration ?? 200) : (Theme?.effectsFastDuration ?? 150);
+        numAnim.duration = Math.max(50, Math.round(spatialBase * Math.max(0.25, distance)));
         numAnim.to = targetProgress;
+        effAnim.duration = Math.max(40, Math.round(effectsBase * Math.max(0.25, distance)));
+        effAnim.to = targetProgress;
         morphAnim.restart();
     }
 
@@ -206,9 +211,7 @@ PanelWindow {
         id: morphContainer
         anchors.fill: parent
         visible: root.visible
-        opacity: root.open
-            ? Math.min(1.0, root.morphProgress * 2.0)
-            : Math.min(1.0, root.morphProgress * 1.4)
+        opacity: Math.max(0.0, Math.min(1.0, root.effectsProgress))
 
         readonly property var _hullPaths: (root.morphProgress > 0.01 && root.bw > 0 && root.bh > 0) ? Curves.buildPopupHullPaths({
             bx: root.bx,
@@ -330,9 +333,9 @@ PanelWindow {
                 y: root.isTop
                     ? (root.morphProgress - 1.0) * 16
                     : (root.isBottom ? (root.curBodyH - root.effectiveHeight) + (1.0 - root.morphProgress) * 16 : 0)
-                opacity: root.open
-                    ? Math.max(0.0, Math.min(1.0, (root.morphProgress - 0.12) / 0.88))
-                    : Math.min(1.0, root.morphProgress / 0.70)
+                opacity: Math.max(0.0, Math.min(1.0, root.open
+                    ? (root.effectsProgress - 0.08) / 0.92
+                    : root.effectsProgress))
 
                 Item {
                     id: contentItem

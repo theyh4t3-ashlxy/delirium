@@ -11,22 +11,25 @@ Rectangle {
     property var lockSurface: null
     property var lock: null
 
+    readonly property bool isSharp: (root?.shapePreset === "sharp") || ((root?.shapePreset ?? "theme") === "theme" && Theme.widgetRadius === 0)
+
     anchors.top: parent.top
     anchors.left: parent.left
     anchors.margins: 32
     anchors.topMargin: (lockSurface?.entered && !root?.zenMode) ? 32 : 12
     opacity: (lockSurface?.entered && !root?.zenMode) ? 1.0 : 0.0
     visible: (root?.showUserPill ?? true) && opacity > 0.01
-    height: 36
+    height: 38
     implicitWidth: userRow.implicitWidth + 24
-    radius: root?.uiRadiusPill ?? Theme.radiusSm
+    radius: isSharp ? 0 : Math.min(root?.uiRadiusPill ?? Theme.radiusPill, Math.round(height / 2))
     color: root?.uiPillBg ?? Theme.surface
     border.color: (root?.failedAttempts ?? 0) > 0 ? Theme.alpha(root?.uiError ?? Theme.error, 0.65) : (root?.uiPillBorder ?? "transparent")
-    border.width: ((root?.failedAttempts ?? 0) > 0 || (root?.uiPillBorder?.a ?? 0) > 0) ? 1 : 0
+    border.width: ((root?.failedAttempts ?? 0) > 0 || Theme.isOutlined || (root?.cardBorderWidth ?? 1) > 1) ? Math.max(1, root?.cardBorderWidth ?? 1) : 0
 
-    Behavior on anchors.topMargin { NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance } }
-    Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
-    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+    Behavior on anchors.topMargin { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     RowLayout {
         id: userRow
@@ -56,17 +59,18 @@ Rectangle {
             font.variableAxes: Theme.monoAxes
             font.weight: Theme.monoWeightRegular
             font.pixelSize: Theme.fontSizeXs
+            font.features: ({ "tnum": 1 })
             color: root?.uiTextSecondary ?? Theme.on_surface_variant
         }
 
         Rectangle {
             visible: (root?.failedAttempts ?? 0) > 0
-            height: 20
+            height: 22
             implicitWidth: failBadgeTxt.implicitWidth + 12
-            radius: root?.uiRadiusPill ?? Theme.radiusSm
+            radius: pillRoot.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.innerRadius(pillRoot.radius, 8))
             color: root?.uiErrorOverlay ?? Theme.error_overlay
-            border.color: Theme.alpha(root?.uiError ?? Theme.error, 0.55)
-            border.width: 1
+            border.color: Theme.isOutlined ? Theme.alpha(root?.uiError ?? Theme.error, 0.55) : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
 
             Text {
                 id: failBadgeTxt

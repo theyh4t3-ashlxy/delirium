@@ -8,6 +8,7 @@ RowLayout {
     id: root
 
     property string selectedColor: ""
+    readonly property bool isSharp: Theme.widgetRadius <= 0
     readonly property var swatches: [
         "",
         "#ff4d6d",
@@ -37,12 +38,32 @@ RowLayout {
         delegate: Rectangle {
             required property string modelData
             readonly property bool isCurrent: root.selectedColor.toLowerCase() === modelData.toLowerCase()
-            width: modelData === "" ? 34 : 18
+            width: modelData === "" ? 36 : 18
             height: 18
-            radius: Theme.radiusPill
-            color: modelData === "" ? Theme.widgetBg : modelData
-            border.color: isCurrent ? Theme.on_surface : (swatchMa.containsMouse ? Theme.primary : Theme.outline_variant)
-            border.width: isCurrent ? 2 : 1
+            radius: root.isSharp ? 0 : Math.round(height / 2)
+            color: modelData === ""
+                ? ((Theme.isGlass || Theme.isOled) ? Theme.widgetBg : Theme.tonalSurface(2))
+                : modelData
+            border.color: isCurrent
+                ? Theme.on_surface
+                : (swatchMa.containsMouse ? Theme.primary : (Theme.isOutlined ? Theme.outline_variant : "transparent"))
+            border.width: isCurrent ? 2 : ((swatchMa.containsMouse || Theme.isOutlined) ? 1 : 0)
+            scale: swatchMa.pressed ? 0.90 : (isCurrent ? 1.08 : 1.0)
+
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on border.color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
 
             Text {
                 visible: modelData === ""
@@ -72,10 +93,18 @@ RowLayout {
     Rectangle {
         Layout.preferredWidth: 74
         Layout.preferredHeight: 22
-        radius: Theme.radiusPill
-        color: Theme.widgetBg
-        border.color: hexInput.activeFocus ? Theme.primary : Theme.widgetBorder
-        border.width: 1
+        radius: root.isSharp ? 0 : Math.round(height / 2)
+        color: (Theme.isGlass || Theme.isOled) ? Theme.widgetBg : Theme.tonalSurface(2)
+        border.color: hexInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+        border.width: (hexInput.activeFocus || Theme.isOutlined) ? 1 : 0
+
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Theme.effectsFastDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.motionEffectsFast
+            }
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -86,7 +115,7 @@ RowLayout {
             Rectangle {
                 Layout.preferredWidth: 9
                 Layout.preferredHeight: 9
-                radius: 5
+                radius: root.isSharp ? 0 : Math.round(height / 2)
                 color: ConfFmt.normalizeTagColor(root.selectedColor) !== ""
                     ? ConfFmt.normalizeTagColor(root.selectedColor)
                     : Theme.primary

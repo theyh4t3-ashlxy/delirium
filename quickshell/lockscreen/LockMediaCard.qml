@@ -14,22 +14,24 @@ ClippingRectangle {
     property var stage: null
     property var peakMonitor: null
     readonly property bool isSeeking: seekMouse.pressed
+    readonly property bool isSharp: (root?.shapePreset === "sharp") || ((root?.shapePreset ?? "theme") === "theme" && Theme.widgetRadius === 0)
+    readonly property int restingBorderW: (Theme.isOutlined || (root?.cardBorderWidth ?? 1) > 1) ? Math.max(1, root?.cardBorderWidth ?? 1) : 0
 
                             width: parent.width
                             y: stage.blockY("media")
                             implicitHeight: mediaCardCol.implicitHeight + 24
                             height: implicitHeight
-                            radius: root.uiRadiusLg
+                            radius: mediaBlock.isSharp ? 0 : root.uiRadiusLg
                             color: Theme.blend(root.uiCardBg, lockSurface.artAccent, lockSurface.playerIsPlaying ? 0.14 : 0.04)
                             border.color: lockSurface.playerIsPlaying ? Theme.alpha(lockSurface.artAccent, 0.45) : root.uiCardBorder
-                            border.width: root.cardBorderWidth
+                            border.width: (lockSurface.playerIsPlaying || Theme.isOutlined || (root?.cardBorderWidth ?? 1) > 1) ? Math.max(1, root?.cardBorderWidth ?? 1) : 0
                             visible: root.showMediaCard
                                 && lockSurface.activePlayer !== null
                                 && ((lockSurface.activePlayer?.trackTitle ?? "") !== "" || lockSurface.playerIsPlaying)
 
-                            Behavior on y { NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance } }
-                            Behavior on color { ColorAnimation { duration: Theme.animSlow; easing.type: Theme.animColorEasing } }
-                            Behavior on border.color { ColorAnimation { duration: Theme.animSlow; easing.type: Theme.animColorEasing } }
+                            Behavior on y { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             MouseArea {
                                 anchors.fill: parent
@@ -126,10 +128,10 @@ ClippingRectangle {
                                     ClippingRectangle {
                                         Layout.preferredWidth: 56
                                         Layout.preferredHeight: 56
-                                        radius: root.uiRadiusMd
+                                        radius: mediaBlock.isSharp ? 0 : Math.min(28, Math.max(6, Theme.innerRadius(mediaBlock.radius, 10)))
                                         color: root.uiWidgetBg
                                         border.color: root.uiCardBorder
-                                        border.width: 1
+                                        border.width: Theme.isOutlined ? 1 : 0
 
                                         Image {
                                             anchors.fill: parent
@@ -174,10 +176,10 @@ ClippingRectangle {
                                                 visible: lockSurface.volumeHudVisible || lockSurface.playerList.length > 1
                                                 height: 20
                                                 implicitWidth: mediaBadgeTxt.implicitWidth + 12
-                                                radius: root.uiRadiusPill
+                                                radius: mediaBlock.isSharp ? 0 : 10
                                                 color: lockSurface.volumeHudVisible ? root.uiAccentOverlay : root.uiPillBg
                                                 border.color: Theme.alpha(lockSurface.artAccent, 0.45)
-                                                border.width: 1
+                                                border.width: Theme.isOutlined ? 1 : 0
 
                                                 Text {
                                                     id: mediaBadgeTxt
@@ -230,18 +232,24 @@ ClippingRectangle {
                                     }
 
                                     Rectangle {
-                                        Layout.preferredWidth: lockSurface.playerIsPlaying ? 44 : 36
+                                        Layout.preferredWidth: lockSurface.playerIsPlaying ? 48 : 38
                                         Layout.preferredHeight: 36
-                                        radius: lockSurface.playerIsPlaying ? root.uiRadiusMd : root.uiRadiusPill
+                                        radius: mediaBlock.isSharp
+                                            ? 0
+                                            : (lockSurface.playerIsPlaying
+                                                ? Math.min(18, Math.max(8, Math.round(36 * 0.34)))
+                                                : 18)
+                                        scale: lockPlayMouse.pressed ? 0.91 : 1.0
                                         color: lockPlayMouse.pressed
                                             ? Theme.statePress(lockSurface.artAccent, root.uiOnAccent)
                                             : (lockPlayMouse.containsMouse
                                                 ? Theme.stateHover(lockSurface.artAccent, root.uiOnAccent)
                                                 : lockSurface.artAccent)
 
-                                        Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
-                                        Behavior on radius { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                        Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         Text {
                                             anchors.centerIn: parent
@@ -289,18 +297,24 @@ ClippingRectangle {
                                         font.variableAxes: Theme.monoAxes
                                         font.weight: Theme.monoWeightRegular
                                         font.pixelSize: Math.max(10, Theme.fontSizeXs)
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiTextSecondary
                                     }
 
                                     Item {
+                                        id: seekWrap
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: 14
+                                        Layout.preferredHeight: 20
 
                                         readonly property real progRatio: {
                                             let len = lockSurface.activePlayer?.length ?? 0;
                                             if (len <= 0) return 0;
                                             return Math.max(0.0, Math.min(1.0, lockSurface.trackPosition / len));
                                         }
+                                        readonly property real trackGap: 4
+                                        readonly property real handleW: seekMouse.pressed ? 5 : 4
+                                        readonly property real handleX: Math.max(handleW / 2, Math.min(width - handleW / 2, width * progRatio))
+                                        readonly property real trackH: seekMouse.pressed ? 10 : (seekMouse.containsMouse ? 8 : 6)
 
                                         function seekToMouse(mx: real) {
                                             let len = lockSurface.activePlayer?.length ?? 0;
@@ -313,22 +327,38 @@ ClippingRectangle {
 
                                         Rectangle {
                                             anchors.left: parent.left
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            height: parent.trackH
+                                            width: Math.max(0, parent.handleX - (parent.handleW / 2) - parent.trackGap)
+                                            radius: mediaBlock.isSharp ? 0 : Math.round(height / 2)
+                                            color: lockSurface.artAccent
+                                            visible: width > 2
+
+                                            Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        }
+
+                                        Rectangle {
                                             anchors.right: parent.right
                                             anchors.verticalCenter: parent.verticalCenter
-                                            height: seekMouse.pressed ? 9 : (seekMouse.containsMouse ? 7 : 5)
-                                            radius: root.uiRadiusPill
+                                            height: parent.trackH
+                                            width: Math.max(0, parent.width - parent.handleX - (parent.handleW / 2) - parent.trackGap)
+                                            radius: mediaBlock.isSharp ? 0 : Math.round(height / 2)
                                             color: Theme.alpha(root.uiTextPrimary, root.isLight ? 0.16 : 0.14)
+                                            visible: width > 2
 
-                                            Behavior on height { NumberAnimation { duration: Theme.animFast } }
+                                            Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        }
 
-                                            Rectangle {
-                                                anchors.left: parent.left
-                                                anchors.top: parent.top
-                                                anchors.bottom: parent.bottom
-                                                width: parent.width * parent.parent.progRatio
-                                                radius: root.uiRadiusPill
-                                                color: lockSurface.artAccent
-                                            }
+                                        Rectangle {
+                                            width: parent.handleW
+                                            height: seekMouse.pressed ? 20 : (seekMouse.containsMouse ? 18 : 14)
+                                            radius: mediaBlock.isSharp ? 0 : Math.round(width / 2)
+                                            color: lockSurface.artAccent
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            x: parent.handleX - (width / 2)
+
+                                            Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                                         }
 
                                         MouseArea {
@@ -351,6 +381,7 @@ ClippingRectangle {
                                         font.variableAxes: Theme.monoAxes
                                         font.weight: Theme.monoWeightRegular
                                         font.pixelSize: Math.max(10, Theme.fontSizeXs)
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiTextSecondary
                                     }
                                 }

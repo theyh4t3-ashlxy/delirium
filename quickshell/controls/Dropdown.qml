@@ -20,6 +20,12 @@ Item {
     property var _registeredHostWin: null
     property bool _countedInHost: false
     property bool _hoveredInHost: false
+    property bool _openUpward: false
+
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int triggerRadius: isSharp ? 0 : Theme.radiusMd
+    readonly property int menuRadius: isSharp ? 0 : Theme.radiusLg
+    readonly property int itemRadius: isSharp ? 0 : Theme.innerRadius(menuRadius, 6)
 
     signal activated(int index, var value)
     signal selected(var value)
@@ -149,9 +155,12 @@ Item {
 
         let targetX = Math.max(6, Math.min(winW - menuW - 6, Math.round(pos.x)));
         let targetY = Math.round(pos.y + headerButton.height + 4);
+        let upward = false;
         if (targetY + menuH > winH - 8 && pos.y - menuH - 4 >= 6) {
             targetY = Math.round(pos.y - menuH - 4);
+            upward = true;
         }
+        root._openUpward = upward;
 
         menuWin.anchor.window = win;
         menuWin.anchor.rect.x = targetX;
@@ -181,16 +190,31 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 32
-        radius: Theme.widgetRadius
+        height: 34
+        radius: root.triggerRadius
+        readonly property color baseBg: (Theme.isGlass || Theme.isOled) ? Theme.widgetBg : Theme.tonalSurface(2)
         color: headerMouse.pressed
-            ? Theme.widgetActive
-            : (headerMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-        border.width: 1
-        border.color: root.expanded ? root.accentColor : (headerMouse.containsMouse ? Theme.outline : Theme.widgetBorder)
+            ? Theme.statePress(baseBg, root.expanded ? root.accentColor : Theme.on_surface)
+            : (headerMouse.containsMouse ? Theme.stateHover(baseBg, root.expanded ? root.accentColor : Theme.on_surface) : baseBg)
+        border.width: (root.expanded || headerMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+        border.color: root.expanded
+            ? root.accentColor
+            : (headerMouse.containsMouse ? Theme.alpha(root.accentColor, 0.45) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.effectsFastDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.motionEffectsFast
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Theme.effectsFastDuration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme.motionEffectsFast
+            }
+        }
 
         readonly property var curItem: (root.model && root.currentIndex >= 0 && root.currentIndex < root.model.length)
             ? root.model[root.currentIndex]
@@ -208,7 +232,7 @@ Item {
                 visible: headerButton.curSwatch !== ""
                 Layout.preferredWidth: 11
                 Layout.preferredHeight: 11
-                radius: 6
+                radius: root.isSharp ? 0 : Math.round(height / 2)
                 color: headerButton.curSwatch !== "" ? headerButton.curSwatch : "transparent"
                 border.color: Theme.outline_variant
                 border.width: 1
@@ -254,8 +278,20 @@ Item {
                 color: root.expanded ? root.accentColor : Theme.on_surface_variant
                 rotation: root.expanded ? 180 : 0
 
-                Behavior on rotation { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                Behavior on rotation {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
             }
         }
 
@@ -287,12 +323,17 @@ Item {
         Rectangle {
             id: menuCard
             width: menuWin.implicitWidth
-            implicitHeight: Math.min(root.maxVisibleItems * 30 + 10, itemsCol.implicitHeight + 10)
-            radius: Theme.radiusMd
-            color: Theme.popupBg
-            border.width: 1
-            border.color: Theme.alpha(root.accentColor, 0.55)
+            implicitHeight: Math.min(root.maxVisibleItems * 30 + 12, itemsCol.implicitHeight + 12)
+            radius: root.menuRadius
+            color: (Theme.isGlass || Theme.isOled)
+                ? Theme.popupBg
+                : Theme.alpha(Theme.tonalSurface(3), Theme.popupOpacity)
+            border.width: (Theme.isOutlined || Theme.isGlass) ? 1 : 0
+            border.color: Theme.isOutlined
+                ? Theme.alpha(root.accentColor, 0.72)
+                : (Theme.isGlass ? Theme.glassBorder : "transparent")
             focus: root.expanded
+            transformOrigin: root._openUpward ? Item.Bottom : Item.Top
 
             HoverHandler {
                 id: menuHover
@@ -300,9 +341,21 @@ Item {
             }
 
             opacity: menuWin.visible ? 1.0 : 0.0
-            scale: menuWin.visible ? 1.0 : 0.96
-            Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-            Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+            scale: menuWin.visible ? 1.0 : 0.94
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
 
             Keys.onPressed: (event) => {
                 if (event.key === Qt.Key_Escape) {
@@ -327,7 +380,7 @@ Item {
             Flickable {
                 id: itemsList
                 anchors.fill: parent
-                anchors.margins: 5
+                anchors.margins: 6
                 contentWidth: width
                 contentHeight: itemsCol.implicitHeight
                 flickableDirection: Flickable.VerticalFlick
@@ -352,17 +405,27 @@ Item {
                             readonly property string itemIcon: root.getItemIcon(modelData)
                             readonly property string itemSwatch: root.getItemSwatch(modelData)
                             readonly property string itemBadge: root.getItemBadge(modelData)
+                            readonly property color baseBg: isSelected ? Theme.primary_overlay : "transparent"
 
                             width: itemsCol.width
                             height: 28
-                            radius: Theme.radiusSm
-                            color: isSelected
-                                ? Theme.primary_overlay
-                                : (itemMouse.containsMouse ? Theme.widgetHover : "transparent")
-                            border.color: isSelected ? Theme.alpha(root.accentColor, 0.45) : "transparent"
-                            border.width: 1
+                            radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.itemRadius)
+                            color: {
+                                const fg = isSelected ? root.accentColor : Theme.on_surface;
+                                if (itemMouse.pressed) return baseBg.a > 0 ? Theme.statePress(baseBg, fg) : Theme.alpha(fg, 0.12);
+                                if (itemMouse.containsMouse) return baseBg.a > 0 ? Theme.stateHover(baseBg, fg) : Theme.alpha(fg, 0.08);
+                                return baseBg;
+                            }
+                            border.color: (isSelected && Theme.isOutlined) ? Theme.alpha(root.accentColor, 0.55) : "transparent"
+                            border.width: (isSelected && Theme.isOutlined) ? 1 : 0
 
-                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Theme.effectsFastDuration
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.motionEffectsFast
+                                }
+                            }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -374,7 +437,7 @@ Item {
                                     visible: itemDelegate.itemSwatch !== ""
                                     Layout.preferredWidth: 12
                                     Layout.preferredHeight: 12
-                                    radius: 6
+                                    radius: root.isSharp ? 0 : Math.round(height / 2)
                                     color: itemDelegate.itemSwatch !== "" ? itemDelegate.itemSwatch : "transparent"
                                     border.color: Theme.outline_variant
                                     border.width: 1

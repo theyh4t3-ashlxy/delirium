@@ -13,6 +13,12 @@ import Quickshell.Hyprland
 BarPill {
     id: root
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
+    function tonalCard(level) {
+        return Theme.alpha(Theme.tonalSurface(level), Theme.isGlass ? Math.min(Theme.cardOpacity, 0.42 + level * 0.10) : Theme.cardOpacity);
+    }
+
     readonly property bool isFloatingBar: (Settings?.barFloating ?? false) || Theme.isIslands
     readonly property int effectiveBarMargin: isFloatingBar ? ((Settings?.barMargin > 0) ? Settings.barMargin : 8) : 0
 
@@ -25,7 +31,13 @@ BarPill {
     }
     clip: true
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+    Behavior on implicitWidth {
+        NumberAnimation {
+            duration: Theme.spatialFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialFast
+        }
+    }
 
     property string activeTab: "style"
     property string fontTarget: "sans"
@@ -210,7 +222,13 @@ BarPill {
             font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
             color: popup.open || qsMouse.containsMouse ? Theme.primary : Theme.textPrimary
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
         }
 
         Text {
@@ -323,18 +341,16 @@ BarPill {
             anchors.fill: parent
             spacing: Theme.popupSpacing
 
-            // top header
+            // top hero header
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
 
                 Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    radius: Theme.radiusMd
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: root.isSharp ? 0 : Math.round(height / 2)
                     color: Theme.primary_overlay
-                    border.color: Theme.alpha(Theme.primary, 0.35)
-                    border.width: 1
 
                     Text {
                         anchors.centerIn: parent
@@ -373,19 +389,19 @@ BarPill {
 
                 // jump straight to Bar Layout Studio
                 Rectangle {
-                    height: 26
-                    implicitWidth: studioLinkRow.implicitWidth + 14
-                    radius: Theme.radiusPill
+                    height: 28
+                    implicitWidth: studioLinkRow.implicitWidth + 16
+                    radius: root.isSharp ? 0 : Math.round(height / 2)
                     color: studioLinkMouse.containsMouse ? Theme.primary : Theme.primary_overlay
-                    border.color: Theme.primary
-                    border.width: 1
+                    scale: studioLinkMouse.pressed ? 0.94 : 1.0
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
                     Row {
                         id: studioLinkRow
                         anchors.centerIn: parent
-                        spacing: 4
+                        spacing: 5
 
                         Text {
                             visible: !Theme.isTextIconSet
@@ -438,96 +454,19 @@ BarPill {
                 }
             }
 
-            // horizontal tab bar (bar tab removed; bar settings now live in Bar Layout Studio)
-            Flickable {
-                id: tabFlick
-                Layout.fillWidth: true
-                height: 34
-                contentWidth: tabRow.implicitWidth
-                flickableDirection: Flickable.HorizontalFlick
-                boundsBehavior: Flickable.StopAtBounds
-                clip: true
-
-                WheelHandler {
-                    orientation: Qt.Vertical
-                    onWheel: (event) => {
-                        const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
-                        const targetX = tabFlick.contentX - (delta * 0.8);
-                        const maxX = Math.max(0, tabFlick.contentWidth - tabFlick.width);
-                        tabFlick.contentX = Math.max(0, Math.min(maxX, targetX));
-                        event.accepted = true;
-                    }
-                }
-
-                RowLayout {
-                    id: tabRow
-                    spacing: 6
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    Repeater {
-                        model: [
-                            { id: "style",    label: "appearance", icon: Theme.iconSparkles },
-                            { id: "behavior", label: "behavior",   icon: Theme.iconFlame },
-                            { id: "keybinds", label: "keybinds",   icon: Theme.iconKeyboard },
-                            { id: "advanced", label: "system",     icon: Theme.iconSliders }
-                        ]
-
-                        delegate: Rectangle {
-                            required property var modelData
-                            readonly property bool isSelected: root.activeTab === modelData.id
-                            height: 30
-                            width: tabItemRow.implicitWidth + 20
-                            radius: isSelected ? Theme.radiusMd : Theme.radiusPill
-                            color: isSelected
-                                ? Theme.primary_overlay
-                                : (tabMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                            border.color: isSelected ? Theme.primary : Theme.pillBorder
-                            border.width: (isSelected || Theme.pillBorder.a > 0) ? 1 : 0
-
-                            Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                            Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                            RowLayout {
-                                id: tabItemRow
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                Text {
-                                    visible: !Theme.isTextIconSet
-                                    text: modelData.icon
-                                    font.family: Theme.fontIcon
-                                    font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    color: isSelected ? Theme.primary : Theme.textSecondary
-                                }
-
-                                Text {
-                                    text: modelData.label
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                    color: isSelected ? Theme.primary : Theme.textSecondary
-                                }
-                            }
-
-                            MouseArea {
-                                id: tabMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.activeTab = modelData.id
-                            }
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                height: Theme.popupDividerHeight
-                color: Theme.widgetBorder
+            // connected expressive tab bar (bar settings live in Bar Layout Studio)
+            ConnectedButtonGroup {
+                fillWidth: true
+                buttonHeight: 34
+                accentSelected: true
+                model: [
+                    { value: "style",    label: "appearance", icon: Theme.isTextIconSet ? "" : Theme.iconSparkles },
+                    { value: "behavior", label: "behavior",   icon: Theme.isTextIconSet ? "" : Theme.iconFlame },
+                    { value: "keybinds", label: "keybinds",   icon: Theme.isTextIconSet ? "" : Theme.iconKeyboard },
+                    { value: "advanced", label: "system",     icon: Theme.isTextIconSet ? "" : Theme.iconSliders }
+                ]
+                currentValue: root.activeTab
+                onSelected: (val) => root.activeTab = String(val)
             }
 
             Item {
@@ -716,17 +655,24 @@ BarPill {
                                 }
 
                                 RowLayout {
-                                    spacing: 6
+                                    spacing: Theme.connectedGap
 
                                     Rectangle {
-                                        height: 28
+                                        height: 30
                                         implicitWidth: cornersJumpText.implicitWidth + 16
-                                        radius: Theme.radiusPill
-                                        color: cornersJumpMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
-                                        border.color: cornersJumpMouse.containsMouse ? Theme.primary : Theme.pillBorder
-                                        border.width: 1
+                                        readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                                        readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                                        topLeftRadius: outerR
+                                        bottomLeftRadius: outerR
+                                        topRightRadius: cornersJumpMouse.containsMouse ? outerR : innerR
+                                        bottomRightRadius: cornersJumpMouse.containsMouse ? outerR : innerR
+                                        color: cornersJumpMouse.containsMouse ? Theme.primary_overlay : root.tonalCard(2)
+                                        border.width: (cornersJumpMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                        border.color: cornersJumpMouse.containsMouse ? Theme.primary : Theme.widgetBorder
 
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         Text {
                                             id: cornersJumpText
@@ -753,14 +699,21 @@ BarPill {
                                     }
 
                                     Rectangle {
-                                        height: 28
+                                        height: 30
                                         implicitWidth: motionJumpText.implicitWidth + 16
-                                        radius: Theme.radiusPill
-                                        color: motionJumpMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg
-                                        border.color: motionJumpMouse.containsMouse ? Theme.primary : Theme.pillBorder
-                                        border.width: 1
+                                        readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                                        readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                                        topLeftRadius: motionJumpMouse.containsMouse ? outerR : innerR
+                                        bottomLeftRadius: motionJumpMouse.containsMouse ? outerR : innerR
+                                        topRightRadius: outerR
+                                        bottomRightRadius: outerR
+                                        color: motionJumpMouse.containsMouse ? Theme.primary_overlay : root.tonalCard(2)
+                                        border.width: (motionJumpMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                        border.color: motionJumpMouse.containsMouse ? Theme.primary : Theme.widgetBorder
 
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         Text {
                                             id: motionJumpText
@@ -877,12 +830,14 @@ BarPill {
                                 }
 
                                 Rectangle {
-                                    height: 20
-                                    implicitWidth: resetAxesTxt.implicitWidth + 12
-                                    radius: Theme.radiusPill
-                                    color: resetAxesMouse.containsMouse ? Theme.primary_overlay : Theme.widgetBg
+                                    height: 22
+                                    implicitWidth: resetAxesTxt.implicitWidth + 14
+                                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                                    color: resetAxesMouse.containsMouse ? Theme.primary_overlay : root.tonalCard(2)
+                                    border.width: (resetAxesMouse.containsMouse || Theme.isOutlined) ? 1 : 0
                                     border.color: resetAxesMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     Text {
                                         id: resetAxesTxt
@@ -908,11 +863,11 @@ BarPill {
                             // live specimen card showing sans, display, and mono variable rendering
                             Rectangle {
                                 width: parent.width
-                                implicitHeight: specimenCol.implicitHeight + 14
-                                radius: Theme.radiusSm
-                                color: Theme.widgetBg
+                                implicitHeight: specimenCol.implicitHeight + 16
+                                radius: root.isSharp ? 0 : Theme.radiusMd
+                                color: root.tonalCard(0)
+                                border.width: Theme.isOutlined ? 1 : 0
                                 border.color: Theme.widgetBorder
-                                border.width: 1
 
                                 ColumnLayout {
                                     id: specimenCol
@@ -1080,93 +1035,18 @@ BarPill {
                             icon: Theme.iconSearch
                             badge: root.fontTarget === "sans" ? Settings.fontFamily : (root.fontTarget === "display" ? (Settings.fontDisplay || "same as sans") : Settings.fontMono)
 
-                            RowLayout {
+                            ConnectedButtonGroup {
                                 width: parent.width
-                                spacing: 5
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 30
-                                    radius: root.fontTarget === "sans" ? Theme.radiusMd : Theme.radiusPill
-                                    color: root.fontTarget === "sans" ? Theme.primary_overlay : Theme.widgetBg
-                                    border.color: root.fontTarget === "sans" ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
-
-                                    Text {
-                                        width: parent.width - 10
-                                        text: "sans: " + Settings.fontFamily
-                                        font.family: Settings.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightBold
-                                        color: root.fontTarget === "sans" ? Theme.primary : Theme.textSecondary
-                                        anchors.centerIn: parent
-                                        horizontalAlignment: Text.AlignHCenter
-                                        elide: Text.ElideRight
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.fontTarget = "sans"
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 30
-                                    radius: root.fontTarget === "display" ? Theme.radiusMd : Theme.radiusPill
-                                    color: root.fontTarget === "display" ? Theme.primary_overlay : Theme.widgetBg
-                                    border.color: root.fontTarget === "display" ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
-
-                                    Text {
-                                        width: parent.width - 10
-                                        text: "display: " + (Settings.fontDisplay || "auto")
-                                        font.family: Theme.fontDisplay
-                                        font.variableAxes: Theme.displayAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightBold
-                                        color: root.fontTarget === "display" ? Theme.primary : Theme.textSecondary
-                                        anchors.centerIn: parent
-                                        horizontalAlignment: Text.AlignHCenter
-                                        elide: Text.ElideRight
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.fontTarget = "display"
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 30
-                                    radius: root.fontTarget === "mono" ? Theme.radiusMd : Theme.radiusPill
-                                    color: root.fontTarget === "mono" ? Theme.primary_overlay : Theme.widgetBg
-                                    border.color: root.fontTarget === "mono" ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
-
-                                    Text {
-                                        width: parent.width - 10
-                                        text: "mono: " + Settings.fontMono
-                                        font.family: Theme.fontMono
-                                        font.variableAxes: Theme.monoAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.monoWeightBold
-                                        color: root.fontTarget === "mono" ? Theme.primary : Theme.textSecondary
-                                        anchors.centerIn: parent
-                                        horizontalAlignment: Text.AlignHCenter
-                                        elide: Text.ElideRight
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.fontTarget = "mono"
-                                    }
-                                }
+                                fillWidth: true
+                                buttonHeight: 32
+                                accentSelected: true
+                                model: [
+                                    { label: "sans: " + Settings.fontFamily, value: "sans" },
+                                    { label: "display: " + (Settings.fontDisplay || "auto"), value: "display" },
+                                    { label: "mono: " + Settings.fontMono, value: "mono" }
+                                ]
+                                currentValue: root.fontTarget
+                                onSelected: (val) => root.fontTarget = String(val)
                             }
 
                             RowLayout {
@@ -1176,17 +1056,19 @@ BarPill {
                                 Rectangle {
                                     Layout.fillWidth: true
                                     height: 34
-                                    color: Theme.widgetBg
-                                    radius: Theme.radiusMd
+                                    color: root.tonalCard(0)
+                                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                                    border.width: (fontSearchInput.activeFocus || Theme.isOutlined) ? 1 : 0
                                     border.color: fontSearchInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.margins: 8
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 8
                                         spacing: 8
 
                                         Text {
+                                            visible: !Theme.isTextIconSet
                                             text: Theme.iconSearch
                                             font.family: Theme.fontIcon
                                             font.variableAxes: Theme.iconAxes
@@ -1239,10 +1121,13 @@ BarPill {
                                 Rectangle {
                                     height: 34
                                     implicitWidth: vfFilterTxt.implicitWidth + 16
-                                    radius: Theme.radiusMd
-                                    color: root.variableFontsOnly ? Theme.primary_overlay : Theme.widgetBg
-                                    border.color: root.variableFontsOnly ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+                                    radius: root.isSharp ? 0 : (root.variableFontsOnly ? Math.min(Math.round(height / 2), 9) : Math.round(height / 2))
+                                    color: root.variableFontsOnly ? Theme.primary_overlay : root.tonalCard(2)
+                                    border.width: (root.variableFontsOnly || Theme.isOutlined) ? 1 : 0
+                                    border.color: root.variableFontsOnly ? Theme.alpha(Theme.primary, 0.7) : Theme.widgetBorder
+
+                                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     Text {
                                         id: vfFilterTxt
@@ -1265,11 +1150,11 @@ BarPill {
                                 Rectangle {
                                     visible: root.fontTarget === "display" && Settings.fontDisplay !== ""
                                     height: 34
-                                    implicitWidth: clrDispTxt.implicitWidth + 14
-                                    radius: Theme.radiusMd
-                                    color: clrDispMouse.containsMouse ? Theme.error_overlay : Theme.widgetBg
-                                    border.color: clrDispMouse.containsMouse ? Theme.error : Theme.widgetBorder
-                                    border.width: 1
+                                    implicitWidth: clrDispTxt.implicitWidth + 16
+                                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                                    color: clrDispMouse.containsMouse ? Theme.error_overlay : root.tonalCard(2)
+
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     Text {
                                         id: clrDispTxt
@@ -1296,12 +1181,14 @@ BarPill {
                             }
 
                             Rectangle {
+                                id: fontListBox
                                 width: parent.width
-                                height: 180
-                                color: Theme.widgetBg
-                                radius: Theme.radiusMd
+                                height: 184
+                                readonly property real outerR: root.isSharp ? 0 : Theme.radiusMd
+                                color: root.tonalCard(0)
+                                radius: outerR
+                                border.width: Theme.isOutlined ? 1 : 0
                                 border.color: Theme.widgetBorder
-                                border.width: 1
                                 clip: true
 
                                 WheelHandler {
@@ -1323,13 +1210,15 @@ BarPill {
                                         required property string modelData
                                         width: fontListView.width
                                         height: 32
-                                        radius: Theme.radiusSm
+                                        radius: root.isSharp ? 0 : Theme.innerRadius(fontListBox.outerR, 4)
                                         readonly property var fMeta: root.fontMetaMap[modelData.toLowerCase()] ?? null
                                         readonly property bool isVarFont: Boolean(fMeta && fMeta.isVar)
                                         readonly property bool isCurrent: (root.fontTarget === "sans" && Settings.fontFamily === modelData)
                                             || (root.fontTarget === "display" && Settings.fontDisplay === modelData)
                                             || (root.fontTarget === "mono" && Settings.fontMono === modelData)
-                                        color: isCurrent ? Theme.primary_overlay : (fItemMouse.containsMouse ? Theme.widgetHover : "transparent")
+                                        color: isCurrent ? Theme.primary_overlay : (fItemMouse.containsMouse ? root.tonalCard(2) : "transparent")
+
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         RowLayout {
                                             anchors.fill: parent
@@ -1349,11 +1238,9 @@ BarPill {
                                             Rectangle {
                                                 visible: isVarFont
                                                 height: 16
-                                                implicitWidth: vfBadgeTxt.implicitWidth + 8
-                                                radius: Theme.radiusPill
-                                                color: Theme.alpha(Theme.primary, 0.14)
-                                                border.color: Theme.alpha(Theme.primary, 0.35)
-                                                border.width: 1
+                                                implicitWidth: vfBadgeTxt.implicitWidth + 10
+                                                radius: root.isSharp ? 0 : Math.round(height / 2)
+                                                color: Theme.alpha(Theme.primary, 0.16)
 
                                                 Text {
                                                     id: vfBadgeTxt
@@ -1801,10 +1688,10 @@ BarPill {
                 Rectangle {
                     width: parent.width
                     height: 34
-                    radius: Theme.radiusMd
-                    color: Theme.widgetBg
+                    radius: root.isSharp ? 0 : Theme.radiusSm
+                    color: root.tonalCard(0)
+                    border.width: (fieldInput.activeFocus || Theme.isOutlined) ? 1 : 0
                     border.color: fieldInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
 
                     Text {
                         anchors.fill: parent
@@ -1942,10 +1829,12 @@ BarPill {
                                     Rectangle {
                                         width: parent.width
                                         implicitHeight: 58
-                                        radius: Theme.radiusSm
+                                        radius: root.isSharp ? 0 : Theme.radiusMd
                                         color: root.activeShell === modelData.id
                                             ? Theme.primary_overlay
-                                            : (shMouse.containsMouse ? Theme.widgetHover : "transparent")
+                                            : (shMouse.containsMouse ? root.tonalCard(2) : "transparent")
+
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         RowLayout {
                                             anchors.fill: parent
@@ -1953,10 +1842,13 @@ BarPill {
                                             spacing: 12
 
                                             Rectangle {
-                                                Layout.preferredWidth: 36
-                                                Layout.preferredHeight: 36
-                                                radius: Theme.radiusSm
-                                                color: root.activeShell === modelData.id ? Theme.primary : Theme.widgetBg
+                                                Layout.preferredWidth: 38
+                                                Layout.preferredHeight: 38
+                                                radius: root.isSharp ? 0 : (root.activeShell === modelData.id ? Math.round(height / 2) : 10)
+                                                color: root.activeShell === modelData.id ? Theme.primary : root.tonalCard(2)
+
+                                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                                 Text {
                                                     anchors.centerIn: parent
@@ -1982,7 +1874,7 @@ BarPill {
                                                 }
 
                                                 Text {
-                                                    text: modelData.desc + "  •  " + modelData.path
+                                                    text: modelData.desc + "  ·  " + modelData.path
                                                     font.family: Theme.fontMono
                                                     font.variableAxes: Theme.monoAxes
                                                     font.weight: Theme.monoWeightRegular
@@ -1996,10 +1888,8 @@ BarPill {
                                             Rectangle {
                                                 Layout.preferredWidth: 66
                                                 Layout.preferredHeight: 26
-                                                radius: Theme.radiusPill
-                                                color: root.activeShell === modelData.id ? Theme.primary : Theme.widgetBg
-                                                border.color: root.activeShell === modelData.id ? "transparent" : Theme.widgetBorder
-                                                border.width: 1
+                                                radius: root.isSharp ? 0 : Math.round(height / 2)
+                                                color: root.activeShell === modelData.id ? Theme.primary : root.tonalCard(2)
 
                                                 Text {
                                                     anchors.centerIn: parent
@@ -2034,16 +1924,20 @@ BarPill {
                             Rectangle {
                                 width: parent.width
                                 height: 38
-                                radius: Theme.radiusMd
-                                color: rstMouse.containsMouse ? Theme.primary_overlay : Theme.widgetBg
+                                radius: root.isSharp ? 0 : (rstMouse.containsMouse ? Math.min(Math.round(height / 2), 12) : Math.round(height / 2))
+                                color: rstMouse.containsMouse ? Theme.primary_overlay : root.tonalCard(2)
+                                border.width: (rstMouse.containsMouse || Theme.isOutlined) ? 1 : 0
                                 border.color: rstMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
+
+                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 RowLayout {
                                     anchors.centerIn: parent
                                     spacing: 8
 
                                     Text {
+                                        visible: !Theme.isTextIconSet
                                         text: Theme.iconRefresh
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
@@ -2057,7 +1951,7 @@ BarPill {
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
                                         font.weight: Theme.fontWeightBold
-                                        color: Theme.textPrimary
+                                        color: rstMouse.containsMouse ? Theme.primary : Theme.textPrimary
                                     }
                                 }
 
@@ -2177,11 +2071,15 @@ BarPill {
 
                             Rectangle {
                                 width: parent.width
-                                height: 48
-                                radius: Theme.radiusMd
-                                color: nukeMouse.containsMouse ? Theme.error_overlay : Theme.widgetBg
-                                border.color: nukeMouse.containsMouse ? Theme.error : Theme.widgetBorder
-                                border.width: 1
+                                height: 50
+                                radius: root.isSharp ? 0 : Theme.radiusMd
+                                color: nukeMouse.containsMouse
+                                    ? Theme.error_overlay
+                                    : Theme.blend(root.tonalCard(2), Theme.error, 0.10)
+                                border.width: (nukeMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                border.color: nukeMouse.containsMouse ? Theme.error : Theme.alpha(Theme.error, 0.45)
+
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -2189,6 +2087,7 @@ BarPill {
                                     spacing: 12
 
                                     Text {
+                                        visible: !Theme.isTextIconSet
                                         text: Theme.iconFlame
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
@@ -2206,7 +2105,7 @@ BarPill {
                                             font.variableAxes: Theme.sansAxes
                                             font.pixelSize: Theme.fontSizeSm
                                             font.weight: Theme.fontWeightBold
-                                            color: Theme.textPrimary
+                                            color: Theme.error
                                         }
 
                                         Text {
@@ -2222,7 +2121,7 @@ BarPill {
                                     Rectangle {
                                         Layout.preferredWidth: 58
                                         Layout.preferredHeight: 26
-                                        radius: Theme.radiusPill
+                                        radius: root.isSharp ? 0 : Math.round(height / 2)
                                         color: Theme.error
 
                                         Text {
@@ -2277,10 +2176,10 @@ BarPill {
                 Rectangle {
                     height: 20
                     implicitWidth: escKeyTxt.implicitWidth + 12
-                    radius: Theme.radiusXs
-                    color: Theme.widgetBg
+                    radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), 6)
+                    color: root.tonalCard(0)
+                    border.width: Theme.isOutlined ? 1 : 0
                     border.color: Theme.widgetBorder
-                    border.width: 1
 
                     Text {
                         id: escKeyTxt
@@ -2311,7 +2210,7 @@ BarPill {
             color: Theme.alpha(Theme.background, 0.94)
             visible: root.showResetConfirm
             z: 999
-            radius: Theme.popupRadius
+            radius: Theme.effectiveCornerStyle === "sharp" ? 0 : Theme.popupRadius
             focus: visible
 
             Keys.onEscapePressed: root.showResetConfirm = false
@@ -2330,10 +2229,8 @@ BarPill {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredWidth: 56
                     Layout.preferredHeight: 56
-                    radius: Theme.radiusPill
+                    radius: root.isSharp ? 0 : Math.round(height / 2)
                     color: Theme.error_overlay
-                    border.color: Theme.error
-                    border.width: 1
 
                     Text {
                         anchors.centerIn: parent
@@ -2369,15 +2266,24 @@ BarPill {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: Theme.connectedGap
 
                     Rectangle {
                         Layout.fillWidth: true
                         height: 40
-                        radius: Theme.radiusMd
-                        color: cancelMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg
+                        readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                        readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                        topLeftRadius: outerR
+                        bottomLeftRadius: outerR
+                        topRightRadius: cancelMouse.containsMouse ? outerR : innerR
+                        bottomRightRadius: cancelMouse.containsMouse ? outerR : innerR
+                        color: cancelMouse.containsMouse ? root.tonalCard(3) : root.tonalCard(2)
+                        border.width: Theme.isOutlined ? 1 : 0
                         border.color: Theme.widgetBorder
-                        border.width: 1
+
+                        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         Text {
                             text: "nevermind"
@@ -2401,10 +2307,19 @@ BarPill {
                     Rectangle {
                         Layout.fillWidth: true
                         height: 40
-                        radius: Theme.radiusMd
+                        readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
+                        readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
+                        topLeftRadius: confirmMouse.containsMouse ? outerR : innerR
+                        bottomLeftRadius: confirmMouse.containsMouse ? outerR : innerR
+                        topRightRadius: outerR
+                        bottomRightRadius: outerR
                         color: confirmMouse.containsMouse
                             ? Theme.stateHover(Theme.error, Theme.on_error)
                             : Theme.error
+
+                        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         Text {
                             text: "reset everything"

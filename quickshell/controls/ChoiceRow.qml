@@ -29,14 +29,15 @@ ColumnLayout {
     GridLayout {
         Layout.fillWidth: true
         columns: crRoot.model.length >= 6 ? 3 : Math.max(1, crRoot.model.length)
-        columnSpacing: 5
-        rowSpacing: 5
+        columnSpacing: Theme.connectedGap
+        rowSpacing: 4
 
         Repeater {
             model: crRoot.model
 
             delegate: Rectangle {
                 required property var modelData
+                required property int index
                 readonly property var itemVal: modelData && typeof modelData === "object"
                     ? (modelData.value !== undefined ? modelData.value : modelData)
                     : modelData
@@ -46,21 +47,38 @@ ColumnLayout {
                 readonly property bool isSelected: (typeof crRoot.currentValue === "number" && typeof itemVal === "number" && !Number.isInteger(itemVal))
                     ? Math.abs(crRoot.currentValue - itemVal) < 0.04
                     : crRoot.currentValue === itemVal
+                readonly property int colCount: crRoot.model.length >= 6 ? 3 : Math.max(1, crRoot.model.length)
+                readonly property int colIdx: index % colCount
+                readonly property bool isRowFirst: colIdx === 0
+                readonly property bool isRowLast: (colIdx === colCount - 1) || (index === crRoot.model.length - 1)
+                readonly property real outerR: Math.min(Theme.connectedOuterRadius, Math.round(crRoot.buttonHeight / 2))
+                readonly property real innerR: Math.min(outerR, Theme.connectedInnerRadius)
+                readonly property real leftCap: (isSelected || isRowFirst) ? outerR : innerR
+                readonly property real rightCap: (isSelected || isRowLast) ? outerR : innerR
 
                 Layout.fillWidth: true
                 Layout.preferredHeight: crRoot.buttonHeight
-                radius: isSelected ? Theme.radiusMd : Theme.radiusPill
-                color: isSelected
-                    ? Theme.primary_overlay
-                    : (crMouse.pressed ? Theme.widgetActive : (crMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg))
+                topLeftRadius: leftCap
+                bottomLeftRadius: leftCap
+                topRightRadius: rightCap
+                bottomRightRadius: rightCap
+                color: {
+                    if (isSelected) return crMouse.pressed ? Theme.statePress(Theme.primary_overlay, Theme.primary) : (crMouse.containsMouse ? Theme.stateHover(Theme.primary_overlay, Theme.primary) : Theme.primary_overlay);
+                    if (crMouse.pressed) return Theme.widgetActive;
+                    if (crMouse.containsMouse) return Theme.widgetHover;
+                    return Theme.widgetBg;
+                }
                 border.color: isSelected
-                    ? Theme.alpha(Theme.primary, 0.65)
-                    : (crMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
-                border.width: 1
+                    ? Theme.alpha(Theme.primary, 0.72)
+                    : (crMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                border.width: (isSelected || crMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     anchors.centerIn: parent

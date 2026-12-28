@@ -15,6 +15,10 @@ ColumnLayout {
     property bool autoSave: true
     signal moved(real val)
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property color trackBg: (Theme.isGlass || Theme.isOled) ? Theme.widgetBg : Theme.tonalSurface(3)
+    readonly property int innerSeamR: isSharp ? 0 : 2
+
     width: parent ? parent.width : 0
     Layout.fillWidth: true
     spacing: 5
@@ -58,10 +62,29 @@ ColumnLayout {
         Rectangle {
             height: 18
             implicitWidth: valBadge.implicitWidth + 10
-            radius: Theme.radiusPill
-            color: dragArea.pressed ? Theme.primary_overlay : Theme.widgetBg
-            border.color: dragArea.pressed ? Theme.alpha(Theme.primary, 0.5) : Theme.widgetBorder
-            border.width: 1
+            radius: slRoot.isSharp ? 0 : Math.round(height / 2)
+            color: dragArea.pressed
+                ? Theme.primary_overlay
+                : ((Theme.isGlass || Theme.isOled) ? Theme.pillBg : Theme.tonalSurface(2))
+            border.color: (dragArea.pressed || Theme.isOutlined)
+                ? Theme.alpha(Theme.primary, dragArea.pressed ? 0.65 : 0.45)
+                : "transparent"
+            border.width: (dragArea.pressed || Theme.isOutlined) ? 1 : 0
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
+            Behavior on border.color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
 
             Text {
                 id: valBadge
@@ -77,47 +100,152 @@ ColumnLayout {
     }
 
     Item {
+        id: slTrackArea
         Layout.fillWidth: true
-        Layout.preferredHeight: 20
+        Layout.preferredHeight: 22
+
+        readonly property real trackH: dragArea.pressed ? 14 : (dragArea.containsMouse ? 12 : 9)
+        readonly property real trackOuterR: slRoot.isSharp ? 0 : Math.round(trackH / 2)
+        readonly property real trackInnerR: slRoot.isSharp ? 0 : Math.min(trackOuterR, slRoot.innerSeamR)
+        readonly property real gap: 4
+        readonly property real handleCenter: slHandle.x + (slHandle.width * 0.5)
 
         Rectangle {
-            id: track
             anchors.left: parent.left
-            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            height: dragArea.pressed ? 14 : (dragArea.containsMouse ? 11 : 8)
-            radius: Theme.radiusPill
-            color: Theme.widgetBg
-            border.color: dragArea.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder
-            border.width: 1
+            height: slTrackArea.trackH
+            width: Math.max(0, slTrackArea.handleCenter - (slHandle.width * 0.5) - slTrackArea.gap)
+            visible: width > 0.5
+            topLeftRadius: slTrackArea.trackOuterR
+            bottomLeftRadius: slTrackArea.trackOuterR
+            topRightRadius: Math.min(width / 2, slTrackArea.trackInnerR)
+            bottomRightRadius: Math.min(width / 2, slTrackArea.trackInnerR)
+            color: dragArea.pressed
+                ? Theme.statePress(Theme.primary, Theme.on_primary)
+                : (dragArea.containsMouse ? Theme.stateHover(Theme.primary, Theme.on_primary) : Theme.primary)
+            border.width: Theme.isOutlined ? 1 : 0
+            border.color: Theme.primary
 
-            Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: Math.max(parent.height, parent.width * slRoot.ratio)
-                radius: Theme.radiusPill
-                color: dragArea.pressed
-                    ? Theme.statePress(Theme.primary, Theme.on_primary)
-                    : (dragArea.containsMouse ? Theme.stateHover(Theme.primary, Theme.on_primary) : Theme.primary)
-
-                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+            Behavior on height {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
             }
         }
 
         Rectangle {
-            width: dragArea.pressed ? 6 : 4
-            height: dragArea.pressed ? 20 : (dragArea.containsMouse ? 17 : 14)
-            radius: Theme.radiusPill
-            color: Theme.on_surface
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            x: Math.max(0, Math.min(parent.width - width, (parent.width * slRoot.ratio) - (width / 2)))
+            height: slTrackArea.trackH
+            width: Math.max(0, slTrackArea.width - (slTrackArea.handleCenter + (slHandle.width * 0.5) + slTrackArea.gap))
+            visible: width > 0.5
+            topLeftRadius: Math.min(width / 2, slTrackArea.trackInnerR)
+            bottomLeftRadius: Math.min(width / 2, slTrackArea.trackInnerR)
+            topRightRadius: slTrackArea.trackOuterR
+            bottomRightRadius: slTrackArea.trackOuterR
+            color: slRoot.trackBg
+            border.width: Theme.isOutlined ? 1 : 0
+            border.color: Theme.widgetBorder
 
-            Behavior on width { NumberAnimation { duration: Theme.animFast } }
-            Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animExpressiveEasing } }
+            Behavior on height {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
+
+            Rectangle {
+                anchors.right: parent.right
+                anchors.rightMargin: 3
+                anchors.verticalCenter: parent.verticalCenter
+                width: 3
+                height: 3
+                radius: slRoot.isSharp ? 0 : 1.5
+                visible: parent.width >= parent.height + 4 && slRoot.ratio < 0.96
+                color: Theme.alpha(Theme.primary, 0.55)
+            }
+        }
+
+        Rectangle {
+            anchors.centerIn: slHandle
+            width: dragArea.pressed ? 16 : 0
+            height: dragArea.pressed ? 24 : 0
+            radius: slRoot.isSharp ? 0 : Math.round(Math.min(width, height) / 2)
+            color: Theme.alpha(Theme.primary, 0.16)
+            opacity: dragArea.pressed ? 1.0 : 0.0
+            visible: opacity > 0.01
+
+            Behavior on width {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on height {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
+        }
+
+        Rectangle {
+            id: slHandle
+            width: dragArea.pressed ? 3 : 4
+            height: dragArea.pressed ? 22 : (dragArea.containsMouse ? 20 : 16)
+            radius: slRoot.isSharp ? 0 : Math.round(width / 2)
+            color: Theme.primary
+            anchors.verticalCenter: parent.verticalCenter
+            x: Math.max(0, Math.min(parent.width - width, slRoot.ratio * (parent.width - width)))
+
+            Behavior on width {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on height {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
+            Behavior on x {
+                enabled: !dragArea.pressed
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
         }
 
         MouseArea {
@@ -127,9 +255,9 @@ ColumnLayout {
             cursorShape: Qt.PointingHandCursor
             preventStealing: true
 
-            onPressed: (mouse) => slRoot.commitRatio(mouse.x / width)
+            onPressed: (mouse) => slRoot.commitRatio((mouse.x - (slHandle.width * 0.5)) / Math.max(1, width - slHandle.width))
             onPositionChanged: (mouse) => {
-                if (pressed) slRoot.commitRatio(mouse.x / width);
+                if (pressed) slRoot.commitRatio((mouse.x - (slHandle.width * 0.5)) / Math.max(1, width - slHandle.width));
             }
             onWheel: (wheel) => {
                 let dir = wheel.angleDelta.y > 0 ? 1 : -1;

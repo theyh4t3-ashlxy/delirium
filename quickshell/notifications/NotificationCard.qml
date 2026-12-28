@@ -63,7 +63,7 @@ Rectangle {
     height: implicitHeight
     Layout.preferredHeight: implicitHeight
 
-    readonly property real defaultRadius: isSharpCorner ? 0 : (Theme?.popupRadius ?? Theme?.radiusMd ?? 14)
+    readonly property real defaultRadius: (isSharpCorner || Theme.widgetRadius === 0) ? 0 : (Theme?.popupRadius ?? Theme?.radiusMd ?? 14)
     readonly property real tension: Curves.resolveTension(cornerStyle, Settings?.scoopTension, cornerSmoothing)
     readonly property real hullS: root.scoopR
     readonly property real hullR: isSharpCorner ? 0 : Math.min(root.defaultRadius, Math.min(root.width, root.height) * 0.4)
@@ -193,24 +193,27 @@ Rectangle {
             property: "slideOffsetX"
             from: root.ingressOffsetX
             to: 0
-            duration: Theme?.animNormal ?? 200
-            easing.type: Theme?.animEasingEntrance ?? Easing.OutCubic
+            duration: Theme.spatialDefaultDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialDefault
         }
         NumberAnimation {
             target: root
             property: "slideOffsetY"
             from: root.ingressOffsetY
             to: 0
-            duration: Theme?.animNormal ?? 200
-            easing.type: Theme?.animEasingEntrance ?? Easing.OutCubic
+            duration: Theme.spatialDefaultDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialDefault
         }
         NumberAnimation {
             target: root
             property: "cardOpacity"
             from: 0.0
             to: 1.0
-            duration: Theme?.animFast ?? 120
-            easing.type: Theme?.animEasing ?? Easing.OutCubic
+            duration: Theme.effectsFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsFast
         }
     }
 
@@ -220,22 +223,25 @@ Rectangle {
             target: root
             property: "slideOffsetX"
             to: root.ingressOffsetX
-            duration: Theme?.animFast ?? 120
-            easing.type: Theme?.animEasingExit ?? Easing.InCubic
+            duration: Theme.effectsDefaultDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsDefault
         }
         NumberAnimation {
             target: root
             property: "slideOffsetY"
             to: root.ingressOffsetY
-            duration: Theme?.animFast ?? 120
-            easing.type: Theme?.animEasingExit ?? Easing.InCubic
+            duration: Theme.effectsDefaultDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsDefault
         }
         NumberAnimation {
             target: root
             property: "cardOpacity"
             to: 0.0
-            duration: Theme?.animFast ?? 120
-            easing.type: Theme?.animEasingExit ?? Easing.InCubic
+            duration: Theme.effectsFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsFast
         }
         onFinished: {
             if (root._userDismissed) {
@@ -317,12 +323,14 @@ Rectangle {
             spacing: 8
 
             Rectangle {
-                Layout.preferredWidth: 24
-                Layout.preferredHeight: 24
-                radius: Theme?.radiusSm ?? 6
-                color: Theme?.pillBg ?? "#2a2a3c"
-                border.color: Theme?.pillBorder ?? "transparent"
-                border.width: 1
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                radius: (root.isSharpCorner || Theme.widgetRadius === 0)
+                    ? 0
+                    : Math.min(10, Theme.innerRadius(root.isConcave ? root.hullR : root.defaultRadius, 6))
+                color: root.isCritical ? Theme.error_container : Theme.tonalSurface(2)
+                border.color: Theme.isOutlined ? root.accentColor : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
                 clip: true
 
                 IconImage {
@@ -342,7 +350,7 @@ Rectangle {
                     font.family: Theme?.fontIcon ?? Theme?.fontMono
                     font.variableAxes: Theme?.iconAxes ?? ({})
                     font.pixelSize: Theme?.fontSizeXs ?? 12
-                    color: root.accentColor
+                    color: root.isCritical ? Theme.on_error_container : root.accentColor
                 }
             }
 
@@ -360,12 +368,12 @@ Rectangle {
 
             Rectangle {
                 visible: root.isCritical
-                height: 18
-                implicitWidth: urgentTxt.implicitWidth + 10
-                radius: Theme.radiusPill
-                color: Theme.error_overlay
-                border.color: Theme.error
-                border.width: 1
+                height: 20
+                implicitWidth: urgentTxt.implicitWidth + 12
+                radius: (root.isSharpCorner || Theme.widgetRadius === 0) ? 0 : Math.round(height / 2)
+                color: Theme.error_container
+                border.color: Theme.isOutlined ? Theme.error : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 Text {
                     id: urgentTxt
@@ -375,15 +383,15 @@ Rectangle {
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeXs
                     font.weight: Theme.monoWeightBold
-                    color: Theme.error
+                    color: Theme.on_error_container
                 }
             }
 
             IconButton {
                 icon: Theme?.iconClose ?? "\uE5CD"
                 iconSize: Theme?.fontSizeXs ?? 11
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
                 tooltip: "dismiss"
                 onClicked: root.closeToast(true)
             }
@@ -393,6 +401,7 @@ Rectangle {
             text: (root.notif?.summary ?? "").toLowerCase()
             textFormat: Text.PlainText
             font.family: Theme?.fontDisplay ?? Theme?.fontFamily ?? "sans-serif"
+            font.variableAxes: Theme?.displayAxes ?? ({})
             font.pixelSize: Theme?.fontSizeSm ?? 13
             font.weight: Theme?.fontWeightBold ?? Font.DemiBold
             color: Theme?.on_surface ?? "#cdd6f4"
@@ -419,10 +428,12 @@ Rectangle {
         ClippingRectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 120
-            radius: Theme?.radiusSm ?? 6
-            color: Theme?.cardBg ?? "transparent"
-            border.color: Theme?.cardBorder ?? "transparent"
-            border.width: 1
+            radius: (root.isSharpCorner || Theme.widgetRadius === 0)
+                ? 0
+                : Math.max(4, Theme.innerRadius(root.isConcave ? root.hullR : root.defaultRadius, 10))
+            color: Theme.tonalSurface(1)
+            border.color: Theme.isOutlined ? (Theme?.cardBorder ?? "transparent") : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
             visible: Boolean(root.notif?.image) && previewImg.status !== Image.Error
 
             Image {
@@ -436,27 +447,47 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: Theme.connectedGap
             visible: Boolean(root.notif?.actions && root.notif.actions.length > 0)
 
             Repeater {
+                id: actRepeater
                 model: root.notif?.actions ?? []
 
                 delegate: Rectangle {
                     required property var modelData
+                    required property int index
+                    readonly property int count: actRepeater.count
+                    readonly property real outerR: (root.isSharpCorner || Theme.widgetRadius <= 0) ? 0 : Math.round(height / 2)
+                    readonly property real innerR: Math.min(outerR, Theme.connectedInnerRadius)
+                    readonly property bool popCorners: actMouse.pressed || actMouse.containsMouse
+                    readonly property real leftCap: (popCorners || index === 0) ? outerR : innerR
+                    readonly property real rightCap: (popCorners || index === count - 1) ? outerR : innerR
+                    readonly property color baseBg: root.isCritical ? Theme.error_container : Theme.tonalSurface(2)
+                    readonly property color fgCol: root.isCritical ? Theme.on_error_container : Theme.on_surface
+
                     Layout.fillWidth: true
-                    height: 28
-                    radius: actMouse.pressed ? Theme.radiusPill : (Theme?.radiusSm ?? 6)
+                    height: 30
+                    topLeftRadius: leftCap
+                    bottomLeftRadius: leftCap
+                    topRightRadius: rightCap
+                    bottomRightRadius: rightCap
                     color: actMouse.pressed
                         ? root.accentColor
                         : (actMouse.containsMouse
-                            ? (root.isCritical ? Theme.error_overlay : Theme.primary_overlay)
-                            : Theme.pillBg)
-                    border.color: actMouse.containsMouse ? root.accentColor : (Theme?.pillBorder ?? "#33ffffff")
-                    border.width: 1
+                            ? (root.isCritical ? Theme.stateHover(baseBg, Theme.error) : Theme.primary_container)
+                            : baseBg)
+                    border.color: (actMouse.containsMouse || Theme.isOutlined) ? root.accentColor : "transparent"
+                    border.width: (actMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                    scale: actMouse.pressed ? 0.96 : 1.0
 
-                    Behavior on radius { NumberAnimation { duration: Theme?.animFast ?? 120 } }
-                    Behavior on color { ColorAnimation { duration: Theme?.animFast ?? 120; easing.type: Theme?.animColorEasing ?? Easing.OutQuad } }
+                    Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Text {
                         anchors.centerIn: parent
@@ -465,10 +496,10 @@ Rectangle {
                         font.family: Theme?.fontFamily ?? "sans-serif"
                         font.variableAxes: Theme?.sansAxes ?? ({})
                         font.pixelSize: Theme?.fontSizeXs ?? 11
-                        font.weight: Theme?.fontWeightBold ?? Theme?.fontWeightMedium ?? Font.Medium
+                        font.weight: Theme?.fontWeightBold ?? Font.Medium
                         color: actMouse.pressed
                             ? (root.isCritical ? Theme.on_error : Theme.on_primary)
-                            : (actMouse.containsMouse ? root.accentColor : Theme.on_surface)
+                            : (actMouse.containsMouse ? (root.isCritical ? Theme.error : Theme.on_primary_container) : parent.fgCol)
                         elide: Text.ElideRight
                         width: parent.width - 12
                         horizontalAlignment: Text.AlignHCenter
@@ -493,22 +524,27 @@ Rectangle {
 
     Rectangle {
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 4
+        anchors.bottomMargin: 5
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: (root.isConcave && root.isEdgeLeft) ? (root.scoopR + 6) : 12
-        anchors.rightMargin: (root.isConcave && root.isEdgeRight) ? (root.scoopR + 6) : 12
-        height: 3
-        radius: 1.5
-        color: Theme?.pillBg ?? "#2a2a3c"
+        anchors.leftMargin: (root.isConcave && root.isEdgeLeft) ? (root.scoopR + 6) : 14
+        anchors.rightMargin: (root.isConcave && root.isEdgeRight) ? (root.scoopR + 6) : 14
+        height: root.isHovered ? 4 : 3
+        radius: (root.isSharpCorner || Theme.widgetRadius === 0) ? 0 : (height / 2)
+        color: Theme.alpha(root.accentColor, 0.18)
         visible: root.timeoutMs > 0
+
+        Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
         Rectangle {
             id: progressBar
             height: parent.height
-            radius: 1.5
+            radius: parent.radius
             color: root.accentColor
+            opacity: root.isHovered ? 0.55 : 1.0
             width: parent.width * root.progressRatio
+
+            Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
     }
 }

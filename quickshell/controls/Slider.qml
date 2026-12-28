@@ -18,18 +18,20 @@ Item {
 
     signal moved(real val)
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
     implicitWidth: 240
-    implicitHeight: (root.label !== "" || root.showValue) ? 44 : 26
+    implicitHeight: (root.label !== "" || root.showValue) ? 46 : 26
 
-    // Internal clamped fraction
     readonly property real span: Math.max(0.0001, root.to - root.from)
     readonly property real clampedValue: Math.max(root.from, Math.min(root.to, root.value))
     readonly property real fraction: Math.max(0.0, Math.min(1.0, (clampedValue - root.from) / span))
+    readonly property color trackBg: (Theme.isGlass || Theme.isOled) ? Theme.widgetBg : Theme.tonalSurface(3)
+    readonly property int innerSeamR: isSharp ? 0 : 2
 
     function setValueFromX(mouseX) {
-        const trackW = Math.max(1, trackArea.width - handle.width);
-        const relX = Math.max(0, Math.min(trackW, mouseX - (handle.width / 2)));
-        let rawVal = root.from + (relX / trackW) * root.span;
+        const usableW = Math.max(1, trackArea.width - handle.width);
+        const relX = Math.max(0, Math.min(usableW, mouseX - (handle.width / 2)));
+        let rawVal = root.from + (relX / usableW) * root.span;
 
         if (root.stepSize > 0) {
             rawVal = Math.round((rawVal - root.from) / root.stepSize) * root.stepSize + root.from;
@@ -45,7 +47,6 @@ Item {
         anchors.fill: parent
         spacing: 4
 
-        // Top Row: Icon + Label + Value Badge
         RowLayout {
             Layout.fillWidth: true
             visible: root.label !== "" || root.showValue
@@ -57,7 +58,15 @@ Item {
                 font.family: Theme.fontIcon
                 font.variableAxes: Theme.iconAxes
                 font.pixelSize: Theme.fontSizeSm
-                color: Theme.on_surface_variant
+                color: mouseArea.pressed ? root.accentColor : Theme.on_surface_variant
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
             }
 
             Text {
@@ -76,13 +85,29 @@ Item {
                 visible: root.showValue
                 implicitWidth: valText.implicitWidth + 12
                 implicitHeight: 20
-                radius: Theme.radiusPill
-                color: mouseArea.pressed ? Theme.primary_overlay : Theme.pillBg
-                border.color: mouseArea.pressed ? Theme.primary : Theme.widgetBorder
-                border.width: 1
+                radius: root.isSharp ? 0 : Math.round(height / 2)
+                color: mouseArea.pressed
+                    ? Theme.alpha(root.accentColor, 0.22)
+                    : ((Theme.isGlass || Theme.isOled) ? Theme.pillBg : Theme.tonalSurface(2))
+                border.color: (mouseArea.pressed || Theme.isOutlined)
+                    ? Theme.alpha(root.accentColor, mouseArea.pressed ? 0.65 : 0.45)
+                    : "transparent"
+                border.width: (mouseArea.pressed || Theme.isOutlined) ? 1 : 0
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
 
                 Text {
                     id: valText
@@ -100,63 +125,180 @@ Item {
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeXs
                     font.weight: Theme.monoWeightBold
-                    color: mouseArea.pressed ? Theme.primary : Theme.on_surface
+                    color: mouseArea.pressed ? root.accentColor : Theme.on_surface
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.effectsFastDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.motionEffectsFast
+                        }
+                    }
                 }
             }
         }
 
-        // Bottom Row: Slider Track & Handle
         Item {
             id: trackArea
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredHeight: 22
+            Layout.preferredHeight: 24
 
+            readonly property real trackH: mouseArea.pressed ? 14 : (mouseArea.containsMouse ? 12 : 10)
+            readonly property real trackOuterR: root.isSharp ? 0 : Math.round(trackH / 2)
+            readonly property real trackInnerR: root.isSharp ? 0 : Math.min(trackOuterR, root.innerSeamR)
+            readonly property real gap: 5
+            readonly property real handleCenter: handle.x + (handle.width * 0.5)
+
+            // active pill segment ending cleanly before the vertical handle bar
             Rectangle {
-                id: bgTrack
+                id: activeTrack
                 anchors.left: parent.left
-                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                height: mouseArea.containsMouse || mouseArea.pressed ? 8 : 6
-                radius: height / 2
-                color: Theme.widgetBg
-                border.color: Theme.widgetBorder
-                border.width: 1
+                height: trackArea.trackH
+                width: Math.max(0, trackArea.handleCenter - (handle.width * 0.5) - trackArea.gap)
+                visible: width > 0.5
+                topLeftRadius: trackArea.trackOuterR
+                bottomLeftRadius: trackArea.trackOuterR
+                topRightRadius: Math.min(width / 2, trackArea.trackInnerR)
+                bottomRightRadius: Math.min(width / 2, trackArea.trackInnerR)
+                color: mouseArea.pressed
+                    ? Theme.statePress(root.accentColor, Theme.on_primary)
+                    : (mouseArea.containsMouse ? Theme.stateHover(root.accentColor, Theme.on_primary) : root.accentColor)
+                border.width: Theme.isOutlined ? 1 : 0
+                border.color: root.accentColor
 
-                Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-
-                Rectangle {
-                    id: fillTrack
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: Math.max(0, handle.x + (handle.width / 2))
-                    radius: parent.radius
-                    color: root.accentColor
-
-                    Behavior on width {
-                        enabled: !mouseArea.pressed
-                        NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }
+                Behavior on height {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
                     }
                 }
             }
 
+            // inactive pill segment starting cleanly after the vertical handle bar
+            Rectangle {
+                id: inactiveTrack
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: trackArea.trackH
+                width: Math.max(0, trackArea.width - (trackArea.handleCenter + (handle.width * 0.5) + trackArea.gap))
+                visible: width > 0.5
+                topLeftRadius: Math.min(width / 2, trackArea.trackInnerR)
+                bottomLeftRadius: Math.min(width / 2, trackArea.trackInnerR)
+                topRightRadius: trackArea.trackOuterR
+                bottomRightRadius: trackArea.trackOuterR
+                color: root.trackBg
+                border.width: Theme.isOutlined ? 1 : 0
+                border.color: Theme.widgetBorder
+
+                Behavior on height {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
+
+                // subtle end stop dot
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 4
+                    height: 4
+                    radius: root.isSharp ? 0 : 2
+                    visible: parent.width >= parent.height + 4 && root.fraction < 0.96
+                    color: Theme.alpha(root.accentColor, 0.55)
+                }
+            }
+
+            // subtle pressed halo centered on the vertical handle bar
+            Rectangle {
+                anchors.centerIn: handle
+                width: mouseArea.pressed ? 18 : 0
+                height: mouseArea.pressed ? 28 : 0
+                radius: root.isSharp ? 0 : Math.round(Math.min(width, height) / 2)
+                color: Theme.alpha(root.accentColor, 0.16)
+                opacity: mouseArea.pressed ? 1.0 : 0.0
+                visible: opacity > 0.01
+
+                Behavior on width {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on height {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
+            }
+
+            // crisp vertical pill handle bar
             Rectangle {
                 id: handle
-                width: mouseArea.pressed ? 18 : (mouseArea.containsMouse ? 16 : 14)
-                height: width
-                radius: width / 2
+                width: mouseArea.pressed ? 3 : 4
+                height: mouseArea.pressed ? 24 : (mouseArea.containsMouse ? 22 : 18)
+                radius: root.isSharp ? 0 : Math.round(width / 2)
                 x: Math.max(0, Math.min(trackArea.width - width, root.fraction * (trackArea.width - width)))
                 anchors.verticalCenter: parent.verticalCenter
-                color: mouseArea.pressed ? root.accentColor : Theme.on_surface
-                border.width: 2
-                border.color: Theme.surface
+                color: root.accentColor
 
-                Behavior on width { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on width {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on height {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
                 Behavior on x {
                     enabled: !mouseArea.pressed
-                    NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing }
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
                 }
             }
 

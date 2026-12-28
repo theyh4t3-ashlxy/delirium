@@ -16,10 +16,12 @@ ColumnLayout {
     y: stage.blockY("clock")
     spacing: 6
 
+    readonly property bool isSharp: (root?.shapePreset === "sharp") || ((root?.shapePreset ?? "theme") === "theme" && Theme.widgetRadius === 0)
+    readonly property int restingBorderW: (Theme.isOutlined || (root?.cardBorderWidth ?? 1) > 1) ? Math.max(1, root?.cardBorderWidth ?? 1) : 0
     readonly property int hAlign: root.stageAlign === "left" ? Qt.AlignLeft : (root.stageAlign === "right" ? Qt.AlignRight : Qt.AlignHCenter)
     readonly property int txtAlign: root.stageAlign === "left" ? Text.AlignLeft : (root.stageAlign === "right" ? Text.AlignRight : Text.AlignHCenter)
 
-    Behavior on y { NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance } }
+    Behavior on y { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
 
                             readonly property int baseClockPx: Math.round((root.clockStyle === "minimal" ? 56 : 86) * Theme.fontScale * root.clockScale)
                             readonly property int rawHours: root.currentTime.getHours()
@@ -71,10 +73,11 @@ ColumnLayout {
                                         : clockBlock.baseClockPx)
                                     font.weight: root.clockStyle === "minimal" ? (root.clockWeight === "black" ? Font.Bold : Font.Light) : root.resolvedClockWeight
                                     font.letterSpacing: root.clockLetterSpacing
+                                    font.features: ({ "tnum": 1 })
                                     color: root.uiClockColor
                                     Layout.alignment: Qt.AlignVCenter
 
-                                    Behavior on font.pixelSize { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                                    Behavior on font.pixelSize { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                                 }
 
                                 ColumnLayout {
@@ -86,10 +89,10 @@ ColumnLayout {
                                         readonly property int badgeFontPx: Math.max(18, Math.round(clockBlock.baseClockPx * 0.38))
                                         Layout.preferredHeight: badgeFontPx + 14
                                         implicitWidth: secBadgeTxt.implicitWidth + 20
-                                        radius: root.uiRadiusMd
+                                        radius: clockBlock.isSharp ? 0 : Math.min(Math.round(Layout.preferredHeight / 2), root.uiRadiusMd)
                                         color: root.uiAccentOverlay
                                         border.color: Theme.alpha(root.uiAccent, 0.55)
-                                        border.width: root.cardBorderWidth
+                                        border.width: clockBlock.restingBorderW
 
                                         Text {
                                             id: secBadgeTxt
@@ -99,6 +102,7 @@ ColumnLayout {
                                             font.variableAxes: Theme.monoAxes
                                             font.pixelSize: parent.badgeFontPx
                                             font.weight: Theme.monoWeightBold
+                                            font.features: ({ "tnum": 1 })
                                             color: root.uiAccent
                                         }
                                     }
@@ -127,6 +131,7 @@ ColumnLayout {
                                         font.variableAxes: root.resolvedClockAxes(Math.max(20, Math.round(clockBlock.baseClockPx * 0.44)))
                                         font.weight: root.resolvedClockWeight
                                         font.letterSpacing: root.clockLetterSpacing
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiAccent
                                     }
 
@@ -158,6 +163,7 @@ ColumnLayout {
                                         font.variableAxes: root.resolvedClockAxes(Math.round(92 * Theme.fontScale * root.clockScale))
                                         font.weight: root.resolvedClockWeight
                                         font.letterSpacing: root.clockLetterSpacing
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiClockColor
                                         Layout.alignment: clockBlock.hAlign
                                     }
@@ -169,6 +175,7 @@ ColumnLayout {
                                         font.variableAxes: root.resolvedClockAxes(Math.round(92 * Theme.fontScale * root.clockScale))
                                         font.weight: root.resolvedClockWeight
                                         font.letterSpacing: root.clockLetterSpacing
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiAccent
                                         Layout.alignment: clockBlock.hAlign
                                     }
@@ -181,6 +188,7 @@ ColumnLayout {
                                         font.variableAxes: root.resolvedClockAxes(Math.round(92 * Theme.fontScale * root.clockScale))
                                         font.weight: root.resolvedClockWeight
                                         font.letterSpacing: root.clockLetterSpacing
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiTertiary
                                         Layout.alignment: clockBlock.hAlign
                                     }
@@ -196,10 +204,10 @@ ColumnLayout {
                                         readonly property int amPx: Math.max(14, Math.round(22 * Theme.fontScale * root.clockScale))
                                         Layout.preferredHeight: amPx + 14
                                         implicitWidth: stackAmTxt.implicitWidth + 18
-                                        radius: root.uiRadiusMd
+                                        radius: clockBlock.isSharp ? 0 : Math.min(Math.round(Layout.preferredHeight / 2), root.uiRadiusMd)
                                         color: root.uiPillBg
                                         border.color: root.uiPillBorder
-                                        border.width: root.cardBorderWidth
+                                        border.width: clockBlock.restingBorderW
 
                                         Text {
                                             id: stackAmTxt
@@ -218,10 +226,10 @@ ColumnLayout {
                                         readonly property int secPx: Math.max(22, Math.round(38 * Theme.fontScale * root.clockScale))
                                         Layout.preferredHeight: secPx + 18
                                         implicitWidth: stackSecTxt.implicitWidth + 22
-                                        radius: root.uiRadiusLg
+                                        radius: clockBlock.isSharp ? 0 : Math.min(Math.round(Layout.preferredHeight / 2), root.uiRadiusLg)
                                         color: root.uiAccentOverlay
                                         border.color: Theme.alpha(root.uiAccent, 0.55)
-                                        border.width: root.cardBorderWidth
+                                        border.width: clockBlock.restingBorderW
 
                                         Text {
                                             id: stackSecTxt
@@ -231,6 +239,7 @@ ColumnLayout {
                                             font.variableAxes: Theme.monoAxes
                                             font.pixelSize: parent.secPx
                                             font.weight: Theme.monoWeightBold
+                                            font.features: ({ "tnum": 1 })
                                             color: root.uiAccent
                                         }
                                     }
@@ -249,10 +258,10 @@ ColumnLayout {
                                 Rectangle {
                                     Layout.preferredWidth: parent.cardSize
                                     Layout.preferredHeight: parent.cardSize
-                                    radius: root.uiRadiusXl
+                                    radius: clockBlock.isSharp ? 0 : Math.min(Math.round(parent.cardSize / 2), root.uiRadiusXl)
                                     color: root.uiCardBg
                                     border.color: Theme.alpha(root.uiAccent, 0.38)
-                                    border.width: root.cardBorderWidth
+                                    border.width: clockBlock.restingBorderW
 
                                     Text {
                                         anchors.centerIn: parent
@@ -263,6 +272,7 @@ ColumnLayout {
                                         font.variableAxes: root.resolvedClockAxes(parent.parent.digitPx)
                                         font.weight: root.resolvedClockWeight
                                         font.letterSpacing: root.clockLetterSpacing
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiClockColor
                                     }
 
@@ -284,26 +294,26 @@ ColumnLayout {
                                     spacing: 10
                                     Layout.alignment: Qt.AlignVCenter
                                     Rectangle {
-                                        width: 8; height: 8; radius: 4
+                                        width: 8; height: 8; radius: clockBlock.isSharp ? 0 : 4
                                         color: root.uiAccent
                                         opacity: (clockBlock.displaySecNum % 2 === 0) ? 1.0 : 0.35
-                                        Behavior on opacity { NumberAnimation { duration: 250 } }
+                                        Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                                     }
                                     Rectangle {
-                                        width: 8; height: 8; radius: 4
+                                        width: 8; height: 8; radius: clockBlock.isSharp ? 0 : 4
                                         color: root.uiAccent
                                         opacity: (clockBlock.displaySecNum % 2 === 0) ? 1.0 : 0.35
-                                        Behavior on opacity { NumberAnimation { duration: 250 } }
+                                        Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                                     }
                                 }
 
                                 Rectangle {
                                     Layout.preferredWidth: parent.cardSize
                                     Layout.preferredHeight: parent.cardSize
-                                    radius: root.uiRadiusXl
+                                    radius: clockBlock.isSharp ? 0 : Math.min(Math.round(parent.cardSize / 2), root.uiRadiusXl)
                                     color: Theme.blend(root.uiCardBg, root.uiAccent, 0.14)
                                     border.color: Theme.alpha(root.uiAccent, 0.55)
-                                    border.width: root.cardBorderWidth
+                                    border.width: clockBlock.restingBorderW
 
                                     Text {
                                         anchors.centerIn: parent
@@ -314,6 +324,7 @@ ColumnLayout {
                                         font.variableAxes: root.resolvedClockAxes(parent.parent.digitPx)
                                         font.weight: root.resolvedClockWeight
                                         font.letterSpacing: root.clockLetterSpacing
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiAccent
                                     }
 
@@ -327,6 +338,7 @@ ColumnLayout {
                                         font.variableAxes: Theme.monoAxes
                                         font.pixelSize: Math.max(10, Theme.fontSizeXs)
                                         font.weight: Theme.monoWeightBold
+                                        font.features: ({ "tnum": 1 })
                                         color: root.uiTextSecondary
                                     }
                                 }
@@ -372,10 +384,10 @@ ColumnLayout {
                                 Layout.alignment: clockBlock.hAlign
                                 implicitWidth: digRow.implicitWidth + 36
                                 implicitHeight: digRow.implicitHeight + 24
-                                radius: root.uiRadiusLg
+                                radius: clockBlock.isSharp ? 0 : Math.min(Math.round(implicitHeight / 2), root.uiRadiusLg)
                                 color: root.uiCardBg
                                 border.color: Theme.alpha(root.uiAccent, 0.55)
-                                border.width: root.cardBorderWidth
+                                border.width: clockBlock.restingBorderW
 
                                 RowLayout {
                                     id: digRow
@@ -389,6 +401,7 @@ ColumnLayout {
                                         font.pixelSize: Math.round(54 * Theme.fontScale * root.clockScale)
                                         font.weight: Theme.monoWeightBold
                                         font.letterSpacing: root.clockLetterSpacing
+                                        font.features: ({ "tnum": 1 })
                                         color: root.isValidHex(root.clockColorOverride) ? root.uiClockColor : root.uiAccent
                                     }
 
@@ -430,7 +443,7 @@ ColumnLayout {
                                     Rectangle {
                                         height: 34
                                         implicitWidth: edTimeTxt.implicitWidth + 24
-                                        radius: root.uiRadiusPill
+                                        radius: clockBlock.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
                                         color: root.uiAccent
 
                                         Text {
@@ -443,6 +456,7 @@ ColumnLayout {
                                             font.variableAxes: Theme.monoAxes
                                             font.pixelSize: Theme.fontSizeMd
                                             font.weight: Theme.monoWeightBold
+                                            font.features: ({ "tnum": 1 })
                                             color: root.uiOnAccent
                                         }
                                     }
@@ -451,10 +465,10 @@ ColumnLayout {
                                         visible: root.showDate
                                         height: Math.max(30, Math.round(34 * root.dateScale))
                                         implicitWidth: edDateTxt.implicitWidth + 24
-                                        radius: root.uiRadiusPill
+                                        radius: clockBlock.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
                                         color: root.uiPillBg
                                         border.color: root.uiPillBorder
-                                        border.width: root.cardBorderWidth
+                                        border.width: clockBlock.restingBorderW
 
                                         Text {
                                             id: edDateTxt
@@ -479,20 +493,20 @@ ColumnLayout {
                                 Rectangle {
                                     Layout.preferredWidth: 150
                                     Layout.preferredHeight: 8
-                                    radius: root.uiRadiusPill
+                                    radius: clockBlock.isSharp ? 0 : 4
                                     color: root.uiPillBg
                                     border.color: root.uiPillBorder
-                                    border.width: root.cardBorderWidth
+                                    border.width: clockBlock.restingBorderW
 
                                     Rectangle {
                                         anchors.left: parent.left
                                         anchors.top: parent.top
                                         anchors.bottom: parent.bottom
                                         width: Math.max(parent.height, parent.width * ((clockBlock.displaySecNum + 1) / 60.0))
-                                        radius: root.uiRadiusPill
+                                        radius: clockBlock.isSharp ? 0 : 4
                                         color: root.uiAccent
 
-                                        Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                                        Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                                     }
                                 }
 
@@ -502,6 +516,7 @@ ColumnLayout {
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: Math.max(12, Math.round(Theme.fontSizeSm * root.clockScale))
                                     font.weight: Theme.monoWeightBold
+                                    font.features: ({ "tnum": 1 })
                                     color: root.uiAccent
                                 }
                             }
@@ -544,16 +559,17 @@ ColumnLayout {
                                             : Math.max(0, Math.round((parent.width - width) * 0.5)))
                                     width: Math.min(parent.width - 16, Math.max(80, quoteMetrics.advanceWidth + 28))
                                     height: quoteTxt.implicitHeight + 14
-                                    radius: root.uiRadiusPill
+                                    radius: clockBlock.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
                                     color: quoteMouse.containsMouse
                                         ? root.uiPillHover
-                                        : Theme.alpha(root.uiPillBg, root.isLight ? 0.72 : 0.52)
+                                        : Theme.alpha(root.uiPillBg, root.isLight ? 0.76 : 0.56)
                                     border.color: quoteMouse.containsMouse
                                         ? root.uiPillBorder
                                         : Theme.alpha(root.uiPillBorder, 0.55)
-                                    border.width: root.cardBorderWidth
+                                    border.width: quoteMouse.containsMouse ? 1 : clockBlock.restingBorderW
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     Text {
                                         id: quoteTxt

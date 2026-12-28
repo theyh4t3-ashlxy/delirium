@@ -105,17 +105,37 @@ Item {
 
         Rectangle {
             id: tipCard
+            readonly property bool isSharp: Theme.widgetRadius <= 0
+            readonly property int padV: 6
+            readonly property int cardR: isSharp ? 0 : Math.min(Theme.radiusMd, Math.round(implicitHeight / 2))
+
             implicitWidth: Math.min(tipRoot.maxWidth, tipCol.implicitWidth + 18)
-            implicitHeight: tipCol.implicitHeight + 12
-            radius: Theme.radiusMd
-            color: Theme.popupBg
-            border.color: Theme.popupBorderColor
-            border.width: 1
+            implicitHeight: tipCol.implicitHeight + (padV * 2)
+            radius: cardR
+            color: (Theme.isGlass || Theme.isOled)
+                ? Theme.popupBg
+                : Theme.alpha(Theme.tonalSurface(3), Theme.popupOpacity)
+            border.color: Theme.isOutlined
+                ? Theme.popupBorderColor
+                : (Theme.isGlass ? Theme.glassBorder : "transparent")
+            border.width: (Theme.isOutlined || Theme.isGlass) ? 1 : 0
 
             opacity: tipWin.visible ? 1.0 : 0.0
-            scale: tipWin.visible ? 1.0 : 0.94
-            Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-            Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+            scale: tipWin.visible ? 1.0 : 0.92
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Theme.spatialFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionSpatialFast
+                }
+            }
 
             ColumnLayout {
                 id: tipCol
@@ -140,10 +160,10 @@ Item {
                         visible: tipRoot.shortcut !== ""
                         height: 16
                         implicitWidth: scTxt.implicitWidth + 8
-                        radius: Theme.radiusXs
-                        color: Theme.surface_container_highest
-                        border.color: Theme.outline_variant
-                        border.width: 1
+                        radius: tipCard.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.innerRadius(tipCard.cardR, tipCard.padV))
+                        color: (Theme.isGlass || Theme.isOled) ? Theme.surface_container_highest : Theme.tonalSurface(4)
+                        border.color: Theme.isOutlined ? Theme.outline_variant : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
 
                         Text {
                             id: scTxt

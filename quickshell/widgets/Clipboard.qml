@@ -33,6 +33,29 @@ BarPill {
     property var confirmArgs: []
     property bool confirmKeepOpen: false
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property real cardOuterR: isSharp ? 0 : Math.min(Theme.radiusLg, 16)
+    readonly property real innerPreviewR: isSharp ? 0 : Theme.innerRadius(cardOuterR, 8)
+
+    function pillR(h) {
+        return root.isSharp ? 0 : Math.round(h / 2);
+    }
+
+    function surfaceTier(level) {
+        if (Theme.isGlass) {
+            if (level <= 1) return Theme.alpha(Theme.surface_container_low, 0.56);
+            if (level === 2) return Theme.alpha(Theme.surface_container, 0.64);
+            return Theme.alpha(Theme.surface_container_high, 0.74);
+        }
+        return Theme.tonalSurface(level);
+    }
+
+    function kindIcon(kind) {
+        if (kind === "image") return Theme.iconWallpaper;
+        if (kind === "link") return Theme.iconGlobe;
+        return Theme.iconNote;
+    }
+
     active: popup.open
     hovered: clipMouse.containsMouse
     pressed: clipMouse.pressed
@@ -383,9 +406,9 @@ BarPill {
             text: Theme.iconClipboard
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
-            font.pixelSize: Theme.fontSizeMd
+            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
             color: (popup.open || root.copiedFeedback) ? Theme.primary : Theme.on_surface
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
 
         Text {
@@ -476,8 +499,8 @@ BarPill {
     PopupPanel {
         id: popup
         wantsFocus: true
-        cardWidth: 400
-        cardHeight: 510
+        cardWidth: 416
+        cardHeight: 528
 
         onOpenChanged: {
             if (!open) {
@@ -505,10 +528,10 @@ BarPill {
                 }
             }
 
-            // header
+            // Header
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 6
 
                 Text {
                     text: "clipboard"
@@ -520,12 +543,15 @@ BarPill {
                 }
 
                 Rectangle {
-                    height: 20
-                    implicitWidth: countTxt.implicitWidth + 12
-                    radius: Theme.radiusPill
-                    color: root.copiedFeedback ? Theme.primary_overlay : Theme.pillBg
-                    border.color: root.copiedFeedback ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
+                    Layout.preferredHeight: 22
+                    implicitWidth: countTxt.implicitWidth + 14
+                    radius: root.pillR(22)
+                    color: root.copiedFeedback ? Theme.primary : root.surfaceTier(2)
+                    border.color: Theme.isOutlined ? (root.copiedFeedback ? Theme.primary : Theme.widgetBorder) : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
+
+                    Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Text {
                         id: countTxt
@@ -533,28 +559,31 @@ BarPill {
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         text: root.copiedFeedback
-                            ? "copied to clipboard"
-                            : (root.visibleEntries.length + " items" + (root.pinEntries.length > 0 ? (" • " + root.pinEntries.length + " pinned") : ""))
+                            ? "copied"
+                            : (root.visibleEntries.length + (root.pinEntries.length > 0 ? (" · " + root.pinEntries.length + " pin") : ""))
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
-                        font.weight: Theme.monoWeightRegular
+                        font.weight: root.copiedFeedback ? Theme.monoWeightBold : Theme.monoWeightRegular
                         font.pixelSize: 10
-                        color: root.copiedFeedback ? Theme.primary : Theme.on_surface_variant
+                        color: root.copiedFeedback ? Theme.on_primary : Theme.on_surface_variant
                     }
                 }
 
                 Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    height: 22
-                    implicitWidth: ttlTxt.implicitWidth + 12
-                    radius: Theme.radiusPill
                     readonly property bool ttlOn: (Settings?.clipAutoExpireSeconds ?? 0) > 0
+                    Layout.preferredHeight: 24
+                    implicitWidth: ttlTxt.implicitWidth + 14
+                    radius: root.isSharp ? 0 : (ttlOn ? 8 : 12)
                     color: ttlMouse.containsMouse
                         ? Theme.primary_overlay
-                        : (ttlOn ? Theme.alpha(Theme.primary, 0.14) : Theme.pillBg)
-                    border.color: ttlOn ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
+                        : (ttlOn ? Theme.alpha(Theme.primary, 0.16) : root.surfaceTier(2))
+                    border.color: Theme.isOutlined ? (ttlOn ? Theme.primary : Theme.widgetBorder) : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
+
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Text {
                         id: ttlTxt
@@ -579,12 +608,17 @@ BarPill {
                 }
 
                 Rectangle {
-                    height: 22
-                    implicitWidth: newSnipTxt.implicitWidth + 12
-                    radius: Theme.radiusPill
-                    color: (newSnipMouse.containsMouse || root.showSnippetEditor) ? Theme.primary_overlay : Theme.pillBg
-                    border.color: root.showSnippetEditor ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
+                    Layout.preferredHeight: 24
+                    implicitWidth: newSnipTxt.implicitWidth + 14
+                    radius: root.isSharp ? 0 : (root.showSnippetEditor ? 8 : 12)
+                    color: root.showSnippetEditor
+                        ? Theme.primary
+                        : (newSnipMouse.containsMouse ? Theme.primary_overlay : root.surfaceTier(2))
+                    border.color: Theme.isOutlined ? (root.showSnippetEditor ? Theme.primary : Theme.widgetBorder) : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
+
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Text {
                         id: newSnipTxt
@@ -596,7 +630,7 @@ BarPill {
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: 9
                         font.weight: Theme.monoWeightBold
-                        color: (newSnipMouse.containsMouse || root.showSnippetEditor) ? Theme.primary : Theme.on_surface
+                        color: root.showSnippetEditor ? Theme.on_primary : (newSnipMouse.containsMouse ? Theme.primary : Theme.on_surface)
                     }
 
                     MouseArea {
@@ -617,14 +651,18 @@ BarPill {
 
                 IconButton {
                     icon: Theme.iconRefresh
-                    iconSize: Theme.fontSizeMd
+                    iconSize: Theme.fontSizeSm
+                    implicitWidth: 26
+                    implicitHeight: 26
                     tooltip: "refresh cliphist"
                     onClicked: root.refreshHistory()
                 }
 
                 IconButton {
                     icon: Theme.iconTrash
-                    iconSize: Theme.fontSizeMd
+                    iconSize: Theme.fontSizeSm
+                    implicitWidth: 26
+                    implicitHeight: 26
                     iconColor: Theme.error
                     enabled: !root.busyAction
                     tooltip: "wipe cliphist history (keeps pinned)"
@@ -634,6 +672,8 @@ BarPill {
                 IconButton {
                     icon: Theme.iconClose
                     iconSize: Theme.fontSizeSm
+                    implicitWidth: 26
+                    implicitHeight: 26
                     tooltip: "close"
                     onClicked: {
                         popup.pinned = false;
@@ -642,20 +682,20 @@ BarPill {
                 }
             }
 
-            // dismissible error banner
+            // Dismissible error banner
             Rectangle {
                 visible: root.statusError !== ""
                 Layout.fillWidth: true
-                implicitHeight: Math.max(28, clipErrTxt.implicitHeight + 10)
-                radius: Theme.radiusSm
+                implicitHeight: Math.max(30, clipErrTxt.implicitHeight + 12)
+                radius: root.isSharp ? 0 : Theme.radiusSm
                 color: Theme.error_overlay
-                border.color: Theme.error
-                border.width: 1
+                border.color: Theme.isOutlined ? Theme.error : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 4
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 6
                     spacing: 6
 
                     Text {
@@ -679,21 +719,21 @@ BarPill {
                 }
             }
 
-            // inline confirmation card for wipes, untrusted urls & terminal escapes
+            // Inline confirmation card for wipes, untrusted urls & terminal escapes
             Rectangle {
                 visible: root.confirmKind !== ""
                 Layout.fillWidth: true
-                implicitHeight: confirmCol.implicitHeight + 16
-                radius: Theme.widgetRadius
+                implicitHeight: confirmCol.implicitHeight + 20
+                radius: root.cardOuterR
                 color: root.confirmKind === "wipe" ? Theme.error_overlay : Theme.warn_overlay
-                border.color: root.confirmKind === "wipe" ? Theme.error : Theme.warn
+                border.color: root.confirmKind === "wipe" ? Theme.alpha(Theme.error, 0.55) : Theme.alpha(Theme.warn, 0.55)
                 border.width: 1
 
                 ColumnLayout {
                     id: confirmCol
                     anchors.fill: parent
-                    anchors.margins: 8
-                    spacing: 6
+                    anchors.margins: 10
+                    spacing: 8
 
                     Text {
                         text: root.confirmTitle
@@ -726,12 +766,10 @@ BarPill {
                         Item { Layout.fillWidth: true }
 
                         Rectangle {
-                            height: 24
-                            implicitWidth: cNoTxt.implicitWidth + 14
-                            radius: Theme.radiusPill
-                            color: cNoMouse.containsMouse ? Theme.widgetHover : Theme.pillBg
-                            border.color: Theme.widgetBorder
-                            border.width: 1
+                            Layout.preferredHeight: 26
+                            implicitWidth: cNoTxt.implicitWidth + 16
+                            radius: root.pillR(26)
+                            color: cNoMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2)
 
                             Text {
                                 id: cNoTxt
@@ -753,9 +791,9 @@ BarPill {
                         }
 
                         Rectangle {
-                            height: 24
-                            implicitWidth: cYesTxt.implicitWidth + 16
-                            radius: Theme.radiusPill
+                            Layout.preferredHeight: 26
+                            implicitWidth: cYesTxt.implicitWidth + 18
+                            radius: root.pillR(26)
                             color: root.confirmKind === "wipe" ? Theme.error : Theme.primary
 
                             Text {
@@ -798,21 +836,22 @@ BarPill {
                 }
             }
 
-            // search box
+            // Search Capsule
             Rectangle {
                 visible: !root.showSnippetEditor
                 Layout.fillWidth: true
-                height: 38
-                color: Theme.widgetBg
-                radius: Theme.radiusMd
-                border.color: clipInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                border.width: 1
+                Layout.preferredHeight: 40
+                color: clipInput.activeFocus ? root.surfaceTier(3) : root.surfaceTier(2)
+                radius: root.pillR(height)
+                border.color: clipInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (clipInput.activeFocus || Theme.isOutlined) ? 1 : 0
 
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
+                    anchors.leftMargin: 14
                     anchors.rightMargin: 10
                     spacing: 8
 
@@ -820,8 +859,10 @@ BarPill {
                         text: Theme.iconSearch
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeSm
+                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
                         color: clipInput.activeFocus ? Theme.primary : Theme.on_surface_variant
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                     }
 
                     TextInput {
@@ -844,7 +885,7 @@ BarPill {
                         Text {
                             anchors.fill: parent
                             verticalAlignment: Text.AlignVCenter
-                            text: "search cliphist (enter: copy, right-click: delete)"
+                            text: "search clipboard history..."
                             font: parent.font
                             color: Theme.on_surface_disabled
                             visible: parent.text.length === 0
@@ -895,73 +936,41 @@ BarPill {
                 }
             }
 
-            // filter pills: all | text | images | links | pinned
-            RowLayout {
+            // Connected Filter Chips
+            ConnectedButtonGroup {
                 visible: !root.showSnippetEditor
                 Layout.fillWidth: true
-                spacing: 6
-
-                Repeater {
-                    model: [
-                        { id: "all", label: "all" },
-                        { id: "text", label: "text" },
-                        { id: "images", label: "images" },
-                        { id: "links", label: "links" },
-                        { id: "pinned", label: "pinned" }
-                    ]
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool isCur: root.activeFilter === modelData.id
-                        Layout.fillWidth: true
-                        height: 26
-                        radius: Theme.radiusPill
-                        color: isCur ? Theme.primary : (fMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                        border.color: isCur ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
-                        scale: fMouse.pressed ? 0.95 : 1.0
-
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: modelData.label
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.pixelSize: 11
-                            font.weight: isCur ? Theme.fontWeightBold : Theme.fontWeightMedium
-                            color: isCur ? Theme.on_primary : Theme.on_surface_variant
-                        }
-
-                        MouseArea {
-                            id: fMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.activeFilter = modelData.id;
-                                root.selectedIndex = 0;
-                            }
-                        }
-                    }
+                fillWidth: true
+                accentSelected: true
+                buttonHeight: 28
+                model: [
+                    { value: "all", label: "all" },
+                    { value: "text", label: "text" },
+                    { value: "images", label: "images" },
+                    { value: "links", label: "links" },
+                    { value: "pinned", label: "pinned" }
+                ]
+                currentValue: root.activeFilter
+                onSelected: (val) => {
+                    root.activeFilter = val;
+                    root.selectedIndex = 0;
                 }
             }
 
-            // snippet create/edit card
+            // Snippet Create/Edit Card
             Rectangle {
                 visible: root.showSnippetEditor
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Theme.radiusMd
-                color: Theme.cardBg
-                border.color: Theme.primary
-                border.width: 1
+                radius: root.cardOuterR
+                color: root.surfaceTier(1)
+                border.color: Theme.isOutlined ? Theme.primary : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 8
+                    anchors.margins: 12
+                    spacing: 10
 
                     Text {
                         text: root.editingPinId !== "" ? "edit snippet" : "new saved snippet"
@@ -974,17 +983,17 @@ BarPill {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        radius: Theme.radiusSm
-                        color: Theme.widgetBg
-                        border.color: snippetLabelInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredHeight: 34
+                        radius: root.isSharp ? 0 : Theme.innerRadius(root.cardOuterR, 8)
+                        color: snippetLabelInput.activeFocus ? root.surfaceTier(3) : root.surfaceTier(2)
+                        border.color: snippetLabelInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (snippetLabelInput.activeFocus || Theme.isOutlined) ? 1 : 0
 
                         TextInput {
                             id: snippetLabelInput
                             anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
                             verticalAlignment: TextInput.AlignVCenter
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
@@ -1006,15 +1015,15 @@ BarPill {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        radius: Theme.radiusSm
-                        color: Theme.widgetBg
-                        border.color: snippetBodyInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
+                        radius: root.isSharp ? 0 : Theme.innerRadius(root.cardOuterR, 8)
+                        color: snippetBodyInput.activeFocus ? root.surfaceTier(3) : root.surfaceTier(2)
+                        border.color: snippetBodyInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (snippetBodyInput.activeFocus || Theme.isOutlined) ? 1 : 0
                         clip: true
 
                         Flickable {
                             anchors.fill: parent
-                            anchors.margins: 8
+                            anchors.margins: 10
                             contentWidth: width
                             contentHeight: Math.max(height, snippetBodyInput.paintedHeight)
                             clip: true
@@ -1049,12 +1058,10 @@ BarPill {
                         Item { Layout.fillWidth: true }
 
                         Rectangle {
-                            height: 26
-                            implicitWidth: snipCancelTxt.implicitWidth + 16
-                            radius: Theme.radiusPill
-                            color: snipCancelMouse.containsMouse ? Theme.widgetHover : Theme.pillBg
-                            border.color: Theme.widgetBorder
-                            border.width: 1
+                            Layout.preferredHeight: 30
+                            implicitWidth: snipCancelTxt.implicitWidth + 18
+                            radius: root.pillR(30)
+                            color: snipCancelMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2)
 
                             Text {
                                 id: snipCancelTxt
@@ -1079,12 +1086,17 @@ BarPill {
                         }
 
                         Rectangle {
-                            height: 26
-                            implicitWidth: snipSaveTxt.implicitWidth + 18
-                            radius: Theme.radiusPill
-                            color: snippetBodyInput.text.trim() !== ""
-                                ? (snipSaveMouse.containsMouse ? Theme.alpha(Theme.primary, 0.85) : Theme.primary)
-                                : Theme.pillBg
+                            readonly property bool ready: snippetBodyInput.text.trim() !== ""
+                            Layout.preferredHeight: 30
+                            implicitWidth: snipSaveTxt.implicitWidth + 22
+                            radius: root.pillR(30)
+                            color: ready
+                                ? (snipSaveMouse.containsMouse ? Theme.stateHover(Theme.primary, Theme.on_primary) : Theme.primary)
+                                : root.surfaceTier(2)
+                            scale: snipSaveMouse.pressed ? 0.94 : 1.0
+
+                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 id: snipSaveTxt
@@ -1094,7 +1106,7 @@ BarPill {
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: 10
                                 font.weight: Theme.monoWeightBold
-                                color: snippetBodyInput.text.trim() !== "" ? Theme.on_primary : Theme.on_surface_disabled
+                                color: parent.ready ? Theme.on_primary : Theme.on_surface_disabled
                             }
 
                             MouseArea {
@@ -1110,7 +1122,7 @@ BarPill {
                 }
             }
 
-            // clips list
+            // Tonal Clipboard Cards List
             FlickList {
                 id: clipList
                 Layout.fillWidth: true
@@ -1130,19 +1142,19 @@ BarPill {
                         readonly property bool isImage: modelData.kind === "image" && modelData.thumb !== ""
 
                         width: clipList.width
-                        implicitHeight: col.implicitHeight + 16
+                        implicitHeight: col.implicitHeight + 18
                         color: isSelected
                             ? Theme.primary_overlay
-                            : (cMouse.pressed ? Theme.statePress(Theme.cardBg, Theme.on_surface) : (cMouse.containsMouse ? Theme.widgetHover : Theme.cardBg))
-                        radius: Theme.radiusMd
+                            : (cMouse.pressed ? root.surfaceTier(3) : (cMouse.containsMouse ? root.surfaceTier(2) : root.surfaceTier(1)))
+                        radius: root.cardOuterR
                         border.color: isSelected
                             ? Theme.primary
-                            : (modelData.pinned ? Theme.alpha(Theme.primary, 0.45) : Theme.cardBorder)
-                        border.width: isSelected ? 1.5 : Theme.popupBorderWidth
+                            : (cMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (modelData.pinned ? Theme.alpha(Theme.primary, 0.38) : (Theme.isOutlined ? Theme.cardBorder : "transparent")))
+                        border.width: (isSelected || cMouse.containsMouse || modelData.pinned || Theme.isOutlined) ? 1 : 0
                         clip: true
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         MouseArea {
                             id: cMouse
@@ -1165,33 +1177,53 @@ BarPill {
                         ColumnLayout {
                             id: col
                             anchors.fill: parent
-                            anchors.margins: 8
+                            anchors.margins: 10
                             spacing: 6
 
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 6
 
+                                // Type Badge Pill
                                 Rectangle {
-                                    height: 18
-                                    implicitWidth: kindTxt.implicitWidth + 10
-                                    radius: Theme.radiusPill
-                                    color: clipDelegate.modelData.pinned ? Theme.primary : Theme.pillBg
-                                    border.color: clipDelegate.modelData.pinned ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+                                    Layout.preferredHeight: 20
+                                    implicitWidth: badgeRow.implicitWidth + 12
+                                    radius: root.pillR(20)
+                                    color: clipDelegate.modelData.pinned
+                                        ? Theme.primary
+                                        : (clipDelegate.modelData.kind === "link"
+                                            ? Theme.tertiary_overlay
+                                            : (clipDelegate.modelData.kind === "image" ? Theme.primary_overlay : root.surfaceTier(2)))
 
-                                    Text {
-                                        id: kindTxt
+                                    RowLayout {
+                                        id: badgeRow
                                         anchors.centerIn: parent
-                                        text: clipDelegate.modelData.label !== ""
-                                            ? clipDelegate.modelData.label
-                                            : (clipDelegate.modelData.pinned ? ("pin • " + clipDelegate.modelData.kind) : clipDelegate.modelData.kind)
-                                        textFormat: Text.PlainText
-                                        font.family: Theme.fontMono
-                                        font.variableAxes: Theme.monoAxes
-                                        font.pixelSize: 9
-                                        font.weight: Theme.monoWeightBold
-                                        color: clipDelegate.modelData.pinned ? Theme.on_primary : Theme.on_surface_variant
+                                        spacing: 4
+
+                                        Text {
+                                            visible: !Theme.isTextIconSet
+                                            text: clipDelegate.modelData.pinned ? Theme.iconPin : root.kindIcon(clipDelegate.modelData.kind)
+                                            font.family: Theme.fontIcon
+                                            font.variableAxes: Theme.iconAxes
+                                            font.pixelSize: 10
+                                            color: clipDelegate.modelData.pinned
+                                                ? Theme.on_primary
+                                                : (clipDelegate.modelData.kind === "link" ? Theme.tertiary : (clipDelegate.modelData.kind === "image" ? Theme.primary : Theme.on_surface_variant))
+                                        }
+
+                                        Text {
+                                            text: clipDelegate.modelData.label !== ""
+                                                ? clipDelegate.modelData.label
+                                                : (clipDelegate.modelData.pinned ? ("pin · " + clipDelegate.modelData.kind) : clipDelegate.modelData.kind)
+                                            textFormat: Text.PlainText
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: 9
+                                            font.weight: Theme.monoWeightBold
+                                            color: clipDelegate.modelData.pinned
+                                                ? Theme.on_primary
+                                                : (clipDelegate.modelData.kind === "link" ? Theme.tertiary : (clipDelegate.modelData.kind === "image" ? Theme.primary : Theme.on_surface_variant))
+                                        }
                                     }
                                 }
 
@@ -1218,7 +1250,7 @@ BarPill {
                                     text: "copy"
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
-                                    font.weight: Theme.fontWeightRegular
+                                    font.weight: Theme.fontWeightMedium
                                     font.pixelSize: 10
                                     color: Theme.primary
                                 }
@@ -1227,7 +1259,7 @@ BarPill {
                                     visible: clipDelegate.modelData.kind === "link"
                                     Layout.preferredWidth: 22
                                     Layout.preferredHeight: 22
-                                    radius: Theme.radiusSm
+                                    radius: root.pillR(height)
                                     color: openLinkMouse.containsMouse ? Theme.primary_overlay : "transparent"
 
                                     Text {
@@ -1235,7 +1267,7 @@ BarPill {
                                         text: Theme.iconExternalLink
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: 12
+                                        font.pixelSize: Theme.isTextIconSet ? 9 : 12
                                         color: Theme.primary
                                     }
 
@@ -1252,7 +1284,7 @@ BarPill {
                                     visible: clipDelegate.modelData.pinned && clipDelegate.modelData.kind !== "image"
                                     Layout.preferredWidth: 22
                                     Layout.preferredHeight: 22
-                                    radius: Theme.radiusSm
+                                    radius: root.pillR(height)
                                     color: editMouse.containsMouse ? Theme.primary_overlay : "transparent"
 
                                     Text {
@@ -1260,7 +1292,7 @@ BarPill {
                                         text: Theme.iconEdit
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: 12
+                                        font.pixelSize: Theme.isTextIconSet ? 9 : 12
                                         color: editMouse.containsMouse ? Theme.primary : Theme.on_surface_variant
                                     }
 
@@ -1276,17 +1308,17 @@ BarPill {
                                 Rectangle {
                                     Layout.preferredWidth: 22
                                     Layout.preferredHeight: 22
-                                    radius: Theme.radiusSm
+                                    radius: root.pillR(height)
                                     color: pinMouse.containsMouse
                                         ? Theme.primary_overlay
-                                        : (clipDelegate.modelData.pinned ? Theme.alpha(Theme.primary, 0.14) : "transparent")
+                                        : (clipDelegate.modelData.pinned ? Theme.alpha(Theme.primary, 0.16) : "transparent")
 
                                     Text {
                                         anchors.centerIn: parent
                                         text: Theme.iconPin
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: 12
+                                        font.pixelSize: Theme.isTextIconSet ? 9 : 12
                                         color: clipDelegate.modelData.pinned ? Theme.primary : Theme.on_surface_variant
                                     }
 
@@ -1303,7 +1335,7 @@ BarPill {
                                 Rectangle {
                                     Layout.preferredWidth: 22
                                     Layout.preferredHeight: 22
-                                    radius: Theme.radiusSm
+                                    radius: root.pillR(height)
                                     color: delMouse.containsMouse ? Theme.error_overlay : "transparent"
 
                                     Text {
@@ -1311,7 +1343,7 @@ BarPill {
                                         text: Theme.iconClose
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: 12
+                                        font.pixelSize: Theme.isTextIconSet ? 9 : 12
                                         color: delMouse.containsMouse ? Theme.error : Theme.on_surface_variant
                                     }
 
@@ -1326,14 +1358,13 @@ BarPill {
                                 }
                             }
 
+                            // Concentric Image Preview Frame
                             Rectangle {
                                 visible: clipDelegate.isImage
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 96
-                                radius: Theme.radiusSm
-                                color: Theme.widgetBg
-                                border.color: Theme.widgetBorder
-                                border.width: 1
+                                Layout.preferredHeight: 102
+                                radius: root.innerPreviewR
+                                color: root.surfaceTier(2)
                                 clip: true
 
                                 Image {
@@ -1360,29 +1391,89 @@ BarPill {
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
 
-                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                             }
                         }
                     }
                 }
             }
 
-            // empty state
-            Item {
+            // Empty State
+            Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: !root.showSnippetEditor && root.visibleEntries.length === 0
+                radius: root.cardOuterR
+                color: root.surfaceTier(1)
+                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
+
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    spacing: 10
+
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: 52
+                        Layout.preferredHeight: 52
+                        radius: root.pillR(52)
+                        color: root.surfaceTier(2)
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: Theme.iconClipboard
+                            font.family: Theme.fontIcon
+                            font.variableAxes: Theme.iconAxes
+                            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeTitle
+                            color: Theme.primary
+                        }
+                    }
+
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: root.searchFilter.length > 0 ? "no matching clips" : "clipboard history is empty"
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
+                        font.weight: Theme.fontWeightBold
+                        font.pixelSize: Theme.fontSizeSm
+                        color: Theme.on_surface
+                    }
+
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: root.searchFilter.length > 0 ? "try a different filter or search query" : "copy something to start building history"
+                        font.family: Theme.fontFamily
+                        font.variableAxes: Theme.sansAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        color: Theme.on_surface_variant
+                    }
+                }
+            }
+
+            // Tidy Footer Hints
+            RowLayout {
+                visible: !root.showSnippetEditor
+                Layout.fillWidth: true
+                spacing: 8
 
                 Text {
-                    text: Theme.iconClipboard + "\n" + (root.searchFilter.length > 0 ? "no matching clips" : "clipboard history is empty")
-                    font.family: Theme.fontFamily
-                    font.variableAxes: Theme.sansAxes
-                    font.weight: Theme.fontWeightRegular
-                    font.pixelSize: Theme.fontSizeMd
+                    text: "enter: copy · shift+enter: keep"
+                    font.family: Theme.fontMono
+                    font.variableAxes: Theme.monoAxes
+                    font.pixelSize: 9
                     color: Theme.on_surface_variant
-                    horizontalAlignment: Text.AlignHCenter
-                    anchors.centerIn: parent
-                    lineHeight: 1.5
+                    opacity: 0.78
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    text: "mid: pin · right: del"
+                    font.family: Theme.fontMono
+                    font.variableAxes: Theme.monoAxes
+                    font.pixelSize: 9
+                    color: Theme.on_surface_variant
+                    opacity: 0.78
                 }
             }
         }

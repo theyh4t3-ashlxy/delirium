@@ -53,7 +53,7 @@ ColumnLayout {
         WallpaperChip {
             icon: Theme.iconCheck
             label: "apply"
-            chipHeight: 36
+            chipHeight: 38
             selected: liveUrlField.text.trim() !== ""
             onClicked: {
                 if (liveUrlField.text.trim() !== "" && WallpaperService?.setWallpaper) {

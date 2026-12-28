@@ -29,8 +29,8 @@ Item {
             id: gridCol
             width: parent.width - 10
             columns: width >= 700 ? 2 : 1
-            columnSpacing: Theme.popupSpacing + 2
-            rowSpacing: Theme.popupSpacing
+            columnSpacing: Theme.popupSpacing + 4
+            rowSpacing: Theme.popupSpacing + 2
 
             // Left Column: Clock, Window Title & System Tray
             ColumnLayout {

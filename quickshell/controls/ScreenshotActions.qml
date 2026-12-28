@@ -21,13 +21,21 @@ Item {
     signal undoClicked()
     signal redoClicked()
     signal clearAnnotationsClicked()
+    signal barDragged(real dx, real dy)
+    signal barDragReset()
 
     property bool isRecordMode: false
     property bool isEditingExisting: false
     property bool annotating: false
+    property bool moreOpen: false
+    property bool isDraggingBar: false
     property bool prettifyActive: false
     property bool loupeActive: true
     property string activeMode: typeof ScreenshotService !== "undefined" ? (ScreenshotService?.activeMode ?? "region") : "region"
+
+    readonly property bool headerTabVisible: headerTab.visible
+    readonly property real headerTabHeight: headerTab.visible ? headerTab.height : 0
+    readonly property real headerTabWidth: headerTab.visible ? headerTab.width : 0
 
     // annotation tool state bound symmetrically by ScreenshotOverlay
     property string activeTool: "select" // select|pen|highlighter|arrow|rect|ellipse|step|text|blur
@@ -63,8 +71,10 @@ Item {
         }
     }
 
-    implicitWidth: Math.max(mainPill.implicitWidth, subPill.visible ? subPill.implicitWidth : 0)
-    implicitHeight: mainPill.implicitHeight + (subPill.visible ? (6 + subPill.implicitHeight) : 0)
+    implicitWidth: Math.max(mainPill.implicitWidth, subPill.visible ? subPill.implicitWidth : 0, morePill.visible ? morePill.implicitWidth : 0)
+    implicitHeight: mainPill.implicitHeight
+        + (subPill.visible ? (6 + subPill.implicitHeight) : 0)
+        + (morePill.visible ? (6 + morePill.implicitHeight) : 0)
 
     component ActionBtn: Rectangle {
         id: btnRoot
@@ -111,8 +121,8 @@ Item {
         }
         border.width: 1
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         RowLayout {
             id: btnRow
@@ -173,8 +183,8 @@ Item {
         border.color: Theme.outline_variant
         border.width: 1
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         MouseArea {
             anchors.fill: parent
@@ -227,7 +237,27 @@ Item {
                     font.weight: Theme.fontWeightMedium
                     color: root.isRecordMode ? (Theme.error ?? "#ff5449") : Theme.on_surface
                     elide: Text.ElideRight
+                    Layout.maximumWidth: Math.max(80, mainPill.width - 72)
                 }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: root.isDraggingBar ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                preventStealing: true
+                property real pressX: 0
+                property real pressY: 0
+                onPressed: (mouse) => {
+                    pressX = mouse.x;
+                    pressY = mouse.y;
+                    root.isDraggingBar = true;
+                }
+                onPositionChanged: (mouse) => {
+                    if (pressed) root.barDragged(mouse.x - pressX, mouse.y - pressY);
+                }
+                onReleased: root.isDraggingBar = false
+                onCanceled: root.isDraggingBar = false
+                onDoubleClicked: root.barDragReset()
             }
         }
 
@@ -270,11 +300,71 @@ Item {
         RowLayout {
             id: actionRow
             anchors.centerIn: parent
-            spacing: 4
+            spacing: 3
             z: 2
 
+            // drag grip: move the toolbar out of the way, double-click to snap back
+            Rectangle {
+                id: dragGrip
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 26
+                radius: Theme.radiusPill
+                color: gripMouse.containsMouse || root.isDraggingBar ? Theme.primary_overlay : "transparent"
+
+                Grid {
+                    anchors.centerIn: parent
+                    columns: 2
+                    spacing: 2
+                    Repeater {
+                        model: 6
+                        Rectangle {
+                            width: 2
+                            height: 2
+                            radius: 1
+                            color: gripMouse.containsMouse || root.isDraggingBar ? Theme.primary : Theme.on_surface_variant
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: gripMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: root.isDraggingBar ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    preventStealing: true
+                    property real pressX: 0
+                    property real pressY: 0
+                    onPressed: (mouse) => {
+                        pressX = mouse.x;
+                        pressY = mouse.y;
+                        root.isDraggingBar = true;
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (pressed) root.barDragged(mouse.x - pressX, mouse.y - pressY);
+                    }
+                    onReleased: root.isDraggingBar = false
+                    onCanceled: root.isDraggingBar = false
+                    onDoubleClicked: root.barDragReset()
+                }
+            }
+
+            ConnectedButtonGroup {
+                visible: !root.isEditingExisting && !root.isRecordMode
+                model: [
+                    { value: "region", icon: Theme.iconCrop, label: "region" },
+                    { value: "window", icon: Theme.iconWorkspaces, label: "window" },
+                    { value: "fullscreen", icon: Theme.iconExpand, label: "full" }
+                ]
+                currentValue: (root.activeMode === "full" || root.activeMode === "screen") ? "fullscreen" : root.activeMode
+                onSelected: (val) => {
+                    if (val === "region") root.regionClicked();
+                    else if (val === "window") root.windowClicked();
+                    else if (val === "fullscreen") root.fullClicked();
+                }
+            }
+
             ActionBtn {
-                visible: !root.isEditingExisting
+                visible: !root.isEditingExisting && root.isRecordMode
                 icon: Theme.iconCrop
                 label: "region"
                 selected: root.activeMode === "region"
@@ -283,24 +373,7 @@ Item {
 
             ActionBtn {
                 visible: !root.isEditingExisting && !root.isRecordMode
-                icon: Theme.iconWorkspaces
-                label: "window"
-                selected: root.activeMode === "window"
-                onClicked: root.windowClicked()
-            }
-
-            ActionBtn {
-                visible: !root.isEditingExisting && !root.isRecordMode
-                icon: Theme.iconExpand
-                label: "full"
-                selected: root.activeMode === "fullscreen" || root.activeMode === "full" || root.activeMode === "screen"
-                onClicked: root.fullClicked()
-            }
-
-            ActionBtn {
-                visible: !root.isEditingExisting && !root.isRecordMode
                 icon: Theme.iconEyedropper
-                label: "pick"
                 selected: root.activeMode === "eyedropper"
                 onClicked: root.pickerClicked()
             }
@@ -317,15 +390,17 @@ Item {
             ActionBtn {
                 visible: !root.isRecordMode && root.activeMode !== "eyedropper"
                 icon: Theme.iconEdit
-                label: "annotate"
+                label: "draw"
                 selected: root.annotating
-                onClicked: root.annotating = !root.annotating
+                onClicked: {
+                    root.annotating = !root.annotating;
+                    if (root.annotating) root.moreOpen = false;
+                }
             }
 
             ActionBtn {
                 visible: !root.isRecordMode && root.activeMode !== "eyedropper"
                 icon: Theme.iconFrame
-                label: "prettify"
                 selected: root.prettifyActive
                 onClicked: root.prettifyActive = !root.prettifyActive
             }
@@ -346,12 +421,17 @@ Item {
                 color: Theme.outline_variant
             }
 
-            ActionBtn {
+            SplitButton {
                 visible: !root.isRecordMode && root.activeMode !== "eyedropper"
                 icon: Theme.iconCopy
                 label: "copy"
+                checked: root.moreOpen
                 isAccent: true
                 onClicked: root.copyClicked()
+                onTrailingClicked: {
+                    root.moreOpen = !root.moreOpen;
+                    if (root.moreOpen) root.annotating = false;
+                }
             }
 
             ActionBtn {
@@ -359,36 +439,6 @@ Item {
                 icon: Theme.iconSave
                 label: "save"
                 onClicked: root.saveClicked()
-            }
-
-            ActionBtn {
-                visible: !root.isRecordMode && root.activeMode !== "eyedropper"
-                icon: Theme.iconCheck
-                label: "both"
-                onClicked: root.bothClicked()
-            }
-
-            ActionBtn {
-                visible: !root.isRecordMode && root.activeMode !== "eyedropper"
-                icon: Theme.iconPin
-                label: "pin"
-                onClicked: root.pinClicked()
-            }
-
-            ActionBtn {
-                visible: !root.isRecordMode && root.activeMode !== "eyedropper"
-                icon: Theme.iconText
-                label: "ocr"
-                selected: root.activeMode === "ocr"
-                onClicked: root.ocrClicked()
-            }
-
-            ActionBtn {
-                visible: !root.isRecordMode && root.activeMode !== "eyedropper"
-                icon: Theme.iconQr
-                label: "qr"
-                selected: root.activeMode === "qr"
-                onClicked: root.qrClicked()
             }
 
             ActionBtn {
@@ -411,6 +461,72 @@ Item {
                 icon: Theme.iconClose
                 isDanger: true
                 onClicked: root.cancelClicked()
+            }
+        }
+    }
+
+    // secondary actions drawer (keeps the primary bar compact)
+    Rectangle {
+        id: morePill
+        visible: root.moreOpen && !root.isRecordMode && root.activeMode !== "eyedropper"
+        anchors.top: mainPill.bottom
+        anchors.topMargin: 6
+        anchors.horizontalCenter: parent.horizontalCenter
+        implicitHeight: 36
+        implicitWidth: moreRow.implicitWidth + 14
+        radius: Theme.radiusPill
+        color: Theme.surface_container_highest
+        border.color: Theme.outline_variant
+        border.width: 1
+
+        MouseArea {
+            anchors.fill: parent
+            z: -1
+            hoverEnabled: true
+            preventStealing: true
+        }
+
+        RowLayout {
+            id: moreRow
+            anchors.centerIn: parent
+            spacing: 4
+
+            ActionBtn {
+                icon: Theme.iconCheck
+                label: "copy + save"
+                onClicked: {
+                    root.moreOpen = false;
+                    root.bothClicked();
+                }
+            }
+
+            ActionBtn {
+                icon: Theme.iconPin
+                label: "pin"
+                onClicked: {
+                    root.moreOpen = false;
+                    root.pinClicked();
+                }
+            }
+
+            ActionBtn {
+                icon: Theme.iconText
+                label: "ocr"
+                selected: root.activeMode === "ocr"
+                onClicked: {
+                    root.moreOpen = false;
+                    root.ocrClicked();
+                }
+            }
+
+            ActionBtn {
+                icon: Theme.iconQr
+                label: "qr"
+                selected: root.activeMode === "qr"
+                onClicked: {
+                    root.moreOpen = false;
+                    root.qrClicked();
+                }
             }
         }
     }

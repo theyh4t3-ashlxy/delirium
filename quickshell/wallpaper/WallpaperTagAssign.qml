@@ -13,14 +13,22 @@ Rectangle {
     signal closeRequested()
     signal manageRequested()
 
+    readonly property bool isOpen: assignRoot.target !== null && Boolean(assignRoot.target?.key)
+    readonly property bool isSharp: Theme.widgetRadius === 0
+    readonly property int cardRadius: isSharp ? 0 : Math.max(Theme.radiusLg, 20)
+
     anchors.fill: parent
     z: 70
-    visible: assignRoot.target !== null && Boolean(assignRoot.target?.key)
-    radius: Theme.radiusMd
-    color: Theme.alpha(Theme.background, 0.86)
+    visible: opacity > 0.01
+    opacity: isOpen ? 1.0 : 0.0
+    radius: isSharp ? 0 : Theme.radiusMd
+    color: Theme.alpha(Theme.scrim, Theme.isLightMode ? 0.36 : 0.68)
+
+    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     MouseArea {
         anchors.fill: parent
+        enabled: assignRoot.isOpen
         onClicked: assignRoot.closeRequested()
     }
 
@@ -28,10 +36,18 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 40, 390)
         height: Math.min(parent.height - 40, 360)
-        radius: Theme.radiusLg
-        color: Theme.surface
-        border.color: Theme.primary
-        border.width: 1
+        radius: assignRoot.cardRadius
+        color: Theme.tonalSurface(1)
+        border.color: Theme.isOutlined ? Theme.primary : "transparent"
+        border.width: Theme.isOutlined ? 1 : 0
+        scale: assignRoot.isOpen ? 1.0 : 0.94
+
+        transform: Translate {
+            y: assignRoot.isOpen ? 0 : 12
+            Behavior on y { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+        }
+
+        Behavior on scale { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
 
         MouseArea { anchors.fill: parent }
 
@@ -104,11 +120,14 @@ Rectangle {
                     readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
                     readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
                     width: parent ? parent.width : 360
-                    height: 36
-                    radius: Theme.radiusMd
-                    color: isAssigned ? Theme.alpha(tagCol, 0.16) : Theme.widgetBg
-                    border.color: isAssigned ? Theme.alpha(tagCol, 0.6) : Theme.widgetBorder
-                    border.width: 1
+                    height: 38
+                    radius: assignRoot.isSharp ? 0 : Math.min(19, Math.max(6, Theme.innerRadius(assignRoot.cardRadius, 12)))
+                    color: isAssigned ? Theme.alpha(tagCol, 0.16) : (rowMa.containsMouse ? Theme.tonalSurface(3) : Theme.tonalSurface(2))
+                    border.color: isAssigned ? Theme.alpha(tagCol, 0.65) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                    border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
+
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         anchors.fill: parent
@@ -118,13 +137,14 @@ Rectangle {
                         Rectangle {
                             Layout.preferredWidth: 10
                             Layout.preferredHeight: 10
-                            radius: 5
+                            radius: assignRoot.isSharp ? 0 : 5
                             color: tagCol
                         }
 
                         Text {
                             text: "#" + String(modelData?.name || "").toLowerCase()
                             font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
                             font.pixelSize: Theme.fontSizeXs
                             font.weight: isAssigned ? Theme.fontWeightBold : Theme.fontWeightMedium
                             color: isAssigned ? tagCol : Theme.on_surface
@@ -134,16 +154,17 @@ Rectangle {
                         Rectangle {
                             Layout.preferredWidth: 18
                             Layout.preferredHeight: 18
-                            radius: Theme.radiusSm
-                            color: isAssigned ? tagCol : "transparent"
-                            border.color: isAssigned ? tagCol : Theme.widgetBorder
-                            border.width: 1
+                            radius: assignRoot.isSharp ? 0 : Math.min(9, Theme.radiusSm)
+                            color: isAssigned ? tagCol : Theme.tonalSurface(4)
+                            border.color: isAssigned ? tagCol : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                            border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
 
                             Text {
                                 anchors.centerIn: parent
                                 visible: isAssigned
                                 text: Theme.iconCheck
                                 font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 color: Theme.on_primary
                             }
@@ -151,7 +172,9 @@ Rectangle {
                     }
 
                     MouseArea {
+                        id: rowMa
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             if (Settings?.toggleWallpaperInTag && wpKey !== "") {

@@ -31,22 +31,31 @@ Rectangle {
 
     Rectangle {
         id: innerCard
-        anchors.fill: parent
-        anchors.margins: 4
-        color: Theme.cardBg
-        radius: Theme.radiusMd
-        clip: true
-        border.color: cardRoot.isSelected ? Theme.primary : (cardHovered ? Theme.primary : Theme.cardBorder)
-        border.width: cardRoot.isSelected ? 2 : 1
-
         readonly property bool cardHovered: cardHover.hovered
+        readonly property bool isSharp: Theme.widgetRadius === 0
+        readonly property int cardRadius: isSharp ? 0 : Math.max(Theme.radiusMd, 12)
+
+        anchors.fill: parent
+        anchors.margins: 5
+        color: Theme.tonalSurface(2)
+        radius: cardRadius
+        clip: true
+        scale: cardMouse.pressed ? 0.975 : (cardHovered ? 1.015 : 1.0)
+        border.color: cardRoot.isSelected ? Theme.primary : (cardHovered ? Theme.alpha(Theme.primary, 0.72) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+        border.width: cardRoot.isSelected ? 2 : ((cardHovered || Theme.isOutlined) ? 1 : 0)
+
+        transform: Translate {
+            y: innerCard.cardHovered && !cardMouse.pressed ? -2 : 0
+            Behavior on y { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        }
 
         // HoverHandler tracks pointer across child action buttons too so hover never flickers
         HoverHandler {
             id: cardHover
         }
 
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         Image {
             id: cardImg
@@ -56,16 +65,16 @@ Rectangle {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             opacity: status === Image.Ready ? 1.0 : 0.0
-            scale: innerCard.cardHovered ? 1.04 : 1.0
+            scale: innerCard.cardHovered ? 1.05 : 1.0
 
-            Behavior on opacity { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-            Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+            Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+            Behavior on scale { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
         }
 
         Rectangle {
             anchors.fill: parent
             visible: cardImg.status !== Image.Ready
-            color: Theme.surface_container_high
+            color: Theme.tonalSurface(2)
 
             Text {
                 anchors.centerIn: parent
@@ -81,11 +90,11 @@ Rectangle {
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 40
+            height: 48
             z: 1
             gradient: Gradient {
                 GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 1.0; color: Theme.alpha(Theme.surface, 0.90) }
+                GradientStop { position: 1.0; color: Theme.alpha(Theme.surface_container_lowest, 0.90) }
             }
         }
 
@@ -95,10 +104,10 @@ Rectangle {
             anchors.margins: 8
             height: 20
             width: bText.implicitWidth + 12
-            radius: Theme.radiusPill
-            color: Theme.alpha(Theme.surface, 0.82)
-            border.color: Theme.widgetBorder
-            border.width: 1
+            radius: innerCard.isSharp ? 0 : Math.min(10, Math.max(4, Theme.innerRadius(innerCard.cardRadius, 6)))
+            color: Theme.alpha(Theme.surface_container_lowest, 0.80)
+            border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
             visible: cardRoot.badgeText !== ""
             z: 2
 
@@ -124,10 +133,10 @@ Rectangle {
             Rectangle {
                 height: 20
                 width: tText.implicitWidth + 12
-                radius: Theme.radiusPill
-                color: cardRoot.tagAccent ? Theme.primary : Theme.alpha(Theme.surface, 0.82)
-                border.color: cardRoot.tagAccent ? "transparent" : Theme.widgetBorder
-                border.width: 1
+                radius: innerCard.isSharp ? 0 : 10
+                color: cardRoot.tagAccent ? Theme.primary : Theme.alpha(Theme.surface_container_lowest, 0.80)
+                border.color: (!cardRoot.tagAccent && Theme.isOutlined) ? Theme.widgetBorder : "transparent"
+                border.width: (!cardRoot.tagAccent && Theme.isOutlined) ? 1 : 0
                 visible: cardRoot.tagText !== ""
 
                 Text {
@@ -145,7 +154,7 @@ Rectangle {
             Rectangle {
                 height: 20
                 width: 20
-                radius: Theme.radiusPill
+                radius: innerCard.isSharp ? 0 : 10
                 color: cardRoot.isSelected ? Theme.primary : Theme.secondary
                 visible: cardRoot.isSelected || cardRoot.isSavedLocal
 
@@ -194,10 +203,10 @@ Rectangle {
                     readonly property color tCol: hasColor ? modelData.color : Theme.primary
                     height: 18
                     width: wpTagBadgeRow.implicitWidth + 10
-                    radius: Theme.radiusPill
-                    color: hasColor ? Theme.alpha(tCol, 0.85) : Theme.alpha(Theme.surface, 0.86)
-                    border.color: tCol
-                    border.width: 1
+                    radius: innerCard.isSharp ? 0 : 9
+                    color: hasColor ? Theme.alpha(tCol, 0.86) : Theme.alpha(Theme.surface_container_lowest, 0.84)
+                    border.color: Theme.isOutlined ? tCol : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     Row {
                         id: wpTagBadgeRow
@@ -255,13 +264,17 @@ Rectangle {
             }
 
             Rectangle {
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
-                radius: Theme.radiusPill
-                color: favMouse.containsMouse || cardRoot.isFavorite ? Theme.alpha(Theme.error, 0.85) : Theme.alpha(Theme.surface, 0.82)
-                border.color: cardRoot.isFavorite ? Theme.error : Theme.widgetBorder
-                border.width: 1
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
+                radius: innerCard.isSharp ? 0 : 12
+                scale: favMouse.pressed ? 0.90 : (favMouse.containsMouse ? 1.08 : 1.0)
+                color: favMouse.containsMouse || cardRoot.isFavorite ? Theme.alpha(Theme.error, 0.90) : Theme.alpha(Theme.surface_container_lowest, 0.82)
+                border.color: (cardRoot.isFavorite || favMouse.containsMouse) ? Theme.error : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (cardRoot.isFavorite || favMouse.containsMouse || Theme.isOutlined) ? 1 : 0
                 visible: cardRoot.allowFavorite && (innerCard.cardHovered || cardRoot.isFavorite)
+
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     anchors.centerIn: parent
@@ -269,7 +282,7 @@ Rectangle {
                     font.family: Theme.fontIcon
                     font.variableAxes: Theme.iconAxes
                     font.pixelSize: Theme.fontSizeXs
-                    color: favMouse.containsMouse || cardRoot.isFavorite ? Theme.on_primary : Theme.on_surface
+                    color: favMouse.containsMouse || cardRoot.isFavorite ? Theme.on_error : Theme.on_surface
                 }
 
                 MouseArea {
@@ -288,14 +301,18 @@ Rectangle {
             }
 
             Rectangle {
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
-                radius: Theme.radiusPill
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
+                radius: innerCard.isSharp ? 0 : 12
                 readonly property bool hasTags: Array.isArray(cardRoot.customTags) && cardRoot.customTags.length > 0
-                color: wpTagBtnMouse.containsMouse ? Theme.primary : (hasTags ? Theme.alpha(cardRoot.customTags[0].color || Theme.primary, 0.85) : Theme.alpha(Theme.surface, 0.82))
-                border.color: hasTags ? (cardRoot.customTags[0].color || Theme.primary) : Theme.widgetBorder
-                border.width: 1
+                scale: wpTagBtnMouse.pressed ? 0.90 : (wpTagBtnMouse.containsMouse ? 1.08 : 1.0)
+                color: wpTagBtnMouse.containsMouse ? Theme.primary : (hasTags ? Theme.alpha(cardRoot.customTags[0].color || Theme.primary, 0.88) : Theme.alpha(Theme.surface_container_lowest, 0.82))
+                border.color: hasTags ? (cardRoot.customTags[0].color || Theme.primary) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (hasTags || Theme.isOutlined) ? 1 : 0
                 visible: cardRoot.allowTag && (innerCard.cardHovered || hasTags)
+
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     anchors.centerIn: parent
@@ -323,13 +340,17 @@ Rectangle {
             }
 
             Rectangle {
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
-                radius: Theme.radiusPill
-                color: infoMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.surface, 0.82)
-                border.color: Theme.widgetBorder
-                border.width: 1
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
+                radius: innerCard.isSharp ? 0 : 12
+                scale: infoMouse.pressed ? 0.90 : (infoMouse.containsMouse ? 1.08 : 1.0)
+                color: infoMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.surface_container_lowest, 0.82)
+                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
                 visible: cardRoot.allowDetails && innerCard.cardHovered
+
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     anchors.centerIn: parent
@@ -356,13 +377,17 @@ Rectangle {
             }
 
             Rectangle {
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
-                radius: Theme.radiusPill
-                color: dlMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.surface, 0.82)
-                border.color: Theme.widgetBorder
-                border.width: 1
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
+                radius: innerCard.isSharp ? 0 : 12
+                scale: dlMouse.pressed ? 0.90 : (dlMouse.containsMouse ? 1.08 : 1.0)
+                color: dlMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.surface_container_lowest, 0.82)
+                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
                 visible: cardRoot.allowDownload
+
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     anchors.centerIn: parent

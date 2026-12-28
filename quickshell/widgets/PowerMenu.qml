@@ -9,11 +9,13 @@ import Quickshell.Hyprland
 BarPill {
     id: root
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
     active: popup.open
     hovered: pwrMouse.containsMouse
     pressed: pwrMouse.pressed
     activeBg: Theme.error_overlay
-    activeBorder: Theme.error
+    activeBorder: Theme.isOutlined ? Theme.error : "transparent"
     implicitWidth: (Theme?.isVertical ?? false) ? pillSize : Math.max(pillSize, pwrRow.implicitWidth + 16)
 
     Row {
@@ -28,8 +30,16 @@ BarPill {
             text: Theme.iconPower ?? "\uF8C7"
             font.family: Theme.fontIcon
             font.variableAxes: Theme.iconAxes
-            font.pixelSize: Theme.fontSizeMd
-            color: popup.open ? Theme.error : Theme.on_surface
+            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
+            color: popup.open || pwrMouse.containsMouse ? Theme.error : Theme.on_surface
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
         }
     }
 
@@ -84,19 +94,23 @@ BarPill {
         id: popup
         wantsFocus: true
         screen: root.barScreen
-        cardWidth: 420
+        cardWidth: 428
         cardHeight: Math.max(Theme.popupMinHeight, Math.min(Theme.popupMaxHeight, powerContentLayout.implicitHeight + (Theme.popupPadding * 2)))
 
         property string pendingAction: ""
         property int confirmCountdown: 0
         property int selectedIndex: -1
 
+        function tonalCard(level) {
+            return Theme.alpha(Theme.tonalSurface(level), Theme.isGlass ? Math.min(Theme.cardOpacity, 0.42 + level * 0.10) : Theme.cardOpacity);
+        }
+
         readonly property var actionModel: [
             { key: "lock",      label: "lock",      sub: "lock current session", icon: Theme.iconLock ?? "\uE899",      span: 3, confirm: false, role: "primary" },
             { key: "suspend",   label: "sleep",     sub: "suspend to ram",       icon: Theme.iconSuspend ?? "\uF159",   span: 3, confirm: false, role: "primary" },
             { key: "hibernate", label: "hibernate", sub: "suspend to disk",      icon: Theme.iconHibernate ?? "\uE046", span: 3, confirm: true,  role: "warn" },
             { key: "logout",    label: "log out",   sub: "end wayland session",  icon: Theme.iconLogout ?? "\uE9BA",    span: 3, confirm: true,  role: "warn" },
-            { key: "reboot",    label: "restart",   sub: "reboot machine",       icon: Theme.iconReboot ?? "\uF053",    span: 3, confirm: true,  role: "warn" },
+            { key: "reboot",    label: "restart",   sub: "reboot machine",       icon: Theme.iconReboot ?? "\uF053",    span: 3, confirm: true,  role: "danger-soft" },
             { key: "poweroff",  label: "shut down", sub: Theme.getVibe(Theme.kaoSleepy + " goodnight", "power off system", "power off system"), icon: Theme.iconPower ?? "\uF8C7", span: 3, confirm: true, role: "error" }
         ]
 
@@ -157,7 +171,7 @@ BarPill {
         content: ColumnLayout {
             id: powerContentLayout
             anchors.fill: parent
-            spacing: Theme.popupSpacing
+            spacing: Theme.popupSpacing + 2
 
             Item {
                 id: powerKeyItem
@@ -200,25 +214,42 @@ BarPill {
                 }
             }
 
+            // Hero header
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 12
 
                 Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    radius: Theme.radiusSm
-                    color: Theme.error_overlay
-                    border.color: Theme.alpha(Theme.error, 0.35)
-                    border.width: 1
+                    Layout.preferredWidth: 42
+                    Layout.preferredHeight: 42
+                    radius: root.isSharp ? 0 : Math.min(Theme.radiusLg, Math.round(height / 2))
+                    color: popup.pendingAction !== "" ? Theme.error_container : Theme.error_overlay
+                    border.width: Theme.isOutlined ? 1 : 0
+                    border.color: Theme.alpha(Theme.error, 0.45)
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.effectsFastDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.motionEffectsFast
+                        }
+                    }
 
                     Text {
                         anchors.centerIn: parent
                         text: Theme.iconPower ?? "\uF8C7"
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeMd
-                        color: Theme.error
+                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeLg
+                        color: popup.pendingAction !== "" ? Theme.on_error_container : Theme.error
+
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Theme.effectsFastDuration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.motionEffectsFast
+                            }
+                        }
                     }
                 }
 
@@ -227,20 +258,32 @@ BarPill {
                     spacing: 2
 
                     Text {
-                        text: "session & power"
+                        text: popup.pendingAction !== "" ? ("confirm " + popup.pendingAction + "?") : "session & power"
                         font.family: Theme.fontDisplay
                         font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeMd
                         font.weight: Theme.fontWeightBold
-                        color: Theme.on_surface
+                        color: popup.pendingAction !== "" ? Theme.error : Theme.on_surface
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Theme.effectsFastDuration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.motionEffectsFast
+                            }
+                        }
                     }
 
                     Text {
                         Layout.fillWidth: true
-                        text: Theme.getFlavor(
-                            "system",
-                            Theme.getVibe(Theme.kaoTableFlip + " choose your destiny", "keys 1-6 or arrows • enter to confirm", "keys 1-6 or arrows • enter to confirm")
-                        )
+                        text: popup.pendingAction !== ""
+                            ? ("press again within " + popup.confirmCountdown + "s or hit esc to cancel")
+                            : Theme.getFlavor(
+                                "system",
+                                Theme.getVibe(Theme.kaoTableFlip + " choose your destiny", "keys 1–6 or arrows · enter to run", "keys 1–6 or arrows · enter to run")
+                            )
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
@@ -258,17 +301,12 @@ BarPill {
                 }
             }
 
-            Rectangle {
-                Layout.fillWidth: true
-                height: Theme.popupDividerHeight
-                color: Theme.cardBorder
-            }
-
+            // Expressive squircle <-> pill action grid
             GridLayout {
                 Layout.fillWidth: true
                 columns: 6
-                rowSpacing: Theme.popupCardGap + 2
-                columnSpacing: Theme.popupCardGap + 2
+                rowSpacing: 8
+                columnSpacing: 8
 
                 Repeater {
                     model: popup.actionModel
@@ -281,34 +319,80 @@ BarPill {
                         Layout.fillWidth: true
                         Layout.columnSpan: modelData.span
                         Layout.preferredWidth: modelData.span
-                        implicitHeight: 64
-                        radius: Theme.radiusMd
+                        implicitHeight: 68
                         clip: true
 
                         readonly property bool isConfirming: popup.pendingAction === modelData.key
                         readonly property bool isKeyFocus: popup.selectedIndex === index
-                        readonly property bool isError: modelData.role === "error"
+                        readonly property bool isHoverOrFocus: cardMouse.containsMouse || isKeyFocus
+                        readonly property bool isHardDanger: modelData.role === "error"
+                        readonly property bool isSoftDanger: modelData.role === "danger-soft"
                         readonly property bool isWarn: modelData.role === "warn"
 
-                        readonly property color accentColor: isError ? Theme.error : (isWarn ? Theme.warn : Theme.primary)
-                        readonly property color confirmBg: isError ? Theme.error_container : Theme.warn_container
-                        readonly property color confirmFg: isError ? Theme.on_error_container : Theme.on_warn_container
+                        readonly property color accentColor: {
+                            if (isHardDanger || isSoftDanger) return Theme.error;
+                            if (isWarn) return Theme.warn;
+                            return Theme.primary;
+                        }
+                        readonly property color confirmBg: (isHardDanger || isSoftDanger) ? Theme.error_container : Theme.warn_container
+                        readonly property color confirmFg: (isHardDanger || isSoftDanger) ? Theme.on_error_container : Theme.on_warn_container
+
+                        readonly property color restingBg: {
+                            if (isHardDanger) return Theme.blend(popup.tonalCard(2), Theme.error, Theme.isOled ? 0.16 : 0.14);
+                            if (isSoftDanger) return Theme.blend(popup.tonalCard(2), Theme.error, Theme.isOled ? 0.08 : 0.07);
+                            if (isWarn) return Theme.blend(popup.tonalCard(2), Theme.warn, 0.06);
+                            return popup.tonalCard(1);
+                        }
 
                         readonly property color baseBg: {
                             if (isConfirming) return confirmBg;
-                            if (cardMouse.containsMouse || isKeyFocus) return isError ? Theme.error_overlay : Theme.pillHover;
-                            return Theme.cardBg;
+                            if (isHoverOrFocus) return Theme.stateHover(restingBg, accentColor);
+                            return restingBg;
                         }
 
+                        readonly property real cardPad: 10
+                        readonly property real restR: root.isSharp ? 0 : Math.min(Math.round(height / 2), Math.max(12, Theme.radiusLg))
+                        readonly property real activeR: root.isSharp ? 0 : Math.round(height / 2)
+
+                        radius: (isConfirming || cardMouse.pressed) ? activeR : (isHoverOrFocus ? Math.min(activeR, restR + 6) : restR)
                         color: cardMouse.pressed ? Theme.statePress(baseBg, accentColor) : baseBg
-                        border.color: (isConfirming || cardMouse.containsMouse || isKeyFocus) ? accentColor : Theme.cardBorder
-                        border.width: (isConfirming || isKeyFocus) ? 1.5 : 1
+                        border.width: (isConfirming || isKeyFocus || cardMouse.containsMouse || Theme.isOutlined) ? (isConfirming || isKeyFocus ? 1.5 : 1) : 0
+                        border.color: {
+                            if (isConfirming || isKeyFocus) return accentColor;
+                            if (cardMouse.containsMouse) return Theme.alpha(accentColor, 0.55);
+                            return Theme.isOutlined ? Theme.widgetBorder : "transparent";
+                        }
 
-                        scale: cardMouse.pressed ? 0.97 : 1.0
+                        scale: cardMouse.pressed ? 0.96 : (cardMouse.containsMouse ? 1.015 : 1.0)
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                        Behavior on radius {
+                            NumberAnimation {
+                                duration: Theme.spatialFastDuration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.motionSpatialFast
+                            }
+                        }
+                        Behavior on scale {
+                            NumberAnimation {
+                                duration: Theme.spatialFastDuration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.motionSpatialFast
+                            }
+                        }
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Theme.effectsFastDuration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.motionEffectsFast
+                            }
+                        }
+                        Behavior on border.color {
+                            ColorAnimation {
+                                duration: Theme.effectsFastDuration
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Theme.motionEffectsFast
+                            }
+                        }
 
                         // live 3s countdown bar along bottom when armed
                         Rectangle {
@@ -318,33 +402,55 @@ BarPill {
                             height: 3
                             width: Math.max(0, parent.width * (popup.confirmCountdown / 3.0))
                             color: actionCard.accentColor
-                            Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+
+                            Behavior on width {
+                                NumberAnimation {
+                                    duration: 280
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
                         }
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 9
+                            anchors.leftMargin: actionCard.cardPad
+                            anchors.rightMargin: actionCard.cardPad
+                            spacing: 10
 
                             Rectangle {
-                                Layout.preferredWidth: 32
-                                Layout.preferredHeight: 32
-                                radius: Theme.radiusSm
+                                Layout.preferredWidth: 38
+                                Layout.preferredHeight: 38
+                                readonly property real maxIconR: Math.round(height / 2)
+                                radius: root.isSharp
+                                    ? 0
+                                    : (actionCard.isConfirming || actionCard.isHoverOrFocus
+                                        ? maxIconR
+                                        : Math.min(maxIconR, Math.max(8, Theme.innerRadius(actionCard.restR, actionCard.cardPad))))
                                 color: actionCard.isConfirming
                                     ? Theme.alpha(actionCard.confirmFg, 0.16)
-                                    : Theme.alpha(actionCard.accentColor, 0.14)
-                                border.color: actionCard.isConfirming
-                                    ? Theme.alpha(actionCard.confirmFg, 0.45)
-                                    : Theme.alpha(actionCard.accentColor, 0.35)
-                                border.width: 1
+                                    : Theme.alpha(actionCard.accentColor, actionCard.isHardDanger ? 0.22 : 0.14)
+
+                                Behavior on radius {
+                                    NumberAnimation {
+                                        duration: Theme.spatialFastDuration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Theme.motionSpatialFast
+                                    }
+                                }
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Theme.effectsFastDuration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Theme.motionEffectsFast
+                                    }
+                                }
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: actionCard.modelData.icon
                                     font.family: Theme.fontIcon
                                     font.variableAxes: Theme.iconAxes
-                                    font.pixelSize: Theme.fontSizeMd
+                                    font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
                                     color: actionCard.isConfirming ? actionCard.confirmFg : actionCard.accentColor
                                 }
                             }
@@ -361,7 +467,9 @@ BarPill {
                                     font.variableAxes: Theme.sansAxes
                                     font.pixelSize: Theme.fontSizeSm
                                     font.weight: Theme.fontWeightBold
-                                    color: actionCard.isConfirming ? actionCard.confirmFg : Theme.on_surface
+                                    color: actionCard.isConfirming
+                                        ? actionCard.confirmFg
+                                        : (actionCard.isHardDanger ? Theme.error : Theme.on_surface)
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
@@ -373,6 +481,7 @@ BarPill {
                                     font.weight: Theme.fontWeightRegular
                                     font.pixelSize: 10
                                     color: actionCard.isConfirming ? actionCard.confirmFg : Theme.on_surface_variant
+                                    opacity: actionCard.isConfirming ? 0.9 : 0.85
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
@@ -383,10 +492,10 @@ BarPill {
                                 Layout.preferredHeight: 20
                                 Layout.alignment: Qt.AlignTop
                                 Layout.topMargin: 2
-                                radius: Theme.radiusXs
-                                color: actionCard.isConfirming ? Theme.alpha(actionCard.confirmFg, 0.15) : Theme.widgetBg
-                                border.color: actionCard.isConfirming ? Theme.alpha(actionCard.confirmFg, 0.4) : Theme.widgetBorder
-                                border.width: 1
+                                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), 6)
+                                color: actionCard.isConfirming
+                                    ? Theme.alpha(actionCard.confirmFg, 0.16)
+                                    : Theme.alpha(Theme.on_surface, Theme.isLightMode ? 0.06 : 0.08)
 
                                 Text {
                                     anchors.centerIn: parent
@@ -414,9 +523,10 @@ BarPill {
                 }
             }
 
+            // Footer keycap hint strip
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 8
 
                 Repeater {
                     model: [
@@ -431,10 +541,11 @@ BarPill {
                         Rectangle {
                             height: 18
                             implicitWidth: kHintTxt.implicitWidth + 10
-                            radius: Theme.radiusXs
-                            color: Theme.widgetBg
+                            radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), 6)
+                            color: popup.tonalCard(0)
+                            border.width: Theme.isOutlined ? 1 : 0
                             border.color: Theme.widgetBorder
-                            border.width: 1
+
                             Text {
                                 id: kHintTxt
                                 anchors.centerIn: parent
@@ -448,6 +559,7 @@ BarPill {
                         Text {
                             text: modelData.act
                             font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
                             font.pixelSize: 10
                             color: Theme.on_surface_variant
                         }

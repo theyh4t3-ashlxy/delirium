@@ -38,6 +38,13 @@ PopupPanel {
     property bool showUsageBadges: true
     property bool launcherWide: false
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property bool hasPrefixMode: root.isCommand || root.calcResult !== null || root.isWindowMode || root.isActionMode || root.isWebSearch || root.isPathQuery
+    readonly property color modeAccent: root.isCommand ? Theme.tertiary : Theme.primary
+    readonly property int searchCapR: root.isSharp ? 0 : (searchInput.text.length > 0 ? Math.min(23, Theme.radiusLg) : 23)
+    readonly property int toggleOuterR: root.isSharp ? 0 : Math.min(15, Theme.innerRadius(root.searchCapR, 8) > 0 ? Theme.innerRadius(root.searchCapR, 8) : 15)
+    readonly property int toggleInnerR: root.isSharp ? 0 : Theme.connectedInnerRadius
+
     readonly property string homeDir: Quickshell.env("HOME") || ""
     readonly property string configDir: Quickshell.env("XDG_CONFIG_HOME") || (homeDir + "/.config")
     readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (homeDir + "/.local/state")) + "/quickshell"
@@ -411,39 +418,43 @@ PopupPanel {
             spacing: Theme.popupSpacing
             Keys.forwardTo: [searchInput]
 
-            // search bar pill with mode badge, view switcher, and studio button
+            // hero search capsule with mode badge and connected trailing toggle cluster
             Rectangle {
+                id: searchCapsule
                 visible: !root.showCategoryManager
                 Layout.fillWidth: true
                 Layout.preferredHeight: 46
-                color: searchInput.activeFocus ? Theme.pillHover : Theme.pillBg
-                radius: searchInput.text.length > 0 ? Theme.radiusLg : Theme.radiusPill
+                color: searchInput.activeFocus
+                    ? (Theme.isGlass ? Theme.pillHover : Theme.tonalSurface(3))
+                    : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2))
+                radius: root.searchCapR
                 border.color: root.isCommand
                     ? Theme.tertiary
-                    : (root.calcResult !== null || root.isWindowMode || root.isActionMode || root.isPathQuery
+                    : (root.hasPrefixMode
                         ? Theme.primary
-                        : (searchInput.activeFocus ? Theme.alpha(Theme.primary, 0.65) : Theme.pillBorder))
-                border.width: (searchInput.activeFocus || root.isCommand || root.calcResult !== null || root.isWindowMode || root.isActionMode || root.isPathQuery) ? 2 : 1
+                        : (searchInput.activeFocus ? Theme.alpha(Theme.primary, 0.6) : (Theme.isOutlined ? Theme.pillBorder : "transparent")))
+                border.width: (root.hasPrefixMode || searchInput.activeFocus) ? 2 : (Theme.isOutlined ? 1 : 0)
 
-                Behavior on radius { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 14
+                    anchors.leftMargin: 10
                     anchors.rightMargin: 8
                     spacing: 10
 
                     Rectangle {
-                        Layout.preferredWidth: 28
-                        Layout.preferredHeight: 28
-                        radius: Theme.radiusPill
-                        color: (root.isCommand || root.calcResult !== null || root.isWindowMode || root.isActionMode || root.isWebSearch || root.isPathQuery)
-                            ? Theme.primary_overlay
+                        Layout.preferredWidth: 30
+                        Layout.preferredHeight: 30
+                        radius: root.isSharp ? 0 : Math.min(15, Math.max(Theme.radiusSm, Theme.innerRadius(root.searchCapR, 8)))
+                        color: root.hasPrefixMode
+                            ? (root.isCommand ? Theme.tertiary_overlay : Theme.primary_overlay)
                             : "transparent"
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         Text {
                             anchors.centerIn: parent
@@ -464,9 +475,9 @@ PopupPanel {
                             font.weight: Theme.fontWeightBold
                             color: root.isCommand
                                 ? Theme.tertiary
-                                : (searchInput.activeFocus || root.calcResult !== null ? Theme.primary : Theme.textSecondary)
+                                : (searchInput.activeFocus || root.hasPrefixMode ? Theme.primary : Theme.textSecondary)
 
-                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                         }
                     }
 
@@ -655,73 +666,97 @@ PopupPanel {
                         }
                     }
 
-                    // list vs bento grid view switcher
-                    Rectangle {
-                        Layout.preferredWidth: 30
-                        Layout.preferredHeight: 30
-                        radius: root.gridViewMode ? Theme.radiusMd : Theme.radiusPill
-                        color: root.gridViewMode
-                            ? Theme.primary_overlay
-                            : (viewModeMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                        border.color: root.gridViewMode ? Theme.alpha(Theme.primary, 0.5) : Theme.widgetBorder
-                        border.width: 1
+                    // connected trailing cluster: view switcher + studio toggle
+                    RowLayout {
+                        spacing: Theme.connectedGap
 
-                        Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Rectangle {
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 30
+                            topLeftRadius: root.toggleOuterR
+                            bottomLeftRadius: root.toggleOuterR
+                            topRightRadius: root.gridViewMode ? root.toggleOuterR : root.toggleInnerR
+                            bottomRightRadius: root.gridViewMode ? root.toggleOuterR : root.toggleInnerR
+                            color: root.gridViewMode
+                                ? Theme.primary_overlay
+                                : (viewModeMouse.containsMouse
+                                    ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(4))
+                                    : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(1)))
+                            border.color: root.gridViewMode
+                                ? Theme.alpha(Theme.primary, 0.55)
+                                : (viewModeMouse.containsMouse ? Theme.alpha(Theme.primary, 0.3) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                            border.width: (root.gridViewMode || viewModeMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.gridViewMode ? Theme.iconClipboard : Theme.iconGrid
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeSm
-                            color: root.gridViewMode ? Theme.primary : Theme.textSecondary
-                        }
+                            Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-                        MouseArea {
-                            id: viewModeMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                let curIdx = root.gridViewMode ? appGrid.currentIndex : appList.currentIndex;
-                                root.gridViewMode = !root.gridViewMode;
-                                root.saveLauncherState();
-                                appList.currentIndex = Math.max(0, curIdx);
-                                appGrid.currentIndex = Math.max(0, curIdx);
-                                searchInput.forceActiveFocus();
+                            Text {
+                                anchors.centerIn: parent
+                                text: root.gridViewMode ? Theme.iconClipboard : Theme.iconGrid
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: Theme.fontSizeSm
+                                color: root.gridViewMode || viewModeMouse.containsMouse ? Theme.primary : Theme.textSecondary
+                            }
+
+                            MouseArea {
+                                id: viewModeMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    let curIdx = root.gridViewMode ? appGrid.currentIndex : appList.currentIndex;
+                                    root.gridViewMode = !root.gridViewMode;
+                                    root.saveLauncherState();
+                                    appList.currentIndex = Math.max(0, curIdx);
+                                    appGrid.currentIndex = Math.max(0, curIdx);
+                                    searchInput.forceActiveFocus();
+                                }
                             }
                         }
-                    }
 
-                    // launcher studio gear button
-                    Rectangle {
-                        Layout.preferredWidth: 30
-                        Layout.preferredHeight: 30
-                        radius: root.showLauncherStudio ? Theme.radiusMd : Theme.radiusPill
-                        color: root.showLauncherStudio
-                            ? Theme.primary_overlay
-                            : (studioBtnMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
-                        border.color: root.showLauncherStudio ? Theme.alpha(Theme.primary, 0.5) : Theme.widgetBorder
-                        border.width: 1
+                        Rectangle {
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 30
+                            topLeftRadius: root.showLauncherStudio ? root.toggleOuterR : root.toggleInnerR
+                            bottomLeftRadius: root.showLauncherStudio ? root.toggleOuterR : root.toggleInnerR
+                            topRightRadius: root.toggleOuterR
+                            bottomRightRadius: root.toggleOuterR
+                            color: root.showLauncherStudio
+                                ? Theme.primary_overlay
+                                : (studioBtnMouse.containsMouse
+                                    ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(4))
+                                    : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(1)))
+                            border.color: root.showLauncherStudio
+                                ? Theme.alpha(Theme.primary, 0.55)
+                                : (studioBtnMouse.containsMouse ? Theme.alpha(Theme.primary, 0.3) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                            border.width: (root.showLauncherStudio || studioBtnMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: Theme.iconSliders
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeSm
-                            color: root.showLauncherStudio ? Theme.primary : Theme.textSecondary
-                        }
+                            Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-                        MouseArea {
-                            id: studioBtnMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.showLauncherStudio = !root.showLauncherStudio;
-                                searchInput.forceActiveFocus();
+                            Text {
+                                anchors.centerIn: parent
+                                text: Theme.iconSliders
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: Theme.fontSizeSm
+                                color: root.showLauncherStudio || studioBtnMouse.containsMouse ? Theme.primary : Theme.textSecondary
+                                rotation: root.showLauncherStudio ? 90 : 0
+                                Behavior on rotation { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            }
+
+                            MouseArea {
+                                id: studioBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.showLauncherStudio = !root.showLauncherStudio;
+                                    searchInput.forceActiveFocus();
+                                }
                             }
                         }
                     }
@@ -776,97 +811,148 @@ PopupPanel {
                 }
             }
 
-            // category filter pills & custom category studio button
+            // connected/morphing category filter strip with edge fade clipping
             RowLayout {
                 visible: !root.showCategoryManager
                 Layout.fillWidth: true
                 spacing: 6
 
-                Flickable {
-                    id: catFlick
+                Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 30
-                    contentWidth: categoryRow.implicitWidth
-                    contentHeight: 30
                     clip: true
-                    boundsBehavior: Flickable.StopAtBounds
 
-                    WheelHandler {
-                        orientation: Qt.Vertical
-                        onWheel: (event) => {
-                            const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
-                            const maxX = Math.max(0, catFlick.contentWidth - catFlick.width);
-                            catFlick.contentX = Math.max(0, Math.min(maxX, catFlick.contentX - delta * 0.7));
-                            event.accepted = true;
+                    Flickable {
+                        id: catFlick
+                        anchors.fill: parent
+                        contentWidth: categoryRow.implicitWidth
+                        contentHeight: 30
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        WheelHandler {
+                            orientation: Qt.Vertical
+                            onWheel: (event) => {
+                                const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
+                                const maxX = Math.max(0, catFlick.contentWidth - catFlick.width);
+                                catFlick.contentX = Math.max(0, Math.min(maxX, catFlick.contentX - delta * 0.7));
+                                event.accepted = true;
+                            }
                         }
-                    }
 
-                    Row {
-                        id: categoryRow
-                        spacing: 6
+                        Row {
+                            id: categoryRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Theme.connectedGap
 
-                        Repeater {
-                            model: root.categoryList
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool isSelected: root.activeCategory === modelData.id
-                                readonly property bool hasCustomColor: Boolean(modelData.color && modelData.color !== "")
-                                readonly property color chipAccent: hasCustomColor ? modelData.color : Theme.primary
-                                height: 28
-                                width: Math.max(44, chipLayout.implicitWidth + 20)
-                                radius: isSelected ? Theme.radiusMd : Theme.radiusPill
-                                color: isSelected
-                                    ? Theme.alpha(chipAccent, hasCustomColor ? 0.22 : 0.16)
-                                    : (catChipMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                                border.color: isSelected
-                                    ? Theme.alpha(chipAccent, 0.75)
-                                    : (catChipMouse.containsMouse ? Theme.alpha(chipAccent, 0.45) : (hasCustomColor ? Theme.alpha(chipAccent, 0.35) : Theme.pillBorder))
-                                border.width: (isSelected || catChipMouse.containsMouse || hasCustomColor || Theme.pillBorder.a > 0) ? 1 : 0
+                            Repeater {
+                                model: root.categoryList
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool isFirst: index === 0
+                                    readonly property bool isLast: index === root.categoryList.length - 1
+                                    readonly property bool isSelected: root.activeCategory === modelData.id
+                                    readonly property bool hasCustomColor: Boolean(modelData.color && modelData.color !== "")
+                                    readonly property color chipAccent: hasCustomColor ? modelData.color : Theme.primary
+                                    readonly property real capOuter: root.isSharp ? 0 : 14
+                                    readonly property real capInner: root.isSharp ? 0 : Theme.connectedInnerRadius
+                                    readonly property real leftCap: (isSelected || isFirst) ? capOuter : capInner
+                                    readonly property real rightCap: (isSelected || isLast) ? capOuter : capInner
 
-                                Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    height: 28
+                                    width: Math.max(44, chipLayout.implicitWidth + 20)
+                                    topLeftRadius: leftCap
+                                    bottomLeftRadius: leftCap
+                                    topRightRadius: rightCap
+                                    bottomRightRadius: rightCap
+                                    color: isSelected
+                                        ? (hasCustomColor ? Theme.alpha(chipAccent, 0.22) : Theme.primary_overlay)
+                                        : (catChipMouse.containsMouse
+                                            ? (Theme.isGlass ? Theme.pillHover : Theme.tonalSurface(3))
+                                            : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2)))
+                                    border.color: isSelected
+                                        ? Theme.alpha(chipAccent, 0.72)
+                                        : (catChipMouse.containsMouse
+                                            ? Theme.alpha(chipAccent, 0.4)
+                                            : (hasCustomColor ? Theme.alpha(chipAccent, 0.35) : (Theme.isOutlined ? Theme.pillBorder : "transparent")))
+                                    border.width: (isSelected || catChipMouse.containsMouse || hasCustomColor || Theme.isOutlined) ? 1 : 0
 
-                                RowLayout {
-                                    id: chipLayout
-                                    anchors.centerIn: parent
-                                    spacing: 5
-                                    Rectangle {
-                                        visible: hasCustomColor
-                                        Layout.preferredWidth: 7
-                                        Layout.preferredHeight: 7
-                                        radius: 4
-                                        color: chipAccent
+                                    Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                    RowLayout {
+                                        id: chipLayout
+                                        anchors.centerIn: parent
+                                        spacing: 5
+                                        Rectangle {
+                                            visible: hasCustomColor
+                                            Layout.preferredWidth: 6
+                                            Layout.preferredHeight: 6
+                                            radius: root.isSharp ? 0 : 3
+                                            color: chipAccent
+                                        }
+                                        Text {
+                                            text: modelData.icon
+                                            font.family: Theme.fontIcon
+                                            font.variableAxes: Theme.iconAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: isSelected || hasCustomColor ? chipAccent : Theme.textSecondary
+                                        }
+                                        Text {
+                                            text: modelData.label
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                            color: isSelected ? chipAccent : Theme.textSecondary
+                                        }
                                     }
-                                    Text {
-                                        text: modelData.icon
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: isSelected ? chipAccent : (hasCustomColor ? chipAccent : Theme.textSecondary)
-                                    }
-                                    Text {
-                                        text: modelData.label
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                        color: isSelected ? chipAccent : Theme.textSecondary
-                                    }
-                                }
 
-                                MouseArea {
-                                    id: catChipMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.activeCategory = modelData.id;
-                                        root.resetSelection();
-                                        searchInput.forceActiveFocus();
+                                    MouseArea {
+                                        id: catChipMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.activeCategory = modelData.id;
+                                            root.resetSelection();
+                                            searchInput.forceActiveFocus();
+                                        }
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // soft scroll-edge fade masks so overflowing chips never appear harshly severed
+                    Rectangle {
+                        visible: !Theme.isGlass && catFlick.contentX > 2
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 24
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: Theme.alpha(Theme.popupBg, 0.98) }
+                            GradientStop { position: 1.0; color: "transparent" }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: !Theme.isGlass && catFlick.contentWidth > catFlick.width + 2 && catFlick.contentX < (catFlick.contentWidth - catFlick.width - 2)
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 28
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: "transparent" }
+                            GradientStop { position: 1.0; color: Theme.alpha(Theme.popupBg, 0.98) }
                         }
                     }
                 }
@@ -875,12 +961,14 @@ PopupPanel {
                 Rectangle {
                     Layout.preferredWidth: 30
                     Layout.preferredHeight: 28
-                    radius: Theme.radiusPill
-                    color: manageHover.containsMouse ? Theme.widgetHover : Theme.widgetBg
-                    border.color: manageHover.containsMouse ? Theme.alpha(Theme.primary, 0.45) : Theme.widgetBorder
-                    border.width: 1
+                    radius: root.isSharp ? 0 : 14
+                    color: manageHover.containsMouse
+                        ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                        : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+                    border.color: manageHover.containsMouse ? Theme.alpha(Theme.primary, 0.45) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                    border.width: (manageHover.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Text {
                         anchors.centerIn: parent
@@ -909,7 +997,7 @@ PopupPanel {
                 visible: !root.showCategoryManager
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.popupDividerHeight
-                color: Theme.widgetBorder
+                color: Theme.alpha(Theme.outline_variant, 0.20)
             }
 
             AppLauncherQueryCards {
@@ -963,16 +1051,22 @@ PopupPanel {
                     model: root.filteredQuickActions
 
                     delegate: Rectangle {
+                        id: actDel
                         required property var modelData
                         required property int index
                         readonly property bool isSelected: actionList.currentIndex === index
-
+                        readonly property int actR: root.isSharp ? 0 : (isSelected ? Theme.radiusLg : Theme.radiusMd)
                         width: actionList.width
-                        height: 50
-                        radius: isSelected ? Theme.radiusLg : Theme.radiusMd
-                        color: isSelected ? Theme.blend(Theme.cardBg, Theme.primary, 0.15) : Theme.cardBg
-                        border.color: isSelected ? Theme.primary : Theme.cardBorder
-                        border.width: 1
+                        height: 52
+                        radius: actR
+                        color: isSelected
+                            ? Theme.blend(Theme.tonalSurface(2), Theme.primary, 0.16)
+                            : (Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1))
+                        border.color: isSelected ? Theme.alpha(Theme.primary, 0.6) : (Theme.isOutlined ? Theme.cardBorder : "transparent")
+                        border.width: (isSelected || Theme.isOutlined) ? 1 : 0
+
+                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.fill: parent
@@ -982,7 +1076,7 @@ PopupPanel {
                             Rectangle {
                                 Layout.preferredWidth: 32
                                 Layout.preferredHeight: 32
-                                radius: Theme.radiusSm
+                                radius: root.isSharp ? 0 : Math.min(16, Math.max(Theme.radiusSm, Theme.innerRadius(actDel.actR, 10)))
                                 color: Theme.primary_overlay
 
                                 Text {
@@ -1056,12 +1150,20 @@ PopupPanel {
                         readonly property string winClass: modelData.lastIpcObject?.class || modelData.lastIpcObject?.initialClass || "app"
                         readonly property string wsName: modelData.workspace?.name || String(modelData.lastIpcObject?.workspace?.id ?? "")
 
+                        readonly property int winR: root.isSharp ? 0 : (isSelected ? Theme.radiusLg : Theme.radiusMd)
                         width: winList.width
                         height: 52
-                        radius: isSelected ? Theme.radiusLg : Theme.radiusMd
-                        color: isSelected ? Theme.blend(Theme.cardBg, Theme.primary, 0.15) : (winMouse.containsMouse ? Theme.widgetHover : "transparent")
-                        border.color: isSelected ? Theme.alpha(Theme.primary, 0.55) : Theme.cardBorder
-                        border.width: 1
+                        radius: winR
+                        color: isSelected
+                            ? Theme.blend(Theme.tonalSurface(2), Theme.primary, 0.16)
+                            : (winMouse.containsMouse ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(2)) : "transparent")
+                        border.color: isSelected
+                            ? Theme.alpha(Theme.primary, 0.55)
+                            : (winMouse.containsMouse ? Theme.alpha(Theme.primary, 0.25) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+                        border.width: (isSelected || winMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         RowLayout {
                             anchors.fill: parent
@@ -1070,10 +1172,10 @@ PopupPanel {
 
                             Rectangle {
                                 id: winIconBox
-                                Layout.preferredWidth: 34
-                                Layout.preferredHeight: 34
-                                radius: Theme.radiusMd
-                                color: Theme.widgetBg
+                                Layout.preferredWidth: 32
+                                Layout.preferredHeight: 32
+                                radius: root.isSharp ? 0 : Math.min(16, Math.max(Theme.radiusSm, Theme.innerRadius(winDel.winR, 10)))
+                                color: isSelected ? Theme.primary_overlay : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
                                 readonly property string iconSrc: Theme.resolveAppIcon(winDel.winClass)
 
                                 Loader {
@@ -1115,7 +1217,7 @@ PopupPanel {
                                 visible: winDel.wsName !== ""
                                 height: 20
                                 implicitWidth: wsTxt.implicitWidth + 12
-                                radius: Theme.radiusPill
+                                radius: root.isSharp ? 0 : 10
                                 color: Theme.primary_overlay
 
                                 Text {
@@ -1223,7 +1325,7 @@ PopupPanel {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     width: 3
-                    radius: 2
+                    radius: root.isSharp ? 0 : 2
                     color: "transparent"
                     visible: activeFlick.visible && activeFlick.visibleArea.heightRatio < 1.0
 
@@ -1233,7 +1335,7 @@ PopupPanel {
                         readonly property real thumbH: Math.max(24, Math.min(trackH, parent.activeFlick.visibleArea.heightRatio * trackH))
                         height: thumbH
                         y: Math.max(0, Math.min(trackH - thumbH, parent.activeFlick.visibleArea.yPosition * trackH))
-                        radius: 2
+                        radius: root.isSharp ? 0 : 2
                         color: Theme.primary
                         opacity: 0.7
                     }
@@ -1243,10 +1345,10 @@ PopupPanel {
                 Rectangle {
                     anchors.fill: parent
                     visible: !root.isActionMode && !root.isWindowMode && root.filteredApps.length === 0 && root.calcResult === null && !queryCards.cmdCardVisible
-                    radius: Theme.radiusLg
-                    color: Theme.cardBg
-                    border.color: Theme.cardBorder
-                    border.width: 1
+                    radius: root.isSharp ? 0 : Theme.radiusLg
+                    color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
+                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     ColumnLayout {
                         anchors.centerIn: parent
@@ -1284,48 +1386,89 @@ PopupPanel {
                 }
             }
 
-            // footer status & shortcut hints
-            RowLayout {
+            // sleek bottom keybind hint bar
+            Rectangle {
                 visible: !root.showCategoryManager
                 Layout.fillWidth: true
-                spacing: 8
+                Layout.preferredHeight: 28
+                radius: root.isSharp ? 0 : 14
+                color: Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(1)
+                border.color: Theme.isOutlined ? Theme.pillBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
-                Rectangle {
-                    height: 20
-                    implicitWidth: countTxt.implicitWidth + 12
-                    radius: Theme.radiusPill
-                    color: Theme.pillBg
-                    border.color: Theme.pillBorder
-                    border.width: Theme.pillBorder.a > 0 ? 1 : 0
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 4
+                    anchors.rightMargin: 10
+                    spacing: 8
 
-                    Text {
-                        id: countTxt
-                        anchors.centerIn: parent
-                        text: root.fmtText(
-                            root.isWindowMode
-                                ? (root.filteredWindows.length + " windows")
-                                : (root.isActionMode
-                                    ? (root.filteredQuickActions.length + " actions")
-                                    : (root.filteredApps.length + " apps"))
-                        )
-                        font.family: Theme.fontMono
-                        font.variableAxes: Theme.monoAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        font.weight: Theme.monoWeightBold
-                        color: Theme.primary
+                    Rectangle {
+                        height: 20
+                        implicitWidth: countTxt.implicitWidth + 14
+                        radius: root.isSharp ? 0 : 10
+                        color: Theme.primary_overlay
+
+                        Text {
+                            id: countTxt
+                            anchors.centerIn: parent
+                            text: root.fmtText(
+                                root.isWindowMode
+                                    ? (root.filteredWindows.length + " windows")
+                                    : (root.isActionMode
+                                        ? (root.filteredQuickActions.length + " actions")
+                                        : (root.filteredApps.length + " apps"))
+                            )
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: Theme.fontSizeXs
+                            font.weight: Theme.monoWeightBold
+                            color: Theme.primary
+                        }
                     }
-                }
 
-                Item { Layout.fillWidth: true }
+                    Item { Layout.fillWidth: true }
 
-                Text {
-                    text: root.fmtText("↵ open  •  ⇧↵ tty  •  alt+↵/r-click actions  •  ^p pin")
-                    font.family: Theme.fontMono
-                    font.variableAxes: Theme.monoAxes
-                    font.weight: Theme.monoWeightRegular
-                    font.pixelSize: Theme.fontSizeXs
-                    color: Theme.textSecondary
-                    opacity: 0.78
+                    Row {
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { k: "↵", l: "open" },
+                                { k: "⇧↵", l: "tty" },
+                                { k: "alt+↵", l: "actions" },
+                                { k: "^p", l: "pin" }
+                            ]
+                            delegate: Row {
+                                required property var modelData
+                                spacing: 4
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 17
+                                    implicitWidth: keyCapTxt.implicitWidth + 8
+                                    radius: root.isSharp ? 0 : 5
+                                    color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(3)
+                                    Text {
+                                        id: keyCapTxt
+                                        anchors.centerIn: parent
+                                        text: root.fmtText(modelData.k)
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.pixelSize: Math.max(8, Theme.fontSizeXs - 1)
+                                        font.weight: Theme.monoWeightBold
+                                        color: Theme.textPrimary
+                                    }
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.fmtText(modelData.l)
+                                    font.family: Theme.fontMono
+                                    font.variableAxes: Theme.monoAxes
+                                    font.pixelSize: Theme.fontSizeXs
+                                    color: Theme.textSecondary
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

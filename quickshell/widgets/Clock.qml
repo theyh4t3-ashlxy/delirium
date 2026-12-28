@@ -10,6 +10,22 @@ BarPill {
     id: clockRoot
 
     readonly property int currentBarHeight: Theme?.barHeight ?? 48
+    readonly property bool isSharp: (Theme?.widgetRadius ?? 8) <= 0
+    readonly property real cardOuterR: isSharp ? 0 : Math.min(Theme.radiusLg, 16)
+    readonly property real innerR: isSharp ? 0 : Theme.innerRadius(cardOuterR, 8)
+
+    function pillR(h) {
+        return clockRoot.isSharp ? 0 : Math.round(h / 2);
+    }
+
+    function surfaceTier(level) {
+        if (Theme.isGlass) {
+            if (level <= 1) return Theme.alpha(Theme.surface_container_low, 0.56);
+            if (level === 2) return Theme.alpha(Theme.surface_container, 0.64);
+            return Theme.alpha(Theme.surface_container_high, 0.74);
+        }
+        return Theme.tonalSurface(level);
+    }
 
     active: calPopup.open
     hovered: clkMouse.containsMouse
@@ -20,8 +36,8 @@ BarPill {
     visible: Settings?.showClock ?? true
     clip: true
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme?.animFast ?? 150; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
-    Behavior on implicitHeight { NumberAnimation { duration: Theme?.animFast ?? 150; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
+    Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+    Behavior on implicitHeight { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
     property date now: new Date()
     readonly property int todayYear: now.getFullYear()
@@ -181,7 +197,7 @@ BarPill {
             visible: text !== "" && !(Theme?.isVertical ?? false)
             font.family: Theme?.fontIcon ?? "sans-serif"
             font.variableAxes: Theme?.iconAxes ?? ({})
-            font.pixelSize: Theme?.fontSizeSm ?? 12
+            font.pixelSize: Theme.isTextIconSet ? (Theme?.fontSizeXs ?? 10) : (Theme?.fontSizeSm ?? 12)
             color: calPopup.open ? Theme.primary : Theme.on_surface_variant
         }
 
@@ -218,6 +234,7 @@ BarPill {
             }
             font.family: Theme?.fontFamily ?? "sans-serif"
             font.variableAxes: Theme?.sansAxes ?? ({})
+            font.features: ({ "tnum": 1 })
             font.pixelSize: (Theme?.isVertical ?? false) ? 10 : (Theme?.fontSizeMd ?? 14)
             font.weight: Theme?.fontWeightMedium ?? Font.Medium
             color: calPopup.open ? Theme.primary : Theme.on_surface
@@ -231,6 +248,7 @@ BarPill {
             text: Math.round(useF ? clockRoot.weatherTempF : clockRoot.weatherTempC) + "°" + (useF ? "f" : "c")
             font.family: Theme?.fontMono ?? "monospace"
             font.variableAxes: Theme?.monoAxes ?? ({})
+            font.features: ({ "tnum": 1 })
             font.pixelSize: Theme?.fontSizeXs ?? 10
             font.weight: Theme?.monoWeightBold ?? Font.Bold
             color: Theme.primary
@@ -268,6 +286,7 @@ BarPill {
                 }
                 font.family: Theme?.fontMono ?? "monospace"
                 font.variableAxes: Theme?.monoAxes ?? ({})
+                font.features: ({ "tnum": 1 })
                 font.pixelSize: Theme?.fontSizeSm ?? 11
                 font.weight: Theme?.monoWeightBold ?? Font.Bold
                 color: (typeof TimerService !== "undefined" && TimerService?.timerRunning && TimerService?.timerRemaining <= 30) ? Theme.error : Theme.primary
@@ -372,8 +391,8 @@ BarPill {
     PopupPanel {
         id: calPopup
         wantsFocus: true
-        cardWidth: 380
-        cardHeight: Math.max(Theme?.popupMinHeight ?? 300, Math.min(Theme?.popupMaxHeight ?? 680, calContentLayout.implicitHeight + ((Theme?.popupPadding ?? 12) * 2)))
+        cardWidth: 386
+        cardHeight: Math.max(Theme?.popupMinHeight ?? 300, Math.min(Theme?.popupMaxHeight ?? 680, calContentLayout.implicitHeight + ((Theme?.popupPadding ?? 16) * 2)))
         targetRelativeX: {
             let pt = clockRoot.mapToItem(null, 0, 0);
             return pt ? (pt.x + (clockRoot.width / 2)) : (clockRoot.x + (clockRoot.width / 2));
@@ -394,79 +413,33 @@ BarPill {
         content: ColumnLayout {
             id: calContentLayout
             anchors.fill: parent
-            spacing: Theme?.widgetSpacing ?? 8
+            spacing: 10
 
-            // Segmented Header Tab Bar
+            // Connected Expressive Mode Pills
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 6
 
-                Rectangle {
+                ConnectedButtonGroup {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 32
-                    radius: Theme?.radiusPill ?? 16
-                    color: calPopup.activeTab === "calendar" ? Theme.primary : Theme.cardBg
-                    border.color: calPopup.activeTab === "calendar" ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
-
-                    RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 6
-                        Text {
-                            text: Theme?.iconCalendar ?? "\uE935"
-                            font.family: Theme?.fontIcon ?? "sans-serif"
-                            font.variableAxes: Theme?.iconAxes ?? ({})
-                            font.pixelSize: Theme?.fontSizeSm ?? 12
-                            color: calPopup.activeTab === "calendar" ? Theme.on_primary : Theme.on_surface
-                        }
-                        Text {
-                            text: "calendar"
-                            font.family: Theme?.fontSans ?? Theme?.fontFamily ?? "sans-serif"
-                            font.variableAxes: Theme?.sansAxes ?? ({})
-                            font.pixelSize: Theme?.fontSizeSm ?? 12
-                            font.weight: Theme?.fontWeightDemiBold ?? Font.DemiBold
-                            color: calPopup.activeTab === "calendar" ? Theme.on_primary : Theme.on_surface
-                        }
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: calPopup.activeTab = "calendar"
-                    }
+                    fillWidth: true
+                    accentSelected: true
+                    buttonHeight: 32
+                    model: [
+                        { value: "calendar", label: "calendar", icon: Theme.isTextIconSet ? "" : Theme.iconCalendar },
+                        { value: "timer", label: "timer & pomo", icon: Theme.isTextIconSet ? "" : Theme.iconClock }
+                    ]
+                    currentValue: calPopup.activeTab
+                    onSelected: (val) => calPopup.activeTab = val
                 }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 32
-                    radius: Theme?.radiusPill ?? 16
-                    color: calPopup.activeTab === "timer" ? Theme.primary : Theme.cardBg
-                    border.color: calPopup.activeTab === "timer" ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
-
-                    RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 6
-                        Text {
-                            text: Theme?.iconClock ?? "\uEFD6"
-                            font.family: Theme?.fontIcon ?? "sans-serif"
-                            font.variableAxes: Theme?.iconAxes ?? ({})
-                            font.pixelSize: Theme?.fontSizeSm ?? 12
-                            color: calPopup.activeTab === "timer" ? Theme.on_primary : Theme.on_surface
-                        }
-                        Text {
-                            text: "timer & pomo"
-                            font.family: Theme?.fontSans ?? Theme?.fontFamily ?? "sans-serif"
-                            font.variableAxes: Theme?.sansAxes ?? ({})
-                            font.pixelSize: Theme?.fontSizeSm ?? 12
-                            font.weight: Theme?.fontWeightDemiBold ?? Font.DemiBold
-                            color: calPopup.activeTab === "timer" ? Theme.on_primary : Theme.on_surface
-                        }
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: calPopup.activeTab = "timer"
-                    }
+                IconButton {
+                    icon: Theme?.iconClose ?? "✕"
+                    iconSize: Theme?.fontSizeSm ?? 12
+                    implicitWidth: 32
+                    implicitHeight: 32
+                    tooltip: "close"
+                    onClicked: calPopup.open = false
                 }
             }
 
@@ -474,26 +447,40 @@ BarPill {
             ColumnLayout {
                 id: calendarSection
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
                 visible: calPopup.activeTab === "calendar"
 
-                // Header Date & Live Clock Card
+                // Expressive Hero Date & Live Clock Card
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 62
-                    radius: Theme.widgetRadius
-                    color: Theme.cardBg
-                    border.color: Theme.widgetBorder
-                    border.width: 1
+                    implicitHeight: heroClockRow.implicitHeight + 24
+                    radius: clockRoot.cardOuterR
+                    color: clockRoot.surfaceTier(1)
+                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     RowLayout {
+                        id: heroClockRow
                         anchors.fill: parent
-                        anchors.margins: 11
+                        anchors.margins: 14
                         spacing: 12
 
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
+
+                            Text {
+                                text: {
+                                    let is12 = (Settings?.clockFormat && /ap/i.test(Settings.clockFormat)) || (Settings?.clockMilitary === false);
+                                    return Qt.formatDateTime(clockRoot.now, is12 ? "h:mm:ss ap" : "HH:mm:ss").toLowerCase();
+                                }
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.features: ({ "tnum": 1 })
+                                font.pixelSize: Math.round(24 * Theme.fontScale)
+                                font.weight: Theme.monoWeightBold
+                                color: Theme.primary
+                            }
 
                             Text {
                                 text: {
@@ -505,95 +492,104 @@ BarPill {
                                 font.family: Theme.fontDisplay
                                 font.variableAxes: Theme.displayAxes
                                 font.pixelSize: Theme.fontSizeSm
-                                font.weight: Theme.fontWeightBold
+                                font.weight: Theme.fontWeightDemiBold
                                 color: Theme.on_surface
-                            }
-
-                            Text {
-                                text: "day " + clockRoot.getDayOfYear(clockRoot.now) + " of " + clockRoot.now.getFullYear()
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.weight: Theme.fontWeightRegular
-                                font.pixelSize: 10
-                                color: Theme.on_surface_variant
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
                         }
 
-                        ColumnLayout {
-                            spacing: 2
-                            Layout.alignment: Qt.AlignRight
+                        Rectangle {
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitWidth: doyCol.implicitWidth + 18
+                            implicitHeight: doyCol.implicitHeight + 12
+                            radius: clockRoot.isSharp ? 0 : Theme.innerRadius(clockRoot.cardOuterR, 6)
+                            color: clockRoot.surfaceTier(2)
 
-                            Text {
-                                text: {
-                                    let is12 = (Settings?.clockFormat && /ap/i.test(Settings.clockFormat)) || (Settings?.clockMilitary === false);
-                                    return Qt.formatDateTime(clockRoot.now, is12 ? "h:mm:ss ap" : "HH:mm:ss").toLowerCase();
+                            ColumnLayout {
+                                id: doyCol
+                                anchors.centerIn: parent
+                                spacing: 0
+
+                                Text {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: "day " + clockRoot.getDayOfYear(clockRoot.now)
+                                    font.family: Theme.fontMono
+                                    font.variableAxes: Theme.monoAxes
+                                    font.features: ({ "tnum": 1 })
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Theme.monoWeightBold
+                                    color: Theme.primary
                                 }
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: Theme.fontSizeLg
-                                font.weight: Theme.monoWeightBold
-                                color: Theme.primary
-                                Layout.alignment: Qt.AlignRight
-                            }
 
-                            Text {
-                                text: "click day for offset"
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 10
-                                color: Theme.on_surface_variant
-                                Layout.alignment: Qt.AlignRight
+                                Text {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: String(clockRoot.now.getFullYear())
+                                    font.family: Theme.fontMono
+                                    font.variableAxes: Theme.monoAxes
+                                    font.features: ({ "tnum": 1 })
+                                    font.pixelSize: 9
+                                    color: Theme.on_surface_variant
+                                }
                             }
                         }
                     }
                 }
 
-                // Weather Card (Open-Meteo live temp, hi/low, unit toggle & city override)
+                // Weather Card (tonal, borderless at rest)
                 Rectangle {
                     visible: Settings?.weatherEnabled ?? true
                     Layout.fillWidth: true
-                    implicitHeight: weatherCol.implicitHeight + 16
-                    radius: Theme.widgetRadius
-                    color: Theme.cardBg
-                    border.color: Theme.widgetBorder
-                    border.width: 1
+                    implicitHeight: weatherCol.implicitHeight + 20
+                    radius: clockRoot.cardOuterR
+                    color: clockRoot.surfaceTier(1)
+                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     ColumnLayout {
                         id: weatherCol
                         anchors.fill: parent
-                        anchors.margins: 8
+                        anchors.margins: 10
                         spacing: 6
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 8
+                            spacing: 10
                             visible: !clockRoot.editingCity
 
-                            Text {
-                                text: clockRoot.weatherIsDay ? Theme.iconSun : Theme.iconMoon
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeLg
-                                color: Theme.primary
+                            Rectangle {
+                                Layout.preferredWidth: 34
+                                Layout.preferredHeight: 34
+                                radius: clockRoot.pillR(height)
+                                color: Theme.primary_overlay
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: clockRoot.weatherIsDay ? Theme.iconSun : Theme.iconMoon
+                                    font.family: Theme.fontIcon
+                                    font.variableAxes: Theme.iconAxes
+                                    font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
+                                    color: Theme.primary
+                                }
                             }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 1
 
-                                RowLayout {
-                                    spacing: 6
-                                    Text {
-                                        readonly property bool useF: (Settings?.weatherUnit || "F").toUpperCase() === "F"
-                                        text: clockRoot.weatherOk
-                                            ? (Math.round(useF ? clockRoot.weatherTempF : clockRoot.weatherTempC) + "°" + (useF ? "F" : "C") + "  •  " + clockRoot.weatherCond)
-                                            : (clockRoot.weatherLoading ? "fetching weather..." : (clockRoot.weatherError || "weather offline"))
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightBold
-                                        color: Theme.on_surface
-                                    }
+                                Text {
+                                    readonly property bool useF: (Settings?.weatherUnit || "F").toUpperCase() === "F"
+                                    text: clockRoot.weatherOk
+                                        ? (Math.round(useF ? clockRoot.weatherTempF : clockRoot.weatherTempC) + "°" + (useF ? "f" : "c") + "  •  " + clockRoot.weatherCond.toLowerCase())
+                                        : (clockRoot.weatherLoading ? "fetching weather..." : (clockRoot.weatherError || "weather offline"))
+                                    font.family: Theme.fontFamily
+                                    font.variableAxes: Theme.sansAxes
+                                    font.features: ({ "tnum": 1 })
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Theme.fontWeightBold
+                                    color: Theme.on_surface
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
                                 }
 
                                 Text {
@@ -607,6 +603,7 @@ BarPill {
                                     }
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
+                                    font.features: ({ "tnum": 1 })
                                     font.pixelSize: 10
                                     color: Theme.on_surface_variant
                                     elide: Text.ElideRight
@@ -615,16 +612,18 @@ BarPill {
                             }
 
                             Rectangle {
-                                height: 22
-                                implicitWidth: 28
-                                radius: Theme.radiusPill
-                                color: Theme.surface_container_highest
-                                border.color: Theme.widgetBorder
-                                border.width: 1
+                                Layout.preferredHeight: 24
+                                implicitWidth: 32
+                                radius: clockRoot.pillR(24)
+                                color: unitMouse.containsMouse ? Theme.primary_overlay : clockRoot.surfaceTier(2)
+                                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
+
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "°" + (Settings?.weatherUnit || "F").toUpperCase()
+                                    text: "°" + (Settings?.weatherUnit || "F").toLowerCase()
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 10
@@ -633,7 +632,9 @@ BarPill {
                                 }
 
                                 MouseArea {
+                                    id: unitMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (!Settings) return;
@@ -645,8 +646,8 @@ BarPill {
                             IconButton {
                                 icon: Theme.iconEdit
                                 iconSize: 11
-                                implicitWidth: 22
-                                implicitHeight: 22
+                                implicitWidth: 24
+                                implicitHeight: 24
                                 tooltip: "set weather city"
                                 onClicked: {
                                     cityInput.text = Settings?.weatherLocation || "";
@@ -658,8 +659,8 @@ BarPill {
                             IconButton {
                                 icon: Theme.iconRefresh
                                 iconSize: 11
-                                implicitWidth: 22
-                                implicitHeight: 22
+                                implicitWidth: 24
+                                implicitHeight: 24
                                 tooltip: "refresh weather"
                                 onClicked: clockRoot.refreshWeather(true)
                             }
@@ -672,17 +673,17 @@ BarPill {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 28
-                                radius: Theme.radiusSm
-                                color: Theme.surface_container_highest
-                                border.color: cityInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
+                                Layout.preferredHeight: 30
+                                radius: clockRoot.pillR(30)
+                                color: clockRoot.surfaceTier(2)
+                                border.color: cityInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                border.width: (cityInput.activeFocus || Theme.isOutlined) ? 1 : 0
 
                                 TextInput {
                                     id: cityInput
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
                                     verticalAlignment: TextInput.AlignVCenter
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
@@ -693,7 +694,7 @@ BarPill {
                                     Text {
                                         anchors.fill: parent
                                         verticalAlignment: Text.AlignVCenter
-                                        text: "city name (leave blank for auto ip)..."
+                                        text: "city name (blank for auto ip)..."
                                         font: parent.font
                                         color: Theme.on_surface_disabled
                                         visible: parent.text === ""
@@ -710,8 +711,8 @@ BarPill {
                             IconButton {
                                 icon: Theme.iconCheck
                                 iconSize: 11
-                                implicitWidth: 24
-                                implicitHeight: 24
+                                implicitWidth: 26
+                                implicitHeight: 26
                                 onClicked: {
                                     if (Settings) Settings.weatherLocation = cityInput.text.trim();
                                     clockRoot.editingCity = false;
@@ -722,206 +723,236 @@ BarPill {
                             IconButton {
                                 icon: Theme.iconClose
                                 iconSize: 11
-                                implicitWidth: 24
-                                implicitHeight: 24
+                                implicitWidth: 26
+                                implicitHeight: 26
                                 onClicked: clockRoot.editingCity = false
                             }
                         }
                     }
                 }
 
-                // Month Navigation Bar
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Text {
-                        id: monthTitle
-                        text: Qt.formatDate(new Date(clockRoot.selectedYear, clockRoot.selectedMonth, 1), "MMMM yyyy").toLowerCase()
-                        font.family: Theme.fontDisplay
-                        font.variableAxes: Theme.displayAxes
-                        font.pixelSize: Theme.fontSizeMd
-                        font.weight: Theme.fontWeightBold
-                        color: Theme.primary
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    IconButton {
-                        icon: Theme?.iconChevronLeft ?? "◀"
-                        iconSize: Theme?.fontSizeSm ?? 12
-                        tooltip: "previous month"
-                        onClicked: {
-                            if (clockRoot.selectedMonth === 0) {
-                                clockRoot.selectedMonth = 11;
-                                clockRoot.selectedYear--;
-                            } else {
-                                clockRoot.selectedMonth--;
-                            }
-                        }
-                    }
-
-                    IconButton {
-                        icon: Theme?.iconClock ?? "\uEFD6"
-                        iconSize: Theme?.fontSizeSm ?? 12
-                        tooltip: "jump to today"
-                        onClicked: {
-                            clockRoot.selectedYear = clockRoot.todayYear;
-                            clockRoot.selectedMonth = clockRoot.todayMonth;
-                            clockRoot.focusedYear = clockRoot.todayYear;
-                            clockRoot.focusedMonth = clockRoot.todayMonth;
-                            clockRoot.focusedDay = clockRoot.todayDate;
-                        }
-                    }
-
-                    IconButton {
-                        icon: Theme?.iconChevronRight ?? "▶"
-                        iconSize: Theme?.fontSizeSm ?? 12
-                        tooltip: "next month"
-                        onClicked: {
-                            if (clockRoot.selectedMonth === 11) {
-                                clockRoot.selectedMonth = 0;
-                                clockRoot.selectedYear++;
-                            } else {
-                                clockRoot.selectedMonth++;
-                            }
-                        }
-                    }
-
-                    IconButton {
-                        icon: Theme?.iconClose ?? "✕"
-                        iconSize: Theme?.fontSizeSm ?? 12
-                        tooltip: "close calendar"
-                        onClicked: calPopup.open = false
-                    }
-                }
-
+                // Tonal Calendar Sheet
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    color: Theme.widgetBorder
-                }
+                    implicitHeight: calGridCol.implicitHeight + 24
+                    radius: clockRoot.cardOuterR
+                    color: clockRoot.surfaceTier(1)
+                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
-                // Days of Week Headers
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
+                    ColumnLayout {
+                        id: calGridCol
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 8
 
-                    Repeater {
-                        model: ["mo", "tu", "we", "th", "fr", "sa", "su"]
-
-                        delegate: Item {
-                            required property string modelData
-                            required property int index
+                        // Month Navigation Bar
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            Layout.preferredHeight: 20
+                            spacing: 4
 
                             Text {
-                                anchors.centerIn: parent
-                                text: modelData
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 10
-                                font.weight: Theme.monoWeightBold
-                                color: (index >= 5) ? Theme.primary : Theme.on_surface_variant
-                            }
-                        }
-                    }
-                }
-
-                // Interactive Calendar Grid
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 7
-                    rowSpacing: 4
-                    columnSpacing: 4
-
-                    Repeater {
-                        model: {
-                            let y = clockRoot.selectedYear;
-                            let m = clockRoot.selectedMonth;
-                            let firstDay = new Date(y, m, 1).getDay();
-                            let offset = (firstDay === 0) ? 6 : firstDay - 1;
-                            let daysInMonth = new Date(y, m + 1, 0).getDate();
-                            let prevDaysInMonth = new Date(y, m, 0).getDate();
-                            let cells = [];
-
-                            for (let i = offset - 1; i >= 0; i--) {
-                                cells.push({ day: prevDaysInMonth - i, currentMonth: false, isToday: false });
-                            }
-                            for (let d = 1; d <= daysInMonth; d++) {
-                                let isToday = (y === clockRoot.todayYear && m === clockRoot.todayMonth && d === clockRoot.todayDate);
-                                cells.push({ day: d, currentMonth: true, isToday: isToday });
-                            }
-                            let totalCells = (cells.length > 35) ? 42 : 35;
-                            let nextDay = 1;
-                            while (cells.length < totalCells) {
-                                cells.push({ day: nextDay++, currentMonth: false, isToday: false });
-                            }
-                            return cells;
-                        }
-
-                        delegate: Rectangle {
-                            required property var modelData
-                            readonly property bool isSelected: modelData.currentMonth
-                                && clockRoot.focusedYear === clockRoot.selectedYear
-                                && clockRoot.focusedMonth === clockRoot.selectedMonth
-                                && clockRoot.focusedDay === modelData.day
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            Layout.preferredHeight: 30
-                            radius: Theme.radiusSm
-                            color: (modelData.currentMonth && modelData.isToday)
-                                ? Theme.primary
-                                : (isSelected ? Theme.primary_overlay : (dayMouse.containsMouse ? Theme.surface_container_highest : "transparent"))
-
-                            border.color: (modelData.currentMonth && modelData.isToday)
-                                ? Theme.primary
-                                : (isSelected ? Theme.primary : "transparent")
-                            border.width: 1
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.day
-                                font.family: Theme.fontMono
-                                font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 11
-                                font.weight: (modelData.isToday || isSelected) ? Theme.monoWeightBold : Theme.monoWeightRegular
-                                color: (modelData.currentMonth && modelData.isToday)
-                                    ? Theme.on_primary
-                                    : (isSelected ? Theme.primary : (modelData.currentMonth ? Theme.on_surface : Theme.on_surface_disabled))
+                                id: monthTitle
+                                text: Qt.formatDate(new Date(clockRoot.selectedYear, clockRoot.selectedMonth, 1), "MMMM yyyy").toLowerCase()
+                                font.family: Theme.fontDisplay
+                                font.variableAxes: Theme.displayAxes
+                                font.pixelSize: Theme.fontSizeMd
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.primary
                             }
 
-                            MouseArea {
-                                id: dayMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (!modelData.currentMonth) {
-                                        if (modelData.day > 15) {
-                                            if (clockRoot.selectedMonth === 0) {
-                                                clockRoot.selectedMonth = 11;
-                                                clockRoot.selectedYear--;
-                                            } else {
-                                                clockRoot.selectedMonth--;
-                                            }
-                                        } else {
-                                            if (clockRoot.selectedMonth === 11) {
-                                                clockRoot.selectedMonth = 0;
-                                                clockRoot.selectedYear++;
-                                            } else {
-                                                clockRoot.selectedMonth++;
+                            Item { Layout.fillWidth: true }
+
+                            Row {
+                                spacing: Theme.connectedGap
+
+                                Repeater {
+                                    model: [
+                                        { id: "prev", icon: Theme?.iconChevronLeft ?? "◀" },
+                                        { id: "today", icon: Theme?.iconClock ?? "\uEFD6" },
+                                        { id: "next", icon: Theme?.iconChevronRight ?? "▶" }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        required property int index
+                                        readonly property real outerR: clockRoot.pillR(26)
+                                        readonly property real seamR: clockRoot.isSharp ? 0 : Math.min(outerR, 5)
+                                        readonly property real lR: (index === 0 || navM.pressed) ? outerR : seamR
+                                        readonly property real rR: (index === 2 || navM.pressed) ? outerR : seamR
+
+                                        width: 28
+                                        height: 26
+                                        topLeftRadius: lR
+                                        bottomLeftRadius: lR
+                                        topRightRadius: rR
+                                        bottomRightRadius: rR
+                                        color: navM.pressed ? Theme.primary : (navM.containsMouse ? Theme.primary_overlay : clockRoot.surfaceTier(2))
+
+                                        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: modelData.icon
+                                            font.family: Theme.fontIcon
+                                            font.variableAxes: Theme.iconAxes
+                                            font.pixelSize: Theme.isTextIconSet ? 9 : Theme.fontSizeXs
+                                            color: navM.pressed ? Theme.on_primary : (navM.containsMouse ? Theme.primary : Theme.on_surface_variant)
+                                        }
+
+                                        MouseArea {
+                                            id: navM
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (modelData.id === "prev") {
+                                                    if (clockRoot.selectedMonth === 0) { clockRoot.selectedMonth = 11; clockRoot.selectedYear--; }
+                                                    else clockRoot.selectedMonth--;
+                                                } else if (modelData.id === "next") {
+                                                    if (clockRoot.selectedMonth === 11) { clockRoot.selectedMonth = 0; clockRoot.selectedYear++; }
+                                                    else clockRoot.selectedMonth++;
+                                                } else {
+                                                    clockRoot.selectedYear = clockRoot.todayYear;
+                                                    clockRoot.selectedMonth = clockRoot.todayMonth;
+                                                    clockRoot.focusedYear = clockRoot.todayYear;
+                                                    clockRoot.focusedMonth = clockRoot.todayMonth;
+                                                    clockRoot.focusedDay = clockRoot.todayDate;
+                                                }
                                             }
                                         }
-                                        clockRoot.focusedYear = clockRoot.selectedYear;
-                                        clockRoot.focusedMonth = clockRoot.selectedMonth;
-                                        clockRoot.focusedDay = modelData.day;
-                                    } else {
-                                        clockRoot.focusedYear = clockRoot.selectedYear;
-                                        clockRoot.focusedMonth = clockRoot.selectedMonth;
-                                        clockRoot.focusedDay = modelData.day;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Days of Week Headers
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            Repeater {
+                                model: ["mo", "tu", "we", "th", "fr", "sa", "su"]
+
+                                delegate: Item {
+                                    required property string modelData
+                                    required property int index
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    Layout.preferredHeight: 20
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.pixelSize: 10
+                                        font.weight: Theme.monoWeightBold
+                                        color: (index >= 5) ? Theme.primary : Theme.on_surface_variant
+                                    }
+                                }
+                            }
+                        }
+
+                        // Interactive Calendar Grid
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 7
+                            rowSpacing: 4
+                            columnSpacing: 4
+
+                            Repeater {
+                                model: {
+                                    let y = clockRoot.selectedYear;
+                                    let m = clockRoot.selectedMonth;
+                                    let firstDay = new Date(y, m, 1).getDay();
+                                    let offset = (firstDay === 0) ? 6 : firstDay - 1;
+                                    let daysInMonth = new Date(y, m + 1, 0).getDate();
+                                    let prevDaysInMonth = new Date(y, m, 0).getDate();
+                                    let cells = [];
+
+                                    for (let i = offset - 1; i >= 0; i--) {
+                                        cells.push({ day: prevDaysInMonth - i, currentMonth: false, isToday: false });
+                                    }
+                                    for (let d = 1; d <= daysInMonth; d++) {
+                                        let isToday = (y === clockRoot.todayYear && m === clockRoot.todayMonth && d === clockRoot.todayDate);
+                                        cells.push({ day: d, currentMonth: true, isToday: isToday });
+                                    }
+                                    let totalCells = (cells.length > 35) ? 42 : 35;
+                                    let nextDay = 1;
+                                    while (cells.length < totalCells) {
+                                        cells.push({ day: nextDay++, currentMonth: false, isToday: false });
+                                    }
+                                    return cells;
+                                }
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool isTodayActive: modelData.currentMonth && modelData.isToday
+                                    readonly property bool isSelected: modelData.currentMonth
+                                        && clockRoot.focusedYear === clockRoot.selectedYear
+                                        && clockRoot.focusedMonth === clockRoot.selectedMonth
+                                        && clockRoot.focusedDay === modelData.day
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    Layout.preferredHeight: 30
+                                    radius: clockRoot.isSharp ? 0 : (isTodayActive ? Math.round(height / 2) : (isSelected ? 9 : Math.min(8, clockRoot.innerR)))
+                                    color: isTodayActive
+                                        ? Theme.primary
+                                        : (isSelected ? Theme.primary_overlay : (dayMouse.containsMouse ? clockRoot.surfaceTier(3) : "transparent"))
+
+                                    border.color: isSelected && !isTodayActive ? Theme.primary : "transparent"
+                                    border.width: (isSelected && !isTodayActive) ? 1 : 0
+                                    scale: dayMouse.pressed ? 0.90 : 1.0
+
+                                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.day
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.features: ({ "tnum": 1 })
+                                        font.pixelSize: 11
+                                        font.weight: (isTodayActive || isSelected) ? Theme.monoWeightBold : Theme.monoWeightRegular
+                                        color: isTodayActive
+                                            ? Theme.on_primary
+                                            : (isSelected ? Theme.primary : (modelData.currentMonth ? Theme.on_surface : Theme.on_surface_disabled))
+                                    }
+
+                                    MouseArea {
+                                        id: dayMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (!modelData.currentMonth) {
+                                                if (modelData.day > 15) {
+                                                    if (clockRoot.selectedMonth === 0) {
+                                                        clockRoot.selectedMonth = 11;
+                                                        clockRoot.selectedYear--;
+                                                    } else {
+                                                        clockRoot.selectedMonth--;
+                                                    }
+                                                } else {
+                                                    if (clockRoot.selectedMonth === 11) {
+                                                        clockRoot.selectedMonth = 0;
+                                                        clockRoot.selectedYear++;
+                                                    } else {
+                                                        clockRoot.selectedMonth++;
+                                                    }
+                                                }
+                                            }
+                                            clockRoot.focusedYear = clockRoot.selectedYear;
+                                            clockRoot.focusedMonth = clockRoot.selectedMonth;
+                                            clockRoot.focusedDay = modelData.day;
+                                        }
                                     }
                                 }
                             }
@@ -929,31 +960,35 @@ BarPill {
                     }
                 }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    color: Theme.widgetBorder
-                }
-
-                // Footer: Selected day offset / progress + QuickNotes shortcut
+                // Footer: gapped day-elapsed progress bar + offset hint + notes shortcut pill
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    Rectangle {
+                    Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 6
-                        radius: 3
-                        color: Theme.surface_container_highest
-                        clip: true
+                        readonly property real frac: Math.min(1.0, Math.max(0.0, ((clockRoot.now.getHours() * 60 + clockRoot.now.getMinutes()) / 1440)))
+                        readonly property real activeW: Math.max(0, width * frac)
 
                         Rectangle {
                             anchors.left: parent.left
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
-                            width: parent.width * Math.min(1.0, Math.max(0.0, ((clockRoot.now.getHours() * 60 + clockRoot.now.getMinutes()) / 1440)))
-                            radius: 3
+                            width: parent.activeW
+                            radius: clockRoot.pillR(height)
                             color: Theme.primary
+                            Behavior on width { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+                        }
+
+                        Rectangle {
+                            readonly property real startX: parent.activeW > 0 ? Math.min(parent.width, parent.activeW + 4) : 0
+                            x: startX
+                            width: Math.max(0, parent.width - startX)
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            radius: clockRoot.pillR(height)
+                            color: clockRoot.surfaceTier(3)
                         }
                     }
 
@@ -961,17 +996,20 @@ BarPill {
                         text: clockRoot.getSelectedDayHint()
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
+                        font.features: ({ "tnum": 1 })
                         font.pixelSize: 9
                         color: Theme.on_surface_variant
                     }
 
                     Rectangle {
-                        height: 20
-                        implicitWidth: noteLinkTxt.implicitWidth + 10
-                        radius: Theme.radiusPill
-                        color: noteLinkMouse.containsMouse ? Theme.primary_overlay : Theme.cardBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
+                        Layout.preferredHeight: 22
+                        implicitWidth: noteLinkTxt.implicitWidth + 14
+                        radius: clockRoot.pillR(22)
+                        color: noteLinkMouse.containsMouse ? Theme.primary_overlay : clockRoot.surfaceTier(2)
+                        border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         Text {
                             id: noteLinkTxt
@@ -1002,90 +1040,133 @@ BarPill {
             ColumnLayout {
                 id: timerSection
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: 10
                 visible: calPopup.activeTab === "timer"
                 property bool showStopwatch: typeof TimerService !== "undefined" && Boolean(TimerService?.stopwatchRunning)
+                readonly property bool isRunningNow: typeof TimerService !== "undefined" && Boolean(timerSection.showStopwatch ? TimerService?.stopwatchRunning : TimerService?.timerRunning)
+                readonly property bool isUrgentNow: !timerSection.showStopwatch && typeof TimerService !== "undefined" && Boolean(TimerService?.timerRunning) && (TimerService?.timerRemaining ?? 999) <= 30
 
+                // Focal Readout Card
                 Rectangle {
                     Layout.fillWidth: true
-                    implicitHeight: timerInnerLayout.implicitHeight + 24
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
+                    implicitHeight: timerInnerLayout.implicitHeight + 28
+                    radius: clockRoot.cardOuterR
+                    color: timerSection.isUrgentNow
+                        ? Theme.blend(clockRoot.surfaceTier(1), Theme.error, 0.14)
+                        : clockRoot.surfaceTier(1)
                     border.color: (typeof TimerService !== "undefined" && TimerService?.pomodoroActive)
                         ? Theme.primary
-                        : Theme.widgetBorder
-                    border.width: 1
+                        : (timerSection.isUrgentNow ? Theme.error : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+                    border.width: ((typeof TimerService !== "undefined" && TimerService?.pomodoroActive) || timerSection.isUrgentNow || Theme.isOutlined) ? 1 : 0
+
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     ColumnLayout {
                         id: timerInnerLayout
                         anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 12
+                        anchors.margins: 14
+                        spacing: 14
+
+                        // Mode Switcher: Timer vs Stopwatch (Connected Pills)
+                        ConnectedButtonGroup {
+                            Layout.fillWidth: true
+                            fillWidth: true
+                            buttonHeight: 28
+                            model: [
+                                { value: false, label: "countdown" },
+                                { value: true, label: "stopwatch" }
+                            ]
+                            currentValue: timerSection.showStopwatch
+                            onSelected: (val) => timerSection.showStopwatch = val
+                        }
 
                         // Pomodoro phase banner when active
                         RowLayout {
                             Layout.fillWidth: true
                             visible: typeof TimerService !== "undefined" && TimerService?.pomodoroActive
 
-                            Text {
-                                text: TimerService?.pomodoroPhase === "break" ? "pomodoro break" : "pomodoro focus"
-                                font.family: Theme.fontDisplay
-                                font.variableAxes: Theme.displayAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.fontWeightBold
-                                color: Theme.primary
-                                Layout.fillWidth: true
+                            Rectangle {
+                                Layout.preferredHeight: 22
+                                implicitWidth: pomoBannerTxt.implicitWidth + 14
+                                radius: clockRoot.pillR(22)
+                                color: Theme.primary_overlay
+
+                                Text {
+                                    id: pomoBannerTxt
+                                    anchors.centerIn: parent
+                                    text: TimerService?.pomodoroPhase === "break" ? "pomodoro break" : "pomodoro focus"
+                                    font.family: Theme.fontDisplay
+                                    font.variableAxes: Theme.displayAxes
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Theme.fontWeightBold
+                                    color: Theme.primary
+                                }
                             }
+
+                            Item { Layout.fillWidth: true }
 
                             Text {
                                 text: "cycle #" + ((TimerService?.pomodoroCycles ?? 0) + 1)
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
+                                font.features: ({ "tnum": 1 })
                                 font.pixelSize: 10
                                 font.weight: Theme.monoWeightBold
                                 color: Theme.on_surface_variant
                             }
                         }
 
-                        // Giant Digital Readout
+                        // Giant Digital Readout with Tabular Numerals
                         Text {
                             Layout.alignment: Qt.AlignHCenter
                             text: {
                                 if (typeof TimerService === "undefined" || !TimerService) return "00:00";
-                                if (timerSection.showStopwatch) {
-                                    return TimerService.stopwatchDisplay;
-                                }
+                                if (timerSection.showStopwatch) return TimerService.stopwatchDisplay;
                                 return TimerService.timerDisplay;
                             }
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
-                            font.pixelSize: 44
+                            font.features: ({ "tnum": 1 })
+                            font.pixelSize: Math.round(48 * Theme.fontScale)
                             font.weight: Theme.monoWeightBold
-                            color: (!timerSection.showStopwatch && typeof TimerService !== "undefined" && TimerService?.timerRunning && TimerService.timerRemaining <= 30) ? Theme.error : Theme.primary
+                            color: timerSection.isUrgentNow ? Theme.error : Theme.primary
+
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                         }
 
-                        // Live timer progress bar
-                        Rectangle {
+                        // Gapped M3 Expressive Timer Progress Bar
+                        Item {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 6
-                            radius: 3
-                            color: Theme.surface_container_highest
+                            Layout.preferredHeight: 8
                             visible: !timerSection.showStopwatch && typeof TimerService !== "undefined" && (TimerService?.timerRunning || TimerService?.timerPaused)
-                            clip: true
+                            readonly property real frac: Math.max(0, Math.min(1, TimerService?.timerProgress ?? 0))
+                            readonly property real activeW: width * frac
 
                             Rectangle {
-                                width: parent.width * (TimerService?.timerProgress ?? 0)
-                                height: parent.height
-                                radius: 3
-                                color: Theme.primary
-                                Behavior on width { NumberAnimation { duration: 250 } }
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: parent.activeW
+                                radius: clockRoot.pillR(height)
+                                color: timerSection.isUrgentNow ? Theme.error : Theme.primary
+                                Behavior on width { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            }
+
+                            Rectangle {
+                                readonly property real startX: parent.activeW > 0 ? Math.min(parent.width, parent.activeW + 5) : 0
+                                x: startX
+                                width: Math.max(0, parent.width - startX)
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                radius: clockRoot.pillR(height)
+                                color: clockRoot.surfaceTier(3)
                             }
                         }
 
-                        // Quick Preset Chips (+30s, +1m, +5m, +15m, +25m)
+                        // Quick Preset Connected Strip (+30s, +1m, +5m, +15m, +25m)
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: Theme.connectedGap
 
                             Repeater {
                                 model: [
@@ -1096,21 +1177,40 @@ BarPill {
                                     { label: "+25m", sec: 1500 }
                                 ]
                                 delegate: Rectangle {
+                                    required property var modelData
+                                    required property int index
+                                    readonly property real outerR: clockRoot.pillR(32)
+                                    readonly property real seamR: clockRoot.isSharp ? 0 : Math.min(outerR, 6)
+                                    readonly property real lR: (index === 0 || pChipMouse.pressed) ? outerR : seamR
+                                    readonly property real rR: (index === 4 || pChipMouse.pressed) ? outerR : seamR
+
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 30
-                                    radius: Theme.radiusPill
-                                    color: pChipMouse.containsMouse ? Theme.primary_overlay : Theme.surface_container_highest
-                                    border.color: pChipMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+                                    Layout.preferredHeight: 32
+                                    topLeftRadius: lR
+                                    bottomLeftRadius: lR
+                                    topRightRadius: rR
+                                    bottomRightRadius: rR
+                                    color: pChipMouse.pressed
+                                        ? Theme.primary
+                                        : (pChipMouse.containsMouse ? Theme.primary_overlay : clockRoot.surfaceTier(2))
+                                    border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                                    border.width: Theme.isOutlined ? 1 : 0
+
+                                    Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.label
                                         font.family: Theme.fontMono
                                         font.variableAxes: Theme.monoAxes
+                                        font.features: ({ "tnum": 1 })
                                         font.pixelSize: Theme.fontSizeXs
                                         font.weight: Theme.monoWeightBold
-                                        color: Theme.on_surface
+                                        color: pChipMouse.pressed ? Theme.on_primary : (pChipMouse.containsMouse ? Theme.primary : Theme.on_surface)
                                     }
                                     MouseArea {
                                         id: pChipMouse
@@ -1133,17 +1233,17 @@ BarPill {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 30
-                                radius: Theme.radiusSm
-                                color: Theme.surface_container_highest
-                                border.color: customMinInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
+                                Layout.preferredHeight: 32
+                                radius: clockRoot.pillR(32)
+                                color: customMinInput.activeFocus ? clockRoot.surfaceTier(3) : clockRoot.surfaceTier(2)
+                                border.color: customMinInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                border.width: (customMinInput.activeFocus || Theme.isOutlined) ? 1 : 0
 
                                 TextInput {
                                     id: customMinInput
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
                                     verticalAlignment: TextInput.AlignVCenter
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
@@ -1178,26 +1278,33 @@ BarPill {
                             }
 
                             Rectangle {
-                                height: 30
-                                implicitWidth: pomoTxt.implicitWidth + 16
-                                radius: Theme.radiusPill
-                                color: (TimerService?.pomodoroActive ?? false) ? Theme.primary : Theme.surface_container_highest
-                                border.color: (TimerService?.pomodoroActive ?? false) ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
+                                readonly property bool pomoOn: Boolean(TimerService?.pomodoroActive ?? false)
+                                Layout.preferredHeight: 32
+                                implicitWidth: pomoTxt.implicitWidth + (pomoOn ? 20 : 16)
+                                radius: clockRoot.isSharp ? 0 : (pomoOn ? 10 : 16)
+                                color: pomoOn ? Theme.primary : (pomoMouse.containsMouse ? clockRoot.surfaceTier(3) : clockRoot.surfaceTier(2))
+                                border.color: Theme.isOutlined ? (pomoOn ? Theme.primary : Theme.widgetBorder) : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
+
+                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 Text {
                                     id: pomoTxt
                                     anchors.centerIn: parent
-                                    text: (TimerService?.pomodoroActive ?? false) ? "stop pomo" : "pomo 25/5"
+                                    text: parent.pomoOn ? "stop pomo" : "pomo 25/5"
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 10
                                     font.weight: Theme.monoWeightBold
-                                    color: (TimerService?.pomodoroActive ?? false) ? Theme.on_primary : Theme.primary
+                                    color: parent.pomoOn ? Theme.on_primary : Theme.primary
                                 }
 
                                 MouseArea {
+                                    id: pomoMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (TimerService?.pomodoroActive) TimerService.stopPomodoro();
@@ -1207,58 +1314,68 @@ BarPill {
                             }
                         }
 
-                        // Start / Pause / Reset Controls
+                        // Expressive Start / Pause / Reset Transport Pair
                         RowLayout {
                             Layout.alignment: Qt.AlignHCenter
-                            spacing: 12
+                            spacing: 8
 
                             Rectangle {
-                                Layout.preferredWidth: 112
-                                Layout.preferredHeight: 38
-                                radius: 19
-                                color: (typeof TimerService !== "undefined" && (TimerService?.timerRunning || TimerService?.stopwatchRunning)) ? Theme.error : Theme.primary
+                                Layout.preferredWidth: timerSection.isRunningNow ? 140 : 120
+                                Layout.preferredHeight: 42
+                                radius: clockRoot.isSharp ? 0 : (timerSection.isRunningNow ? 12 : 21)
+                                color: timerSection.isRunningNow ? Theme.error : Theme.primary
+                                scale: startMouse.pressed ? 0.94 : 1.0
+
+                                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 RowLayout {
                                     anchors.centerIn: parent
                                     spacing: 6
                                     Text {
-                                        text: (typeof TimerService !== "undefined" && (TimerService?.timerRunning || TimerService?.stopwatchRunning)) ? (Theme?.iconPause ?? "\uE034") : (Theme?.iconPlay ?? "\uE037")
+                                        text: timerSection.isRunningNow ? (Theme?.iconPause ?? "\uE034") : (Theme?.iconPlay ?? "\uE037")
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        color: Theme.on_primary
+                                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                                        color: timerSection.isRunningNow ? Theme.on_error : Theme.on_primary
                                     }
                                     Text {
-                                        text: (typeof TimerService !== "undefined" && (TimerService?.timerRunning || TimerService?.stopwatchRunning)) ? "pause" : "start"
+                                        text: timerSection.isRunningNow ? "pause" : "start"
                                         font.family: Theme.fontSans
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeSm
                                         font.weight: Theme.fontWeightBold
-                                        color: Theme.on_primary
+                                        color: timerSection.isRunningNow ? Theme.on_error : Theme.on_primary
                                     }
                                 }
 
                                 MouseArea {
+                                    id: startMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (typeof TimerService === "undefined" || !TimerService) return;
-                                        if (timerSection.showStopwatch) {
-                                            TimerService.toggleStopwatch();
-                                        } else {
-                                            TimerService.toggleTimer();
-                                        }
+                                        if (timerSection.showStopwatch) TimerService.toggleStopwatch();
+                                        else TimerService.toggleTimer();
                                     }
                                 }
                             }
 
                             Rectangle {
-                                Layout.preferredWidth: 92
-                                Layout.preferredHeight: 38
-                                radius: 19
-                                color: Theme.surface_container_highest
-                                border.color: Theme.widgetBorder
-                                border.width: 1
+                                Layout.preferredWidth: timerSection.isRunningNow ? 86 : 96
+                                Layout.preferredHeight: 42
+                                radius: clockRoot.pillR(height)
+                                color: resetMouse.containsMouse ? clockRoot.surfaceTier(3) : clockRoot.surfaceTier(2)
+                                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
+                                scale: resetMouse.pressed ? 0.94 : 1.0
+
+                                Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 Text {
                                     anchors.centerIn: parent
@@ -1271,41 +1388,16 @@ BarPill {
                                 }
 
                                 MouseArea {
+                                    id: resetMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (typeof TimerService === "undefined" || !TimerService) return;
-                                        if (timerSection.showStopwatch) {
-                                            TimerService.resetStopwatch();
-                                        } else {
-                                            TimerService.resetTimer();
-                                        }
+                                        if (timerSection.showStopwatch) TimerService.resetStopwatch();
+                                        else TimerService.resetTimer();
                                     }
                                 }
-                            }
-                        }
-
-                        // Mode Switcher: Timer vs Stopwatch
-                        Rectangle {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 180
-                            Layout.preferredHeight: 28
-                            radius: 14
-                            color: Theme.surface_container_high
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: timerSection.showStopwatch ? "switch to timer" : "switch to stopwatch"
-                                font.family: Theme.fontSans
-                                font.variableAxes: Theme.sansAxes
-                                font.weight: Theme.fontWeightRegular
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.primary
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: timerSection.showStopwatch = !timerSection.showStopwatch
                             }
                         }
                     }

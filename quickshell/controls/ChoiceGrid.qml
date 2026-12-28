@@ -13,6 +13,8 @@ ColumnLayout {
     property bool autoSave: true
     signal selected(var value)
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+
     width: parent ? parent.width : 0
     Layout.fillWidth: true
     spacing: 5
@@ -32,8 +34,8 @@ ColumnLayout {
         width: parent.width
         Layout.fillWidth: true
         columns: Math.max(1, cgRoot.columns)
-        rowSpacing: 6
-        columnSpacing: 6
+        rowSpacing: Theme.connectedGap + 2
+        columnSpacing: Theme.connectedGap + 2
 
         Repeater {
             model: cgRoot.model
@@ -49,21 +51,47 @@ ColumnLayout {
                 readonly property bool isSelected: (typeof cgRoot.currentValue === "number" && typeof itemVal === "number" && !Number.isInteger(itemVal))
                     ? Math.abs(cgRoot.currentValue - itemVal) < 0.04
                     : cgRoot.currentValue === itemVal
+                readonly property real maxR: Math.round(height / 2)
+                readonly property color baseBg: isSelected
+                    ? Theme.primary_overlay
+                    : ((Theme.isGlass || Theme.isOled) ? Theme.widgetBg : Theme.tonalSurface(2))
 
                 width: Math.max(1, (choiceGrid.width - choiceGrid.columnSpacing * (choiceGrid.columns - 1)) / choiceGrid.columns)
                 height: cgRoot.buttonHeight
-                radius: isSelected ? Theme.radiusMd : Theme.radiusSm
-                color: isSelected
-                    ? Theme.primary_overlay
-                    : (cgMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg)
+                radius: cgRoot.isSharp
+                    ? 0
+                    : (isSelected ? maxR : Math.min(maxR, Theme.connectedInnerRadius + 2))
+                color: {
+                    if (cgMouse.pressed) return Theme.statePress(baseBg, isSelected ? Theme.primary : Theme.on_surface);
+                    if (cgMouse.containsMouse) return Theme.stateHover(baseBg, isSelected ? Theme.primary : Theme.on_surface);
+                    return baseBg;
+                }
                 border.color: isSelected
-                    ? Theme.alpha(Theme.primary, 0.65)
-                    : (cgMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
-                border.width: 1
+                    ? Theme.alpha(Theme.primary, Theme.isOutlined ? 0.80 : 0.55)
+                    : (cgMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                border.width: (isSelected || cgMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on radius {
+                    NumberAnimation {
+                        duration: Theme.spatialFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionSpatialFast
+                    }
+                }
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: Theme.effectsFastDuration
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.motionEffectsFast
+                    }
+                }
 
                 Text {
                     anchors.fill: parent
@@ -76,8 +104,16 @@ ColumnLayout {
                     font.variableAxes: Theme.sansAxes
                     font.pixelSize: Theme.fontSizeXs
                     font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                    color: isSelected ? Theme.primary : Theme.textSecondary
+                    color: isSelected ? Theme.primary : (cgMouse.containsMouse ? Theme.on_surface : Theme.textSecondary)
                     elide: Text.ElideRight
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.effectsFastDuration
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Theme.motionEffectsFast
+                        }
+                    }
                 }
 
                 MouseArea {

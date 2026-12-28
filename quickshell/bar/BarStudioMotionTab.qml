@@ -320,25 +320,38 @@ Item {
         property bool active: false
         property color activeColor: Theme.primary
         property color activeTextColor: Theme.on_primary
+        property real leftRadius: Theme.widgetRadius === 0 ? 0 : Math.round(implicitHeight / 2)
+        property real rightRadius: Theme.widgetRadius === 0 ? 0 : Math.round(implicitHeight / 2)
         signal clicked
 
-        implicitWidth: chipText.implicitWidth + 14
-        implicitHeight: 24
-        radius: Theme.radiusPill
-        color: active ? activeColor : Theme.widgetBg
-        border.color: active ? activeColor : Theme.widgetBorder
-        border.width: 1
+        implicitWidth: chipText.implicitWidth + 16
+        implicitHeight: 26
+        topLeftRadius: leftRadius
+        bottomLeftRadius: leftRadius
+        topRightRadius: rightRadius
+        bottomRightRadius: rightRadius
+        color: active ? activeColor : Theme.tonalSurface(2)
+        border.color: active ? activeColor : (chipMouse.containsMouse ? Theme.alpha(Theme.primary, 0.4) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+        border.width: (active || chipMouse.containsMouse || Theme.isOutlined) ? 1 : 0
         scale: chipMouse.pressed ? 0.95 : 1.0
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
         Rectangle {
             anchors.fill: parent
-            radius: chip.radius
+            topLeftRadius: chip.topLeftRadius
+            bottomLeftRadius: chip.bottomLeftRadius
+            topRightRadius: chip.topRightRadius
+            bottomRightRadius: chip.bottomRightRadius
             color: Theme.on_surface
             opacity: chipMouse.pressed ? 0.14 : (chipMouse.containsMouse ? 0.07 : 0)
-            Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+            Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
 
         Text {
@@ -371,16 +384,22 @@ Item {
         property color activeTextColor: Theme.on_primary
         signal picked(string key)
 
-        spacing: 4
+        spacing: Theme.connectedGap
 
         Repeater {
             model: group.options
             delegate: Chip {
                 required property var modelData
+                required property int index
+                readonly property bool isCur: group.current === modelData.id
+                readonly property real outerR: Theme.widgetRadius === 0 ? 0 : Math.round(implicitHeight / 2)
+                readonly property real innerR: Math.min(outerR, Theme.connectedInnerRadius)
                 label: modelData.label
-                active: group.current === modelData.id
+                active: isCur
                 activeColor: group.activeColor
                 activeTextColor: group.activeTextColor
+                leftRadius: (isCur || index === 0) ? outerR : innerR
+                rightRadius: (isCur || index === group.options.length - 1) ? outerR : innerR
                 onClicked: group.picked(modelData.id)
             }
         }
@@ -526,10 +545,10 @@ Item {
                     anchors.centerIn: parent
                     width: parent.width - 14
                     height: parent.height - 14
-                    radius: Theme.radiusSm
+                    radius: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(Theme.radiusMd, 7)
                     color: Theme.primary_overlay
-                    border.color: Theme.alpha(Theme.primary, 0.35)
-                    border.width: 1
+                    border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.35) : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     Text {
                         anchors.centerIn: parent
@@ -846,14 +865,19 @@ Item {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            implicitHeight: 34
-                            radius: Theme.radiusMd
+                            implicitHeight: 36
+                            radius: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.radiusMd, 12)
                             readonly property bool isHyprSynced: Settings.animSpeed === "hyprland" && Settings.animCurve === "hyprland"
                             color: isHyprSynced
-                                ? Theme.primary_overlay
-                                : (hyprSyncMouse.pressed ? Theme.widgetActive : (hyprSyncMouse.containsMouse ? Theme.widgetHover : Theme.widgetBg))
-                            border.color: isHyprSynced ? Theme.alpha(Theme.primary, 0.65) : (hyprSyncMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : Theme.widgetBorder)
-                            border.width: 1
+                                ? Theme.primary_container
+                                : (hyprSyncMouse.pressed ? Theme.widgetActive : (hyprSyncMouse.containsMouse ? Theme.tonalSurface(3) : Theme.tonalSurface(2)))
+                            border.color: isHyprSynced ? Theme.alpha(Theme.primary, Theme.isOutlined ? 1.0 : 0.65) : (hyprSyncMouse.containsMouse ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                            border.width: (isHyprSynced || hyprSyncMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                            scale: hyprSyncMouse.pressed ? 0.985 : 1.0
+
+                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -937,27 +961,29 @@ Item {
                         Rectangle {
                             id: previewTrack
                             width: parent.width
-                            height: 40
-                            radius: Theme.radiusMd
-                            color: Theme.widgetBg
-                            border.color: Theme.widgetBorder
-                            border.width: 1
+                            height: 44
+                            radius: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.radiusMd, 22)
+                            color: Theme.tonalSurface(2)
+                            border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                            border.width: Theme.isOutlined ? 1 : 0
                             clip: true
 
                             Rectangle {
                                 id: previewKnob
                                 width: root.curveTestAtEnd ? 116 : 64
-                                height: root.curveTestAtEnd ? 28 : 24
+                                height: root.curveTestAtEnd ? 30 : 26
                                 anchors.verticalCenter: parent.verticalCenter
-                                x: root.curveTestAtEnd ? Math.max(6, previewTrack.width - width - 6) : 6
-                                radius: root.curveTestAtEnd ? Theme.radiusMd : Theme.radiusPill
+                                x: root.curveTestAtEnd ? Math.max(7, previewTrack.width - width - 7) : 7
+                                radius: Theme.widgetRadius === 0
+                                    ? 0
+                                    : (root.curveTestAtEnd ? Math.min(Theme.radiusMd, Math.round(height / 2)) : Math.round(height / 2))
                                 color: root.curveTestAtEnd ? Theme.primary : Theme.secondary
 
                                 Behavior on x { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
                                 Behavior on width { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
                                 Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
                                 Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 Text {
                                     anchors.centerIn: parent
@@ -989,10 +1015,10 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: Theme.radiusMd
-            color: Theme.cardBg
-            border.color: Theme.cardBorder
-            border.width: Theme.popupBorderWidth
+            radius: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(Theme.popupRadius, Theme.popupPadding)
+            color: Theme.isOled ? Theme.surface_container_low : Theme.tonalSurface(1)
+            border.color: (Theme.isOutlined || Theme.isOled) ? Theme.cardBorder : "transparent"
+            border.width: (Theme.isOutlined || Theme.isOled) ? Math.max(1, Theme.popupBorderWidth) : 0
             clip: true
 
             Rectangle {
@@ -1025,12 +1051,12 @@ Item {
                     }
 
                     Rectangle {
-                        height: 20
-                        implicitWidth: statPillTxt.implicitWidth + 12
-                        radius: Theme.radiusPill
-                        color: Theme.pillBg
-                        border.color: Theme.widgetBorder
-                        border.width: 1
+                        height: 22
+                        implicitWidth: statPillTxt.implicitWidth + 14
+                        radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                        color: Theme.tonalSurface(2)
+                        border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
 
                         Text {
                             id: statPillTxt
@@ -1135,10 +1161,10 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumHeight: 200
-                    radius: Theme.radiusSm
-                    color: Qt.alpha(Theme.surface_container_high, 0.28)
-                    border.color: Theme.widgetBorder
-                    border.width: 1
+                    radius: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(Theme.innerRadius(Theme.popupRadius, Theme.popupPadding), 12)
+                    color: Theme.isOled ? Theme.surface_container_lowest : Qt.alpha(Theme.surface_container_high, 0.32)
+                    border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
                     clip: true
 
                     onWidthChanged: if (width > 60) layoutSettle.restart()
@@ -1217,10 +1243,10 @@ Item {
                                     readonly property bool lit: (root.hitTargetsMask & (1 << index)) !== 0
                                     width: 34
                                     height: 14
-                                    radius: Theme.radiusPill
-                                    color: lit ? Theme.primary : Theme.widgetBg
-                                    border.color: lit ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+                                    radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                    color: lit ? Theme.primary : Theme.tonalSurface(2)
+                                    border.color: lit ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                    border.width: (lit || Theme.isOutlined) ? 1 : 0
                                     scale: lit ? 1.12 : 1.0
 
                                     Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
@@ -1355,8 +1381,8 @@ Item {
                             Rectangle {
                                 implicitHeight: 20
                                 implicitWidth: scText.implicitWidth + 12
-                                radius: Theme.radiusPill
-                                color: Theme.primary_overlay
+                                radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                color: Theme.primary_container
 
                                 Text {
                                     id: scText
@@ -1366,17 +1392,17 @@ Item {
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 9
                                     font.weight: Theme.monoWeightBold
-                                    color: Theme.primary
+                                    color: Theme.on_primary_container
                                 }
                             }
 
                             Rectangle {
                                 implicitHeight: 20
                                 implicitWidth: ballsText.implicitWidth + 12
-                                radius: Theme.radiusPill
-                                color: root.ballSaveTimer > 0 ? Theme.warn_container : Theme.pillBg
-                                border.color: root.ballSaveTimer > 0 ? Theme.warn : Theme.widgetBorder
-                                border.width: 1
+                                radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                color: root.ballSaveTimer > 0 ? Theme.warn_container : Theme.tonalSurface(2)
+                                border.color: (root.ballSaveTimer > 0 || Theme.isOutlined) ? (root.ballSaveTimer > 0 ? Theme.warn : Theme.widgetBorder) : "transparent"
+                                border.width: (root.ballSaveTimer > 0 || Theme.isOutlined) ? 1 : 0
 
                                 Text {
                                     id: ballsText
@@ -1768,8 +1794,8 @@ Item {
                                 visible: root.cardsSubMode === "pairs"
                                 implicitHeight: 20
                                 implicitWidth: cHud.implicitWidth + 12
-                                radius: Theme.radiusPill
-                                color: root.cardPairs === 4 ? Theme.primary : Theme.primary_overlay
+                                radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                color: root.cardPairs === 4 ? Theme.primary : Theme.primary_container
 
                                 Text {
                                     id: cHud
@@ -1781,7 +1807,7 @@ Item {
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 9
                                     font.weight: Theme.monoWeightBold
-                                    color: root.cardPairs === 4 ? Theme.on_primary : Theme.primary
+                                    color: root.cardPairs === 4 ? Theme.on_primary : Theme.on_primary_container
                                 }
                             }
 
@@ -1899,11 +1925,11 @@ Item {
 
                                 Rectangle {
                                     implicitHeight: 20
-                                    implicitWidth: sprTxt.implicitWidth + 12
-                                    radius: Theme.radiusPill
-                                    color: root.sprintActive ? Theme.error_overlay : Theme.pillBg
-                                    border.color: root.sprintActive ? Theme.error : Theme.widgetBorder
-                                    border.width: 1
+                                    implicitWidth: sprTxt.implicitWidth + 14
+                                    radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                    color: root.sprintActive ? Theme.error_container : Theme.tonalSurface(2)
+                                    border.color: (root.sprintActive || Theme.isOutlined) ? (root.sprintActive ? Theme.error : Theme.widgetBorder) : "transparent"
+                                    border.width: (root.sprintActive || Theme.isOutlined) ? 1 : 0
 
                                     Text {
                                         id: sprTxt
@@ -1915,7 +1941,7 @@ Item {
                                         font.variableAxes: Theme.monoAxes
                                         font.pixelSize: 9
                                         font.weight: Theme.monoWeightBold
-                                        color: root.sprintActive ? Theme.error : Theme.on_surface_variant
+                                        color: root.sprintActive ? Theme.on_error_container : Theme.on_surface_variant
                                     }
                                 }
                             }
@@ -1939,16 +1965,18 @@ Item {
                                         if (root.capsuleState === "media") return 54;
                                         return 90;
                                     }
-                                    radius: root.capsuleState === "drawer" ? Theme.radiusLg : (height / 2)
-                                    color: isTarget ? Theme.primary_overlay : Theme.cardBg
-                                    border.color: isTarget ? Theme.primary : Theme.widgetBorder
-                                    border.width: isTarget ? 2 : 1
+                                    radius: Theme.widgetRadius === 0
+                                        ? 0
+                                        : (root.capsuleState === "drawer" ? Math.min(Theme.radiusLg, Math.round(height / 2)) : Math.round(height / 2))
+                                    color: isTarget ? Theme.primary_container : Theme.tonalSurface(2)
+                                    border.color: isTarget ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                    border.width: isTarget ? 2 : (Theme.isOutlined ? 1 : 0)
                                     clip: true
 
-                                    Behavior on width { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
-                                    Behavior on height { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasingEntrance } }
-                                    Behavior on radius { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on width { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+                                    Behavior on height { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+                                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -2011,12 +2039,12 @@ Item {
                                                 Layout.topMargin: 2
 
                                                 Rectangle {
-                                                    width: 72; height: 20; radius: Theme.radiusPill
-                                                    color: Theme.primary_overlay
-                                                    Text { anchors.centerIn: parent; text: "fast " + Theme.animFast + "ms"; font.family: Theme.fontMono; font.pixelSize: 8; color: Theme.primary }
+                                                    width: 72; height: 20; radius: Theme.widgetRadius === 0 ? 0 : 10
+                                                    color: Theme.primary_container
+                                                    Text { anchors.centerIn: parent; text: "fast " + Theme.animFast + "ms"; font.family: Theme.fontMono; font.pixelSize: 8; color: Theme.on_primary_container }
                                                 }
                                                 Rectangle {
-                                                    width: 72; height: 20; radius: Theme.radiusPill
+                                                    width: 72; height: 20; radius: Theme.widgetRadius === 0 ? 0 : 10
                                                     color: Theme.secondary_container
                                                     Text { anchors.centerIn: parent; text: "slow " + Theme.animSlow + "ms"; font.family: Theme.fontMono; font.pixelSize: 8; color: Theme.on_secondary_container }
                                                 }
@@ -2077,20 +2105,20 @@ Item {
 
                                         width: isExp ? Math.round(bentoRow.totalAvail * 0.54) : Math.round(bentoRow.totalAvail * 0.23)
                                         height: bentoRow.height
-                                        radius: isExp ? Theme.radiusMd : Theme.radiusSm
+                                        radius: Theme.widgetRadius === 0 ? 0 : (isExp ? Theme.radiusLg : Theme.radiusSm)
                                         color: isTarget
-                                            ? Theme.error_overlay
-                                            : (isExp ? Theme.primary_overlay : Theme.widgetBg)
+                                            ? Theme.error_container
+                                            : (isExp ? Theme.primary_container : Theme.tonalSurface(2))
                                         border.color: isTarget
                                             ? Theme.error
-                                            : (isExp ? Theme.primary : Theme.widgetBorder)
-                                        border.width: (isTarget || isExp) ? 1.5 : 1
+                                            : (isExp ? Theme.alpha(Theme.primary, Theme.isOutlined ? 1.0 : 0.6) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                                        border.width: (isTarget || isExp || Theme.isOutlined) ? ((isTarget || isExp) ? 1.5 : 1) : 0
                                         clip: true
 
-                                        Behavior on width { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
-                                        Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                        Behavior on width { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+                                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                         ColumnLayout {
                                             anchors.centerIn: parent

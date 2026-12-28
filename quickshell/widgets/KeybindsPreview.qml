@@ -14,6 +14,37 @@ Item {
     implicitWidth: 440
     implicitHeight: 520
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property real cardOuterR: isSharp ? 0 : Math.min(Theme.radiusLg, 16)
+    readonly property real groupInnerR: isSharp ? 0 : Math.max(2, Math.min(6, Theme.connectedInnerRadius))
+
+    function pillR(h) {
+        return root.isSharp ? 0 : Math.round(h / 2);
+    }
+
+    function surfaceTier(level) {
+        if (Theme.isGlass) {
+            if (level <= 1) return Theme.alpha(Theme.surface_container_low, 0.56);
+            if (level === 2) return Theme.alpha(Theme.surface_container, 0.64);
+            return Theme.alpha(Theme.surface_container_high, 0.74);
+        }
+        return Theme.tonalSurface(level);
+    }
+
+    function isModKey(label) {
+        const up = String(label || "").toUpperCase();
+        return up === "WIN" || up === "SUPER" || up === "CTRL" || up === "ALT" || up === "SHIFT";
+    }
+
+    readonly property var categoryOrder: ["shell", "windows", "navigation", "workspaces", "hardware"]
+    readonly property var categoryLabels: ({
+        shell: "shell & desktop",
+        windows: "window management",
+        navigation: "ijkl navigation",
+        workspaces: "workspaces",
+        hardware: "hardware controls"
+    })
+
     readonly property var allBinds: [
         // shell & desktop (cli)
         { keys: ["WIN", "D"], desc: "toggle app launcher", category: "shell", action: "cli launcher" },
@@ -91,47 +122,76 @@ Item {
         });
     }
 
+    readonly property var groupedBinds: {
+        const map = {};
+        const list = root.filteredBinds;
+        for (let i = 0; i < list.length; i++) {
+            const item = list[i];
+            const key = item.category || "other";
+            if (!map[key]) map[key] = [];
+            map[key].push(item);
+        }
+        const groups = [];
+        for (let i = 0; i < root.categoryOrder.length; i++) {
+            const key = root.categoryOrder[i];
+            if (map[key] && map[key].length > 0) {
+                groups.push({
+                    id: key,
+                    label: root.categoryLabels[key] || key,
+                    items: map[key]
+                });
+            }
+        }
+        return groups;
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 10
 
-        // Header Title & Search Bar
+        // Search Capsule & Count Badge
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 36
-                radius: Theme.radiusMd
-                color: Theme.widgetBg
-                border.width: 1
-                border.color: searchInput.activeFocus ? Theme.primary : Theme.widgetBorder
+                Layout.preferredHeight: 38
+                radius: root.pillR(height)
+                color: searchInput.activeFocus ? root.surfaceTier(3) : root.surfaceTier(2)
+                border.width: (searchInput.activeFocus || Theme.isOutlined) ? 1 : 0
+                border.color: searchInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
 
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
+                    anchors.leftMargin: 14
                     anchors.rightMargin: 10
-                    spacing: 6
+                    spacing: 8
 
                     Text {
                         text: Theme.iconSearch
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeSm
+                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
                         color: searchInput.activeFocus ? Theme.primary : Theme.on_surface_variant
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                     }
 
                     TextInput {
                         id: searchInput
                         Layout.fillWidth: true
+                        verticalAlignment: TextInput.AlignVCenter
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular
                         font.pixelSize: Theme.fontSizeSm
                         color: Theme.on_surface
+                        selectionColor: Theme.primary_container
+                        selectedTextColor: Theme.on_primary_container
                         clip: true
                         selectByMouse: true
                         text: root.searchQuery
@@ -144,7 +204,7 @@ Item {
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular
                             font.pixelSize: Theme.fontSizeSm
-                            color: Theme.on_surface_variant
+                            color: Theme.on_surface_disabled
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
@@ -153,23 +213,24 @@ Item {
                         visible: searchInput.text !== ""
                         icon: Theme.iconClose
                         iconSize: Theme.fontSizeXs
-                        implicitWidth: 20
-                        implicitHeight: 20
+                        implicitWidth: 22
+                        implicitHeight: 22
                         onClicked: {
                             searchInput.text = "";
                             root.searchQuery = "";
+                            searchInput.forceActiveFocus();
                         }
                     }
                 }
             }
 
             Rectangle {
-                implicitWidth: countText.implicitWidth + 14
-                height: 36
-                radius: Theme.radiusMd
-                color: Theme.pillBg
-                border.color: Theme.widgetBorder
-                border.width: 1
+                implicitWidth: countText.implicitWidth + 18
+                Layout.preferredHeight: 38
+                radius: root.pillR(height)
+                color: Theme.primary_overlay
+                border.color: Theme.isOutlined ? Theme.primary : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 Text {
                     id: countText
@@ -186,8 +247,9 @@ Item {
             }
         }
 
-        // Category Filter Chips (Horizontal Scrollable)
+        // Category Filter Chips (Horizontal Scrollable Connected/Morphing Pills)
         Flickable {
+            id: catFlick
             Layout.fillWidth: true
             Layout.preferredHeight: 32
             contentWidth: catRow.implicitWidth
@@ -199,13 +261,15 @@ Item {
                 orientation: Qt.Vertical
                 onWheel: (event) => {
                     const delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
-                    parent.contentX = Math.max(0, Math.min(parent.contentWidth - parent.width, parent.contentX - delta));
+                    const maxX = Math.max(0, catFlick.contentWidth - catFlick.width);
+                    catFlick.contentX = Math.max(0, Math.min(maxX, catFlick.contentX - delta));
                 }
             }
 
             RowLayout {
                 id: catRow
-                spacing: 6
+                height: catFlick.height
+                spacing: 4
 
                 Repeater {
                     model: [
@@ -221,17 +285,20 @@ Item {
                         required property var modelData
                         readonly property bool isSelected: root.activeCategory === modelData.id
 
-                        implicitWidth: catLabel.implicitWidth + 16
+                        implicitWidth: catLabel.implicitWidth + (isSelected ? 22 : 18)
                         height: 28
-                        radius: Theme.radiusPill
-                        color: isSelected ? Theme.primary_overlay : (catMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                        border.width: 1
-                        border.color: isSelected ? Theme.primary : Theme.widgetBorder
-                        scale: catMouse.pressed ? 0.95 : 1.0
+                        radius: root.isSharp ? 0 : (isSelected ? Math.min(10, Math.round(height / 2)) : Math.round(height / 2))
+                        color: isSelected
+                            ? Theme.primary
+                            : (catMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                        border.width: Theme.isOutlined ? 1 : 0
+                        border.color: isSelected ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        scale: catMouse.pressed ? 0.94 : 1.0
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                        Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         Text {
                             id: catLabel
@@ -242,8 +309,10 @@ Item {
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.pixelSize: Theme.fontSizeXs
-                            font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightRegular
-                            color: isSelected ? Theme.primary : Theme.on_surface
+                            font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
+                            color: isSelected ? Theme.on_primary : Theme.on_surface_variant
+
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                         }
 
                         MouseArea {
@@ -258,12 +327,12 @@ Item {
             }
         }
 
-        // Keybinds Cards List
+        // Grouped Shortcut Rows
         Flickable {
             id: bindsFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentHeight: bindsCol.implicitHeight
+            contentHeight: bindsCol.implicitHeight + 6
             flickableDirection: Flickable.VerticalFlick
             boundsBehavior: Flickable.StopAtBounds
             clip: true
@@ -273,138 +342,217 @@ Item {
                 onWheel: (event) => {
                     const step = 48 * 2;
                     const delta = event.angleDelta.y > 0 ? -step : step;
-                    parent.contentY = Math.max(0, Math.min(parent.contentHeight - parent.height, parent.contentY + delta));
+                    const maxY = Math.max(0, bindsFlick.contentHeight - bindsFlick.height);
+                    bindsFlick.contentY = Math.max(0, Math.min(maxY, bindsFlick.contentY + delta));
                 }
             }
 
             Column {
                 id: bindsCol
-                width: bindsFlick.width - (scrollTrack.visible ? 6 : 0)
-                spacing: 6
+                width: bindsFlick.width - (scrollTrack.visible ? 8 : 0)
+                spacing: 12
 
                 Repeater {
-                    model: root.filteredBinds
+                    model: root.groupedBinds
 
-                    delegate: Rectangle {
-                        id: bindCard
+                    delegate: Column {
+                        id: groupBlock
                         required property var modelData
-
                         width: bindsCol.width
-                        height: 48
-                        radius: Theme.radiusMd
-                        color: cardMouse.containsMouse ? Theme.widgetHover : Theme.cardBg
-                        border.width: Theme.popupBorderWidth
-                        border.color: cardMouse.containsMouse ? Theme.primary : Theme.cardBorder
-                        clip: true
+                        spacing: 3
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                        Rectangle {
-                            visible: Theme.isGlass
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: 1
-                            color: Theme.glassHighlight
-                        }
-
+                        // Group header
                         RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            spacing: 10
+                            width: groupBlock.width
+                            spacing: 6
 
-                            // Action & Description
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 2
+                            Text {
+                                text: groupBlock.modelData.label
+                                font.family: Theme.fontDisplay
+                                font.variableAxes: Theme.displayAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.primary
+                                Layout.leftMargin: 4
+                            }
 
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: modelData.desc
-                                    font.family: Theme.fontDisplay
-                                    font.variableAxes: Theme.displayAxes
-                                    font.pixelSize: Theme.fontSizeSm
-                                    font.weight: Theme.fontWeightBold
-                                    color: Theme.on_surface
-                                    elide: Text.ElideRight
-                                }
+                            Rectangle {
+                                Layout.preferredHeight: 16
+                                implicitWidth: grpCountTxt.implicitWidth + 10
+                                radius: root.pillR(16)
+                                color: root.surfaceTier(2)
 
                                 Text {
-                                    Layout.fillWidth: true
-                                    text: modelData.action
+                                    id: grpCountTxt
+                                    anchors.centerIn: parent
+                                    text: String(groupBlock.modelData.items.length)
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
-                                    font.weight: Theme.monoWeightRegular
-                                    font.pixelSize: Theme.fontSizeXs
+                                    font.pixelSize: 9
+                                    font.weight: Theme.monoWeightBold
                                     color: Theme.on_surface_variant
-                                    elide: Text.ElideRight
                                 }
                             }
 
-                            // Keycap Badges (<kbd> style)
-                            Row {
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 4
+                            Item { Layout.fillWidth: true }
+                        }
 
-                                Repeater {
-                                    model: modelData.keys ?? []
+                        Column {
+                            width: groupBlock.width
+                            spacing: Theme.connectedGap
 
-                                    delegate: Rectangle {
-                                        required property string modelData
-                                        implicitWidth: kbdText.implicitWidth + 10
-                                        height: 24
-                                        radius: Theme.radiusSm
-                                        color: Theme.pillBg
-                                        border.width: 1
-                                        border.color: Theme.widgetBorder
+                            Repeater {
+                                model: groupBlock.modelData.items
 
-                                        Text {
-                                            id: kbdText
-                                            anchors.centerIn: parent
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                            text: modelData
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.monoWeightBold
-                                            color: modelData === "WIN" ? Theme.primary : Theme.on_surface
+                                delegate: Rectangle {
+                                    id: bindCard
+                                    required property var modelData
+                                    required property int index
+
+                                    readonly property int groupLen: groupBlock.modelData.items.length
+                                    readonly property bool isFirst: index === 0
+                                    readonly property bool isLast: index === groupLen - 1
+                                    readonly property real topR: isFirst ? root.cardOuterR : root.groupInnerR
+                                    readonly property real botR: isLast ? root.cardOuterR : root.groupInnerR
+
+                                    width: groupBlock.width
+                                    height: Math.max(46, root.itemHeight + 8)
+                                    topLeftRadius: topR
+                                    topRightRadius: topR
+                                    bottomLeftRadius: botR
+                                    bottomRightRadius: botR
+                                    color: cardMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(1)
+                                    border.width: (cardMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                    border.color: cardMouse.containsMouse
+                                        ? Theme.alpha(Theme.primary, 0.48)
+                                        : (Theme.isOutlined ? Theme.cardBorder : "transparent")
+                                    clip: true
+
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                    Rectangle {
+                                        visible: Theme.isGlass && bindCard.isFirst
+                                        anchors.top: parent.top
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        height: 1
+                                        color: Theme.glassHighlight
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 10
+
+                                        // Action & Description
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.alignment: Qt.AlignVCenter
+                                            spacing: 1
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData.desc
+                                                font.family: Theme.fontDisplay
+                                                font.variableAxes: Theme.displayAxes
+                                                font.pixelSize: Theme.fontSizeSm
+                                                font.weight: Theme.fontWeightDemiBold
+                                                color: Theme.on_surface
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData.action
+                                                font.family: Theme.fontMono
+                                                font.variableAxes: Theme.monoAxes
+                                                font.weight: Theme.monoWeightRegular
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: Theme.on_surface_variant
+                                                elide: Text.ElideRight
+                                            }
                                         }
+
+                                        // Pill Keycaps
+                                        Row {
+                                            Layout.alignment: Qt.AlignVCenter
+                                            spacing: 4
+
+                                            Repeater {
+                                                model: modelData.keys ?? []
+
+                                                delegate: Rectangle {
+                                                    required property string modelData
+                                                    readonly property bool isMod: root.isModKey(modelData)
+
+                                                    implicitWidth: Math.max(24, kbdText.implicitWidth + 14)
+                                                    height: 24
+                                                    radius: root.pillR(height)
+                                                    color: isMod ? Theme.primary_overlay : root.surfaceTier(3)
+                                                    border.width: Theme.isOutlined ? 1 : 0
+                                                    border.color: isMod
+                                                        ? Theme.alpha(Theme.primary, 0.5)
+                                                        : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+
+                                                    Text {
+                                                        id: kbdText
+                                                        anchors.centerIn: parent
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        text: modelData
+                                                        font.family: Theme.fontMono
+                                                        font.variableAxes: Theme.monoAxes
+                                                        font.pixelSize: Theme.fontSizeXs
+                                                        font.weight: Theme.monoWeightBold
+                                                        color: isMod ? Theme.primary : Theme.on_surface
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: cardMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
                                     }
                                 }
                             }
                         }
-
-                        MouseArea {
-                            id: cardMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                        }
                     }
                 }
 
-                // Empty state if nothing matches
+                // Empty state
                 Rectangle {
                     visible: root.filteredBinds.length === 0
                     width: bindsCol.width
-                    height: 120
-                    radius: Theme.widgetRadius
-                    color: "transparent"
+                    height: 150
+                    radius: root.cardOuterR
+                    color: root.surfaceTier(1)
+                    border.width: Theme.isOutlined ? 1 : 0
+                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
 
                     ColumnLayout {
                         anchors.centerIn: parent
-                        spacing: 6
+                        spacing: 8
 
-                        Text {
+                        Rectangle {
                             Layout.alignment: Qt.AlignHCenter
-                            text: Theme.iconSearch
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeXl
-                            color: Theme.on_surface_variant
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 44
+                            radius: root.pillR(44)
+                            color: root.surfaceTier(2)
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: Theme.iconSearch
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeLg
+                                color: Theme.on_surface_variant
+                            }
                         }
 
                         Text {
@@ -429,7 +577,7 @@ Item {
                 anchors.bottom: parent.bottom
                 anchors.margins: 2
                 width: 3
-                radius: 1.5
+                radius: root.isSharp ? 0 : 1.5
                 color: "transparent"
                 visible: bindsFlick.visibleArea.heightRatio < 1.0
 
@@ -439,8 +587,8 @@ Item {
                     readonly property real thumbH: Math.max(16, Math.min(trackH, bindsFlick.visibleArea.heightRatio * trackH))
                     height: thumbH
                     y: Math.max(0, Math.min(trackH - thumbH, bindsFlick.visibleArea.yPosition * trackH))
-                    radius: 1.5
-                    color: Theme.primary_overlay
+                    radius: root.isSharp ? 0 : 1.5
+                    color: Theme.alpha(Theme.primary, 0.55)
                 }
             }
         }

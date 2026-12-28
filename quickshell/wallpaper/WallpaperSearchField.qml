@@ -19,19 +19,25 @@ Rectangle {
         inputItem.forceActiveFocus();
     }
 
-    Layout.fillWidth: true
-    Layout.preferredHeight: 36
-    color: Theme.cardBg
-    radius: Theme.radiusMd
-    border.color: inputItem.activeFocus ? Theme.primary : Theme.cardBorder
-    border.width: 1
+    readonly property bool isSharp: Theme.widgetRadius === 0
+    readonly property int maxCap: isSharp ? 0 : Math.round(height / 2)
 
-    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+    Layout.fillWidth: true
+    Layout.preferredHeight: 38
+    color: inputItem.activeFocus ? Theme.tonalSurface(3) : (fieldHover.hovered ? Theme.tonalSurface(3) : Theme.tonalSurface(2))
+    radius: isSharp ? 0 : Math.min(Theme.radiusPill, Math.round(height / 2))
+    border.color: inputItem.activeFocus ? Theme.primary : (fieldHover.hovered ? Theme.alpha(Theme.primary, 0.35) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+    border.width: inputItem.activeFocus ? 2 : ((Theme.isOutlined || fieldHover.hovered) ? 1 : 0)
+
+    HoverHandler { id: fieldHover }
+
+    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.rightMargin: 8
+        anchors.leftMargin: fieldRoot.isSharp ? 10 : 14
+        anchors.rightMargin: fieldRoot.isSharp ? 8 : 10
         spacing: 8
 
         Text {
@@ -40,6 +46,10 @@ Rectangle {
             font.variableAxes: Theme.iconAxes
             font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
             color: inputItem.activeFocus ? Theme.primary : Theme.on_surface_variant
+            scale: inputItem.activeFocus ? 1.08 : 1.0
+
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
         }
 
         TextInput {
@@ -52,6 +62,8 @@ Rectangle {
             font.weight: fieldRoot.monoFont ? Theme.monoWeightRegular : Theme.fontWeightRegular
             font.pixelSize: Theme.fontSizeSm
             color: Theme.on_surface
+            selectionColor: Theme.primary_overlay
+            selectedTextColor: Theme.on_surface
             selectByMouse: true
             activeFocusOnTab: true
             clip: true
@@ -77,12 +89,12 @@ Rectangle {
 
         Rectangle {
             visible: fieldRoot.badgeText !== ""
-            height: 20
+            height: 22
             implicitWidth: badgeLbl.implicitWidth + 12
-            radius: Theme.radiusPill
-            color: Theme.widgetBg
-            border.color: Theme.widgetBorder
-            border.width: 1
+            radius: fieldRoot.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.innerRadius(fieldRoot.radius, 8))
+            color: Theme.tonalSurface(4)
+            border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+            border.width: Theme.isOutlined ? 1 : 0
 
             Text {
                 id: badgeLbl
@@ -90,8 +102,9 @@ Rectangle {
                 text: fieldRoot.badgeText
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
-                font.weight: Theme.monoWeightRegular
+                font.weight: Theme.monoWeightMedium
                 font.pixelSize: Theme.fontSizeXs
+                font.features: ({ "tnum": 1 })
                 color: Theme.on_surface_variant
             }
         }

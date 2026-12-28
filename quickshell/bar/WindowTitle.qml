@@ -41,20 +41,20 @@ BarPill {
         textFormat: Text.PlainText
         font.family: Theme?.fontFamily ?? "sans-serif"
         font.variableAxes: Theme?.sansAxes ?? ({})
-        font.weight: Theme?.fontWeightRegular ?? Font.Normal
+        font.weight: windowTitleRoot.isDesktop ? (Theme?.fontWeightRegular ?? Font.Normal) : (Theme?.fontWeightMedium ?? Font.Medium)
         font.pixelSize: Theme?.fontSizeSm ?? 12
     }
 
-    readonly property real iconTotalWidth: showAppIcon ? ((hasAppIcon ? 16 : fallbackIcon.implicitWidth) + 6) : 0
-    readonly property real naturalWidth: titleMeasure.implicitWidth + iconTotalWidth + 20
+    readonly property real iconTotalWidth: showAppIcon ? ((hasAppIcon ? 16 : Math.max(12, fallbackIcon.implicitWidth)) + 7) : 0
+    readonly property real naturalWidth: Math.ceil(titleMeasure.implicitWidth) + iconTotalWidth + 24
     readonly property real desiredWidth: {
         if (Theme?.isVertical ?? false) return 0;
         let mode = Settings?.windowTitleMode ?? "auto";
         let maxW = Settings?.windowTitleMaxWidth ?? 760;
         if (mode === "compact") {
-            return Math.max(50, Math.min(naturalWidth, 260));
+            return Math.max(56, Math.min(naturalWidth, 280));
         }
-        return Math.max(50, Math.min(naturalWidth, maxW));
+        return Math.max(56, Math.min(naturalWidth, maxW));
     }
 
     visible: !(Theme?.isVertical ?? false) && (Settings?.showWindowTitle ?? true)
@@ -65,7 +65,7 @@ BarPill {
     implicitHeight: (Theme?.isVertical ?? false) ? 0 : pillSize
     clip: true
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme?.animFast ?? 150; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
+    Behavior on implicitWidth { NumberAnimation { duration: Theme?.spatialFastDuration ?? 260; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
     WindowTitlePopup {
         id: winPopup
@@ -110,14 +110,15 @@ BarPill {
             textFormat: Text.PlainText
             font.family: Theme?.fontFamily ?? "sans-serif"
             font.variableAxes: Theme?.sansAxes ?? ({})
-            font.weight: Theme?.fontWeightRegular ?? Font.Normal
+            font.weight: windowTitleRoot.isDesktop ? (Theme?.fontWeightRegular ?? Font.Normal) : (Theme?.fontWeightMedium ?? Font.Medium)
             font.pixelSize: Theme?.fontSizeSm ?? 12
-            color: Theme?.on_surface ?? "#ffffff"
+            color: winPopup.open ? Theme.primary : (Theme?.on_surface ?? "#ffffff")
             elide: Text.ElideRight
             maximumLineCount: 1
-            opacity: (!windowTitleRoot.isDesktop) ? 1.0 : 0.6
+            opacity: (!windowTitleRoot.isDesktop) ? 1.0 : 0.62
 
-            Behavior on opacity { NumberAnimation { duration: Theme?.animFast ?? 150; easing.type: Theme?.animEasing ?? Easing.OutQuad } }
+            Behavior on opacity { NumberAnimation { duration: Theme?.effectsFastDuration ?? 150; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+            Behavior on color { ColorAnimation { duration: Theme?.effectsFastDuration ?? 150; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
     }
 

@@ -18,14 +18,21 @@ Rectangle {
     signal closeRequested()
     signal tagDeleted(string tagId)
 
+    readonly property bool isSharp: Theme.widgetRadius === 0
+    readonly property int cardRadius: isSharp ? 0 : Math.max(Theme.radiusLg, 20)
+
     anchors.fill: parent
     z: 65
-    visible: studioRoot.showOverlay
-    radius: Theme.radiusMd
-    color: Theme.alpha(Theme.background, 0.86)
+    visible: opacity > 0.01
+    opacity: studioRoot.showOverlay ? 1.0 : 0.0
+    radius: isSharp ? 0 : Theme.radiusMd
+    color: Theme.alpha(Theme.scrim, Theme.isLightMode ? 0.36 : 0.68)
+
+    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     MouseArea {
         anchors.fill: parent
+        enabled: studioRoot.showOverlay
         onClicked: studioRoot.closeRequested()
     }
 
@@ -33,10 +40,18 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 28, 490)
         height: Math.min(parent.height - 28, 440)
-        radius: Theme.radiusLg
-        color: Theme.surface
-        border.color: Theme.primary
-        border.width: 1
+        radius: studioRoot.cardRadius
+        color: Theme.tonalSurface(1)
+        border.color: Theme.isOutlined ? Theme.primary : "transparent"
+        border.width: Theme.isOutlined ? 1 : 0
+        scale: studioRoot.showOverlay ? 1.0 : 0.94
+
+        transform: Translate {
+            y: studioRoot.showOverlay ? 0 : 12
+            Behavior on y { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+        }
+
+        Behavior on scale { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
 
         MouseArea { anchors.fill: parent }
 
@@ -69,16 +84,16 @@ Rectangle {
 
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: createWpTagCol.implicitHeight + 18
-                radius: Theme.radiusMd
-                color: Theme.cardBg
-                border.color: Theme.cardBorder
-                border.width: 1
+                implicitHeight: createWpTagCol.implicitHeight + 20
+                radius: studioRoot.isSharp ? 0 : Math.max(6, Theme.innerRadius(studioRoot.cardRadius, 10))
+                color: Theme.tonalSurface(2)
+                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 ColumnLayout {
                     id: createWpTagCol
                     anchors.fill: parent
-                    anchors.margins: 9
+                    anchors.margins: 10
                     spacing: 8
 
                     RowLayout {
@@ -87,19 +102,23 @@ Rectangle {
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 32
-                            radius: Theme.radiusMd
-                            color: Theme.widgetBg
-                            border.color: newWpTagInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                            border.width: 1
+                            Layout.preferredHeight: 34
+                            radius: studioRoot.isSharp ? 0 : 17
+                            color: newWpTagInput.activeFocus ? Theme.tonalSurface(4) : Theme.tonalSurface(3)
+                            border.color: newWpTagInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                            border.width: newWpTagInput.activeFocus ? 2 : (Theme.isOutlined ? 1 : 0)
+
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             TextInput {
                                 id: newWpTagInput
                                 anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
+                                anchors.leftMargin: studioRoot.isSharp ? 10 : 14
+                                anchors.rightMargin: studioRoot.isSharp ? 10 : 14
                                 verticalAlignment: TextInput.AlignVCenter
                                 font.family: Theme.fontFamily
+                                font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 color: Theme.textPrimary
                                 selectByMouse: true
@@ -159,10 +178,13 @@ Rectangle {
                     readonly property color tagAccent: normCol !== "" ? normCol : Theme.primary
                     width: parent ? parent.width : 440
                     implicitHeight: isEditing ? (wpEditCol.implicitHeight + 18) : 46
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
-                    border.color: isEditing ? tagAccent : (normCol !== "" ? Theme.alpha(tagAccent, 0.45) : Theme.cardBorder)
-                    border.width: 1
+                    radius: studioRoot.isSharp ? 0 : Math.max(6, Theme.innerRadius(studioRoot.cardRadius, 10))
+                    color: isEditing ? Theme.tonalSurface(3) : Theme.tonalSurface(2)
+                    border.color: isEditing ? tagAccent : (normCol !== "" ? Theme.alpha(tagAccent, 0.42) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+                    border.width: (isEditing || normCol !== "" || Theme.isOutlined) ? 1 : 0
+
+                    Behavior on implicitHeight { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     ColumnLayout {
                         id: wpEditCol
@@ -177,7 +199,7 @@ Rectangle {
                             Rectangle {
                                 Layout.preferredWidth: 12
                                 Layout.preferredHeight: 12
-                                radius: 6
+                                radius: studioRoot.isSharp ? 0 : 6
                                 color: wpTagRowCard.tagAccent
                             }
 
@@ -185,6 +207,7 @@ Rectangle {
                                 visible: !wpTagRowCard.isEditing
                                 text: "#" + String(modelData.name || "").toLowerCase()
                                 font.family: Theme.fontDisplay
+                                font.variableAxes: Theme.displayAxes
                                 font.pixelSize: Theme.fontSizeSm
                                 font.weight: Theme.fontWeightBold
                                 color: wpTagRowCard.normCol !== "" ? wpTagRowCard.tagAccent : Theme.textPrimary
@@ -194,18 +217,19 @@ Rectangle {
                             Rectangle {
                                 visible: wpTagRowCard.isEditing
                                 Layout.fillWidth: true
-                                height: 26
-                                radius: Theme.radiusSm
-                                color: Theme.widgetBg
+                                height: 28
+                                radius: studioRoot.isSharp ? 0 : 14
+                                color: Theme.tonalSurface(4)
                                 border.color: Theme.primary
                                 border.width: 1
 
                                 TextInput {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
+                                    anchors.leftMargin: studioRoot.isSharp ? 8 : 12
+                                    anchors.rightMargin: studioRoot.isSharp ? 8 : 12
                                     verticalAlignment: TextInput.AlignVCenter
                                     font.family: Theme.fontDisplay
+                                    font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeXs
                                     color: Theme.textPrimary
                                     text: studioRoot.editWpTagName

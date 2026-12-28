@@ -28,35 +28,55 @@ Item {
     readonly property string blockIcon: root.blockInfo?.icon ?? (Theme?.iconGrid ?? "\uE9B0")
     readonly property string blockCategory: root.blockInfo?.category ?? "tools"
 
+    readonly property bool isSharp: (Theme?.widgetRadius ?? 0) <= 0
+    readonly property int cardRadius: isSharp ? 0 : (Theme?.radiusMd ?? 8)
+    readonly property int chipRadius: isSharp ? 0 : Theme.innerRadius(cardRadius, 2)
+
     implicitWidth: 320
     implicitHeight: 44
     height: 44
 
-    // Surface Container Card matching Theme.qml
     Rectangle {
         id: cardBg
         anchors.fill: parent
-        radius: Theme?.radiusSm ?? 6
+        radius: root.cardRadius
+        readonly property color baseBg: (Theme?.isGlass || Theme?.isOled)
+            ? (Theme?.surface_container ?? "#1d211a")
+            : Theme.tonalSurface(2)
         color: {
-            if (root.isDragged) return Qt.rgba(Theme?.surface_container_highest?.r ?? 0.2, Theme?.surface_container_highest?.g ?? 0.2, Theme?.surface_container_highest?.b ?? 0.2, 0.45);
-            if (blockMouse.containsMouse) return Theme?.surface_container_high ?? "#282b25";
-            return Theme?.surface_container ?? "#1d211a";
+            if (root.isDragged) return Theme.alpha(Theme?.surface_container_highest ?? "#36343b", 0.65);
+            if (blockMouse.containsMouse) return Theme.stateHover(baseBg, root.blockColor);
+            return baseBg;
         }
-        border.width: 1
+        border.width: (root.isDragged || blockMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
         border.color: {
             if (root.isDragged) return Theme?.primary ?? "#a8d292";
-            if (blockMouse.containsMouse) return Qt.rgba(root.blockColor.r, root.blockColor.g, root.blockColor.b, 0.6);
-            return Theme?.outline_variant ?? Qt.rgba(1, 1, 1, 0.08);
+            if (blockMouse.containsMouse) return Theme.alpha(root.blockColor, 0.55);
+            return Theme?.isOutlined ? (Theme?.cardBorder ?? "transparent") : "transparent";
         }
 
-        // Left accent indicator strip matching category color
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme?.effectsFastDuration ?? 150
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0]
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Theme?.effectsFastDuration ?? 150
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0]
+            }
+        }
+
         Rectangle {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.margins: 4
             width: 3
-            radius: 1.5
+            radius: root.isSharp ? 0 : 1.5
             color: root.blockColor
             opacity: root.isVisibleInBar ? 1.0 : 0.35
         }
@@ -123,10 +143,10 @@ Item {
         Rectangle {
             Layout.preferredWidth: 26
             Layout.preferredHeight: 26
-            radius: Theme?.radiusSm ?? 6
-            color: Qt.rgba(root.blockColor.r, root.blockColor.g, root.blockColor.b, 0.15)
-            border.color: Qt.rgba(root.blockColor.r, root.blockColor.g, root.blockColor.b, 0.35)
-            border.width: 1
+            radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
+            color: Theme.alpha(root.blockColor, 0.16)
+            border.color: Theme?.isOutlined ? Theme.alpha(root.blockColor, 0.45) : "transparent"
+            border.width: Theme?.isOutlined ? 1 : 0
 
             Text {
                 anchors.centerIn: parent
@@ -174,10 +194,11 @@ Item {
                 visible: root.zoneId === "center" || root.zoneId === "right"
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: 22
-                radius: Theme?.radiusSm ?? 4
-                color: shiftLMouse.containsMouse ? (Theme?.surface_container_highest ?? "#32362f") : (Theme?.surface_container_low ?? "#191d17")
-                border.width: 1
-                border.color: shiftLMouse.containsMouse ? (Theme?.outline_variant ?? "#43483e") : "transparent"
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
+                readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
+                color: shiftLMouse.pressed ? Theme.statePress(btnBase, Theme.on_surface) : (shiftLMouse.containsMouse ? Theme.stateHover(btnBase, Theme.on_surface) : btnBase)
+                border.width: (shiftLMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
+                border.color: Theme?.outline_variant ?? "#43483e"
 
                 Text {
                     anchors.centerIn: parent
@@ -200,10 +221,11 @@ Item {
                 visible: root.index > 0
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: 22
-                radius: Theme?.radiusSm ?? 4
-                color: upMouse.containsMouse ? (Theme?.surface_container_highest ?? "#32362f") : (Theme?.surface_container_low ?? "#191d17")
-                border.width: 1
-                border.color: upMouse.containsMouse ? (Theme?.outline_variant ?? "#43483e") : "transparent"
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
+                readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
+                color: upMouse.pressed ? Theme.statePress(btnBase, Theme.on_surface) : (upMouse.containsMouse ? Theme.stateHover(btnBase, Theme.on_surface) : btnBase)
+                border.width: (upMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
+                border.color: Theme?.outline_variant ?? "#43483e"
 
                 Text {
                     anchors.centerIn: parent
@@ -225,10 +247,11 @@ Item {
             Rectangle {
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: 22
-                radius: Theme?.radiusSm ?? 4
-                color: downMouse.containsMouse ? (Theme?.surface_container_highest ?? "#32362f") : (Theme?.surface_container_low ?? "#191d17")
-                border.width: 1
-                border.color: downMouse.containsMouse ? (Theme?.outline_variant ?? "#43483e") : "transparent"
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
+                readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
+                color: downMouse.pressed ? Theme.statePress(btnBase, Theme.on_surface) : (downMouse.containsMouse ? Theme.stateHover(btnBase, Theme.on_surface) : btnBase)
+                border.width: (downMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
+                border.color: Theme?.outline_variant ?? "#43483e"
 
                 Text {
                     anchors.centerIn: parent
@@ -251,10 +274,11 @@ Item {
                 visible: root.zoneId === "left" || root.zoneId === "center"
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: 22
-                radius: Theme?.radiusSm ?? 4
-                color: shiftRMouse.containsMouse ? (Theme?.surface_container_highest ?? "#32362f") : (Theme?.surface_container_low ?? "#191d17")
-                border.width: 1
-                border.color: shiftRMouse.containsMouse ? (Theme?.outline_variant ?? "#43483e") : "transparent"
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
+                readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
+                color: shiftRMouse.pressed ? Theme.statePress(btnBase, Theme.on_surface) : (shiftRMouse.containsMouse ? Theme.stateHover(btnBase, Theme.on_surface) : btnBase)
+                border.width: (shiftRMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
+                border.color: Theme?.outline_variant ?? "#43483e"
 
                 Text {
                     anchors.centerIn: parent
@@ -276,10 +300,15 @@ Item {
             Rectangle {
                 Layout.preferredWidth: 24
                 Layout.preferredHeight: 24
-                radius: Theme?.radiusSm ?? 4
-                color: eyeMouse.containsMouse ? (Theme?.surface_container_highest ?? "#32362f") : (root.isVisibleInBar ? (Theme?.surface_container_low ?? "#191d17") : Qt.rgba(Theme?.error.r ?? 1, Theme?.error.g ?? 0, Theme?.error.b ?? 0, 0.15))
-                border.width: 1
-                border.color: root.isVisibleInBar ? (eyeMouse.containsMouse ? (Theme?.outline_variant ?? "#43483e") : "transparent") : (Theme?.error ?? "#ffb4ab")
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
+                readonly property color btnBase: root.isVisibleInBar
+                    ? ((Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3))
+                    : Theme.error_overlay
+                color: eyeMouse.pressed
+                    ? Theme.statePress(btnBase, root.isVisibleInBar ? Theme.on_surface : Theme.error)
+                    : (eyeMouse.containsMouse ? Theme.stateHover(btnBase, root.isVisibleInBar ? Theme.on_surface : Theme.error) : btnBase)
+                border.width: (!root.isVisibleInBar || eyeMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
+                border.color: root.isVisibleInBar ? (Theme?.outline_variant ?? "#43483e") : (Theme?.error ?? "#ffb4ab")
 
                 Text {
                     anchors.centerIn: parent
@@ -303,10 +332,11 @@ Item {
             Rectangle {
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: 22
-                radius: Theme?.radiusSm ?? 4
-                color: rmMouse.containsMouse ? (Theme?.error_container ?? "#93000a") : (Theme?.surface_container_low ?? "#191d17")
-                border.width: 1
-                border.color: rmMouse.containsMouse ? (Theme?.error ?? "#ffb4ab") : "transparent"
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
+                readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
+                color: rmMouse.containsMouse ? (Theme?.error_container ?? "#93000a") : btnBase
+                border.width: (rmMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
+                border.color: rmMouse.containsMouse ? (Theme?.error ?? "#ffb4ab") : (Theme?.outline_variant ?? "#43483e")
 
                 Text {
                     anchors.centerIn: parent

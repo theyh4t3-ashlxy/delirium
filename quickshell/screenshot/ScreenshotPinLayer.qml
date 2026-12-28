@@ -51,6 +51,13 @@ PanelWindow {
         : Math.max(48, Math.round((pinRoot.height - targetH) / 2))
 
     property bool justCopied: false
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int frameR: isSharp ? 0 : Theme.radiusMd
+    readonly property int barR: isSharp ? 0 : 15
+    readonly property int btnOuterR: isSharp ? 0 : Math.max(Theme.radiusSm, Theme.innerRadius(barR, 3))
+    readonly property int btnInnerR: isSharp ? 0 : Theme.connectedInnerRadius
+    readonly property bool showControls: dragMouse.containsMouse || toolbarHover.containsMouse || ctrlFocusGuard > 0
+    property int ctrlFocusGuard: 0
 
     Timer {
         id: copyTimer
@@ -63,18 +70,32 @@ PanelWindow {
         property string icon: ""
         property string label: ""
         property bool danger: false
+        property bool isFirst: false
+        property bool isLast: false
         signal clicked()
 
-        height: 22
-        implicitWidth: row.implicitWidth + (label !== "" ? 10 : 8)
-        radius: Theme.radiusPill
+        readonly property real leftCap: (isFirst || m.containsMouse || m.pressed) ? pinRoot.btnOuterR : pinRoot.btnInnerR
+        readonly property real rightCap: (isLast || m.containsMouse || m.pressed) ? pinRoot.btnOuterR : pinRoot.btnInnerR
+
+        height: 24
+        implicitWidth: row.implicitWidth + (label !== "" ? 12 : 9)
+        topLeftRadius: leftCap
+        bottomLeftRadius: leftCap
+        topRightRadius: rightCap
+        bottomRightRadius: rightCap
         color: {
             if (m.pressed) return danger ? Theme.error : Theme.primary;
             if (m.containsMouse) return danger ? Theme.error_overlay : Theme.primary_overlay;
-            return Theme.alpha(Theme.surface_container_highest, 0.88);
+            return Theme.alpha(Theme.tonalSurface(2), 0.72);
         }
-        border.width: 1
-        border.color: m.containsMouse ? (danger ? Theme.error : Theme.primary) : Theme.outline_variant
+        border.width: (m.containsMouse || Theme.isOutlined) ? 1 : 0
+        border.color: m.containsMouse ? (danger ? Theme.error : Theme.primary) : (Theme.isOutlined ? Theme.outline_variant : "transparent")
+
+        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         RowLayout {
             id: row
@@ -87,7 +108,7 @@ PanelWindow {
                 font.family: Theme.fontIcon
                 font.variableAxes: Theme.iconAxes
                 font.pixelSize: 11
-                color: m.pressed ? (ctrl.danger ? Theme.on_error : Theme.on_primary) : (ctrl.danger ? Theme.error : Theme.on_surface)
+                color: m.pressed ? (ctrl.danger ? Theme.on_error : Theme.on_primary) : (ctrl.danger ? Theme.error : (m.containsMouse ? Theme.primary : Theme.on_surface))
             }
 
             Text {
@@ -97,7 +118,7 @@ PanelWindow {
                 font.variableAxes: Theme.monoAxes
                 font.pixelSize: 9
                 font.weight: Theme.monoWeightBold
-                color: m.pressed ? (ctrl.danger ? Theme.on_error : Theme.on_primary) : Theme.on_surface
+                color: m.pressed ? (ctrl.danger ? Theme.on_error : Theme.on_primary) : (ctrl.danger ? Theme.error : (m.containsMouse ? Theme.primary : Theme.on_surface))
             }
         }
 
@@ -106,6 +127,8 @@ PanelWindow {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
+            onEntered: pinRoot.ctrlFocusGuard += 1
+            onExited: pinRoot.ctrlFocusGuard = Math.max(0, pinRoot.ctrlFocusGuard - 1)
             onClicked: ctrl.clicked()
         }
     }
@@ -116,18 +139,19 @@ PanelWindow {
         y: Math.max(4, Math.min(pinRoot.height - height - 4, pinRoot.cardY))
         width: pinRoot.targetW
         height: pinRoot.targetH
-        radius: Theme.radiusMd
+        radius: pinRoot.frameR
         color: Theme.surface_container_lowest
-        border.width: dragMouse.containsMouse || dragMouse.pressed ? 2 : 1
-        border.color: dragMouse.containsMouse || dragMouse.pressed ? Theme.primary : Theme.outline_variant
+        border.width: (pinRoot.showControls || dragMouse.pressed || Theme.isOutlined) ? (dragMouse.pressed ? 2 : 1) : 0
+        border.color: (pinRoot.showControls || dragMouse.pressed) ? Theme.primary : (Theme.isOutlined ? Theme.outline_variant : "transparent")
         opacity: Number(pinData.opacity ?? 1.0)
         clip: true
 
-        Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+        Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         Image {
             anchors.fill: parent
-            anchors.margins: 1
+            anchors.margins: pinCard.border.width
             source: pinData.path ? ("file://" + pinData.path) : ""
             fillMode: Image.PreserveAspectFit
             smooth: true
@@ -187,19 +211,26 @@ PanelWindow {
             }
         }
 
-        // floating hover toolbar
+        // floating hover toolbar with expressive spatial reveal & connected pills
         Rectangle {
-            visible: dragMouse.containsMouse || toolbarHover.containsMouse
+            id: pinToolbar
+            visible: opacity > 0.01
+            opacity: pinRoot.showControls ? 1.0 : 0.0
+            scale: pinRoot.showControls ? 1.0 : 0.90
+            transformOrigin: Item.TopRight
             anchors.top: parent.top
             anchors.right: parent.right
-            anchors.margins: 6
-            height: 28
-            implicitWidth: ctrlRow.implicitWidth + 8
-            radius: Theme.radiusPill
+            anchors.margins: 8
+            height: 30
+            implicitWidth: ctrlRow.implicitWidth + 6
+            radius: pinRoot.barR
             color: Theme.alpha(Theme.surface_container_highest, 0.92)
-            border.color: Theme.outline_variant
-            border.width: 1
+            border.color: Theme.isOutlined ? Theme.outline_variant : (Theme.isGlass ? Theme.glassBorder : "transparent")
+            border.width: (Theme.isOutlined || Theme.isGlass) ? 1 : 0
             z: 5
+
+            Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
             MouseArea {
                 id: toolbarHover
@@ -211,9 +242,10 @@ PanelWindow {
             RowLayout {
                 id: ctrlRow
                 anchors.centerIn: parent
-                spacing: 4
+                spacing: Theme.connectedGap
 
                 PinCtrlBtn {
+                    isFirst: true
                     label: Math.round(pinRoot.cardScale * 100) + "%"
                     onClicked: ScreenshotService.updatePin(pinData.id, { scale: 1.0 })
                 }
@@ -249,6 +281,7 @@ PanelWindow {
                 }
 
                 PinCtrlBtn {
+                    isLast: true
                     icon: Theme.iconClose
                     danger: true
                     onClicked: ScreenshotService.unpin(pinData.id)

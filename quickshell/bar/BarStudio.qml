@@ -17,6 +17,7 @@ PopupPanel {
 
     cardWidth: Math.min(1160, Math.max(820, (root.screen?.width ?? 1920) - 48))
     cardHeight: Math.min(720, Math.max(540, (root.screen?.height ?? 1080) - Theme.barHeight - 32))
+    readonly property int popupInnerR: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(Theme.popupRadius, Theme.popupPadding)
     open: false
 
     property string activeTab: (Settings?.barStudioTab && ["layout", "style", "widgets", "motion"].indexOf(Settings.barStudioTab) !== -1)
@@ -413,12 +414,12 @@ PopupPanel {
             spacing: 10
 
             Rectangle {
-                Layout.preferredWidth: 36
-                Layout.preferredHeight: 36
-                radius: Theme.radiusMd
-                color: Theme.primary_overlay
-                border.color: Theme.alpha(Theme.primary, 0.35)
-                border.width: 1
+                Layout.preferredWidth: 38
+                Layout.preferredHeight: 38
+                radius: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.radiusMd, root.popupInnerR)
+                color: Theme.primary_container
+                border.color: Theme.isOutlined ? Theme.primary : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 Text {
                     anchors.centerIn: parent
@@ -426,7 +427,7 @@ PopupPanel {
                     font.family: Theme.fontIcon
                     font.variableAxes: Theme.iconAxes
                     font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeLg
-                    color: Theme.primary
+                    color: Theme.on_primary_container
                 }
             }
 
@@ -448,11 +449,11 @@ PopupPanel {
 
                     Rectangle {
                         height: 20
-                        implicitWidth: matTag.implicitWidth + 12
-                        radius: Theme.radiusPill
-                        color: Theme.primary_overlay
-                        border.color: Theme.alpha(Theme.primary, 0.35)
-                        border.width: 1
+                        implicitWidth: matTag.implicitWidth + 14
+                        radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                        color: Theme.secondary_container
+                        border.color: Theme.isOutlined ? Theme.primary : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
 
                         Text {
                             id: matTag
@@ -462,7 +463,7 @@ PopupPanel {
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: Theme.fontSizeXs
                             font.weight: Theme.monoWeightBold
-                            color: Theme.primary
+                            color: Theme.on_secondary_container
                         }
                     }
                 }
@@ -479,166 +480,105 @@ PopupPanel {
                 }
             }
 
-            // open global settings button
-            Rectangle {
-                Layout.preferredHeight: 28
-                Layout.preferredWidth: openSetRow.implicitWidth + 16
-                radius: Theme.radiusPill
-                color: openSetMouse.pressed ? Theme.widgetActive : (openSetMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg)
-                border.color: openSetMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                border.width: 1
-                scale: openSetMouse.pressed ? 0.94 : 1.0
+            // connected studio header actions (settings, reset bar, reload shell)
+            RowLayout {
+                spacing: Theme.connectedGap
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
+                Repeater {
+                    model: [
+                        { key: "settings", label: "settings",     icon: Theme.iconSettings, accent: true },
+                        { key: "reset",    label: "reset bar",    icon: Theme.iconRefresh,  accent: false },
+                        { key: "reload",   label: "reload shell", icon: Theme.iconRefresh,  accent: true }
+                    ]
 
-                Row {
-                    id: openSetRow
-                    anchors.centerIn: parent
-                    spacing: 5
-                    Text {
-                        visible: !Theme.isTextIconSet
-                        text: Theme.iconSettings
-                        font.family: Theme.fontIcon
-                        font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        color: openSetMouse.containsMouse ? Theme.primary : Theme.on_surface
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: "settings"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightMedium
-                        font.pixelSize: Theme.fontSizeXs
-                        color: openSetMouse.containsMouse ? Theme.primary : Theme.on_surface
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        readonly property real outerR: Theme.widgetRadius <= 0 ? 0 : Math.min(Theme.connectedOuterRadius, Math.round(height / 2))
+                        readonly property real innerR: Math.min(outerR, Theme.connectedInnerRadius)
+                        readonly property bool pop: hdrMouse.pressed || hdrMouse.containsMouse
+                        readonly property real leftCap: (pop || index === 0) ? outerR : innerR
+                        readonly property real rightCap: (pop || index === 2) ? outerR : innerR
 
-                MouseArea {
-                    id: openSetMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (Settings) Settings.showBarStudio = false;
-                        root.open = false;
-                        if (Settings?.requestQuickSettingsOpen) Settings.requestQuickSettingsOpen();
-                    }
-                }
-            }
+                        Layout.preferredHeight: 30
+                        Layout.preferredWidth: hdrBtnRow.implicitWidth + 18
+                        topLeftRadius: leftCap
+                        bottomLeftRadius: leftCap
+                        topRightRadius: rightCap
+                        bottomRightRadius: rightCap
+                        color: hdrMouse.pressed
+                            ? Theme.statePress(Theme.tonalSurface(2), Theme.primary)
+                            : (hdrMouse.containsMouse ? Theme.primary_container : Theme.tonalSurface(2))
+                        border.color: (hdrMouse.containsMouse || Theme.isOutlined)
+                            ? (hdrMouse.containsMouse ? Theme.primary : Theme.widgetBorder)
+                            : "transparent"
+                        border.width: (hdrMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                        scale: hdrMouse.pressed ? 0.95 : 1.0
 
-            // reset bar defaults button
-            Rectangle {
-                Layout.preferredHeight: 28
-                Layout.preferredWidth: resetRow.implicitWidth + 16
-                radius: Theme.radiusPill
-                color: resetMouse.pressed ? Theme.widgetActive : (resetMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                border.color: resetMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                border.width: 1
-                scale: resetMouse.pressed ? 0.94 : 1.0
+                        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-
-                Row {
-                    id: resetRow
-                    anchors.centerIn: parent
-                    spacing: 5
-                    Text {
-                        visible: !Theme.isTextIconSet
-                        text: Theme.iconRefresh
-                        font.family: Theme.fontIcon
-                        font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        color: Theme.on_surface
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: "reset bar"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightMedium
-                        font.pixelSize: Theme.fontSizeXs
-                        color: Theme.on_surface
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-
-                MouseArea {
-                    id: resetMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (Settings?.resetBarLayout) Settings.resetBarLayout();
-                        if (typeof PresetService !== "undefined" && PresetService) {
-                            PresetService.activePresetName = "solid";
+                        Row {
+                            id: hdrBtnRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Text {
+                                visible: !Theme.isTextIconSet
+                                text: modelData.icon
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                color: hdrMouse.containsMouse ? Theme.on_primary_container : Theme.on_surface
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: modelData.label
+                                font.family: Theme.fontFamily
+                                font.variableAxes: Theme.sansAxes
+                                font.weight: Theme.fontWeightMedium
+                                font.pixelSize: Theme.fontSizeXs
+                                color: hdrMouse.containsMouse ? Theme.on_primary_container : Theme.on_surface
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
-                        root.saveSettings();
-                    }
-                }
-            }
 
-            // reload shell button
-            Rectangle {
-                Layout.preferredHeight: 28
-                Layout.preferredWidth: reloadShellRow.implicitWidth + 16
-                radius: Theme.radiusPill
-                color: reloadShellMouse.pressed ? Theme.widgetActive : (reloadShellMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg)
-                border.color: reloadShellMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                border.width: 1
-                scale: reloadShellMouse.pressed ? 0.94 : 1.0
-
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-
-                Row {
-                    id: reloadShellRow
-                    anchors.centerIn: parent
-                    spacing: 5
-                    Text {
-                        visible: !Theme.isTextIconSet
-                        text: Theme.iconRefresh
-                        font.family: Theme.fontIcon
-                        font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        color: reloadShellMouse.containsMouse ? Theme.primary : Theme.on_surface
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: "reload shell"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightMedium
-                        font.pixelSize: Theme.fontSizeXs
-                        color: reloadShellMouse.containsMouse ? Theme.primary : Theme.on_surface
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-
-                MouseArea {
-                    id: reloadShellMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (Settings) Settings.showBarStudio = false;
-                        root.open = false;
-                        Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.local/bin/cli", "shell", "restart"]);
+                        MouseArea {
+                            id: hdrMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (modelData.key === "settings") {
+                                    if (Settings) Settings.showBarStudio = false;
+                                    root.open = false;
+                                    if (Settings?.requestQuickSettingsOpen) Settings.requestQuickSettingsOpen();
+                                } else if (modelData.key === "reset") {
+                                    if (Settings?.resetBarLayout) Settings.resetBarLayout();
+                                    if (typeof PresetService !== "undefined" && PresetService) {
+                                        PresetService.activePresetName = "solid";
+                                    }
+                                    root.saveSettings();
+                                } else if (modelData.key === "reload") {
+                                    if (Settings) Settings.showBarStudio = false;
+                                    root.open = false;
+                                    Quickshell.execDetached([(Quickshell.env("HOME") || "") + "/.local/bin/cli", "shell", "restart"]);
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             // close button
             IconButton {
-                Layout.preferredWidth: 28
-                Layout.preferredHeight: 28
-                radius: Theme.radiusPill
+                Layout.preferredWidth: 30
+                Layout.preferredHeight: 30
+                radius: Theme.widgetRadius === 0 ? 0 : 15
                 icon: Theme.iconClose
                 iconSize: Theme.fontSizeXs
                 iconColor: closeMouseHint.hovered ? Theme.error : Theme.on_surface
@@ -651,12 +591,12 @@ PopupPanel {
             }
         }
 
-        // tab bar
+        // connected expressive tab bar
         Flickable {
             id: tabFlick
             Layout.fillWidth: true
-            height: 32
-            contentWidth: tabRow.implicitWidth
+            height: 34
+            contentWidth: tabGroup.implicitWidth
             flickableDirection: Flickable.HorizontalFlick
             boundsBehavior: Flickable.StopAtBounds
             clip: true
@@ -672,75 +612,20 @@ PopupPanel {
                 }
             }
 
-            RowLayout {
-                id: tabRow
-                spacing: 6
+            ConnectedButtonGroup {
+                id: tabGroup
                 anchors.verticalCenter: parent.verticalCenter
-
-                Repeater {
-                    model: [
-                        { id: "layout",  label: "layout",     icon: Theme.iconGrid },
-                        { id: "style",   label: "bar style",  icon: Theme.iconPalette },
-                        { id: "widgets", label: "widgets",    icon: Theme.iconClock },
-                        { id: "motion",  label: "motion lab", icon: Theme.iconFlame }
-                    ]
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool isSelected: root.activeTab === modelData.id
-                        height: 30
-                        width: tabItemRow.implicitWidth + 22
-                        radius: isSelected ? Theme.radiusMd : Theme.radiusPill
-                        color: isSelected
-                            ? Theme.primary_overlay
-                            : (tabMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                        border.color: isSelected ? Theme.primary : Theme.pillBorder
-                        border.width: (isSelected || Theme.pillBorder.a > 0) ? 1 : 0
-
-                        Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                        RowLayout {
-                            id: tabItemRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            Text {
-                                visible: !Theme.isTextIconSet
-                                text: modelData.icon
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeSm
-                                color: isSelected ? Theme.primary : Theme.textSecondary
-                            }
-
-                            Text {
-                                text: modelData.label
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.pixelSize: Theme.fontSizeSm
-                                font.weight: isSelected ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                color: isSelected ? Theme.primary : Theme.textSecondary
-                            }
-                        }
-
-                        MouseArea {
-                            id: tabMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.activeTab = modelData.id
-                        }
-                    }
-                }
+                buttonHeight: 32
+                accentSelected: true
+                model: [
+                    { value: "layout",  label: "layout",     icon: Theme.isTextIconSet ? "" : Theme.iconGrid },
+                    { value: "style",   label: "bar style",  icon: Theme.isTextIconSet ? "" : Theme.iconPalette },
+                    { value: "widgets", label: "widgets",    icon: Theme.isTextIconSet ? "" : Theme.iconClock },
+                    { value: "motion",  label: "motion lab", icon: Theme.isTextIconSet ? "" : Theme.iconFlame }
+                ]
+                currentValue: root.activeTab
+                onSelected: (val) => root.activeTab = String(val)
             }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            height: Theme.popupDividerHeight
-            color: Theme.widgetBorder
         }
 
         // tab container
@@ -758,11 +643,11 @@ PopupPanel {
                 Rectangle {
                     id: presetBarCard
                     Layout.fillWidth: true
-                    implicitHeight: presetCol.implicitHeight + 16
-                    radius: Theme.radiusMd
-                    color: Theme.cardBg
-                    border.color: Theme.cardBorder
-                    border.width: 1
+                    implicitHeight: presetCol.implicitHeight + 20
+                    radius: root.popupInnerR
+                    color: Theme.isOled ? Theme.surface_container_low : Theme.tonalSurface(1)
+                    border.color: (Theme.isOutlined || Theme.isOled) ? Theme.cardBorder : "transparent"
+                    border.width: (Theme.isOutlined || Theme.isOled) ? 1 : 0
 
                     Rectangle {
                         visible: Theme.isGlass
@@ -776,8 +661,8 @@ PopupPanel {
                     ColumnLayout {
                         id: presetCol
                         anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 6
+                        anchors.margins: 10
+                        spacing: 8
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -814,11 +699,11 @@ PopupPanel {
 
                                 Rectangle {
                                     Layout.preferredWidth: 170
-                                    Layout.preferredHeight: 24
-                                    radius: Theme.radiusSm
-                                    color: Theme.widgetBg
-                                    border.color: presetNameInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                                    border.width: 1
+                                    Layout.preferredHeight: 26
+                                    radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                    color: Theme.tonalSurface(2)
+                                    border.color: presetNameInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                    border.width: (presetNameInput.activeFocus || Theme.isOutlined) ? 1 : 0
 
                                     Text {
                                         anchors.fill: parent
@@ -854,11 +739,11 @@ PopupPanel {
                                 }
 
                                 Rectangle {
-                                    height: 24
-                                    implicitWidth: confirmSaveTxt.implicitWidth + 14
-                                    radius: Theme.radiusPill
+                                    height: 26
+                                    implicitWidth: confirmSaveTxt.implicitWidth + 16
+                                    radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
                                     readonly property bool canSave: presetNameInput.text.trim().length > 0
-                                    color: canSave ? Theme.primary : Theme.widgetBg
+                                    color: canSave ? Theme.primary : Theme.tonalSurface(2)
                                     opacity: canSave ? 1.0 : 0.55
 
                                     Text {
@@ -880,12 +765,12 @@ PopupPanel {
                                 }
 
                                 Rectangle {
-                                    Layout.preferredWidth: 24
-                                    Layout.preferredHeight: 24
-                                    radius: Theme.radiusPill
-                                    color: cancelSaveMouse.containsMouse ? Theme.error_overlay : Theme.widgetBg
-                                    border.color: cancelSaveMouse.containsMouse ? Theme.error : Theme.widgetBorder
-                                    border.width: 1
+                                    Layout.preferredWidth: 26
+                                    Layout.preferredHeight: 26
+                                    radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                    color: cancelSaveMouse.containsMouse ? Theme.error_container : Theme.tonalSurface(2)
+                                    border.color: (cancelSaveMouse.containsMouse || Theme.isOutlined) ? Theme.error : "transparent"
+                                    border.width: (cancelSaveMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
                                     Text {
                                         anchors.centerIn: parent
@@ -893,7 +778,7 @@ PopupPanel {
                                         font.family: Theme.fontIcon
                                         font.variableAxes: Theme.iconAxes
                                         font.pixelSize: 10
-                                        color: cancelSaveMouse.containsMouse ? Theme.error : Theme.textSecondary
+                                        color: cancelSaveMouse.containsMouse ? Theme.on_error_container : Theme.textSecondary
                                     }
 
                                     MouseArea {
@@ -911,14 +796,14 @@ PopupPanel {
 
                             Rectangle {
                                 visible: !root.showSavePresetInput
-                                height: 24
-                                implicitWidth: saveRow.implicitWidth + 14
-                                radius: Theme.radiusPill
-                                color: saveMouse.containsMouse ? Theme.primary_overlay : "transparent"
-                                border.color: saveMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-                                border.width: 1
+                                height: 26
+                                implicitWidth: saveRow.implicitWidth + 16
+                                radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                color: saveMouse.containsMouse ? Theme.primary_container : Theme.tonalSurface(2)
+                                border.color: (saveMouse.containsMouse || Theme.isOutlined) ? Theme.primary : "transparent"
+                                border.width: (saveMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 Row {
                                     id: saveRow
@@ -969,14 +854,16 @@ PopupPanel {
                                     required property var modelData
                                     readonly property bool isCurrent: PresetService?.activePresetName === modelData.id
                                     readonly property bool isUserPreset: !modelData.isBuiltin
-                                    height: 24
-                                    implicitWidth: pPillRow.implicitWidth + 14
-                                    radius: Theme.radiusPill
-                                    color: isCurrent ? Theme.primary : (pMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                                    border.color: isCurrent ? Theme.primary : (isUserPreset ? Theme.alpha(Theme.secondary, 0.55) : Theme.pillBorder)
-                                    border.width: (border.color === "transparent" || border.color.a === 0) ? 0 : 1
+                                    height: 26
+                                    implicitWidth: pPillRow.implicitWidth + 16
+                                    radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                    color: isCurrent ? Theme.primary : (pMouse.containsMouse ? Theme.tonalSurface(3) : Theme.tonalSurface(2))
+                                    border.color: isCurrent
+                                        ? Theme.primary
+                                        : (isUserPreset ? Theme.alpha(Theme.secondary, 0.5) : (Theme.isOutlined ? Theme.pillBorder : "transparent"))
+                                    border.width: (isCurrent || isUserPreset || Theme.isOutlined) ? 1 : 0
 
-                                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                     MouseArea {
                                         id: pMouse
@@ -1057,10 +944,10 @@ PopupPanel {
                     id: barPreviewMock
                     Layout.fillWidth: true
                     Layout.preferredHeight: isVertical ? 152 : 114
-                    color: Theme.cardBg
-                    radius: Theme.radiusMd
-                    border.color: Theme.cardBorder
-                    border.width: 1
+                    color: Theme.isOled ? Theme.surface_container_low : Theme.tonalSurface(1)
+                    radius: root.popupInnerR
+                    border.color: (Theme.isOutlined || Theme.isOled) ? Theme.cardBorder : "transparent"
+                    border.width: (Theme.isOutlined || Theme.isOled) ? 1 : 0
                     clip: true
 
                     readonly property string barPos: {
@@ -1098,11 +985,11 @@ PopupPanel {
                     Rectangle {
                         id: screenMock
                         anchors.fill: parent
-                        anchors.margins: 7
+                        anchors.margins: 8
                         color: Theme.background
-                        radius: Theme.radiusSm
-                        border.color: barPreviewMock.previewFrameBorder > 0 ? Theme.cornerFill : Theme.widgetBorder
-                        border.width: barPreviewMock.previewFrameBorder > 0 ? barPreviewMock.previewFrameBorder : 1
+                        radius: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(root.popupInnerR, 8)
+                        border.color: barPreviewMock.previewFrameBorder > 0 ? Theme.cornerFill : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: barPreviewMock.previewFrameBorder > 0 ? barPreviewMock.previewFrameBorder : (Theme.isOutlined ? 1 : 0)
                         clip: true
 
                         Item {
@@ -1345,68 +1232,40 @@ PopupPanel {
                                 height: barPreviewMock.isVertical
                                     ? Math.max(28, screenViewport.height - 16)
                                     : Math.max(28, screenViewport.height - mockBar.height - barPreviewMock.previewMargin - 16)
-                                color: Theme.cardBg
-                                radius: Theme.radiusSm
-                                border.color: Theme.widgetBorder
-                                border.width: 1
+                                color: Theme.alpha(Theme.surface_container_low, 0.72)
+                                radius: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(screenMock.radius, 6)
+                                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
                                 z: 1
 
                                 RowLayout {
                                     anchors.centerIn: parent
-                                    spacing: 6
+                                    spacing: 8
 
                                     Text {
                                         visible: dockChooserBox.width >= 340
-                                        text: "dock position:"
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.weight: Theme.fontWeightRegular
+                                        text: "dock edge"
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.weight: Theme.monoWeightMedium
                                         font.pixelSize: Theme.fontSizeXs
                                         color: Theme.on_surface_variant
                                     }
 
-                                    Repeater {
+                                    ConnectedButtonGroup {
+                                        buttonHeight: 24
+                                        accentSelected: true
                                         model: [
-                                            { pos: "top",    label: "top ↑" },
-                                            { pos: "bottom", label: "bottom ↓" },
-                                            { pos: "left",   label: "left ←" },
-                                            { pos: "right",  label: "right →" }
+                                            { value: "top",    label: "top ↑" },
+                                            { value: "bottom", label: "bottom ↓" },
+                                            { value: "left",   label: "left ←" },
+                                            { value: "right",  label: "right →" }
                                         ]
-
-                                        delegate: Rectangle {
-                                            required property var modelData
-                                            height: 22
-                                            implicitWidth: dockText.implicitWidth + 12
-                                            radius: Theme.radiusPill
-                                            readonly property bool isCurrent: barPreviewMock.barPos === modelData.pos
-                                            color: isCurrent ? Theme.primary : (dockMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                                            border.color: isCurrent ? Theme.primary : Theme.pillBorder
-                                            border.width: (border.color === "transparent" || border.color.a === 0) ? 0 : 1
-
-                                            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-
-                                            Text {
-                                                id: dockText
-                                                anchors.centerIn: parent
-                                                text: modelData.label
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
-                                                font.pixelSize: Theme.fontSizeXs
-                                                font.weight: isCurrent ? Theme.fontWeightBold : Theme.fontWeightRegular
-                                                color: isCurrent ? Theme.on_primary : Theme.on_surface
-                                            }
-
-                                            MouseArea {
-                                                id: dockMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    if (Settings) {
-                                                        Settings.barPosition = modelData.pos;
-                                                        root.saveSettings();
-                                                    }
-                                                }
+                                        currentValue: barPreviewMock.barPos
+                                        onSelected: (val) => {
+                                            if (Settings) {
+                                                Settings.barPosition = String(val);
+                                                root.saveSettings();
                                             }
                                         }
                                     }
@@ -1455,11 +1314,11 @@ PopupPanel {
                     id: unassignedTray
                     visible: root.unassignedModules.length > 0
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 38
-                    color: Theme.cardBg
-                    radius: Theme.radiusSm
-                    border.color: Theme.cardBorder
-                    border.width: 1
+                    Layout.preferredHeight: 40
+                    color: Theme.isOled ? Theme.surface_container_low : Theme.tonalSurface(1)
+                    radius: root.popupInnerR
+                    border.color: (Theme.isOutlined || Theme.isOled) ? Theme.cardBorder : "transparent"
+                    border.width: (Theme.isOutlined || Theme.isOled) ? 1 : 0
 
                     RowLayout {
                         anchors.fill: parent
@@ -1495,12 +1354,12 @@ PopupPanel {
                                         required property string modelData
                                         readonly property var info: root.getModuleInfo(modelData)
 
-                                        height: 24
-                                        implicitWidth: pillRow.implicitWidth + 12
-                                        radius: Theme.radiusPill
-                                        color: Theme.pillBg
-                                        border.color: Theme.pillBorder
-                                        border.width: (border.color === "transparent" || border.color.a === 0) ? 0 : 1
+                                        height: 26
+                                        implicitWidth: pillRow.implicitWidth + 14
+                                        radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                        color: Theme.tonalSurface(2)
+                                        border.color: Theme.isOutlined ? Theme.pillBorder : "transparent"
+                                        border.width: Theme.isOutlined ? 1 : 0
 
                                         Row {
                                             id: pillRow
@@ -1636,14 +1495,14 @@ PopupPanel {
 
         readonly property bool isOverThisZone: root.isDragging && root.hoverZoneId === zoneRoot.zoneId
 
-        radius: Theme.radiusMd
-        color: isOverThisZone ? Theme.widgetHover : Theme.cardBg
-        border.color: isOverThisZone ? Theme.primary : Theme.cardBorder
-        border.width: isOverThisZone ? 2 : 1
+        radius: root.popupInnerR
+        color: isOverThisZone ? Theme.tonalSurface(2) : (Theme.isOled ? Theme.surface_container_low : Theme.tonalSurface(1))
+        border.color: isOverThisZone ? Theme.primary : ((Theme.isOutlined || Theme.isOled) ? Theme.cardBorder : "transparent")
+        border.width: isOverThisZone ? 2 : ((Theme.isOutlined || Theme.isOled) ? 1 : 0)
         clip: true
 
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         Rectangle {
             visible: Theme.isGlass
@@ -1804,10 +1663,10 @@ PopupPanel {
                         visible: zoneRoot.modulesList.length === 0
                         width: parent.width
                         height: 64
-                        radius: Theme.radiusSm
-                        color: zoneRoot.isOverThisZone ? Theme.primary_overlay : "transparent"
-                        border.color: zoneRoot.isOverThisZone ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
+                        radius: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(root.popupInnerR, 10)
+                        color: zoneRoot.isOverThisZone ? Theme.primary_overlay : Theme.tonalSurface(0)
+                        border.color: zoneRoot.isOverThisZone ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (zoneRoot.isOverThisZone || Theme.isOutlined) ? 1 : 0
 
                         Column {
                             anchors.centerIn: parent
@@ -1882,10 +1741,10 @@ PopupPanel {
             Rectangle {
                 Layout.preferredWidth: Theme.popupCardIconSize
                 Layout.preferredHeight: Theme.popupCardIconSize
-                radius: Theme.radiusSm
-                color: Theme.alpha(dragGhost.ghostColor, 0.15)
-                border.color: Theme.alpha(dragGhost.ghostColor, 0.35)
-                border.width: 1
+                radius: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.radiusSm, 8)
+                color: Theme.alpha(dragGhost.ghostColor, 0.16)
+                border.color: Theme.isOutlined ? Theme.alpha(dragGhost.ghostColor, 0.45) : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 Text {
                     anchors.centerIn: parent

@@ -58,6 +58,9 @@ PanelWindow {
     property bool isCapturing: false
     property real grabOffsetX: 0
     property real grabOffsetY: 0
+    property bool actionsManuallyMoved: false
+    property real actionsCustomX: 0
+    property real actionsCustomY: 0
 
     // cursor + pixel sampler + loupe state
     property real cursorX: overlayRoot.width / 2
@@ -149,9 +152,12 @@ PanelWindow {
         overlayRoot.showTextInput = false;
         overlayRoot.grabOffsetX = 0;
         overlayRoot.grabOffsetY = 0;
+        overlayRoot.actionsManuallyMoved = false;
         overlayRoot.pixelMapReady = false;
         overlayRoot.frozenStageUrl = "";
         actionsBar.activeTool = "select";
+        actionsBar.moreOpen = false;
+        actionsBar.isDraggingBar = false;
         vectorCanvas.requestPaint();
     }
 
@@ -199,21 +205,23 @@ PanelWindow {
     function hitTestHandle(mx: real, my: real): string {
         if (!hasSelection || isDrawingTool) return "none";
         let x1 = selX, y1 = selY, x2 = selX + selW, y2 = selY + selH;
-        let xm = (x1 + x2) / 2, ym = (y1 + y2) / 2;
-        let tol = 11;
-        let nearL = Math.abs(mx - x1) <= tol;
-        let nearR = Math.abs(mx - x2) <= tol;
-        let nearT = Math.abs(my - y1) <= tol;
-        let nearB = Math.abs(my - y2) <= tol;
+        // shrink edge grab zone on tiny selections so the center stays movable
+        let tol = Math.min(12, Math.max(5, Math.min(selW, selH) / 4));
+        let inX = mx >= x1 - tol && mx <= x2 + tol;
+        let inY = my >= y1 - tol && my <= y2 + tol;
+        let nearL = Math.abs(mx - x1) <= tol && inY;
+        let nearR = Math.abs(mx - x2) <= tol && inY;
+        let nearT = Math.abs(my - y1) <= tol && inX;
+        let nearB = Math.abs(my - y2) <= tol && inX;
 
         if (nearL && nearT) return "nw";
         if (nearR && nearT) return "ne";
         if (nearR && nearB) return "se";
         if (nearL && nearB) return "sw";
-        if (nearT && Math.abs(mx - xm) <= tol * 1.5 && selW > 36) return "n";
-        if (nearB && Math.abs(mx - xm) <= tol * 1.5 && selW > 36) return "s";
-        if (nearL && Math.abs(my - ym) <= tol * 1.5 && selH > 36) return "w";
-        if (nearR && Math.abs(my - ym) <= tol * 1.5 && selH > 36) return "e";
+        if (nearT) return "n";
+        if (nearB) return "s";
+        if (nearL) return "w";
+        if (nearR) return "e";
         if (mx > x1 && mx < x2 && my > y1 && my < y2) return "move";
         return "none";
     }
@@ -591,7 +599,7 @@ PanelWindow {
     Rectangle {
         anchors.fill: parent
         visible: overlayRoot.isEditingFile
-        color: Theme.alpha("#090a10", 0.90)
+        color: Theme.alpha(Theme.surface_container_lowest, 0.90)
         z: 0
     }
 
@@ -681,7 +689,7 @@ PanelWindow {
                     Rectangle {
                         visible: modelData.mode === "blur"
                         anchors.fill: parent
-                        color: Theme.alpha("#0c0e14", overlayRoot.isCapturing ? 0.0 : 0.72)
+                        color: Theme.alpha(Theme.surface_container_lowest, overlayRoot.isCapturing ? 0.0 : 0.72)
                         border.width: overlayRoot.isCapturing ? 0 : 1
                         border.color: Theme.alpha(Theme.primary, 0.7)
 
@@ -846,7 +854,9 @@ PanelWindow {
             let shift = (event.modifiers & Qt.ShiftModifier) !== 0;
 
             if (event.key === Qt.Key_Escape) {
-                if (overlayRoot.hasSelection && !overlayRoot.isEditingFile) {
+                if (actionsBar.moreOpen) {
+                    actionsBar.moreOpen = false;
+                } else if (overlayRoot.hasSelection && !overlayRoot.isEditingFile) {
                     overlayRoot.resetSelectionState();
                 } else {
                     ScreenshotService.close();
@@ -922,9 +932,9 @@ PanelWindow {
                 let x = overlayRoot.selX, y = overlayRoot.selY, w = overlayRoot.selW, h = overlayRoot.selH;
                 if (alt) {
                     if (event.key === Qt.Key_Right) w = Math.min(overlayRoot.width - x, w + step);
-                    else if (event.key === Qt.Key_Left) w = Math.max(12, w - step);
+                    else if (event.key === Qt.Key_Left) w = Math.max(14, w - step);
                     else if (event.key === Qt.Key_Down) h = Math.min(overlayRoot.height - y, h + step);
-                    else if (event.key === Qt.Key_Up) h = Math.max(12, h - step);
+                    else if (event.key === Qt.Key_Up) h = Math.max(14, h - step);
                 } else {
                     if (event.key === Qt.Key_Left) x = Math.max(0, x - step);
                     else if (event.key === Qt.Key_Right) x = Math.min(overlayRoot.width - w, x + step);
@@ -949,7 +959,14 @@ PanelWindow {
             if (!ctrl) {
                 if (event.key === Qt.Key_A) {
                     actionsBar.annotating = !actionsBar.annotating;
-                    if (!actionsBar.annotating) actionsBar.activeTool = "select";
+                    if (actionsBar.annotating) actionsBar.moreOpen = false;
+                    else actionsBar.activeTool = "select";
+                } else if (event.key === Qt.Key_M) {
+                    if (actionsBar.annotating) {
+                        actionsBar.activeTool = "blur";
+                    } else {
+                        actionsBar.moreOpen = !actionsBar.moreOpen;
+                    }
                 } else if (event.key === Qt.Key_P) {
                     actionsBar.prettifyActive = !actionsBar.prettifyActive;
                 } else if (event.key === Qt.Key_Z) {
@@ -965,7 +982,6 @@ PanelWindow {
                     else if (event.key === Qt.Key_O) actionsBar.activeTool = "ellipse";
                     else if (event.key === Qt.Key_N) actionsBar.activeTool = "step";
                     else if (event.key === Qt.Key_T) actionsBar.activeTool = "text";
-                    else if (event.key === Qt.Key_M) actionsBar.activeTool = "blur";
                 }
             }
         }
@@ -1042,14 +1058,20 @@ PanelWindow {
 
         function isOverActions(mx: real, my: real): bool {
             if (!actionsBar.visible) return false;
-            let pad = 8;
             let actW = actionsBar.width > 0 ? actionsBar.width : actionsBar.implicitWidth;
             let actH = actionsBar.height > 0 ? actionsBar.height : actionsBar.implicitHeight;
-            let bx = actionsBar.x - pad;
-            let by = actionsBar.y - 32;
-            let bw = actW + pad * 2;
-            let bh = actH + 32 + pad * 2;
-            return (mx >= bx && mx <= bx + bw && my >= by && my <= by + bh);
+            let pad = 2;
+            let inMain = mx >= actionsBar.x - pad && mx <= actionsBar.x + actW + pad
+                && my >= actionsBar.y - pad && my <= actionsBar.y + actH + pad;
+            if (inMain) return true;
+            // only block pointer over the narrow quote scoop tab, never a full-width dead strip
+            if (actionsBar.headerTabVisible && actionsBar.headerTabHeight > 0) {
+                let tw = actionsBar.headerTabWidth;
+                let tx = actionsBar.x + (actW - tw) / 2;
+                let ty = actionsBar.y - actionsBar.headerTabHeight;
+                if (mx >= tx && mx <= tx + tw && my >= ty && my <= actionsBar.y) return true;
+            }
+            return false;
         }
 
         onEntered: overlayRoot.cursorInside = true
@@ -1379,16 +1401,16 @@ PanelWindow {
                 : Theme.primary
 
             // corners
-            Rectangle { x: -4; y: -4; width: 9; height: 9; radius: 3; color: parent.handleColor; border.width: 1; border.color: "#090a10" }
-            Rectangle { x: parent.width - 5; y: -4; width: 9; height: 9; radius: 3; color: parent.handleColor; border.width: 1; border.color: "#090a10" }
-            Rectangle { x: -4; y: parent.height - 5; width: 9; height: 9; radius: 3; color: parent.handleColor; border.width: 1; border.color: "#090a10" }
-            Rectangle { x: parent.width - 5; y: parent.height - 5; width: 9; height: 9; radius: 3; color: parent.handleColor; border.width: 1; border.color: "#090a10" }
+            Rectangle { x: -4; y: -4; width: 9; height: 9; radius: 3; color: parent.handleColor; border.width: 1; border.color: Theme.surface }
+            Rectangle { x: parent.width - 5; y: -4; width: 9; height: 9; radius: 3; color: parent.handleColor; border.width: 1; border.color: Theme.surface }
+            Rectangle { x: -4; y: parent.height - 5; width: 9; height: 9; radius: 3; color: parent.handleColor; border.width: 1; border.color: Theme.surface }
+            Rectangle { x: parent.width - 5; y: parent.height - 5; width: 9; height: 9; radius: 3; color: parent.handleColor; border.width: 1; border.color: Theme.surface }
 
-            // edge midpoints when box is big enough
-            Rectangle { visible: parent.width > 48; x: parent.width / 2 - 8; y: -3; width: 16; height: 6; radius: 3; color: parent.handleColor }
-            Rectangle { visible: parent.width > 48; x: parent.width / 2 - 8; y: parent.height - 3; width: 16; height: 6; radius: 3; color: parent.handleColor }
-            Rectangle { visible: parent.height > 48; x: -3; y: parent.height / 2 - 8; width: 6; height: 16; radius: 3; color: parent.handleColor }
-            Rectangle { visible: parent.height > 48; x: parent.width - 3; y: parent.height / 2 - 8; width: 6; height: 16; radius: 3; color: parent.handleColor }
+            // edge midpoint grips when box is big enough (entire edge stays draggable)
+            Rectangle { visible: parent.width > 40; x: parent.width / 2 - 10; y: -3; width: 20; height: 6; radius: 3; color: parent.handleColor; border.width: 1; border.color: Theme.surface }
+            Rectangle { visible: parent.width > 40; x: parent.width / 2 - 10; y: parent.height - 3; width: 20; height: 6; radius: 3; color: parent.handleColor; border.width: 1; border.color: Theme.surface }
+            Rectangle { visible: parent.height > 40; x: -3; y: parent.height / 2 - 10; width: 6; height: 20; radius: 3; color: parent.handleColor; border.width: 1; border.color: Theme.surface }
+            Rectangle { visible: parent.height > 40; x: parent.width - 3; y: parent.height / 2 - 10; width: 6; height: 20; radius: 3; color: parent.handleColor; border.width: 1; border.color: Theme.surface }
         }
     }
 
@@ -1401,7 +1423,7 @@ PanelWindow {
             && !closeAfterFlashTimer.running
             && !overlayRoot.isCapturing
         x: Math.max(12, Math.min(overlayRoot.width - implicitWidth - 12, overlayRoot.activeX))
-        y: (overlayRoot.activeY > 36) ? (overlayRoot.activeY - 30) : (overlayRoot.activeY + 8)
+        y: Math.max(8, Math.min(overlayRoot.height - 32, (overlayRoot.activeY > 36) ? (overlayRoot.activeY - 30) : (overlayRoot.activeY + 14)))
         height: 24
         implicitWidth: badgeRow.implicitWidth + 16
         radius: Theme.radiusPill
@@ -1485,7 +1507,7 @@ PanelWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 radius: Theme.radiusMd
-                color: "#090a10"
+                color: Theme.surface_container_lowest
                 border.color: Theme.outline_variant
                 border.width: 1
                 clip: true
@@ -1561,7 +1583,7 @@ PanelWindow {
         width: Math.max(150, inlineTextField.implicitWidth + 24)
         height: 36
         radius: Theme.radiusSm
-        color: Theme.alpha("#0c0e14", 0.90)
+        color: Theme.alpha(Theme.surface_container_lowest, 0.92)
         border.color: actionsBar.strokeColor
         border.width: 2
         z: 120
@@ -1597,22 +1619,45 @@ PanelWindow {
         hasAnnotations: overlayRoot.annotations.length > 0
         z: 100
 
-        x: Math.max(16, Math.min(overlayRoot.width - implicitWidth - 16,
+        readonly property real barTopMargin: 12 + actionsBar.headerTabHeight
+        readonly property real autoActionsX: Math.max(16, Math.min(overlayRoot.width - implicitWidth - 16,
             overlayRoot.hasActiveRegion
                 ? (overlayRoot.activeX + (overlayRoot.activeW - implicitWidth) / 2)
                 : ((overlayRoot.width - implicitWidth) / 2)
         ))
+        readonly property real autoActionsY: {
+            if (!overlayRoot.hasActiveRegion) return Math.max(barTopMargin, 20);
+            let below = overlayRoot.activeY + overlayRoot.activeH + 14;
+            if (below + implicitHeight + 12 <= overlayRoot.height) return below;
+            let above = overlayRoot.activeY - implicitHeight - 14;
+            if (above >= barTopMargin) return above;
+            // near-full-height selection: park clear of both top and bottom resize edges
+            return Math.max(barTopMargin, overlayRoot.height - implicitHeight - 36);
+        }
 
-        y: overlayRoot.hasActiveRegion
-            ? Math.max(36, Math.min(overlayRoot.height - implicitHeight - 20,
-                ((overlayRoot.activeY + overlayRoot.activeH + implicitHeight + 40 < overlayRoot.height)
-                    ? (overlayRoot.activeY + overlayRoot.activeH + 16)
-                    : (overlayRoot.activeY - implicitHeight - 36))
-              ))
-            : 36
+        x: overlayRoot.actionsManuallyMoved
+            ? Math.max(12, Math.min(overlayRoot.width - implicitWidth - 12, overlayRoot.actionsCustomX))
+            : autoActionsX
 
-        Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+        y: overlayRoot.actionsManuallyMoved
+            ? Math.max(barTopMargin, Math.min(overlayRoot.height - implicitHeight - 12, overlayRoot.actionsCustomY))
+            : autoActionsY
+
+        Behavior on x { enabled: !actionsBar.isDraggingBar; NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: !actionsBar.isDraggingBar; NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+
+        onBarDragged: (dx, dy) => {
+            if (!overlayRoot.actionsManuallyMoved) {
+                overlayRoot.actionsCustomX = actionsBar.x;
+                overlayRoot.actionsCustomY = actionsBar.y;
+                overlayRoot.actionsManuallyMoved = true;
+            }
+            overlayRoot.actionsCustomX = Math.max(12, Math.min(overlayRoot.width - actionsBar.implicitWidth - 12, overlayRoot.actionsCustomX + dx));
+            overlayRoot.actionsCustomY = Math.max(actionsBar.barTopMargin, Math.min(overlayRoot.height - actionsBar.implicitHeight - 12, overlayRoot.actionsCustomY + dy));
+        }
+        onBarDragReset: {
+            overlayRoot.actionsManuallyMoved = false;
+        }
 
         onRegionClicked: {
             ScreenshotService.activeMode = "region";
@@ -1633,12 +1678,13 @@ PanelWindow {
             overlayRoot.hasSelection = true;
             overlayRoot.startX = 0;
             overlayRoot.startY = 0;
-            overlayRoot.currX = overlayRoot.screen.width;
-            overlayRoot.currY = overlayRoot.screen.height;
+            overlayRoot.currX = overlayRoot.width;
+            overlayRoot.currY = overlayRoot.height;
         }
         onPickerClicked: {
             ScreenshotService.activeMode = "eyedropper";
             actionsBar.annotating = false;
+            actionsBar.moreOpen = false;
             actionsBar.activeTool = "select";
             overlayRoot.resetSelectionState();
         }

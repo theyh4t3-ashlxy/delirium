@@ -30,12 +30,18 @@ BarPill {
     implicitWidth: isVertical ? pillSize : Math.max(pillSize, contentRow.implicitWidth + 16)
     implicitHeight: isVertical ? Math.max(pillSize, contentRow.implicitHeight + 10) : pillSize
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.animFast ?? 150; easing.type: Theme.animEasing ?? Easing.OutQuad } }
+    Behavior on implicitWidth {
+        NumberAnimation {
+            duration: Theme.spatialFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionSpatialFast
+        }
+    }
 
     Row {
         id: contentRow
         anchors.centerIn: parent
-        spacing: 4
+        spacing: 5
 
         Text {
             id: batIcon
@@ -46,7 +52,15 @@ BarPill {
             font.family: Theme?.fontIcon ?? "sans-serif"
             font.variableAxes: Theme?.iconAxes ?? ({})
             font.pixelSize: Theme?.fontSizeMd ?? 14
-            color: container.isLow ? Theme.error : Theme.on_surface
+            color: container.isLow ? Theme.error : (container.isCharging || batPopup.open ? Theme.primary : Theme.on_surface)
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
         }
 
         Text {
@@ -77,8 +91,16 @@ BarPill {
             font.family: Theme?.fontFamily ?? "sans-serif"
             font.variableAxes: Theme?.sansAxes ?? ({})
             font.pixelSize: Theme?.fontSizeXs ?? 10
-            font.weight: Theme?.fontWeightMedium ?? Font.Medium
-            color: container.isLow ? Theme.error : Theme.on_surface
+            font.weight: container.isLow || batPopup.open ? (Theme?.fontWeightBold ?? Font.Bold) : (Theme?.fontWeightMedium ?? Font.Medium)
+            color: container.isLow ? Theme.error : (batPopup.open ? Theme.primary : Theme.on_surface)
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.effectsFastDuration
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.motionEffectsFast
+                }
+            }
         }
     }
 

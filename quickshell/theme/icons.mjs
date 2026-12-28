@@ -24,7 +24,7 @@ const KAOMOJI_MAP = Object.freeze({
     "user": "( •‿• )", "shield": "(ง •̀_•́)ง", "expand": "( ⊙_⊙ )", "collapse": "( >_< )", "keyboard": "φ(•̀ᴗ•́ )",
     "undo": "( ↺_↺ )", "redo": "( ↻_↻ )", "brush": "φ(．．)", "highlight": "( ✧_✧ )", "arrow": "↗",
     "rect": "[ ]", "circle": "( )", "blur": "( ░_░ )", "step": "(1)", "eyedropper": "( ◉_◉ )",
-    "zoom": "( ⊙_⊙ )", "frame": "[✧]", "text": "[Aa]"
+    "zoom": "( ⊙_⊙ )", "frame": "[✧]", "text": "[Aa]", "more": "..."
 });
 
 const TEXT_MAP = Object.freeze({
@@ -50,7 +50,7 @@ const TEXT_MAP = Object.freeze({
     "user": "user", "shield": "safe", "expand": "max", "collapse": "min", "keyboard": "keys",
     "undo": "undo", "redo": "redo", "brush": "pen", "highlight": "mark", "arrow": "arr",
     "rect": "box", "circle": "oval", "blur": "blur", "step": "123", "eyedropper": "pick",
-    "zoom": "zoom", "frame": "card", "text": "text"
+    "zoom": "zoom", "frame": "card", "text": "text", "more": "more"
 });
 
 const KAO_FIRE = "(ง •̀_•́)ง";

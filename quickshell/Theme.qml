@@ -321,7 +321,27 @@ Singleton {
     readonly property int    radiusMd:              Math.max(4, widgetRadius)
     readonly property int    radiusLg:              Math.max(8, popupRadius)
     readonly property int    radiusXl:              Math.max(14, Math.round(popupRadius * 1.75))
+    readonly property int    radiusLgIncreased:     Math.max(18, Math.round(popupRadius * 1.25))
     readonly property int    radiusPill:            9999
+    readonly property int    connectedGap:          2
+    readonly property int    connectedInnerRadius:  widgetRadius <= 0 ? 0 : Math.max(2, Math.min(8, Math.round(widgetRadius * 0.5)))
+    readonly property int    connectedOuterRadius:  widgetRadius <= 0 ? 0 : radiusPill
+
+    function innerRadius(outer: real, pad: real): int {
+        return Math.max(0, Math.round(outer - pad));
+    }
+
+    function tonalSurface(level: int): color {
+        if (level <= 0) return surface_container_lowest;
+        if (isMonochrome || isOled) {
+            if (level === 1) return surface_container_low;
+            if (level === 2) return surface_container;
+            if (level === 3) return surface_container_high;
+            return surface_container_highest;
+        }
+        let t = Math.min(0.16, 0.03 + level * 0.028);
+        return blend(surface, primary, isLightMode ? (t * 0.75) : t);
+    }
 
     readonly property int    barHeight:             cfg?.barHeight ?? 34
     readonly property int    barRadius:             cfg?.barRadius ?? 0
@@ -475,6 +495,22 @@ Singleton {
     readonly property var    motionHyprlandIn:       Motion.BEZIERS.hyprland
     readonly property var    motionHyprlandOut:      Motion.BEZIERS.hyprlandExit
     readonly property var    motionFocusGlide:       Motion.BEZIERS.focusGlide
+    readonly property int    spatialFastDuration:    Math.round(350 * animSpeedMult)
+    readonly property int    spatialDefaultDuration: Math.round(500 * animSpeedMult)
+    readonly property int    spatialSlowDuration:    Math.round(650 * animSpeedMult)
+    readonly property int    effectsFastDuration:    Math.round(150 * animSpeedMult)
+    readonly property int    effectsDefaultDuration: Math.round(200 * animSpeedMult)
+    readonly property int    effectsSlowDuration:    Math.round(300 * animSpeedMult)
+    readonly property var    motionSpatialFast:      Motion.BEZIERS.expressiveSpatialFast
+    readonly property var    motionSpatialDefault:   Motion.BEZIERS.expressiveSpatialDefault
+    readonly property var    motionSpatialSlow:      Motion.BEZIERS.expressiveSpatialSlow
+    readonly property var    motionEffectsFast:      Motion.BEZIERS.expressiveEffectsFast
+    readonly property var    motionEffectsDefault:   Motion.BEZIERS.expressiveEffectsDefault
+    readonly property var    motionEffectsSlow:      Motion.BEZIERS.expressiveEffectsSlow
+    readonly property var    springSpatialFast:      Motion.SPRINGS.fastSpatial
+    readonly property var    springSpatialDefault:   Motion.SPRINGS.defaultSpatial
+    readonly property var    springSpatialSlow:      Motion.SPRINGS.slowSpatial
+    readonly property var    springGentleNoBounce:   Motion.SPRINGS.gentleNoBounce
 
     function getBezierPoints(curve: var): var {
         return Motion.getBezierPoints(curve);
@@ -648,6 +684,7 @@ Singleton {
     readonly property string iconText:              getIcon("\uE264", "\uE8D2", "text")
     readonly property string iconQr:                getIcon("\uEF6B", "\uED14", "qr", "[qr]", "qr")
     readonly property string iconTag:               getIcon("\uE892", "\uE8EC", "tag", "[tag]", "tag")
+    readonly property string iconMore:              getIcon("\uE5D3", "\uE712", "more")
 
     readonly property string kaoHappy:              "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧"
     readonly property string kaoSad:                "( ╥ω╥ )"

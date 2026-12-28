@@ -39,12 +39,15 @@ SettingCard              controls/SettingCard.qml
 RowDivider               controls/RowDivider.qml
 ToggleRow                controls/ToggleRow.qml
 ChoiceRow                controls/ChoiceRow.qml
+ConnectedButtonGroup     controls/ConnectedButtonGroup.qml
+SplitButton              controls/SplitButton.qml
 ChoiceGrid               controls/ChoiceGrid.qml
 SliderRow                controls/SliderRow.qml
 PresetStrip              controls/PresetStrip.qml
 TabScrollTrack           controls/TabScrollTrack.qml
 FrameCornersCard         controls/FrameCornersCard.qml
 WavyProgress             controls/WavyProgress.qml
+LoadingIndicator         controls/LoadingIndicator.qml
 
 # widgets
 Workspaces               bar/Workspaces.qml

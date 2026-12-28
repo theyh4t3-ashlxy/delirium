@@ -9,30 +9,41 @@ Rectangle {
     property string extractedCommand: ""
     property bool copied: false
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property int cardR: isSharp ? 0 : Theme.radiusLg
+
     signal copyRequested()
 
-    implicitHeight: cmdBoxCol.implicitHeight + 18
-    radius: Theme.radiusMd
-    color: Theme.widgetBg
-    border.color: Theme.alpha(Theme.primary, 0.28)
-    border.width: 1
+    implicitHeight: cmdBoxCol.implicitHeight + 20
+    radius: cmdRoot.cardR
+    color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)
+    border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.5) : "transparent"
+    border.width: Theme.isOutlined ? 1 : 0
 
     ColumnLayout {
         id: cmdBoxCol
         anchors.fill: parent
         anchors.margins: 10
-        spacing: 4
+        spacing: 6
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 10
 
-            Text {
-                text: Theme.iconTerminal
-                font.family: Theme.fontIcon
-                font.variableAxes: Theme.iconAxes
-                font.pixelSize: Theme.fontSizeSm
-                color: Theme.primary
+            Rectangle {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                radius: cmdRoot.isSharp ? 0 : Math.min(14, Math.max(Theme.radiusSm, Theme.innerRadius(cmdRoot.cardR, 10)))
+                color: Theme.primary_overlay
+
+                Text {
+                    anchors.centerIn: parent
+                    text: Theme.iconTerminal
+                    font.family: Theme.fontIcon
+                    font.variableAxes: Theme.iconAxes
+                    font.pixelSize: Theme.fontSizeSm
+                    color: Theme.primary
+                }
             }
 
             Text {
@@ -48,12 +59,18 @@ Rectangle {
 
             // copy command chip
             Rectangle {
-                height: 22
-                implicitWidth: copyCmdRow.implicitWidth + 12
-                radius: Theme.radiusPill
-                color: cmdRoot.copied ? Theme.primary_overlay : Theme.pillBg
-                border.color: Theme.alpha(Theme.primary, 0.40)
-                border.width: 1
+                height: 24
+                implicitWidth: copyCmdRow.implicitWidth + 14
+                radius: cmdRoot.isSharp ? 0 : 12
+                color: cmdRoot.copied
+                    ? Theme.primary_overlay
+                    : (copyCmdMouse.containsMouse ? Theme.tonalSurface(4) : Theme.tonalSurface(3))
+                border.color: (cmdRoot.copied || copyCmdMouse.containsMouse)
+                    ? Theme.alpha(Theme.primary, 0.5)
+                    : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                border.width: (cmdRoot.copied || copyCmdMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     id: copyCmdRow
@@ -78,7 +95,9 @@ Rectangle {
                 }
 
                 MouseArea {
+                    id: copyCmdMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: cmdRoot.copyRequested()
                 }
@@ -92,9 +111,10 @@ Rectangle {
             font.variableAxes: Theme.monoAxes
             font.weight: Theme.monoWeightRegular
             font.pixelSize: Theme.fontSizeXs
-            color: Theme.on_surface_disabled
+            color: Theme.textSecondary
             elide: Text.ElideMiddle
             Layout.fillWidth: true
+            Layout.leftMargin: 38
         }
     }
 }

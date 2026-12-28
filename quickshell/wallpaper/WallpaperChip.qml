@@ -11,12 +11,20 @@ Rectangle {
     property string swatchColor: ""
     property real chipHeight: 26
     property real chipRadius: Theme.radiusPill
+    property bool morphOnSelect: true
     property int fontSize: Theme.fontSizeXs
     property bool fillWidth: false
+    readonly property bool isSharp: Theme.widgetRadius === 0
+    readonly property real maxCap: isSharp ? 0 : Math.round(chipHeight / 2)
+    readonly property real resolvedRadius: isSharp
+        ? 0
+        : (morphOnSelect && selected
+            ? Math.min(maxCap, Math.max(6, Math.round(chipHeight * 0.34)))
+            : Math.min(chipRadius, maxCap))
     readonly property bool hasSwatch: swatchColor !== ""
     readonly property color chipAccent: hasSwatch ? swatchColor : Theme.primary
     property color activeBg: hasSwatch ? Theme.alpha(swatchColor, 0.22) : Theme.primary_overlay
-    property color inactiveBg: Theme.widgetBg
+    property color inactiveBg: Theme.tonalSurface(2)
     property color activeFg: hasSwatch ? swatchColor : Theme.primary
     property color inactiveFg: Theme.on_surface_variant
     signal clicked()
@@ -24,13 +32,26 @@ Rectangle {
     Layout.fillWidth: fillWidth
     Layout.preferredHeight: chipHeight
     Layout.preferredWidth: fillWidth ? -1 : (chipRow.implicitWidth + 20)
-    radius: chipRadius
-    color: selected ? activeBg : (chipMouse.containsMouse ? Theme.widgetHover : inactiveBg)
-    border.color: selected ? chipAccent : (chipMouse.containsMouse ? Theme.alpha(chipAccent, 0.45) : (hasSwatch ? Theme.alpha(chipAccent, 0.35) : Theme.widgetBorder))
-    border.width: 1
+    implicitHeight: chipHeight
+    implicitWidth: chipRow.implicitWidth + 20
+    radius: resolvedRadius
+    scale: chipMouse.pressed ? 0.96 : 1.0
+    color: {
+        if (chipMouse.pressed) return selected ? Theme.statePress(activeBg, activeFg) : Theme.statePress(inactiveBg, chipAccent);
+        if (chipMouse.containsMouse) return selected ? Theme.stateHover(activeBg, activeFg) : Theme.tonalSurface(3);
+        return selected ? activeBg : inactiveBg;
+    }
+    border.color: selected
+        ? chipAccent
+        : (chipMouse.containsMouse
+            ? Theme.alpha(chipAccent, 0.42)
+            : (hasSwatch ? Theme.alpha(chipAccent, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")))
+    border.width: (selected || chipMouse.containsMouse || hasSwatch || Theme.isOutlined) ? 1 : 0
 
-    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-    Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     RowLayout {
         id: chipRow
@@ -41,7 +62,7 @@ Rectangle {
             visible: chipRoot.hasSwatch
             Layout.preferredWidth: 7
             Layout.preferredHeight: 7
-            radius: 4
+            radius: chipRoot.isSharp ? 0 : 4
             color: chipRoot.chipAccent
         }
 

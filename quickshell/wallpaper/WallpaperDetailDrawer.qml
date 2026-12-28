@@ -23,14 +23,22 @@ Rectangle {
     signal tagAssignRequested(var item, bool isOnline)
     signal downloadRequested(var urls)
 
+    readonly property bool isOpen: drawerRoot.selectedDetailItem !== null && Boolean(drawerRoot.selectedDetailItem?.id)
+    readonly property bool isSharp: Theme.widgetRadius === 0
+    readonly property int cardRadius: isSharp ? 0 : Math.max(Theme.radiusLg, 20)
+
     anchors.fill: parent
     z: 60
-    visible: drawerRoot.selectedDetailItem !== null && Boolean(drawerRoot.selectedDetailItem?.id)
-    radius: Theme.radiusMd
-    color: Theme.alpha(Theme.background, 0.86)
+    visible: opacity > 0.01
+    opacity: isOpen ? 1.0 : 0.0
+    radius: isSharp ? 0 : Theme.radiusMd
+    color: Theme.alpha(Theme.scrim, Theme.isLightMode ? 0.36 : 0.68)
+
+    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     MouseArea {
         anchors.fill: parent
+        enabled: drawerRoot.isOpen
         onClicked: drawerRoot.closeRequested()
     }
 
@@ -38,10 +46,18 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 28, 610)
         height: Math.min(parent.height - 28, 495)
-        radius: Theme.radiusLg
-        color: Theme.surface
-        border.color: Theme.primary
-        border.width: 1
+        radius: drawerRoot.cardRadius
+        color: Theme.tonalSurface(1)
+        border.color: Theme.isOutlined ? Theme.primary : Theme.alpha(Theme.primary, 0.22)
+        border.width: Theme.isOutlined ? 1 : 0
+        scale: drawerRoot.isOpen ? 1.0 : 0.94
+
+        transform: Translate {
+            y: drawerRoot.isOpen ? 0 : 14
+            Behavior on y { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+        }
+
+        Behavior on scale { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
 
         MouseArea {
             anchors.fill: parent
@@ -58,9 +74,9 @@ Rectangle {
                 spacing: 8
 
                 Rectangle {
-                    Layout.preferredWidth: 28
-                    Layout.preferredHeight: 28
-                    radius: Theme.radiusPill
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
+                    radius: drawerRoot.isSharp ? 0 : 16
                     color: Theme.primary_overlay
 
                     Text {
@@ -137,10 +153,10 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: drawerRoot.selectedDetailItem?.isLocal ?? false
                 Layout.preferredHeight: 205
-                radius: Theme.radiusMd
-                color: Theme.surface_container_high
-                border.color: Theme.cardBorder
-                border.width: 1
+                radius: drawerRoot.isSharp ? 0 : Math.max(6, Theme.innerRadius(drawerRoot.cardRadius, 14))
+                color: Theme.tonalSurface(2)
+                border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
                 clip: true
 
                 Image {
@@ -153,17 +169,17 @@ Rectangle {
                 Row {
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left
-                    anchors.margins: 8
+                    anchors.margins: 10
                     spacing: 6
                     visible: !(drawerRoot.selectedDetailItem?.isLocal ?? false) && (drawerRoot.detailMeta?.loaded ?? false)
 
                     Rectangle {
                         height: 22
                         width: viewsLbl.implicitWidth + 14
-                        radius: Theme.radiusPill
-                        color: Theme.alpha(Theme.surface, 0.85)
-                        border.color: Theme.widgetBorder
-                        border.width: 1
+                        radius: drawerRoot.isSharp ? 0 : 11
+                        color: Theme.alpha(Theme.surface_container_lowest, 0.84)
+                        border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
 
                         Text {
                             id: viewsLbl
@@ -171,8 +187,9 @@ Rectangle {
                             text: (drawerRoot.detailMeta?.views ?? 0) + " views"
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
-                            font.weight: Theme.monoWeightRegular
+                            font.weight: Theme.monoWeightMedium
                             font.pixelSize: Theme.fontSizeXs
+                            font.features: ({ "tnum": 1 })
                             color: Theme.on_surface
                         }
                     }
@@ -180,10 +197,10 @@ Rectangle {
                     Rectangle {
                         height: 22
                         width: favsLbl.implicitWidth + 14
-                        radius: Theme.radiusPill
-                        color: Theme.alpha(Theme.surface, 0.85)
-                        border.color: Theme.widgetBorder
-                        border.width: 1
+                        radius: drawerRoot.isSharp ? 0 : 11
+                        color: Theme.alpha(Theme.surface_container_lowest, 0.84)
+                        border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                        border.width: Theme.isOutlined ? 1 : 0
 
                         Text {
                             id: favsLbl
@@ -191,8 +208,9 @@ Rectangle {
                             text: (drawerRoot.detailMeta?.favorites ?? 0) + " likes"
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
-                            font.weight: Theme.monoWeightRegular
+                            font.weight: Theme.monoWeightMedium
                             font.pixelSize: Theme.fontSizeXs
+                            font.features: ({ "tnum": 1 })
                             color: Theme.on_surface
                         }
                     }
@@ -219,11 +237,15 @@ Rectangle {
                     delegate: Rectangle {
                         required property string modelData
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 26
-                        radius: Theme.radiusSm
+                        Layout.preferredHeight: 28
+                        radius: drawerRoot.isSharp ? 0 : Math.min(14, Math.max(6, Theme.radiusSm))
                         color: modelData
-                        border.color: detColMa.containsMouse ? Theme.on_surface : Theme.alpha("#000000", 0.35)
-                        border.width: detColMa.containsMouse ? 2 : 1
+                        scale: detColMa.pressed ? 0.94 : (detColMa.containsMouse ? 1.05 : 1.0)
+                        border.color: detColMa.containsMouse ? Theme.on_surface : (Theme.isOutlined ? Theme.alpha(Theme.on_surface, 0.35) : "transparent")
+                        border.width: detColMa.containsMouse ? 2 : (Theme.isOutlined ? 1 : 0)
+
+                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         MouseArea {
                             id: detColMa

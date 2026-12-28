@@ -10,8 +10,9 @@ PopupPanel {
     id: root
 
     wantsFocus: true
-    cardWidth: 410
+    cardWidth: 424
     cardHeight: Math.max(Theme.popupMinHeight, Math.min(Theme.popupMaxHeight ?? 600, winContentLayout.implicitHeight + (Theme.popupPadding * 2)))
+    readonly property int popupInnerR: Theme.widgetRadius === 0 ? 0 : Theme.innerRadius(Theme.popupRadius, Theme.popupPadding)
     property alias contentWidth: root.cardWidth
     property alias contentHeight: root.cardHeight
     property string filterQuery: ""
@@ -136,18 +137,18 @@ PopupPanel {
             spacing: Theme.popupSpacing
 
             Rectangle {
-                Layout.preferredWidth: 32
-                Layout.preferredHeight: 32
-                radius: Theme.radiusSm
-                color: Theme.cardBg
-                border.color: Theme.cardBorder
-                border.width: 1
+                Layout.preferredWidth: 40
+                Layout.preferredHeight: 40
+                radius: Theme.widgetRadius === 0 ? 0 : Math.min(12, root.popupInnerR)
+                color: root.activeTop ? Theme.tonalSurface(2) : Theme.primary_container
+                border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
                 IconImage {
                     id: popupAppIcon
                     anchors.centerIn: parent
-                    width: 20
-                    height: 20
+                    width: 22
+                    height: 22
                     source: (root.winClass !== "" && Theme.resolveAppIcon) ? Theme.resolveAppIcon(root.winClass) : ""
                     visible: source !== "" && status === Image.Ready
                 }
@@ -157,8 +158,8 @@ PopupPanel {
                     text: root.activeTop ? (Theme.iconTerminal ?? "") : (Theme.iconDistro ?? Theme.iconArch ?? "desktop")
                     font.family: Theme.fontIcon
                     font.variableAxes: Theme.iconAxes
-                    font.pixelSize: Theme.fontSizeMd
-                    color: Theme.primary
+                    font.pixelSize: Theme.fontSizeLg
+                    color: root.activeTop ? Theme.primary : Theme.on_primary_container
                     visible: !popupAppIcon.visible
                 }
             }
@@ -171,8 +172,8 @@ PopupPanel {
                     Layout.fillWidth: true
                     text: (root.winClass.length > 0 ? root.winClass : "desktop").toLowerCase()
                     textFormat: Text.PlainText
-                    font.family: Theme.fontFamily
-                    font.variableAxes: Theme.sansAxes
+                    font.family: Theme.fontDisplay
+                    font.variableAxes: Theme.displayAxes
                     font.pixelSize: Theme.fontSizeMd
                     font.weight: Theme.fontWeightBold
                     color: Theme.on_surface
@@ -182,7 +183,7 @@ PopupPanel {
                 Text {
                     Layout.fillWidth: true
                     text: root.activeTop
-                        ? (root.isPinned ? "pinned & floating" : "focused window")
+                        ? (root.isPinned ? "pinned & floating" : (root.activeWinWsId > 0 ? ("workspace " + root.activeWinWsId + " · focused") : "focused window"))
                         : Theme.getVibe(Theme.kaoEmpty, "no active window", "no active window")
                     font.family: Theme.fontFamily
                     font.variableAxes: Theme.sansAxes
@@ -195,14 +196,14 @@ PopupPanel {
 
             Rectangle {
                 visible: root.activeTop !== null
-                height: 22
-                implicitWidth: statusText.implicitWidth + 14
-                radius: Theme.radiusPill
-                color: root.isWindowFloating ? Theme.secondary_container : Theme.pillBg
-                border.color: root.isWindowFloating ? "transparent" : Theme.pillBorder
-                border.width: root.isWindowFloating ? 0 : 1
+                height: 24
+                implicitWidth: statusText.implicitWidth + 16
+                radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                color: root.isWindowFloating ? Theme.secondary_container : Theme.tonalSurface(2)
+                border.color: Theme.isOutlined ? (root.isWindowFloating ? Theme.secondary : Theme.widgetBorder) : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
 
-                Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     id: statusText
@@ -211,32 +212,32 @@ PopupPanel {
                     font.family: Theme.fontFamily
                     font.variableAxes: Theme.sansAxes
                     font.pixelSize: Theme.fontSizeXs
-                    font.weight: Theme.fontWeightMedium
+                    font.weight: Theme.fontWeightDemiBold
                     color: root.isWindowFloating ? Theme.on_secondary_container : Theme.on_surface_variant
                 }
             }
         }
 
-        // box holding the actual title or an existential crisis quote if staring at wallpaper
+        // hero card holding the full wrapped title or empty desktop state
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: Math.max(66, titleCol.implicitHeight + (Theme.popupCardPadding * 2) + 4)
-            radius: Theme.radiusMd
-            color: Theme.cardBg
-            border.color: Theme.cardBorder
-            border.width: 1
+            implicitHeight: Math.max(62, titleCol.implicitHeight + 24)
+            radius: root.popupInnerR
+            color: Theme.isOled ? Theme.surface_container_low : Theme.tonalSurface(1)
+            border.color: (Theme.isOutlined || Theme.isOled) ? Theme.cardBorder : "transparent"
+            border.width: (Theme.isOutlined || Theme.isOled) ? 1 : 0
 
             ColumnLayout {
                 id: titleCol
                 anchors.fill: parent
-                anchors.margins: Theme.popupCardPadding + 2
+                anchors.margins: 12
                 spacing: 4
 
                 Text {
                     text: root.activeTop ? "window title" : "status"
-                    font.family: Theme.fontFamily
-                    font.variableAxes: Theme.sansAxes
-                    font.weight: Theme.fontWeightRegular
+                    font.family: Theme.fontMono
+                    font.variableAxes: Theme.monoAxes
+                    font.weight: Theme.monoWeightMedium
                     font.pixelSize: Theme.fontSizeXs
                     color: Theme.on_surface_variant
                 }
@@ -253,14 +254,15 @@ PopupPanel {
                     font.weight: Theme.fontWeightMedium
                     color: root.activeTop ? Theme.on_surface : Theme.on_surface_variant
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    lineHeight: 1.2
                 }
             }
         }
 
-        // four buttons to bully the active window into submission
+        // connected expressive action strip for active window controls
         RowLayout {
             Layout.fillWidth: true
-            spacing: Theme.popupCardGap
+            spacing: Theme.connectedGap
 
             Repeater {
                 model: [
@@ -283,7 +285,7 @@ PopupPanel {
                     {
                         key: "pin",
                         label: "pin",
-                        icon: Theme.iconHeart,
+                        icon: Theme.iconPin,
                         active: root.isPinned,
                         danger: false,
                         // hyprland silently ignores pinning tiled windows anyway
@@ -302,19 +304,31 @@ PopupPanel {
                 delegate: Rectangle {
                     id: actionBtn
                     required property var modelData
+                    required property int index
+
+                    readonly property real outerR: Theme.widgetRadius <= 0 ? 0 : Math.min(Theme.connectedOuterRadius, Math.round(height / 2))
+                    readonly property real innerR: Math.min(outerR, Theme.connectedInnerRadius)
+                    readonly property bool isFirst: index === 0
+                    readonly property bool isLast: index === 3
+                    readonly property bool popCorners: modelData.active || (btnMouse.pressed && modelData.enabled)
+                    readonly property real leftCap: (popCorners || isFirst) ? outerR : innerR
+                    readonly property real rightCap: (popCorners || isLast) ? outerR : innerR
 
                     Layout.fillWidth: true
                     height: Theme.popupActionHeight + 4
-                    radius: Theme.radiusSm
+                    topLeftRadius: leftCap
+                    bottomLeftRadius: leftCap
+                    topRightRadius: rightCap
+                    bottomRightRadius: rightCap
                     opacity: modelData.enabled ? 1.0 : 0.42
 
                     readonly property color baseBg: {
-                        if (modelData.danger) return Theme.blend(Theme.pillBg, Theme.error, 0.20);
+                        if (modelData.danger) return Theme.error_container;
                         if (modelData.active) return Theme.primary;
-                        return Theme.pillBg;
+                        return Theme.tonalSurface(2);
                     }
                     readonly property color fgColor: {
-                        if (modelData.danger) return Theme.error;
+                        if (modelData.danger) return Theme.on_error_container;
                         if (modelData.active) return Theme.on_primary;
                         return Theme.on_surface;
                     }
@@ -322,22 +336,31 @@ PopupPanel {
                     color: {
                         if (!modelData.enabled) return baseBg;
                         if (btnMouse.pressed) return Theme.statePress(baseBg, fgColor);
-                        if (btnMouse.containsMouse) return ( !modelData.danger && !modelData.active ) ? Theme.pillHover : Theme.stateHover(baseBg, fgColor);
+                        if (btnMouse.containsMouse) return Theme.stateHover(baseBg, fgColor);
                         return baseBg;
                     }
 
-                    border.color: modelData.danger ? Theme.alpha(Theme.error, 0.45) : (modelData.active ? "transparent" : Theme.pillBorder)
-                    border.width: (modelData.active || border.color === "transparent") ? 0 : 1
-
+                    border.color: {
+                        if (modelData.active) return Theme.primary;
+                        if (modelData.danger && (btnMouse.containsMouse || Theme.isOutlined)) return Theme.error;
+                        if (btnMouse.containsMouse) return Theme.alpha(Theme.primary, 0.4);
+                        return Theme.isOutlined ? Theme.widgetBorder : "transparent";
+                    }
+                    border.width: (modelData.active || btnMouse.containsMouse || Theme.isOutlined) ? 1 : 0
                     scale: (btnMouse.pressed && modelData.enabled) ? 0.96 : 1.0
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                    Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                    Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         anchors.centerIn: parent
-                        spacing: 4
+                        spacing: 5
 
                         Text {
                             visible: !Theme.isTextIconSet
@@ -353,7 +376,7 @@ PopupPanel {
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.pixelSize: Theme.fontSizeXs
-                            font.weight: actionBtn.modelData.danger ? Theme.fontWeightBold : Theme.fontWeightMedium
+                            font.weight: (actionBtn.modelData.danger || actionBtn.modelData.active) ? Theme.fontWeightBold : Theme.fontWeightMedium
                             color: actionBtn.fgColor
                         }
                     }
@@ -375,14 +398,14 @@ PopupPanel {
             }
         }
 
-        // quick workspace mover (left-click: send silently, right-click: send & follow)
+        // connected quick workspace mover (left-click: send silently, right-click: send & follow)
         RowLayout {
             Layout.fillWidth: true
-            spacing: 4
+            spacing: 6
             visible: root.activeTop !== null
 
             Text {
-                text: "ws:"
+                text: "ws"
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
                 font.pixelSize: 10
@@ -390,54 +413,72 @@ PopupPanel {
                 color: Theme.on_surface_variant
             }
 
-            Repeater {
-                model: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.connectedGap
 
-                delegate: Rectangle {
-                    required property int modelData
-                    readonly property bool isCurWs: root.activeWinWsId === modelData
-                    Layout.fillWidth: true
-                    height: 24
-                    radius: Theme.radiusSm
-                    color: isCurWs
-                        ? Theme.primary
-                        : (wsMoveMouse.containsMouse ? Theme.primary_overlay : Theme.pillBg)
-                    border.color: isCurWs ? Theme.primary : Theme.pillBorder
-                    border.width: 1
+                Repeater {
+                    model: [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    delegate: Rectangle {
+                        required property int modelData
+                        required property int index
+                        readonly property bool isCurWs: root.activeWinWsId === modelData
+                        readonly property real outerR: Theme.widgetRadius <= 0 ? 0 : Math.min(Theme.connectedOuterRadius, Math.round(height / 2))
+                        readonly property real innerR: Math.min(outerR, Theme.connectedInnerRadius)
+                        readonly property real leftCap: (isCurWs || index === 0) ? outerR : innerR
+                        readonly property real rightCap: (isCurWs || index === 8) ? outerR : innerR
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: modelData
-                        font.family: Theme.fontMono
-                        font.variableAxes: Theme.monoAxes
-                        font.pixelSize: 10
-                        font.weight: isCurWs ? Theme.monoWeightBold : Theme.monoWeightMedium
-                        color: isCurWs ? Theme.on_primary : Theme.on_surface
-                    }
+                        Layout.fillWidth: true
+                        height: 26
+                        topLeftRadius: leftCap
+                        bottomLeftRadius: leftCap
+                        topRightRadius: rightCap
+                        bottomRightRadius: rightCap
+                        color: isCurWs
+                            ? Theme.primary
+                            : (wsMoveMouse.pressed
+                                ? Theme.statePress(Theme.tonalSurface(2), Theme.primary)
+                                : (wsMoveMouse.containsMouse ? Theme.primary_overlay : Theme.tonalSurface(2)))
+                        border.color: isCurWs
+                            ? Theme.primary
+                            : (wsMoveMouse.containsMouse ? Theme.alpha(Theme.primary, 0.4) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                        border.width: (isCurWs || wsMoveMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                    MouseArea {
-                        id: wsMoveMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: (mouse) => root.moveActiveToWorkspace(modelData, mouse.button === Qt.RightButton)
+                        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData
+                            font.family: Theme.fontMono
+                            font.variableAxes: Theme.monoAxes
+                            font.pixelSize: 10
+                            font.weight: isCurWs ? Theme.monoWeightBold : Theme.monoWeightMedium
+                            color: isCurWs ? Theme.on_primary : (wsMoveMouse.containsMouse ? Theme.primary : Theme.on_surface)
+                        }
+
+                        MouseArea {
+                            id: wsMoveMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: (mouse) => root.moveActiveToWorkspace(modelData, mouse.button === Qt.RightButton)
+                        }
                     }
                 }
             }
         }
 
-        Rectangle {
-            Layout.fillWidth: true
-            height: 1
-            color: Theme.cardBorder
-        }
-
         // open windows switcher & killer
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: 2
             spacing: 6
 
             Text {
@@ -463,16 +504,18 @@ PopupPanel {
 
         Rectangle {
             Layout.fillWidth: true
-            height: 30
-            radius: Theme.radiusSm
-            color: Theme.surface_container_highest
-            border.color: winSearchInput.activeFocus ? Theme.primary : Theme.widgetBorder
-            border.width: 1
+            height: 32
+            radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+            color: Theme.isOled ? Theme.surface_container_low : Theme.tonalSurface(2)
+            border.color: winSearchInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+            border.width: (winSearchInput.activeFocus || Theme.isOutlined) ? 1 : 0
+
+            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
                 spacing: 6
 
                 Text {
@@ -522,7 +565,7 @@ PopupPanel {
 
         Flickable {
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(180, Math.max(38, winListCol.implicitHeight))
+            Layout.preferredHeight: Math.min(188, Math.max(38, winListCol.implicitHeight))
             contentWidth: width
             contentHeight: winListCol.implicitHeight
             clip: true
@@ -556,15 +599,19 @@ PopupPanel {
                         readonly property bool isFocused: modelData === root.activeTop
 
                         Layout.fillWidth: true
-                        height: 34
-                        radius: Theme.radiusSm
+                        height: 36
+                        radius: Theme.widgetRadius === 0 ? 0 : Math.min(Math.round(height / 2), isFocused ? 14 : Math.min(Theme.radiusMd, 10))
                         color: isFocused
-                            ? Theme.primary_overlay
-                            : (rowMouse.containsMouse ? Theme.pillHover : Theme.cardBg)
-                        border.color: isFocused ? Theme.primary : Theme.cardBorder
-                        border.width: 1
+                            ? Theme.primary_container
+                            : (rowMouse.containsMouse ? Theme.tonalSurface(2) : Theme.tonalSurface(1))
+                        border.color: isFocused
+                            ? Theme.alpha(Theme.primary, Theme.isOutlined ? 1.0 : 0.55)
+                            : (rowMouse.containsMouse ? Theme.alpha(Theme.primary, 0.3) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+                        border.width: (isFocused || rowMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         MouseArea {
                             id: rowMouse
@@ -583,8 +630,8 @@ PopupPanel {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 6
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 8
                             spacing: 8
 
                             IconImage {
@@ -601,7 +648,7 @@ PopupPanel {
                                 font.family: Theme.fontIcon
                                 font.variableAxes: Theme.iconAxes
                                 font.pixelSize: 13
-                                color: Theme.primary
+                                color: wRow.isFocused ? Theme.on_primary_container : Theme.primary
                             }
 
                             Text {
@@ -611,7 +658,7 @@ PopupPanel {
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
                                 font.weight: wRow.isFocused ? Theme.fontWeightBold : Theme.fontWeightRegular
-                                color: wRow.isFocused ? Theme.primary : Theme.on_surface
+                                color: wRow.isFocused ? Theme.on_primary_container : Theme.on_surface
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -619,9 +666,9 @@ PopupPanel {
                             Rectangle {
                                 visible: wRow.wWs > 0
                                 height: 18
-                                implicitWidth: wsBadgeTxt.implicitWidth + 8
-                                radius: Theme.radiusPill
-                                color: Theme.surface_container_highest
+                                implicitWidth: wsBadgeTxt.implicitWidth + 10
+                                radius: Theme.widgetRadius === 0 ? 0 : Math.round(height / 2)
+                                color: wRow.isFocused ? Theme.alpha(Theme.on_primary_container, 0.14) : Theme.tonalSurface(3)
 
                                 Text {
                                     id: wsBadgeTxt
@@ -631,15 +678,17 @@ PopupPanel {
                                     font.variableAxes: Theme.monoAxes
                                     font.weight: Theme.monoWeightRegular
                                     font.pixelSize: 9
-                                    color: Theme.on_surface_variant
+                                    color: wRow.isFocused ? Theme.on_primary_container : Theme.on_surface_variant
                                 }
                             }
 
                             Rectangle {
-                                Layout.preferredWidth: 20
-                                Layout.preferredHeight: 20
-                                radius: Theme.radiusSm
+                                Layout.preferredWidth: 22
+                                Layout.preferredHeight: 22
+                                radius: Theme.widgetRadius === 0 ? 0 : 11
                                 color: closeWinMouse.containsMouse ? Theme.error_overlay : "transparent"
+
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 Text {
                                     anchors.centerIn: parent
@@ -647,7 +696,7 @@ PopupPanel {
                                     font.family: Theme.fontIcon
                                     font.variableAxes: Theme.iconAxes
                                     font.pixelSize: 11
-                                    color: closeWinMouse.containsMouse ? Theme.error : Theme.on_surface_variant
+                                    color: closeWinMouse.containsMouse ? Theme.error : (wRow.isFocused ? Theme.on_primary_container : Theme.on_surface_variant)
                                 }
 
                                 MouseArea {

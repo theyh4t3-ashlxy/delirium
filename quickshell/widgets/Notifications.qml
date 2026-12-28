@@ -18,6 +18,23 @@ BarPill {
     property string activeAppFilter: ""
     property bool showDndTimers: false
 
+    readonly property bool isSharp: Theme.widgetRadius <= 0
+    readonly property real cardOuterR: isSharp ? 0 : Math.min(Theme.radiusLg, 16)
+    readonly property real groupInnerR: isSharp ? 0 : Math.max(2, Math.min(6, Theme.connectedInnerRadius))
+
+    function pillR(h) {
+        return root.isSharp ? 0 : Math.round(h / 2);
+    }
+
+    function surfaceTier(level) {
+        if (Theme.isGlass) {
+            if (level <= 1) return Theme.alpha(Theme.surface_container_low, 0.56);
+            if (level === 2) return Theme.alpha(Theme.surface_container, 0.64);
+            return Theme.alpha(Theme.surface_container_high, 0.74);
+        }
+        return Theme.tonalSurface(level);
+    }
+
     readonly property var rawNotifs: NotificationService?.trackedNotifications?.values ? [...NotificationService.trackedNotifications.values] : []
     readonly property var uniqueApps: {
         let seen = {};
@@ -53,6 +70,51 @@ BarPill {
         return out;
     }
 
+    readonly property var groupedNotifs: {
+        let map = {};
+        let order = [];
+        let list = root.filteredNotifs;
+        for (let i = 0; i < list.length; i++) {
+            let n = list[i];
+            let key = String(n.appName || n.desktopEntry || "system").toLowerCase().trim() || "system";
+            if (!map[key]) {
+                map[key] = [];
+                order.push(key);
+            }
+            map[key].push(n);
+        }
+        let groups = [];
+        for (let i = 0; i < order.length; i++) {
+            let key = order[i];
+            let items = map[key];
+            let hasCrit = false;
+            for (let j = 0; j < items.length; j++) {
+                if (items[j]?.urgency === NotificationUrgency.Critical) {
+                    hasCrit = true;
+                    break;
+                }
+            }
+            groups.push({ app: key, items: items, hasCritical: hasCrit });
+        }
+        return groups;
+    }
+
+    function dismissNotif(notif) {
+        if (!notif) return;
+        if (NotificationService?.dismiss && notif.id !== undefined) {
+            NotificationService.dismiss(notif.id);
+        } else if (NotificationService?._closeRawNotification) {
+            NotificationService._closeRawNotification(notif);
+        }
+    }
+
+    function dismissGroup(items) {
+        if (!items || !items.length) return;
+        for (let i = 0; i < items.length; i++) {
+            root.dismissNotif(items[i]);
+        }
+    }
+
     active: popup.open
     hovered: notifMouse.containsMouse
     pressed: notifMouse.pressed
@@ -67,7 +129,7 @@ BarPill {
         return Math.max(root.pillSize, notifRow.implicitWidth + 20);
     }
 
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
+    Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
     function resolveNotifIcon(notif): string {
         if (!notif) return "";
@@ -122,7 +184,7 @@ BarPill {
                 ? Theme.tertiary
                 : (root.notifCount > 0 ? Theme.primary : Theme.textSecondary)
 
-            Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         }
 
         Text {
@@ -229,8 +291,8 @@ BarPill {
         id: popup
         wantsFocus: true
         screen: root.barScreen
-        cardWidth: 410
-        cardHeight: 510
+        cardWidth: 416
+        cardHeight: 520
 
         onOpenChanged: {
             if (!open) {
@@ -240,28 +302,30 @@ BarPill {
 
         content: ColumnLayout {
             anchors.fill: parent
-            spacing: 8
+            spacing: 10
 
+            // Hero Header
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
 
                 Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    radius: Theme.radiusMd
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: root.isSharp ? 0 : (root.isDnd ? 11 : 19)
                     color: root.isDnd ? Theme.tertiary_overlay : Theme.primary_overlay
-                    border.color: Theme.alpha(root.isDnd ? Theme.tertiary : Theme.primary, 0.45)
-                    border.width: 1
+                    border.color: Theme.isOutlined ? (root.isDnd ? Theme.tertiary : Theme.primary) : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Text {
                         anchors.centerIn: parent
                         text: root.isDnd ? Theme.iconBellOff : Theme.iconBell
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
-                        font.pixelSize: Theme.fontSizeMd
+                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeMd
                         color: root.isDnd ? Theme.tertiary : Theme.primary
                     }
                 }
@@ -285,7 +349,9 @@ BarPill {
                         text: {
                             if (root.isDnd && root.dndSec > 0) return "dnd active • " + root.formatDndRemaining(root.dndSec) + " left";
                             if (root.isDnd) return "do not disturb active";
-                            return root.notifCount > 0 ? (root.notifCount + " unread") : "inbox zero";
+                            return root.notifCount > 0
+                                ? (root.notifCount + " unread • " + root.groupedNotifs.length + (root.groupedNotifs.length === 1 ? " app" : " apps"))
+                                : "inbox zero";
                         }
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
@@ -305,20 +371,23 @@ BarPill {
                     onClicked: root.showDndTimers = !root.showDndTimers
                 }
 
+                // Morphing DND Pill -> Squircle
                 Rectangle {
-                    Layout.preferredHeight: 28
-                    Layout.preferredWidth: dndChipRow.implicitWidth + 16
-                    radius: root.isDnd ? Theme.radiusMd : Theme.radiusPill
+                    id: dndTogglePill
+                    Layout.preferredHeight: 30
+                    Layout.preferredWidth: dndChipRow.implicitWidth + (root.isDnd ? 22 : 16)
+                    radius: root.isSharp ? 0 : (root.isDnd ? 9 : 15)
                     color: root.isDnd
-                        ? Theme.tertiary_overlay
-                        : (dndMouse.containsMouse ? Theme.pillHover : Theme.pillBg)
-                    border.color: root.isDnd
-                        ? Theme.alpha(Theme.tertiary, 0.65)
-                        : (dndMouse.containsMouse ? Theme.alpha(Theme.primary, 0.4) : Theme.pillBorder)
-                    border.width: (root.isDnd || dndMouse.containsMouse || Theme.pillBorder.a > 0) ? 1 : 0
+                        ? Theme.tertiary
+                        : (dndMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                    border.color: Theme.isOutlined ? (root.isDnd ? Theme.tertiary : Theme.widgetBorder) : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
+                    scale: dndMouse.pressed ? 0.94 : 1.0
 
-                    Behavior on radius { NumberAnimation { duration: Theme.animFast; easing.type: Theme.animEasing } }
-                    Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                    Behavior on Layout.preferredWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         id: dndChipRow
@@ -329,17 +398,17 @@ BarPill {
                             text: root.isDnd ? Theme.iconBellOff : Theme.iconBell
                             font.family: Theme.fontIcon
                             font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            color: root.isDnd ? Theme.tertiary : Theme.textSecondary
+                            font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                            color: root.isDnd ? Theme.on_tertiary : Theme.textSecondary
                         }
 
                         Text {
-                            text: root.isDnd ? "dnd on" : "dnd off"
+                            text: root.isDnd ? "dnd on" : "dnd"
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.pixelSize: Theme.fontSizeXs
                             font.weight: root.isDnd ? Theme.fontWeightBold : Theme.fontWeightMedium
-                            color: root.isDnd ? Theme.tertiary : Theme.textSecondary
+                            color: root.isDnd ? Theme.on_tertiary : Theme.textSecondary
                         }
                     }
 
@@ -356,18 +425,6 @@ BarPill {
                 }
 
                 IconButton {
-                    icon: Theme.iconTrash
-                    iconSize: Theme.fontSizeSm
-                    tooltip: "clear all"
-                    visible: root.notifCount > 0
-                    onClicked: {
-                        root.activeAppFilter = "";
-                        root.searchQuery = "";
-                        if (NotificationService?.clearAll) NotificationService.clearAll();
-                    }
-                }
-
-                IconButton {
                     icon: Theme.iconClose
                     iconSize: Theme.fontSizeXs
                     tooltip: "close panel"
@@ -375,117 +432,169 @@ BarPill {
                 }
             }
 
-            // timed DND selector bar
-            RowLayout {
-                visible: root.showDndTimers
+            // Timed DND drawer (smooth spatial reveal + ConnectedButtonGroup)
+            Item {
                 Layout.fillWidth: true
-                spacing: 6
+                Layout.preferredHeight: root.showDndTimers ? 34 : 0
+                visible: Layout.preferredHeight > 0.5
+                opacity: root.showDndTimers ? 1.0 : 0.0
+                clip: true
 
-                Text {
-                    text: "silence for:"
-                    font.family: Theme.fontMono
-                    font.variableAxes: Theme.monoAxes
-                    font.pixelSize: 10
-                    color: Theme.on_surface_variant
-                }
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-                Repeater {
-                    model: [
-                        { label: "30m", mins: 30 },
-                        { label: "1h", mins: 60 },
-                        { label: "2h", mins: 120 },
-                        { label: "off", mins: 0 }
-                    ]
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: 8
 
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool isCur: modelData.mins === 0
-                            ? (!root.isDnd)
-                            : (root.isDnd && Math.abs((root.dndSec / 60) - modelData.mins) < 2)
-                        Layout.fillWidth: true
-                        height: 24
-                        radius: Theme.radiusPill
-                        color: isCur ? Theme.tertiary_overlay : (dtMouse.containsMouse ? Theme.widgetHover : Theme.cardBg)
-                        border.color: isCur ? Theme.tertiary : Theme.cardBorder
-                        border.width: 1
+                    Text {
+                        text: "silence"
+                        font.family: Theme.fontMono
+                        font.variableAxes: Theme.monoAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        color: Theme.on_surface_variant
+                    }
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: modelData.label
-                            font.family: Theme.fontMono
-                            font.variableAxes: Theme.monoAxes
-                            font.pixelSize: 10
-                            font.weight: isCur ? Theme.monoWeightBold : Theme.monoWeightRegular
-                            color: isCur ? Theme.tertiary : Theme.on_surface
+                    ConnectedButtonGroup {
+                        buttonHeight: 28
+                        fillWidth: true
+                        accentSelected: true
+                        model: [
+                            { value: 30, label: "30m" },
+                            { value: 60, label: "1h" },
+                            { value: 120, label: "2h" },
+                            { value: 0, label: "off" }
+                        ]
+                        currentValue: {
+                            if (!root.isDnd) return 0;
+                            if (Math.abs((root.dndSec / 60) - 30) < 2) return 30;
+                            if (Math.abs((root.dndSec / 60) - 60) < 2) return 60;
+                            if (Math.abs((root.dndSec / 60) - 120) < 2) return 120;
+                            return -1;
                         }
-
-                        MouseArea {
-                            id: dtMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: NotificationService?.setDndForMinutes(modelData.mins)
-                        }
+                        onSelected: (val) => NotificationService?.setDndForMinutes(val)
                     }
                 }
             }
 
-            // search & app filter strip (shown whenever notifications exist)
+            // Search Capsule, Clear-All Pill & App Filter Strip
             ColumnLayout {
                 visible: root.notifCount > 0 || root.searchQuery !== ""
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 8
 
-                Rectangle {
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSm
-                    color: Theme.surface_container_highest
-                    border.color: notifSearchIn.activeFocus ? Theme.primary : Theme.widgetBorder
-                    border.width: 1
+                    spacing: 6
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 6
-                        spacing: 6
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 34
+                        radius: root.pillR(height)
+                        color: notifSearchIn.activeFocus ? root.surfaceTier(3) : root.surfaceTier(2)
+                        border.color: notifSearchIn.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (notifSearchIn.activeFocus || Theme.isOutlined) ? 1 : 0
 
-                        Text {
-                            text: Theme.iconSearch
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            color: notifSearchIn.activeFocus ? Theme.primary : Theme.on_surface_variant
-                        }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-                        TextInput {
-                            id: notifSearchIn
-                            Layout.fillWidth: true
-                            verticalAlignment: TextInput.AlignVCenter
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            color: Theme.on_surface
-                            selectByMouse: true
-                            onTextChanged: root.searchQuery = text
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 8
+                            spacing: 6
 
                             Text {
-                                anchors.fill: parent
-                                verticalAlignment: Text.AlignVCenter
-                                text: "filter notifications or app..."
-                                font: parent.font
-                                color: Theme.on_surface_disabled
-                                visible: parent.text === ""
+                                text: Theme.iconSearch
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                color: notifSearchIn.activeFocus ? Theme.primary : Theme.on_surface_variant
+                            }
+
+                            TextInput {
+                                id: notifSearchIn
+                                Layout.fillWidth: true
+                                verticalAlignment: TextInput.AlignVCenter
+                                font.family: Theme.fontFamily
+                                font.variableAxes: Theme.sansAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                color: Theme.on_surface
+                                selectionColor: Theme.primary_container
+                                selectedTextColor: Theme.on_primary_container
+                                selectByMouse: true
+                                onTextChanged: root.searchQuery = text
+
+                                Text {
+                                    anchors.fill: parent
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "filter notifications or app..."
+                                    font: parent.font
+                                    color: Theme.on_surface_disabled
+                                    visible: parent.text === ""
+                                }
+                            }
+
+                            IconButton {
+                                visible: notifSearchIn.text !== ""
+                                icon: Theme.iconClose
+                                iconSize: 10
+                                implicitWidth: 20
+                                implicitHeight: 20
+                                onClicked: notifSearchIn.text = ""
+                            }
+                        }
+                    }
+
+                    // Crisp Clear-All Pill
+                    Rectangle {
+                        visible: root.notifCount > 0
+                        Layout.preferredHeight: 34
+                        implicitWidth: clearRow.implicitWidth + 18
+                        radius: root.pillR(height)
+                        color: clearAllMouse.pressed
+                            ? Theme.error
+                            : (clearAllMouse.containsMouse ? Theme.error_overlay : root.surfaceTier(2))
+                        border.color: (clearAllMouse.containsMouse || Theme.isOutlined) ? Theme.alpha(Theme.error, clearAllMouse.containsMouse ? 0.7 : 0.35) : "transparent"
+                        border.width: (clearAllMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                        scale: clearAllMouse.pressed ? 0.94 : 1.0
+
+                        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                        RowLayout {
+                            id: clearRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            Text {
+                                text: Theme.iconTrash
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: Theme.isTextIconSet ? 9 : Theme.fontSizeXs
+                                color: clearAllMouse.pressed ? Theme.on_error : Theme.error
+                            }
+
+                            Text {
+                                text: "clear all"
+                                font.family: Theme.fontFamily
+                                font.variableAxes: Theme.sansAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                font.weight: Theme.fontWeightBold
+                                color: clearAllMouse.pressed ? Theme.on_error : Theme.error
                             }
                         }
 
-                        IconButton {
-                            visible: notifSearchIn.text !== ""
-                            icon: Theme.iconClose
-                            iconSize: 10
-                            implicitWidth: 20
-                            implicitHeight: 20
-                            onClicked: notifSearchIn.text = ""
+                        MouseArea {
+                            id: clearAllMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.activeAppFilter = "";
+                                root.searchQuery = "";
+                                if (NotificationService?.clearAll) NotificationService.clearAll();
+                            }
                         }
                     }
                 }
@@ -493,16 +602,17 @@ BarPill {
                 Flickable {
                     visible: root.uniqueApps.length > 1
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 24
+                    Layout.preferredHeight: 26
                     contentWidth: appChipRow.implicitWidth
-                    contentHeight: 24
+                    contentHeight: 26
                     flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
                     clip: true
 
                     Row {
                         id: appChipRow
-                        height: 24
-                        spacing: 5
+                        height: 26
+                        spacing: 4
 
                         Repeater {
                             model: [""].concat(root.uniqueApps)
@@ -510,26 +620,34 @@ BarPill {
                             delegate: Rectangle {
                                 required property string modelData
                                 readonly property bool isSel: root.activeAppFilter === modelData
-                                height: 22
-                                implicitWidth: appTxt.implicitWidth + 14
-                                radius: Theme.radiusPill
-                                color: isSel ? Theme.primary_overlay : Theme.cardBg
-                                border.color: isSel ? Theme.primary : Theme.cardBorder
-                                border.width: 1
+                                height: 24
+                                implicitWidth: appTxt.implicitWidth + (isSel ? 18 : 14)
+                                radius: root.isSharp ? 0 : (isSel ? Math.min(8, Math.round(height / 2)) : Math.round(height / 2))
+                                color: isSel ? Theme.primary : (appChipMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(2))
+                                border.color: Theme.isOutlined ? (isSel ? Theme.primary : Theme.widgetBorder) : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
+                                scale: appChipMouse.pressed ? 0.94 : 1.0
+
+                                Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                                 Text {
                                     id: appTxt
                                     anchors.centerIn: parent
-                                    text: modelData === "" ? ("all (" + root.rawNotifs.length + ")") : modelData
+                                    text: modelData === "" ? ("all · " + root.rawNotifs.length) : modelData
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 10
                                     font.weight: isSel ? Theme.monoWeightBold : Theme.monoWeightRegular
-                                    color: isSel ? Theme.primary : Theme.on_surface_variant
+                                    color: isSel ? Theme.on_primary : Theme.on_surface_variant
                                 }
 
                                 MouseArea {
+                                    id: appChipMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.activeAppFilter = modelData
                                 }
@@ -539,264 +657,346 @@ BarPill {
                 }
             }
 
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Theme.popupDividerHeight
-                color: Theme.cardBorder
-            }
-
+            // Grouped Notification List
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                ListView {
-                    id: notifListView
+                Flickable {
+                    id: notifFlick
                     anchors.fill: parent
                     anchors.rightMargin: notifScrollTrack.visible ? 8 : 0
                     clip: true
-                    spacing: 8
+                    contentHeight: groupsCol.implicitHeight + 4
                     boundsBehavior: Flickable.StopAtBounds
-                    visible: root.filteredNotifs.length > 0
-                    model: root.filteredNotifs
+                    visible: root.groupedNotifs.length > 0
 
-                    delegate: Rectangle {
-                        id: notifCard
-                        required property var modelData
-                        readonly property bool isCritical: modelData?.urgency === NotificationUrgency.Critical
-                        readonly property color cardAccent: isCritical ? Theme.error : Theme.primary
-                        readonly property string resolvedIcon: root.resolveNotifIcon(modelData)
-                        readonly property string previewImageUri: {
-                            let img = modelData?.image;
-                            if (!img || typeof img !== "string") return "";
-                            if (img.startsWith("image://") || img.startsWith("file://")) return img;
-                            if (img.startsWith("/")) return "file://" + img;
-                            return "";
+                    WheelHandler {
+                        orientation: Qt.Vertical
+                        onWheel: (event) => {
+                            const delta = event.angleDelta.y > 0 ? -72 : 72;
+                            const maxY = Math.max(0, notifFlick.contentHeight - notifFlick.height);
+                            notifFlick.contentY = Math.max(0, Math.min(maxY, notifFlick.contentY + delta));
                         }
+                    }
 
-                        width: notifListView.width
-                        implicitHeight: col.implicitHeight + 22
-                        radius: Theme.radiusLg
-                        color: isCritical
-                            ? Theme.blend(Theme.cardBg, Theme.error, 0.14)
-                            : (cardMouse.containsMouse ? Theme.blend(Theme.cardBg, Theme.primary, 0.06) : Theme.cardBg)
-                        border.color: isCritical
-                            ? Theme.alpha(Theme.error, 0.55)
-                            : (cardMouse.containsMouse ? Theme.alpha(Theme.primary, 0.38) : Theme.cardBorder)
-                        border.width: 1
+                    Column {
+                        id: groupsCol
+                        width: notifFlick.width
+                        spacing: 12
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-                        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                        Repeater {
+                            model: root.groupedNotifs
 
-                        MouseArea {
-                            id: cardMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.MiddleButton
-                            onClicked: (mouse) => {
-                                if (mouse.button === Qt.MiddleButton) {
-                                    if (NotificationService?.dismiss && notifCard.modelData?.id !== undefined) {
-                                        NotificationService.dismiss(notifCard.modelData.id);
-                                    } else if (NotificationService?._closeRawNotification) {
-                                        NotificationService._closeRawNotification(notifCard.modelData);
-                                    }
-                                }
-                            }
-                        }
+                            delegate: Column {
+                                id: notifGroup
+                                required property var modelData
+                                width: groupsCol.width
+                                spacing: 4
 
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 4
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            anchors.topMargin: 12
-                            anchors.bottomMargin: 12
-                            width: 3
-                            radius: Theme.radiusPill
-                            color: notifCard.cardAccent
-                            opacity: notifCard.isCritical || cardMouse.containsMouse ? 1.0 : 0.55
-                        }
-
-                        ColumnLayout {
-                            id: col
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.leftMargin: 14
-                            anchors.rightMargin: 10
-                            anchors.topMargin: 11
-                            spacing: 6
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                ClippingRectangle {
-                                    Layout.preferredWidth: 24
-                                    Layout.preferredHeight: 24
-                                    radius: Theme.radiusSm
-                                    color: Theme.widgetBg
-                                    border.color: Theme.widgetBorder
-                                    border.width: 1
-
-                                    Loader {
-                                        anchors.centerIn: parent
-                                        active: notifCard.resolvedIcon !== ""
-                                        sourceComponent: IconImage {
-                                            width: 16
-                                            height: 16
-                                            implicitSize: 16
-                                            source: notifCard.resolvedIcon
-                                        }
-                                    }
+                                // App group header
+                                RowLayout {
+                                    width: notifGroup.width
+                                    spacing: 6
 
                                     Text {
-                                        anchors.centerIn: parent
-                                        visible: notifCard.resolvedIcon === ""
-                                        text: notifCard.isCritical ? Theme.iconFlame : Theme.iconBell
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
+                                        text: notifGroup.modelData.app
+                                        font.family: Theme.fontDisplay
+                                        font.variableAxes: Theme.displayAxes
                                         font.pixelSize: Theme.fontSizeXs
-                                        color: notifCard.cardAccent
+                                        font.weight: Theme.fontWeightBold
+                                        color: notifGroup.modelData.hasCritical ? Theme.error : Theme.primary
+                                        Layout.leftMargin: 4
+                                        elide: Text.ElideRight
                                     }
-                                }
 
-                                Text {
-                                    text: (notifCard.modelData?.appName || notifCard.modelData?.desktopEntry || "system").toLowerCase()
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: Theme.fontSizeXs
-                                    font.weight: Theme.monoWeightBold
-                                    color: notifCard.cardAccent
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                }
-
-                                Rectangle {
-                                    visible: notifCard.isCritical
-                                    height: 18
-                                    implicitWidth: critTxt.implicitWidth + 10
-                                    radius: Theme.radiusPill
-                                    color: Theme.error_overlay
-                                    border.color: Theme.error
-                                    border.width: 1
-
-                                    Text {
-                                        id: critTxt
-                                        anchors.centerIn: parent
-                                        text: "urgent"
-                                        font.family: Theme.fontMono
-                                        font.variableAxes: Theme.monoAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.monoWeightBold
-                                        color: Theme.error
-                                    }
-                                }
-
-                                IconButton {
-                                    icon: Theme.iconClose
-                                    iconSize: Theme.fontSizeXs
-                                    tooltip: "dismiss"
-                                    onClicked: {
-                                        if (NotificationService?.dismiss && notifCard.modelData?.id !== undefined) {
-                                            NotificationService.dismiss(notifCard.modelData.id);
-                                        } else if (NotificationService?._closeRawNotification) {
-                                            NotificationService._closeRawNotification(notifCard.modelData);
-                                        }
-                                    }
-                                }
-                            }
-
-                            Text {
-                                text: (notifCard.modelData?.summary ?? "").toLowerCase()
-                                font.family: Theme.fontDisplay
-                                font.variableAxes: Theme.displayAxes
-                                font.pixelSize: Theme.fontSizeSm
-                                font.weight: Theme.fontWeightBold
-                                color: Theme.textPrimary
-                                Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                visible: text !== ""
-                            }
-
-                            Text {
-                                text: (notifCard.modelData?.body ?? "").replace(/<[^>]*>/g, "").toLowerCase()
-                                font.family: Theme.fontFamily
-                                font.variableAxes: Theme.sansAxes
-                                font.weight: Theme.fontWeightRegular
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.textSecondary
-                                Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                visible: text !== ""
-                            }
-
-                            ClippingRectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 112
-                                radius: Theme.radiusSm
-                                color: Theme.widgetBg
-                                border.color: Theme.widgetBorder
-                                border.width: 1
-                                visible: notifCard.previewImageUri !== "" && notifPreviewImg.status !== Image.Error
-
-                                Image {
-                                    id: notifPreviewImg
-                                    anchors.fill: parent
-                                    source: notifCard.previewImageUri
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Layout.topMargin: 2
-                                visible: (notifCard.modelData?.actions?.length ?? 0) > 0
-                                spacing: 6
-
-                                Repeater {
-                                    model: notifCard.modelData?.actions ?? []
-
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        Layout.preferredWidth: 1
-                                        Layout.preferredHeight: 28
-                                        radius: actMouse.pressed ? Theme.radiusPill : Theme.radiusMd
-                                        color: actMouse.pressed
-                                            ? notifCard.cardAccent
-                                            : (actMouse.containsMouse
-                                                ? (notifCard.isCritical ? Theme.error_overlay : Theme.primary_overlay)
-                                                : Theme.widgetBg)
-                                        border.color: actMouse.containsMouse ? Theme.alpha(notifCard.cardAccent, 0.55) : Theme.widgetBorder
-                                        border.width: 1
-
-                                        Behavior on radius { NumberAnimation { duration: Theme.animFast } }
-                                        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+                                    Rectangle {
+                                        Layout.preferredHeight: 16
+                                        implicitWidth: gCountTxt.implicitWidth + 10
+                                        radius: root.pillR(16)
+                                        color: notifGroup.modelData.hasCritical ? Theme.error_overlay : root.surfaceTier(2)
 
                                         Text {
-                                            anchors.fill: parent
-                                            anchors.margins: 4
-                                            text: (modelData?.text ?? "action").toLowerCase()
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.fontWeightBold
-                                            color: actMouse.pressed
-                                                ? (notifCard.isCritical ? Theme.on_error : Theme.on_primary)
-                                                : (actMouse.containsMouse ? notifCard.cardAccent : Theme.textPrimary)
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                            elide: Text.ElideRight
+                                            id: gCountTxt
+                                            anchors.centerIn: parent
+                                            text: String(notifGroup.modelData.items.length)
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: 9
+                                            font.weight: Theme.monoWeightBold
+                                            color: notifGroup.modelData.hasCritical ? Theme.error : Theme.on_surface_variant
+                                        }
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Rectangle {
+                                        visible: notifGroup.modelData.items.length > 1
+                                        Layout.preferredHeight: 18
+                                        implicitWidth: clearGrpTxt.implicitWidth + 12
+                                        radius: root.pillR(18)
+                                        color: clearGrpMouse.containsMouse ? Theme.error_overlay : "transparent"
+
+                                        Text {
+                                            id: clearGrpTxt
+                                            anchors.centerIn: parent
+                                            text: "dismiss group"
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: 9
+                                            color: clearGrpMouse.containsMouse ? Theme.error : Theme.on_surface_variant
                                         }
 
                                         MouseArea {
-                                            id: actMouse
+                                            id: clearGrpMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (modelData?.invoke) modelData.invoke();
+                                            onClicked: root.dismissGroup(notifGroup.modelData.items)
+                                        }
+                                    }
+                                }
+
+                                // Connected notification cards within the group
+                                Column {
+                                    width: notifGroup.width
+                                    spacing: Theme.connectedGap
+
+                                    Repeater {
+                                        model: notifGroup.modelData.items
+
+                                        delegate: Rectangle {
+                                            id: notifCard
+                                            required property var modelData
+                                            required property int index
+
+                                            readonly property int groupLen: notifGroup.modelData.items.length
+                                            readonly property bool isFirst: index === 0
+                                            readonly property bool isLast: index === groupLen - 1
+                                            readonly property real topR: isFirst ? root.cardOuterR : root.groupInnerR
+                                            readonly property real botR: isLast ? root.cardOuterR : root.groupInnerR
+                                            readonly property bool isCritical: modelData?.urgency === NotificationUrgency.Critical
+                                            readonly property color cardAccent: isCritical ? Theme.error : Theme.primary
+                                            readonly property string resolvedIcon: root.resolveNotifIcon(modelData)
+                                            readonly property string previewImageUri: {
+                                                let img = modelData?.image;
+                                                if (!img || typeof img !== "string") return "";
+                                                if (img.startsWith("image://") || img.startsWith("file://")) return img;
+                                                if (img.startsWith("/")) return "file://" + img;
+                                                return "";
+                                            }
+
+                                            width: notifGroup.width
+                                            implicitHeight: col.implicitHeight + 22
+                                            topLeftRadius: topR
+                                            topRightRadius: topR
+                                            bottomLeftRadius: botR
+                                            bottomRightRadius: botR
+                                            color: isCritical
+                                                ? Theme.blend(root.surfaceTier(1), Theme.error, cardMouse.containsMouse ? 0.22 : 0.14)
+                                                : (cardMouse.containsMouse ? root.surfaceTier(3) : root.surfaceTier(1))
+                                            border.color: isCritical
+                                                ? Theme.alpha(Theme.error, cardMouse.containsMouse ? 0.72 : 0.45)
+                                                : (cardMouse.containsMouse ? Theme.alpha(Theme.primary, 0.36) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
+                                            border.width: (isCritical || cardMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                            Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                            MouseArea {
+                                                id: cardMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                acceptedButtons: Qt.MiddleButton
+                                                onClicked: (mouse) => {
+                                                    if (mouse.button === Qt.MiddleButton) {
+                                                        root.dismissNotif(notifCard.modelData);
+                                                    }
+                                                }
+                                            }
+
+                                            ColumnLayout {
+                                                id: col
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                anchors.leftMargin: 12
+                                                anchors.rightMargin: 10
+                                                anchors.topMargin: 11
+                                                spacing: 6
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+
+                                                    ClippingRectangle {
+                                                        Layout.preferredWidth: 26
+                                                        Layout.preferredHeight: 26
+                                                        radius: root.isSharp ? 0 : Theme.innerRadius(root.cardOuterR, 8)
+                                                        color: root.surfaceTier(2)
+
+                                                        Loader {
+                                                            anchors.centerIn: parent
+                                                            active: notifCard.resolvedIcon !== ""
+                                                            sourceComponent: IconImage {
+                                                                width: 16
+                                                                height: 16
+                                                                implicitSize: 16
+                                                                source: notifCard.resolvedIcon
+                                                            }
+                                                        }
+
+                                                        Text {
+                                                            anchors.centerIn: parent
+                                                            visible: notifCard.resolvedIcon === ""
+                                                            text: notifCard.isCritical ? Theme.iconFlame : Theme.iconBell
+                                                            font.family: Theme.fontIcon
+                                                            font.variableAxes: Theme.iconAxes
+                                                            font.pixelSize: Theme.isTextIconSet ? 9 : Theme.fontSizeXs
+                                                            color: notifCard.cardAccent
+                                                        }
+                                                    }
+
+                                                    Text {
+                                                        text: (notifCard.modelData?.summary ?? "").toLowerCase()
+                                                        font.family: Theme.fontDisplay
+                                                        font.variableAxes: Theme.displayAxes
+                                                        font.pixelSize: Theme.fontSizeSm
+                                                        font.weight: Theme.fontWeightBold
+                                                        color: Theme.textPrimary
+                                                        Layout.fillWidth: true
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    Rectangle {
+                                                        visible: notifCard.isCritical
+                                                        Layout.preferredHeight: 18
+                                                        implicitWidth: critTxt.implicitWidth + 10
+                                                        radius: root.pillR(18)
+                                                        color: Theme.error
+
+                                                        Text {
+                                                            id: critTxt
+                                                            anchors.centerIn: parent
+                                                            text: "urgent"
+                                                            font.family: Theme.fontMono
+                                                            font.variableAxes: Theme.monoAxes
+                                                            font.pixelSize: 9
+                                                            font.weight: Theme.monoWeightBold
+                                                            color: Theme.on_error
+                                                        }
+                                                    }
+
+                                                    IconButton {
+                                                        icon: Theme.iconClose
+                                                        iconSize: Theme.fontSizeXs
+                                                        implicitWidth: 22
+                                                        implicitHeight: 22
+                                                        tooltip: "dismiss"
+                                                        onClicked: root.dismissNotif(notifCard.modelData)
+                                                    }
+                                                }
+
+                                                Text {
+                                                    text: (notifCard.modelData?.body ?? "").replace(/<[^>]*>/g, "").toLowerCase()
+                                                    font.family: Theme.fontFamily
+                                                    font.variableAxes: Theme.sansAxes
+                                                    font.weight: Theme.fontWeightRegular
+                                                    font.pixelSize: Theme.fontSizeXs
+                                                    color: Theme.textSecondary
+                                                    Layout.fillWidth: true
+                                                    wrapMode: Text.Wrap
+                                                    visible: text !== ""
+                                                }
+
+                                                ClippingRectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 112
+                                                    radius: root.isSharp ? 0 : Theme.innerRadius(root.cardOuterR, 8)
+                                                    color: root.surfaceTier(2)
+                                                    visible: notifCard.previewImageUri !== "" && notifPreviewImg.status !== Image.Error
+
+                                                    Image {
+                                                        id: notifPreviewImg
+                                                        anchors.fill: parent
+                                                        source: notifCard.previewImageUri
+                                                        fillMode: Image.PreserveAspectCrop
+                                                        asynchronous: true
+                                                    }
+                                                }
+
+                                                // Connected Action Pill Strip
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Layout.topMargin: 2
+                                                    visible: (notifCard.modelData?.actions?.length ?? 0) > 0
+                                                    spacing: Theme.connectedGap
+
+                                                    Repeater {
+                                                        model: notifCard.modelData?.actions ?? []
+
+                                                        delegate: Rectangle {
+                                                            required property var modelData
+                                                            required property int index
+                                                            readonly property int actCount: notifCard.modelData?.actions?.length ?? 1
+                                                            readonly property real outerR: root.pillR(28)
+                                                            readonly property real innerR: root.groupInnerR
+                                                            readonly property bool isFirstAct: index === 0
+                                                            readonly property bool isLastAct: index === actCount - 1
+                                                            readonly property real leftCap: (actMouse.pressed || isFirstAct) ? outerR : innerR
+                                                            readonly property real rightCap: (actMouse.pressed || isLastAct) ? outerR : innerR
+
+                                                            Layout.fillWidth: true
+                                                            Layout.preferredWidth: 1
+                                                            Layout.preferredHeight: 28
+                                                            topLeftRadius: leftCap
+                                                            bottomLeftRadius: leftCap
+                                                            topRightRadius: rightCap
+                                                            bottomRightRadius: rightCap
+                                                            color: actMouse.pressed
+                                                                ? notifCard.cardAccent
+                                                                : (actMouse.containsMouse
+                                                                    ? (notifCard.isCritical ? Theme.error_overlay : Theme.primary_overlay)
+                                                                    : root.surfaceTier(2))
+                                                            border.color: Theme.isOutlined
+                                                                ? Theme.alpha(notifCard.cardAccent, actMouse.containsMouse ? 0.7 : 0.35)
+                                                                : "transparent"
+                                                            border.width: Theme.isOutlined ? 1 : 0
+
+                                                            Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                                            Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                                            Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                                            Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                                            Text {
+                                                                anchors.fill: parent
+                                                                anchors.margins: 4
+                                                                text: (modelData?.text ?? "action").toLowerCase()
+                                                                font.family: Theme.fontFamily
+                                                                font.variableAxes: Theme.sansAxes
+                                                                font.pixelSize: Theme.fontSizeXs
+                                                                font.weight: Theme.fontWeightBold
+                                                                color: actMouse.pressed
+                                                                    ? (notifCard.isCritical ? Theme.on_error : Theme.on_primary)
+                                                                    : (actMouse.containsMouse ? notifCard.cardAccent : Theme.textPrimary)
+                                                                horizontalAlignment: Text.AlignHCenter
+                                                                verticalAlignment: Text.AlignVCenter
+                                                                elide: Text.ElideRight
+                                                            }
+
+                                                            MouseArea {
+                                                                id: actMouse
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: {
+                                                                    if (modelData?.invoke) modelData.invoke();
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -812,44 +1012,44 @@ BarPill {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     width: 3
-                    radius: 2
+                    radius: root.isSharp ? 0 : 1.5
                     color: "transparent"
-                    visible: notifListView.visible && notifListView.visibleArea.heightRatio < 1.0
+                    visible: notifFlick.visible && notifFlick.visibleArea.heightRatio < 1.0
 
                     Rectangle {
                         width: parent.width
                         readonly property real trackH: parent.height
-                        readonly property real thumbH: Math.max(24, Math.min(trackH, notifListView.visibleArea.heightRatio * trackH))
+                        readonly property real thumbH: Math.max(24, Math.min(trackH, notifFlick.visibleArea.heightRatio * trackH))
                         height: thumbH
-                        y: Math.max(0, Math.min(trackH - thumbH, notifListView.visibleArea.yPosition * trackH))
-                        radius: 2
-                        color: Theme.primary
-                        opacity: 0.7
+                        y: Math.max(0, Math.min(trackH - thumbH, notifFlick.visibleArea.yPosition * trackH))
+                        radius: root.isSharp ? 0 : 1.5
+                        color: Theme.alpha(Theme.primary, 0.55)
                     }
                 }
 
-                // empty state
+                // Clean Tonal Empty State
                 Rectangle {
                     anchors.fill: parent
                     visible: root.filteredNotifs.length === 0
-                    radius: Theme.radiusLg
-                    color: Theme.cardBg
-                    border.color: Theme.cardBorder
-                    border.width: 1
+                    radius: root.cardOuterR
+                    color: root.surfaceTier(1)
+                    border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
+                    border.width: Theme.isOutlined ? 1 : 0
 
                     ColumnLayout {
                         anchors.centerIn: parent
-                        width: parent.width - 36
-                        spacing: 10
+                        width: parent.width - 40
+                        spacing: 12
 
                         Rectangle {
                             Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 52
-                            Layout.preferredHeight: 52
-                            radius: Theme.radiusPill
-                            color: root.isDnd ? Theme.tertiary_overlay : Theme.widgetBg
-                            border.color: root.isDnd ? Theme.alpha(Theme.tertiary, 0.45) : Theme.widgetBorder
-                            border.width: 1
+                            Layout.preferredWidth: 58
+                            Layout.preferredHeight: 58
+                            radius: root.isSharp ? 0 : (root.isDnd ? 16 : 29)
+                            color: root.isDnd ? Theme.tertiary_overlay : Theme.primary_overlay
+
+                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
                                 anchors.centerIn: parent
@@ -867,7 +1067,7 @@ BarPill {
                             text: root.notifCount > 0 ? "no matching notifications" : (root.isDnd ? "do not disturb enabled" : "all caught up")
                             font.family: Theme.fontDisplay
                             font.variableAxes: Theme.displayAxes
-                            font.pixelSize: Theme.fontSizeSm
+                            font.pixelSize: Theme.fontSizeMd
                             font.weight: Theme.fontWeightBold
                             color: Theme.textPrimary
                             Layout.alignment: Qt.AlignHCenter
@@ -892,6 +1092,7 @@ BarPill {
                 }
             }
 
+            // Tidy Footer Hints
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 6
@@ -900,7 +1101,7 @@ BarPill {
                     text: root.isDnd ? Theme.iconBellOff : Theme.iconCheck
                     font.family: Theme.fontIcon
                     font.variableAxes: Theme.iconAxes
-                    font.pixelSize: Theme.fontSizeXs
+                    font.pixelSize: Theme.isTextIconSet ? 9 : Theme.fontSizeXs
                     color: root.isDnd ? Theme.tertiary : Theme.primary
                 }
 
@@ -916,13 +1117,13 @@ BarPill {
 
                 Text {
                     visible: root.notifCount > 0
-                    text: "mid-click card to dismiss"
+                    text: "mid-click to dismiss"
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
                     font.weight: Theme.monoWeightRegular
                     font.pixelSize: Theme.fontSizeXs
                     color: Theme.textSecondary
-                    opacity: 0.75
+                    opacity: 0.78
                 }
             }
         }

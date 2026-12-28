@@ -10,16 +10,20 @@ RowLayout {
     property var root: null
     property var lockSurface: null
 
+    readonly property bool isSharp: (root?.shapePreset === "sharp") || ((root?.shapePreset ?? "theme") === "theme" && Theme.widgetRadius === 0)
+    readonly property int outerCap: isSharp ? 0 : Math.min(root?.uiRadiusPill ?? Theme.radiusPill, 22)
+    readonly property int innerCap: isSharp ? 0 : Math.min(outerCap, Math.max(4, Theme.connectedInnerRadius))
+
     anchors.bottom: parent.bottom
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.margins: 36
     anchors.bottomMargin: (lockSurface?.entered && !root?.zenMode && root?.showPowerDock) ? 36 : 12
     opacity: (lockSurface?.entered && !root?.zenMode && root?.showPowerDock) ? 1.0 : 0.0
     visible: opacity > 0.01
-    spacing: 12
+    spacing: Theme.connectedGap
 
-    Behavior on anchors.bottomMargin { NumberAnimation { duration: Theme.expressiveDefault; easing.type: Theme.animEasingEntrance } }
-    Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
+    Behavior on anchors.bottomMargin { NumberAnimation { duration: Theme.spatialDefaultDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialDefault } }
+    Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
     component PowerPill: Rectangle {
         id: pRoot
@@ -27,24 +31,37 @@ RowLayout {
         property string icon: ""
         property string label: ""
         property var command: []
+        property bool isFirst: false
+        property bool isLast: false
 
         readonly property bool isArmed: lockSurface?.pendingPowerAction === pRoot.actionId
+        readonly property real leftCap: (isArmed || isFirst) ? dockRoot.outerCap : dockRoot.innerCap
+        readonly property real rightCap: (isArmed || isLast) ? dockRoot.outerCap : dockRoot.innerCap
+        readonly property bool showBorder: isArmed || pMouse.containsMouse || Theme.isOutlined || (root?.cardBorderWidth ?? 1) > 1
 
-        height: 40
-        implicitWidth: isArmed ? (pRow.implicitWidth + 28) : 40
-        radius: isArmed ? (root?.uiRadiusMd ?? Theme.radiusMd) : (root?.uiRadiusPill ?? Theme.radiusPill)
+        height: 44
+        implicitWidth: isArmed ? (pRow.implicitWidth + 28) : 46
+        topLeftRadius: Math.min(leftCap, Math.round(height / 2))
+        bottomLeftRadius: Math.min(leftCap, Math.round(height / 2))
+        topRightRadius: Math.min(rightCap, Math.round(height / 2))
+        bottomRightRadius: Math.min(rightCap, Math.round(height / 2))
+        scale: pMouse.pressed ? 0.93 : 1.0
         color: isArmed
             ? (pMouse.pressed ? Theme.statePress(root?.uiError ?? Theme.error, root?.uiOnError ?? Theme.on_error) : (root?.uiError ?? Theme.error))
             : (pMouse.pressed ? (root?.uiWidgetActive ?? Theme.widgetActive) : (pMouse.containsMouse ? (root?.uiPillHover ?? Theme.pillHover) : (root?.uiPillBg ?? Theme.pillBg)))
         border.color: isArmed
             ? (root?.uiError ?? Theme.error)
             : (pMouse.containsMouse ? Theme.alpha(root?.uiAccent ?? Theme.accent, 0.55) : (root?.uiPillBorder ?? "transparent"))
-        border.width: (isArmed || pMouse.containsMouse || (root?.uiPillBorder?.a ?? 0) > 0) ? 1 : 0
+        border.width: showBorder ? Math.max(1, root?.cardBorderWidth ?? 1) : 0
 
-        Behavior on implicitWidth { NumberAnimation { duration: Theme.expressiveFast; easing.type: Theme.animExpressiveEasing } }
-        Behavior on radius { NumberAnimation { duration: Theme.animNormal; easing.type: Theme.animEasing } }
-        Behavior on color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
-        Behavior on border.color { ColorAnimation { duration: Theme.animFast; easing.type: Theme.animColorEasing } }
+        Behavior on implicitWidth { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
         RowLayout {
             id: pRow
@@ -85,6 +102,7 @@ RowLayout {
         actionId: "poweroff"
         icon: Theme.iconPower
         label: "shut down"
+        isFirst: true
         command: ["systemctl", "poweroff"]
     }
 
@@ -99,6 +117,7 @@ RowLayout {
         actionId: "suspend"
         icon: Theme.iconSuspend
         label: "sleep"
+        isLast: !(root?.allowLogoutOnLock ?? true)
         command: ["systemctl", "suspend"]
     }
 
@@ -107,6 +126,7 @@ RowLayout {
         actionId: "logout"
         icon: Theme.iconLogout
         label: "log out"
+        isLast: true
         command: [
             "sh", "-c",
             "hyprshutdown 2>/dev/null || uwsm stop 2>/dev/null || hyprctl dispatch 'hl.dsp.exit()'"

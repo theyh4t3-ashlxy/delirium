@@ -38,12 +38,25 @@ export const BEZIERS = Object.freeze({
     snappy:            [0.2, 0.0, 0.0, 1.0, 1.0, 1.0],
     expressive:        [0.1, 1.15, 0.2, 1.0, 1.0, 1.0],
     standard:          [0.25, 0.1, 0.25, 1.0, 1.0, 1.0],
-    expressiveFast:    [0.38, 1.25, 0.25, 1.0, 1.0, 1.0],
-    expressiveDefault: [0.34, 1.45, 0.22, 1.0, 1.0, 1.0],
-    expressiveSlow:    [0.25, 1.35, 0.15, 1.0, 1.0, 1.0],
-    emphasized:        [0.20, 0.0, 0.0, 1.0, 1.0, 1.0],
-    emphasizedDecel:   [0.05, 0.7, 0.1, 1.0, 1.0, 1.0],
-    emphasizedAccel:   [0.30, 0.0, 0.8, 0.15, 1.0, 1.0]
+    expressiveFast:           [0.38, 1.25, 0.25, 1.0, 1.0, 1.0],
+    expressiveDefault:        [0.34, 1.45, 0.22, 1.0, 1.0, 1.0],
+    expressiveSlow:           [0.25, 1.35, 0.15, 1.0, 1.0, 1.0],
+    expressiveSpatialFast:    [0.42, 1.67, 0.21, 0.90, 1.0, 1.0],
+    expressiveSpatialDefault: [0.38, 1.21, 0.22, 1.00, 1.0, 1.0],
+    expressiveSpatialSlow:    [0.39, 1.29, 0.35, 0.98, 1.0, 1.0],
+    expressiveEffectsFast:    [0.31, 0.94, 0.34, 1.00, 1.0, 1.0],
+    expressiveEffectsDefault: [0.34, 0.80, 0.34, 1.00, 1.0, 1.0],
+    expressiveEffectsSlow:    [0.34, 0.88, 0.34, 1.00, 1.0, 1.0],
+    emphasized:               [0.20, 0.0, 0.0, 1.0, 1.0, 1.0],
+    emphasizedDecel:          [0.05, 0.7, 0.1, 1.0, 1.0, 1.0],
+    emphasizedAccel:          [0.30, 0.0, 0.8, 0.15, 1.0, 1.0]
+});
+
+export const SPRINGS = Object.freeze({
+    fastSpatial:    Object.freeze({ spring: 4.5, damping: 0.35, composeDamping: 0.6, composeStiffness: 800 }),
+    defaultSpatial: Object.freeze({ spring: 3.2, damping: 0.40, composeDamping: 0.8, composeStiffness: 380 }),
+    slowSpatial:    Object.freeze({ spring: 2.2, damping: 0.45, composeDamping: 0.8, composeStiffness: 200 }),
+    gentleNoBounce: Object.freeze({ spring: 1.6, damping: 0.95 })
 });
 
 const CURVE_ALIASES = Object.freeze({
@@ -52,9 +65,15 @@ const CURVE_ALIASES = Object.freeze({
     cubic:                BEZIERS.smooth,
     snappy:               BEZIERS.snappy,
     expressive:           BEZIERS.expressive,
-    "expressive-fast":    BEZIERS.expressiveFast,
-    "expressive-default": BEZIERS.expressiveDefault,
-    "expressive-slow":    BEZIERS.expressiveSlow,
+    "expressive-fast":            BEZIERS.expressiveFast,
+    "expressive-default":         BEZIERS.expressiveDefault,
+    "expressive-slow":            BEZIERS.expressiveSlow,
+    "expressive-spatial-fast":    BEZIERS.expressiveSpatialFast,
+    "expressive-spatial-default": BEZIERS.expressiveSpatialDefault,
+    "expressive-spatial-slow":    BEZIERS.expressiveSpatialSlow,
+    "expressive-effects-fast":    BEZIERS.expressiveEffectsFast,
+    "expressive-effects-default": BEZIERS.expressiveEffectsDefault,
+    "expressive-effects-slow":    BEZIERS.expressiveEffectsSlow,
     emphasized:           BEZIERS.emphasized,
     "emphasized-decel":   BEZIERS.emphasizedDecel,
     "emphasized-accel":   BEZIERS.emphasizedAccel,

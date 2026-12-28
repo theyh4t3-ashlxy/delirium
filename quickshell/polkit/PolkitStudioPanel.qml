@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import ".."
+import "../controls"
 import "../services"
 
 Rectangle {
@@ -8,6 +9,7 @@ Rectangle {
 
     property bool open: false
     readonly property bool heightAnimating: settingsHeightAnim.running
+    readonly property bool isSharp: Theme.widgetRadius <= 0
 
     signal closeRequested()
     signal defaultDetailsChanged(bool value)
@@ -16,24 +18,24 @@ Rectangle {
     opacity: studioRoot.open ? 1.0 : 0.0
     visible: implicitHeight > 0.5
     clip: true
-    radius: Theme.radiusMd
-    color: Theme.widgetBg
-    border.color: Theme.alpha(Theme.primary, 0.35)
-    border.width: 1
+    radius: studioRoot.isSharp ? 0 : Theme.radiusLg
+    color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(1)
+    border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.45) : "transparent"
+    border.width: Theme.isOutlined ? 1 : 0
 
     Behavior on implicitHeight {
         NumberAnimation {
             id: settingsHeightAnim
-            duration: Theme.animCurve === "hyprland" ? (studioRoot.open ? 260 : 190) : Theme.expressiveFast
-            easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
-            easing.bezierCurve: studioRoot.open ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
+            duration: studioRoot.open ? Theme.spatialFastDuration : Theme.effectsDefaultDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: studioRoot.open ? Theme.motionSpatialFast : Theme.motionEffectsDefault
         }
     }
     Behavior on opacity {
         NumberAnimation {
-            duration: Theme.animCurve === "hyprland" ? (studioRoot.open ? 220 : 150) : Theme.animFast
-            easing.type: Theme.animCurve === "hyprland" ? Easing.BezierSpline : Theme.animEasing
-            easing.bezierCurve: studioRoot.open ? Theme.motionHyprlandIn : Theme.motionHyprlandOut
+            duration: Theme.effectsFastDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.motionEffectsFast
         }
     }
 
@@ -68,14 +70,16 @@ Rectangle {
             }
 
             Rectangle {
-                height: 22
-                implicitWidth: resetRow.implicitWidth + 12
-                radius: Theme.radiusPill
+                height: 24
+                implicitWidth: resetRow.implicitWidth + 14
+                radius: studioRoot.isSharp ? 0 : 12
                 color: resetMouse.pressed
                     ? Theme.widgetActive
-                    : (resetMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                border.color: Theme.pillBorder
-                border.width: 1
+                    : (resetMouse.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2)))
+                border.color: resetMouse.containsMouse ? Theme.alpha(Theme.primary, 0.4) : (Theme.isOutlined ? Theme.pillBorder : "transparent")
+                border.width: (resetMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
                     id: resetRow
@@ -87,14 +91,14 @@ Rectangle {
                         font.family: Theme.fontIcon
                         font.variableAxes: Theme.iconAxes
                         font.pixelSize: Theme.fontSizeXs
-                        color: Theme.textSecondary
+                        color: resetMouse.containsMouse ? Theme.primary : Theme.textSecondary
                     }
                     Text {
                         text: "reset"
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: Theme.fontSizeXs
-                        color: Theme.textSecondary
+                        color: resetMouse.containsMouse ? Theme.primary : Theme.textSecondary
                     }
                 }
 
@@ -118,53 +122,21 @@ Rectangle {
             }
         }
 
-        // wrong-password quick presets
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 4
-
-            Repeater {
-                model: [
-                    { lbl: "default", val: "" },
-                    { lbl: "???", val: "???" },
-                    { lbl: "nice try", val: "nice try" },
-                    { lbl: "access denied", val: "access denied" },
-                    { lbl: "nope", val: "nope" }
-                ]
-                delegate: Rectangle {
-                    id: presetChip
-                    required property var modelData
-                    readonly property bool selected: (Settings?.polkitWrongPasswordText ?? "") === presetChip.modelData.val
-                    Layout.fillWidth: true
-                    height: 24
-                    radius: presetChip.selected ? Theme.radiusMd : Theme.radiusPill
-                    color: presetChip.selected
-                        ? Theme.primary_overlay
-                        : (presetChipMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                    border.color: presetChip.selected ? Theme.alpha(Theme.primary, 0.65) : Theme.pillBorder
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: presetChip.modelData.lbl
-                        font.family: Theme.fontMono
-                        font.variableAxes: Theme.monoAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        font.weight: presetChip.selected ? Theme.monoWeightBold : Theme.monoWeightRegular
-                        color: presetChip.selected ? Theme.primary : Theme.textSecondary
-                    }
-
-                    MouseArea {
-                        id: presetChipMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            Settings.polkitWrongPasswordText = presetChip.modelData.val;
-                            if (Settings?.save) Settings.save();
-                        }
-                    }
-                }
+        // connected wrong-password quick presets
+        ConnectedButtonGroup {
+            fillWidth: true
+            buttonHeight: 26
+            currentValue: Settings?.polkitWrongPasswordText ?? ""
+            model: [
+                { value: "", label: "default" },
+                { value: "???", label: "???" },
+                { value: "nice try", label: "nice try" },
+                { value: "access denied", label: "access denied" },
+                { value: "nope", label: "nope" }
+            ]
+            onSelected: (val) => {
+                Settings.polkitWrongPasswordText = String(val);
+                if (Settings?.save) Settings.save();
             }
         }
 
@@ -200,16 +172,21 @@ Rectangle {
                     Rectangle {
                         width: parent.width
                         height: 30
-                        radius: Theme.radiusSm
-                        color: Theme.alpha(Theme.surface_container_highest, 0.72)
-                        border.color: fieldEditInput.activeFocus ? Theme.primary : Theme.widgetBorder
-                        border.width: 1
+                        radius: studioRoot.isSharp ? 0 : Theme.radiusSm
+                        color: fieldEditInput.activeFocus
+                            ? Theme.tonalSurface(3)
+                            : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+                        border.color: fieldEditInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (fieldEditInput.activeFocus || Theme.isOutlined) ? 1 : 0
+
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                         TextInput {
                             id: fieldEditInput
                             anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
+                            anchors.leftMargin: 9
+                            anchors.rightMargin: 9
                             verticalAlignment: TextInput.AlignVCenter
                             text: Settings[fieldDelegate.modelData.key] ?? ""
                             font.family: Theme.fontMono
@@ -261,18 +238,21 @@ Rectangle {
                     required property var modelData
                     readonly property bool active: Settings ? (Settings[togPill.modelData.key] ?? togPill.modelData.def) : togPill.modelData.def
                     Layout.fillWidth: true
-                    height: 28
-                    radius: Theme.radiusSm
+                    height: 30
+                    radius: studioRoot.isSharp ? 0 : (togPill.active ? Math.min(15, Theme.radiusSm + 3) : 15)
                     color: togPill.active
                         ? Theme.primary_overlay
-                        : (togMouse.containsMouse ? Theme.widgetHover : Theme.pillBg)
-                    border.color: togPill.active ? Theme.alpha(Theme.primary, 0.55) : Theme.pillBorder
-                    border.width: 1
+                        : (togMouse.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2)))
+                    border.color: togPill.active ? Theme.alpha(Theme.primary, 0.55) : (Theme.isOutlined ? Theme.pillBorder : "transparent")
+                    border.width: (togPill.active || Theme.isOutlined) ? 1 : 0
+
+                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
                         spacing: 6
 
                         Text {
@@ -288,6 +268,7 @@ Rectangle {
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.pixelSize: Theme.fontSizeXs
+                            font.weight: togPill.active ? Theme.fontWeightDemiBold : Theme.fontWeightRegular
                             color: togPill.active ? Theme.textPrimary : Theme.textSecondary
                             Layout.fillWidth: true
                             elide: Text.ElideRight
