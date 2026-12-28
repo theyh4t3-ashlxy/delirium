@@ -5,15 +5,19 @@ zmodload -i zsh/terminfo 2>/dev/null || true
 
 typeset -gi _GP_EXIT=0 _GP_RAN=0 _GP_LAST_RAN=0 _GP_ELAPSED=0
 typeset -gi _GP_DIRTY=0 _GP_CONFLICT=0 _GP_IS_MULTILINE=0
+typeset -gi _GP_STAGED=0 _GP_UNSTAGED=0 _GP_UNTRACKED=0 _GP_CONFLICTS=0
+typeset -gi _GP_AHEAD=0 _GP_BEHIND=0 _GP_STASH=0
 typeset -gi _GP_ACCEPTED=0 _GP_ZLE_HOOKED=0 _GP_LAST_WAS_130=0 _GP_SUDO_OWNED=0
 typeset -gi _GP_OPT_PSUBST=0 _GP_OPT_PBANG=0
 typeset -gi _GP_NO_COLOR=0 _GP_COLORS_8=0 _GP_ASCII=0
 typeset -gi _GP_TSTP_EXIT=0
-typeset -g  _GP_START="" _GP_MOOD_KEY="" _GP_ACTION=""
+typeset -g  _GP_START="" _GP_MOOD_KEY="" _GP_ACTION="" _GP_KEYMAP="main"
 typeset -g  _GP_FACE="" _GP_BANTER=""
 typeset -g  _GP_LAST_FACE="" _GP_LAST_BANTER=""
 typeset -ga _GP_BANTER_RECENT=()
-typeset -g  _GP_LEFT="" _GP_RIGHT="" _GP_GIT="" _GP_BRANCH=""
+typeset -g  _GP_LEFT="" _GP_RIGHT="" _GP_BRANCH=""
+typeset -g  _GP_GIT="" _GP_GIT_RAW="" _GP_GIT_SHORT=""
+typeset -g  _GP_GIT_DETAILS="" _GP_GIT_DETAILS_PLAIN=""
 typeset -g  _GP_TRANSIENT_LEFT=""
 
 # portable sigtstp exit code (148 on linux, 146 on macos/bsd, no hardcoded magic numbers)
@@ -215,9 +219,12 @@ _gp_sync_sudo() {
     local nl=$'\n'
     local s_prompt=""
 
+    local sep='·'
+    (( _GP_ASCII )) && sep='|'
+
     case "$style" in
         single-line)
-            s_prompt="${s_face:+${s_face} }${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}} ${s_sym} password:${rst} "
+            s_prompt="${s_face:+${s_face} }${sudo_tag}${s_tgt:+ ${a_out}${sep} ${s_tgt}} ${s_sym} password:${rst} "
             ;;
         minimal)
             local min_tgt=""
@@ -226,11 +233,8 @@ _gp_sync_sudo() {
             ;;
         pure)
             local pure_tgt=""
-            (( ! hide_id )) && pure_tgt=" ${a_out}· ${s_tgt}"
+            (( ! hide_id )) && pure_tgt=" ${a_out}${sep} ${s_tgt}"
             s_prompt="${sudo_tag}${pure_tgt}${s_face:+ ${s_face}}${nl}${s_sym} password:${rst} "
-            ;;
-        bracket)
-            s_prompt="${a_out}[${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${a_out}]${f_rst}${s_face:+ ${s_face}} ${s_sym} password:${rst} "
             ;;
         bash)
             local b_dol='$'
@@ -248,13 +252,36 @@ _gp_sync_sudo() {
             s_prompt="${a_acc}${l_sym}${f_rst} ${a_sec}sudo${f_rst}${s_tgt:+ ${s_tgt}}${s_face:+ ${s_face}} password:${rst} "
             ;;
         face-prompt)
-            s_prompt="${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${nl}${s_face:-${s_sym}} password:${rst} "
+            if [[ -n "$_GP_FACE" ]]; then
+                local -i fp_fw=${(m)#_GP_FACE}
+                local fp_pad="${(l:${fp_fw}:: :)}"
+                local fp_bar='│'
+                (( _GP_ASCII )) && fp_bar='|'
+                s_prompt="${s_face} ${a_out}${fp_bar}${f_rst} ${sudo_tag}${s_tgt:+ ${a_out}${sep} ${s_tgt}}${nl}${fp_pad} ${a_out}${fp_bar}${f_rst} ${s_sym} password:${rst} "
+            else
+                s_prompt="${sudo_tag}${s_tgt:+ ${a_out}${sep} ${s_tgt}}${nl}${s_sym} password:${rst} "
+            fi
             ;;
         kaomoji-speech)
+            local ks_tl='╭' ks_bl='╰' ks_hz='─' ks_vt='│' ks_tail='◁'
             if (( _GP_ASCII )); then
-                s_prompt="${s_face:+${s_face} }${a_out}[${sudo_tag}${a_out}]${f_rst}${s_tgt:+ ${s_tgt}}${nl}${a_out}|-${f_rst} ${s_sym} password:${rst} "
+                ks_tl='.'; ks_bl="'"; ks_hz='-'; ks_vt='|'; ks_tail='<'
+            fi
+            local ks_bar="${(l:14:: :)}"
+            ks_bar="${ks_bar// /$ks_hz}"
+            local ks_body="${sudo_tag}${s_tgt:+ ${a_out}${sep} ${s_tgt}}"
+            if [[ -n "$_GP_FACE" ]]; then
+                local -i ks_fw=${(m)#_GP_FACE}
+                local ks_lead="${(l:$(( ks_fw + 2 )):: :)}"
+                s_prompt="${a_out}${ks_lead}${ks_tl}${ks_bar}${f_rst}${nl}"
+                s_prompt+="${s_face} ${a_out}${ks_tail}${f_rst}  ${ks_body}${nl}"
+                s_prompt+="${a_out}${ks_lead}${ks_bl}${ks_bar}${f_rst}${nl}"
+                s_prompt+="${s_sym} password:${rst} "
             else
-                s_prompt="${s_face:+${s_face} }${a_out}「${sudo_tag}${a_out}」${f_rst}${s_tgt:+ ${s_tgt}}${nl}${a_out}╰─${f_rst} ${s_sym} password:${rst} "
+                s_prompt="${a_out}${ks_tl}${ks_bar}${f_rst}${nl}"
+                s_prompt+="${a_out}${ks_vt}${f_rst} ${ks_body}${nl}"
+                s_prompt+="${a_out}${ks_bl}${ks_bar}${f_rst}${nl}"
+                s_prompt+="${s_sym} password:${rst} "
             fi
             ;;
         schematic)
@@ -275,27 +302,29 @@ _gp_sync_sudo() {
                 s_prompt="${cap_fg}${cap_bg}${a_fg_inv}${a_bold}sudo${a_nobold}${f_rst}${k_rst}${cap_fg}${f_rst}${cap_tgt}${s_face:+ ${s_face}}${nl}${s_sym} password:${rst} "
             fi
             ;;
-        two-line)
+        open-line)
             if (( _GP_ASCII )); then
-                s_prompt="${a_out}+-[ ${sudo_tag}${s_tgt:+ ${a_out}| ${s_tgt}} ${a_out}]${f_rst}${s_face:+ ${s_face}}${nl}${a_out}+-${f_rst} ${s_sym} password:${rst} "
+                s_prompt="${a_out}|${f_rst} ${sudo_tag}${s_tgt:+ ${a_out}: ${s_tgt}}${s_face:+ ${s_face}}${nl}${a_acc}|${f_rst} ${s_sym} password:${rst} "
             else
-                s_prompt="${a_out}╭─[ ${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}} ${a_out}]${f_rst}${s_face:+ ${s_face}}${nl}${a_out}╰─${f_rst} ${s_sym} password:${rst} "
+                s_prompt="${a_out}│${f_rst} ${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${s_face:+ ${s_face}}${nl}${a_acc}┃${f_rst} ${s_sym} password:${rst} "
             fi
             ;;
         custom)
+            local c_left="${PROMPT_CUSTOM_LEFT-}"
+            [[ -z "$c_left" ]] && c_left='{nl}{id} {out}in {dir}{context} {face}{nl}{sym} '
             local c_face="$s_face"
-            [[ "${PROMPT_CUSTOM_LEFT-}" == *'{face}'* ]] || c_face=""
-            if [[ "${PROMPT_CUSTOM_LEFT#\{nl\}}" == *'{nl}'* ]]; then
-                s_prompt="${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${c_face:+ ${c_face}}${nl}${s_sym} password:${rst} "
+            [[ "$c_left" == *'{face}'* ]] || c_face=""
+            if [[ "${c_left#\{nl\}}" == *'{nl}'* ]]; then
+                s_prompt="${sudo_tag}${s_tgt:+ ${a_out}${sep} ${s_tgt}}${c_face:+ ${c_face}}${nl}${s_sym} password:${rst} "
             else
-                s_prompt="${c_face:+${c_face} }${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}} ${s_sym} password:${rst} "
+                s_prompt="${c_face:+${c_face} }${sudo_tag}${s_tgt:+ ${a_out}${sep} ${s_tgt}} ${s_sym} password:${rst} "
             fi
             ;;
-        open-line|*)
+        two-line|*)
             if (( _GP_ASCII )); then
-                s_prompt="${a_out}+-- ${s_face:+${s_face} }${sudo_tag}${s_tgt:+ ${a_out}| ${s_tgt}}${nl}${a_out}+---${f_rst} ${s_sym} password:${rst} "
+                s_prompt="${a_out}+-[ ${sudo_tag} ${a_out}]${s_tgt:+--[ ${s_tgt} ${a_out}]}${f_rst}${s_face:+ ${s_face}}${nl}${a_out}+-${f_rst}${s_sym} password:${rst} "
             else
-                s_prompt="${a_out}╭── ${s_face:+${s_face} }${sudo_tag}${s_tgt:+ ${a_out}· ${s_tgt}}${nl}${a_out}╰───${f_rst} ${s_sym} password:${rst} "
+                s_prompt="${a_out}╭─[ ${sudo_tag} ${a_out}]${s_tgt:+──[ ${s_tgt} ${a_out}]}${f_rst}${s_face:+ ${s_face}}${nl}${a_out}╰─${f_rst}${s_sym} password:${rst} "
             fi
             ;;
     esac
@@ -305,16 +334,29 @@ _gp_sync_sudo() {
     return 0
 }
 
-# estimate visible width of the last line of a prompt string (pure zsh, zero forks)
+# estimate visible display width of the last line of a prompt string (pure zsh, zero forks)
 _gp_vislen() {
     emulate -L zsh
     unsetopt xtrace
     setopt extended_glob
-    local s="$1"
+    local s="$1" pre rest
 
     # swap literal double-percent for a single char so escaped percent sequences do not fool the stripper
     s="${s//\%\%/X}"
-    local zero='%([BSUbfksu]|[FK]{[^}]#})'
+    (( _GP_OPT_PBANG )) && s="${s//!!/!}"
+
+    # drop %{...%} zero-width prompt escape blocks
+    while [[ "$s" == *'%{'*'%}'* ]]; do
+        pre="${s%%\%\{*}"
+        rest="${s#*\%\{}"
+        if [[ "$rest" == *'%}'* ]]; then
+            s="${pre}${rest#*\%\}}"
+        else
+            break
+        fi
+    done
+
+    local zero='%([BSUbfksuG]|[FK]{[^}]#})'
     s="${s//$~zero/}"
 
     # single (%) expands percent codes only; emulate keeps prompt_subst off so nothing executes
@@ -325,7 +367,7 @@ _gp_vislen() {
     s="${s//$'\x1b'\([0-9A-Za-z]/}"
 
     s="${s##*$'\n'}"
-    REPLY=${#s}
+    REPLY=${(m)#s}
     return 0
 }
 
@@ -364,7 +406,8 @@ _gp_colors() {
     if (( _GP_NO_COLOR )); then
         typeset -g _GP_OUT='' _GP_PRI='' _GP_SEC='' _GP_TER=''
         typeset -g _GP_ERR='' _GP_WRN='' _GP_OK='' _GP_RST=''
-        typeset -g _GP_BG_PRI='' _GP_BG_SEC='' _GP_BG_ERR='' _GP_BG_RST=''
+        typeset -g _GP_BG_PRI='' _GP_BG_SEC='' _GP_BG_TER=''
+        typeset -g _GP_BG_ERR='' _GP_BG_WRN='' _GP_BG_OK='' _GP_BG_RST=''
         typeset -g _GP_FG_INV='' _GP_BOLD='' _GP_NOBOLD=''
         typeset -g _GP_ACC='' _GP_MISS=''
         return 0
@@ -373,7 +416,10 @@ _gp_colors() {
     typeset -g _GP_RST='%f'
     typeset -g _GP_BG_PRI='%K{4}'
     typeset -g _GP_BG_SEC='%K{6}'
+    typeset -g _GP_BG_TER='%K{5}'
     typeset -g _GP_BG_ERR='%K{1}'
+    typeset -g _GP_BG_WRN='%K{3}'
+    typeset -g _GP_BG_OK='%K{2}'
     typeset -g _GP_BG_RST='%k'
     typeset -g _GP_FG_INV='%F{0}'
     typeset -g _GP_BOLD='%B'

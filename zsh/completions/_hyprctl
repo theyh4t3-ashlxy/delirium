@@ -1,0 +1,93 @@
+#compdef hyprctl
+
+local curcontext="$curcontext" state line
+typeset -A opt_args
+
+local -a commands=(
+    'activewindow:get active window properties'
+    'activeworkspace:get active workspace properties'
+    'animations:list animations and beziers'
+    'binds:list registered binds'
+    'clients:list windows with properties'
+    'configerrors:list config parsing errors'
+    'cursorpos:get cursor position'
+    'decorations:list window decorations'
+    'devices:list keyboards and mice'
+    'dismissnotify:dismiss notifications'
+    'dispatch:call a keybind dispatcher'
+    'eval:evaluate a lua string'
+    'getoption:get config option values'
+    'getprop:get a window property'
+    'globalshortcuts:list global shortcuts'
+    'hyprpaper:issue hyprpaper request'
+    'hyprsunset:issue hyprsunset request'
+    'instances:list running hyprland instances'
+    'keyword:set config keyword dynamically'
+    'kill:enter click-to-kill mode'
+    'layers:list surface layers'
+    'layouts:list available layouts'
+    'monitors:list active outputs (pass all for inactive)'
+    'notify:send hyprland notification'
+    'output:add or remove fake outputs'
+    'plugin:issue plugin request'
+    'reload:reload config (pass config-only to skip monitors)'
+    'repl:enter interactive lua repl or eval string'
+    'rollinglog:print tail of log (-f to follow)'
+    'setcursor:set cursor theme and size'
+    'seterror:set hyprctl error string'
+    'setprop:set a window property'
+    'splash:get current splash'
+    'status:get internal status info'
+    'switchxkblayout:set xkb layout index for keyboard'
+    'systeminfo:get system info'
+    'version:print hyprland version'
+    'workspacerules:list workspace rules'
+    'workspaces:list workspaces with properties'
+)
+
+(( $+functions[_hyprctl_instances] )) || _hyprctl_instances() {
+    (( $+commands[hyprctl] )) || return 1
+    local -a inst=()
+    local sig
+    for sig in ${(f)"$(timeout 1 hyprctl instances 2>/dev/null | sed -n 's/^instance \([^:]*\):.*/\1/p')"}; do
+        [[ -n "$sig" ]] && inst+=("$sig")
+    done
+    (( ${#inst} )) && _describe -t hypr-instances 'hyprland instance' inst
+}
+
+_arguments -C \
+    '-j[output in json]' \
+    '-r[refresh state after issuing command]' \
+    '--batch[execute batch of commands separated by ;]:commands:' \
+    '(-i --instance)'{-i,--instance}'[use specific instance signature or index]:instance:_hyprctl_instances' \
+    '(-q --quiet)'{-q,--quiet}'[disable output]' \
+    '1:command:->cmd' \
+    '*::arg:->args'
+
+case $state in
+    cmd)
+        _describe -t hypr-commands 'hyprctl command' commands
+        ;;
+    args)
+        case $line[1] in
+            monitors)
+                (( CURRENT == 2 )) && _values 'scope' all
+                ;;
+            reload)
+                (( CURRENT == 2 )) && _values 'mode' config-only
+                ;;
+            rollinglog)
+                _arguments '(-f --follow)'{-f,--follow}'[follow log stream]'
+                ;;
+            plugin)
+                (( CURRENT == 2 )) && _values 'plugin action' load unload list
+                ;;
+            output)
+                (( CURRENT == 2 )) && _values 'output action' create remove
+                ;;
+            switchxkblayout)
+                (( CURRENT == 3 )) && _values 'layout action' next prev
+                ;;
+        esac
+        ;;
+esac

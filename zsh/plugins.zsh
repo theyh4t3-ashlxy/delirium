@@ -15,15 +15,19 @@ _load_plugin() {
         GIT_TERMINAL_PROMPT=0 timeout 8 git clone --depth 1 "https://github.com/$repo.git" "$dir" >/dev/null 2>&1 || true
     fi
 
-    # find entrypoint
+    # find entrypoint (prefer .plugin.zsh over bare .zsh)
     local target=""
-    [[ -f "$dir/$name.plugin.zsh" ]] && target="$dir/$name.plugin.zsh"
-    [[ -f "$dir/$name.zsh" ]]        && target="$dir/$name.zsh"
+    if [[ -f "$dir/$name.plugin.zsh" ]]; then
+        target="$dir/$name.plugin.zsh"
+    elif [[ -f "$dir/$name.zsh" ]]; then
+        target="$dir/$name.zsh"
+    fi
 
     if [[ -n "$target" ]]; then
         # byte-compile in background so the shell doesn't crawl like a snail
         if [[ ! -f "$target.zwc" || "$target" -nt "$target.zwc" ]]; then
             {
+                local sub
                 zcompile -R "$target" 2>/dev/null
                 for sub in "$dir"/**/*.zsh(N); do
                     [[ "$sub" == *"test-data"* || "$sub" == *"/tests/"* ]] && continue
@@ -41,8 +45,8 @@ if [[ -o interactive && -t 0 ]] && (( $+commands[fzf] )) && [[ "${TERM-}" != (li
     if (( $+functions[enable-fzf-tab] )); then
         zstyle ':fzf-tab:*' fzf-flags --height=55% --layout=reverse --border=none --info=inline
         zstyle ':fzf-tab:*' switch-group 'left' 'right'
-        zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza --tree --level=2 --icons=auto --color=always $realpath 2>/dev/null || ls -la $realpath'
-        zstyle ':fzf-tab:complete:(cat|preview|b|bat|edit|micro|nvim|head|tail):*' fzf-preview 'if [[ -d $realpath ]]; then eza --icons=auto --color=always $realpath; else bat --style=numbers --color=always --line-range :80 $realpath 2>/dev/null || head -n 80 $realpath; fi'
+        zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza --tree --level=2 --icons=auto --color=always -- "$realpath" 2>/dev/null || ls -la -- "$realpath"'
+        zstyle ':fzf-tab:complete:(cat|preview|b|bat|edit|micro|nvim|head|tail):*' fzf-preview 'if [[ -d "$realpath" ]]; then eza --icons=auto --color=always -- "$realpath"; else bat --style=numbers --color=always --line-range :80 -- "$realpath" 2>/dev/null || head -n 80 -- "$realpath"; fi'
         zstyle ':fzf-tab:complete:kill:argument-rest' fzf-preview 'ps -p $word -o pid,ppid,user,%cpu,%mem,etime,args 2>/dev/null'
         zstyle ':fzf-tab:complete:kill:argument-rest' fzf-flags --preview-window=down:3:wrap
     fi
@@ -76,12 +80,16 @@ if (( $+ZSH_HIGHLIGHT_STYLES )); then
     ZSH_HIGHLIGHT_STYLES[comment]='fg=8,italic'
 fi
 
-# arrow keys & vi keys for digging up your past mistakes
+# arrow keys & vi keys for digging up your past mistakes (bind both emacs and viins so live mode swaps keep them)
 if (( $+functions[history-substring-search-up] )); then
-    bindkey '^[[A' history-substring-search-up
-    bindkey '^[OA' history-substring-search-up
-    bindkey '^[[B' history-substring-search-down
-    bindkey '^[OB' history-substring-search-down
+    local _km
+    for _km in emacs viins; do
+        bindkey -M "$_km" '^[[A' history-substring-search-up
+        bindkey -M "$_km" '^[OA' history-substring-search-up
+        bindkey -M "$_km" '^[[B' history-substring-search-down
+        bindkey -M "$_km" '^[OB' history-substring-search-down
+    done
+    unset _km
     bindkey -M vicmd 'k' history-substring-search-up
     bindkey -M vicmd 'j' history-substring-search-down
 

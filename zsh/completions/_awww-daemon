@@ -1,0 +1,10 @@
+#compdef awww-daemon
+
+_arguments -s \
+    '(-f --format)'{-f,--format}'[wl_shm pixel format]:format:(argb abgr rgb bgr)' \
+    '(-l --layer)'{-l,--layer}'[layer to display background in]:layer:(background bottom)' \
+    '(-n --namespace)'{-n,--namespace}'[wayland namespace suffix]:namespace:' \
+    '--no-cache[do not load last wallpaper from cache]' \
+    '(-q --quiet)'{-q,--quiet}'[only log errors]' \
+    '(-h --help)'{-h,--help}'[print help]' \
+    '(-V --version)'{-V,--version}'[print version]'

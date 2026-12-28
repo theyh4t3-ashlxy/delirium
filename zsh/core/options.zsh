@@ -11,6 +11,9 @@ setopt EXTENDED_GLOB        # supercharged globs (#q, ^, ~, etc)
 setopt COMPLETE_IN_WORD     # tab complete from anywhere inside word
 setopt ALWAYS_TO_END        # move cursor to end of word on completion
 setopt MULTIOS              # pipe to multiple outputs simultaneously
+setopt LONG_LIST_JOBS       # show pids in jobs output
+setopt COMBINING_CHARS      # render combining marks and emoji sequences cleanly in zle
+setopt NO_FLOW_CONTROL      # stop ctrl+s from freezing the terminal
 setopt RM_STAR_WAIT         # 10s safety delay if executing 'rm *' or 'rm path/*'
 
 # remembering the 50000 mistakes ive made in terminal

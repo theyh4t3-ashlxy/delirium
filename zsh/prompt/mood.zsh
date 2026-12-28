@@ -3,7 +3,9 @@ _gp_mood() {
     emulate -L zsh
     unsetopt xtrace
     local set="${(L)KAOMOJI_SET:-cute}"
-    (( _GP_ASCII )) && [[ -z "${KAOMOJI_SET-}" ]] && set="ascii"
+    if (( _GP_ASCII )) && [[ "$set" != (none|off|disabled|false) ]]; then
+        set="ascii"
+    fi
 
     local -i slow_min=5
     if [[ "${PROMPT_SLOW_MIN-}" == <-> ]]; then

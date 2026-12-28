@@ -1,0 +1,12 @@
+#compdef tesseract
+
+_arguments -s \
+    '(--help --help-extra --version --list-langs)--help[show help message]' \
+    '(--help --help-extra --version --list-langs)--help-extra[show extra help]' \
+    '(--help --help-extra --version --list-langs)--version[show version]' \
+    '(--help --help-extra --version --list-langs)--list-langs[list available languages]' \
+    '-l[language(s) for ocr (LANG[+LANG])]:language:' \
+    '--psm[page segmentation mode (0-13)]:mode:(0 1 2 3 4 5 6 7 8 9 10 11 12 13)' \
+    '--oem[ocr engine mode (0-3)]:mode:(0 1 2 3)' \
+    '1:image file:_files -g "*.{png,jpg,jpeg,webp,tif,tiff,bmp,pnm,PNG,JPG,JPEG,WEBP}"' \
+    '2:output base (or stdout):(stdout)'

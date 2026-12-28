@@ -13,7 +13,6 @@ _critic_pick() {
     local count=$1
     local hist_name=$2
     local keep=${3:-10}
-    (( count <= 0 )) && { REPLY=1; return; }
     (( count <= 1 )) && { REPLY=1; return; }
 
     local -a recent=( ${(P)hist_name} )
@@ -34,7 +33,7 @@ _critic_pick() {
     local picked="${candidates[$(( RANDOM % ${#candidates} + 1 ))]}"
     recent+=( "$picked" )
     if (( ${#recent} > keep )); then
-        recent=( "${recent[@]: -$keep}" )
+        recent=( "${(@)recent[-$keep,-1]}" )
     fi
     set -A "$hist_name" "${recent[@]}"
     REPLY="$picked"
@@ -60,7 +59,7 @@ _critic_suggest_cmd() {
         ${(k)commands} ${(k)aliases} ${(k)functions} ${(k)builtins}
         git nix rebuild sysup gens try in nshell nrun nixs zoxide bat eza rg fd fzf btop yazi nvim micro kitty ptyxis nautilus cli wp qs fanctl
         settings dnd nuke ports extract calc clear exit ls cd cat grep bak copyfile copydir prompt-edit prompt-save prompt-load
-        confirm safe-rm safe-push mark unmark marks jump scratch topcpu topmem undo wip diffcopy nix-diff recent banter critic session weather wx pwr net shot clip pick color
+        confirm safe-rm safe-push mark unmark marks jump scratch topcpu topmem undo wip diffcopy nix-diff recent banter critic session wx pwr net shot clip pick color
     )
     typeset -U pool
 
@@ -104,18 +103,21 @@ _critic_suggest_cmd() {
 }
 
 command_not_found_handler() {
+    emulate -L zsh
+    unsetopt xtrace
     local cmd="$1"
 
     if (( _IN_CNF > 0 )); then
         return 127
     fi
     _IN_CNF=1
+    {
 
     (( _CRITIC_STREAK++ ))
 
     local hour=12
     if (( $+EPOCHSECONDS )); then
-        hour=$(strftime "%-H" "$EPOCHSECONDS" 2>/dev/null || echo 12)
+        strftime -s hour "%-H" "$EPOCHSECONDS" 2>/dev/null || hour=12
     fi
 
     local -a notes=(
@@ -197,14 +199,17 @@ command_not_found_handler() {
         print -r -- "nshell $cmd   •   nrun $cmd   •   nixs $cmd"
     fi
     print ""
-
-    _IN_CNF=0
+    } always {
+        _IN_CNF=0
+    }
     return 127
 }
 
 autoload -Uz add-zsh-hook
 
 _critic_preexec() {
+    emulate -L zsh
+    unsetopt xtrace
     _LAST_CRITIC_CMD="$1"
 }
 add-zsh-hook -d preexec _critic_preexec 2>/dev/null
@@ -213,6 +218,8 @@ add-zsh-hook preexec _critic_preexec
 
 _critic_precmd() {
     local -i last_status=$?
+    emulate -L zsh
+    unsetopt xtrace
 
     if (( last_status == 0 )); then
         _CRITIC_STREAK=0
@@ -249,11 +256,13 @@ _critic_precmd() {
 add-zsh-hook precmd _critic_precmd
 
 session_checkin() {
+    emulate -L zsh
+    unsetopt xtrace
     zmodload -i zsh/datetime 2>/dev/null
     local hour=12 dow="Thu"
     if (( $+EPOCHSECONDS )); then
-        hour=$(strftime "%-H" "$EPOCHSECONDS" 2>/dev/null || echo 12)
-        dow=$(strftime "%a" "$EPOCHSECONDS" 2>/dev/null || echo "Thu")
+        strftime -s hour "%-H" "$EPOCHSECONDS" 2>/dev/null || hour=12
+        strftime -s dow "%a" "$EPOCHSECONDS" 2>/dev/null || dow="Thu"
     fi
 
     local -a checkins=(
@@ -319,10 +328,14 @@ session_checkin() {
     fi
 
     _critic_pick ${#checkins[@]} _CHECKIN_RECENT 10
-    print -P "%F{5}󰄛%f %F{8}${checkins[$REPLY]}%f\n"
+    print -Pn "%F{5}󰄛%f %F{8}"
+    print -rn -- "${checkins[$REPLY]}"
+    print -P "%f\n"
 }
 
 _critic_quip() {
+    emulate -L zsh
+    unsetopt xtrace
     local -a pool=(
         "your git history reads like a live transcript of mild panic followed by 'final_fix_real'."
         "spent more time tuning prompt padding this week than shipping actual code."
@@ -345,24 +358,36 @@ _critic_quip() {
         "running 'why' on exit 1 hoping the error message secretly apologizes this time."
     )
     _critic_pick ${#pool[@]} _CRITIC_RECENT 8
-    print -P "%F{4}${_GP_FACE:-󰅚}%f %F{8}${pool[$REPLY]}%f"
+    print -Pn "%F{4}${_GP_FACE:-󰅚}%f %F{8}"
+    print -rn -- "${pool[$REPLY]}"
+    print -P "%f"
 }
 
 _critic_status() {
+    emulate -L zsh
+    unsetopt xtrace
     print -P "%F{4}󰄛 critic & banter status%f"
     print -P "  typo critic   : %F{6}${ENABLE_SYNTAX_CRITIC:-true}%f (streak: ${_CRITIC_STREAK})"
     print -P "  prompt banter : %F{6}${SHOW_PROMPT_BANTER:-true}%f (mood: ${_GP_MOOD_KEY:-none})"
     print -P "  kaomoji set   : %F{6}${KAOMOJI_SET:-cute}%f (${_GP_FACE:-none})"
-    [[ -n "${_GP_BANTER:-}" ]] && print -P "  active line   : %F{8}${_GP_BANTER}%f"
+    if [[ -n "${_GP_BANTER:-}" ]]; then
+        print -Pn "  active line   : %F{8}"
+        print -rn -- "${_GP_BANTER}"
+        print -P "%f"
+    fi
 }
 
 banter() {
+    emulate -L zsh
+    unsetopt xtrace
     case "${1:-reroll}" in
         reroll|"")
             if (( $+functions[_gp_reload] )); then
                 _gp_reload
                 if [[ -n "${_GP_BANTER:-}" ]]; then
-                    print -P "%F{5}${_GP_FACE:-ᓚᘏᗢ}%f %F{8}${_GP_BANTER}%f"
+                    print -Pn "%F{5}${_GP_FACE:-ᓚᘏᗢ}%f %F{8}"
+                    print -rn -- "${_GP_BANTER}"
+                    print -P "%f"
                 else
                     _critic_quip
                 fi
@@ -384,6 +409,8 @@ banter() {
 }
 
 critic() {
+    emulate -L zsh
+    unsetopt xtrace
     case "${1:-}" in
         "")                _critic_quip ;;
         banter|reroll)     banter reroll ;;

@@ -1,0 +1,16 @@
+#compdef btop
+
+_arguments -s \
+    '(-c --config)'{-c,--config}'[path to config file]:config file:_files -g "*.conf"' \
+    '(-d --debug)'{-d,--debug}'[start in debug mode]' \
+    '(-f --filter)'{-f,--filter}'[set initial process filter]:filter:' \
+    '--force-utf[override automatic utf locale detection]' \
+    '(-l --low-color)'{-l,--low-color}'[disable true color (256 colors)]' \
+    '(-p --preset)'{-p,--preset}'[start with preset (0-9)]:preset:(0 1 2 3 4 5 6 7 8 9)' \
+    '(-t --tty --no-tty)'{-t,--tty}'[force tty mode (ansi graphs, 16 colors)]' \
+    '(-t --tty --no-tty)--no-tty[force disable tty mode]' \
+    '--themes-dir[path to custom themes directory]:directory:_directories' \
+    '(-u --update)'{-u,--update}'[initial update rate in ms]:ms:' \
+    '--default-config[print default config to stdout]' \
+    '(-h --help)'{-h,--help}'[show help and exit]' \
+    '(-V --version)'{-V,--version}'[show version message]'

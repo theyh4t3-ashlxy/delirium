@@ -74,9 +74,19 @@ case $state in
         case $line[1] in
             prompt|style)
                 local -a styles=(
-                    two-line open-line bash pure robby lambda
-                    face-prompt kaomoji-speech schematic capsule
-                    single-line minimal bracket custom
+                    'two-line:rounded segment box header with face + input line'
+                    'open-line:borderless left-rail gutter with face + thick bar'
+                    'bash:tight [id:dir] git env face $ prompt'
+                    'pure:un-parenthesized dir branch* stash ahead/behind + arrow'
+                    'robby:arrow + dir + git:(branch) dirty/stash/ahead-behind'
+                    'lambda:lambda + dir + raw git + env + face'
+                    'face-prompt:side-by-side face gutter (stacks on narrow cols)'
+                    'kaomoji-speech:kaomoji speech bubble with context + banter + arrow'
+                    'schematic:circuit bus header (3-line when git/env/flags active)'
+                    'capsule:multi-pill powerline caps (ascii [...] fallback)'
+                    'single-line:compact one-line prompt (degrades on narrow cols)'
+                    'minimal:zen face + dir + branch* + stash/ahead-behind'
+                    'custom:custom {token} template ({stash}, {vi}, {git_short}, {git_raw})'
                 )
                 _describe -t styles 'prompt style' styles
                 ;;
@@ -135,10 +145,14 @@ case $state in
                 local -a mmods=(config ptyxis gnome-shell gtk4 gtk3 kitty zsh nvim hypr palette hooks directory)
                 _describe -t mmods 'matugen module' mmods
                 ;;
-            timermin|slowmin|branchmax|bantermin)
+            cleanup|cleanup-days)
+                local -a cdays=(none 0 3 7 14 30 60 90)
+                _describe -t cdays 'nix cleanup retention days' cdays
+                ;;
+            timermin|timer-min|slowmin|slow-min|branchmax|branch-max|bantermin|banter-min)
                 _message 'integer value'
                 ;;
-            blankline|shortpath|shlvl|nixshell|hideid|transient|sudoprompt|vicursor|git|timer|critic|banter|clock|autols|fastfetch|checkin)
+            blankline|newline|shortpath|pwdonly|pwd-only|shlvl|nixshell|nix-shell|hideid|hide-identity|transient|sudoprompt|sudo-prompt|vicursor|vi-cursor|git|timer|critic|banter|clock|time|autols|auto-ls|fastfetch|checkin)
                 local -a bools=(true false)
                 _describe -t bools 'boolean' bools
                 ;;

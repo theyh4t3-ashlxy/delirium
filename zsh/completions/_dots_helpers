@@ -1,14 +1,20 @@
-#compdef why bak extract ex take mkcd mkfile ports serve fif fe recent nixs try in fin nrun nix-diff
+#compdef why bak extract ex take mkcd mkfile ports serve fif fe recent scratch nixs try nrun nix-diff mark fm copy copyfile up .. topcpu topmem diffcopy wip sysup nixup help c edit psg duai
 
 case "$service" in
     extract|ex)
         _files -g "*.{tar,tar.gz,tgz,tar.bz2,tbz2,tar.xz,txz,tar.zst,tzst,gz,bz2,xz,zst,zip,7z,rar}"
         ;;
-    bak|mkfile)
+    bak|mkfile|copy|copyfile|edit)
         _files
         ;;
-    fe|recent)
+    scratch)
+        _message 'optional scratch note name'
+        ;;
+    fe|recent|fm|duai)
         _directories
+        ;;
+    c)
+        _cd
         ;;
     ports)
         _message 'optional port or process filter (regex)'
@@ -25,6 +31,7 @@ case "$service" in
             '126:permission denied'
             '127:command not found'
             '130:sigint (ctrl+c)'
+            '134:sigabrt'
             '137:sigkill / oom'
             '139:sigsegv'
             '141:sigpipe'
@@ -35,10 +42,46 @@ case "$service" in
     take|mkcd)
         _directories
         ;;
+    mark)
+        _message "bookmark name (default: ${PWD:t})"
+        ;;
+    up|..)
+        local -a targets=(1 2 3 4 5)
+        local cur="$PWD"
+        while [[ "$cur" != "/" && -n "$cur" ]]; do
+            cur="${cur:h}"
+            [[ -n "${cur:t}" ]] && targets+=("${cur:t}:${cur}")
+        done
+        _describe -t up-targets 'level or ancestor directory' targets
+        ;;
+    topcpu|topmem)
+        local -a counts=(10 15 20 30 50)
+        _describe -t counts 'number of rows' counts
+        ;;
+    diffcopy)
+        words=(git diff "${words[@]:1}")
+        (( CURRENT++ ))
+        service=git
+        _git
+        ;;
+    wip|sysup|nixup)
+        _message 'optional commit message'
+        ;;
+    help)
+        (( CURRENT == 2 )) && _command_names -e
+        ;;
+    psg)
+        local -a procs=()
+        local pid comm
+        while IFS= read -r pid comm; do
+            [[ -n "$pid" && -n "$comm" ]] && procs+=("${comm}:pid ${pid}")
+        done < <(ps -eo pid=,comm= 2>/dev/null)
+        (( ${#procs} )) && _describe -t procs 'process name' procs
+        ;;
     fif)
         _message 'initial ripgrep search query'
         ;;
-    nixs|try|in|fin|nrun)
+    nixs|try|nrun)
         _message 'nixpkgs attribute or query'
         ;;
     nix-diff)

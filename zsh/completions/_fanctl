@@ -25,12 +25,12 @@ local -a commands=(
 )
 
 _arguments -C \
-    '(-s --status)'{-s,--status}'[show live temperatures, fan rpm, and cpu clocks]' \
-    '(-j --json)'{-j,--json}'[dump live thermal and fan status as json]' \
-    '-w[live updating one-line terminal monitor]' \
+    '(-s --status -j --json -w -h --help)'{-s,--status}'[show live temperatures, fan rpm, and cpu clocks]' \
+    '(-s --status -j --json -w -h --help)'{-j,--json}'[dump live thermal and fan status as json]' \
+    '(-s --status -j --json -w -h --help)-w[live updating one-line terminal monitor]' \
     '(-h --help)'{-h,--help}'[show fanctl usage]' \
     '1: :->command' \
-    '*: :->args'
+    '*:: :->args'
 
 case $state in
     command)

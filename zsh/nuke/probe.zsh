@@ -133,7 +133,9 @@ _nuke_sleep_short() {
     emulate -L zsh
     unsetopt xtrace
     if (( $+builtins[zselect] )); then
-        zselect -t 10 2>/dev/null && return 0
+        zselect -t 10 2>/dev/null
+        local -i rc=$?
+        (( rc == 0 || rc == 1 )) && return 0
     fi
     command sleep 0.1 2>/dev/null || command sleep 1
     return 0

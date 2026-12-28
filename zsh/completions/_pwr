@@ -1,4 +1,4 @@
-#compdef pwr batstat
+#compdef pwr
 
 local curcontext="$curcontext" state line
 typeset -A opt_args
@@ -28,7 +28,7 @@ _arguments -C \
     '--no-color[disable ansi color output]' \
     '(-h --help)'{-h,--help}'[show pwr help]' \
     '1: :->command' \
-    '*: :->args'
+    '*:: :->args'
 
 case $state in
     command)
@@ -36,6 +36,16 @@ case $state in
         ;;
     args)
         case $line[1] in
+            watch)
+                (( CURRENT == 2 )) && _message 'poll interval in seconds (default: 1.5)'
+                ;;
+            thresholds|set-thresholds)
+                if (( CURRENT == 2 )); then
+                    _message 'charge start percent'
+                elif (( CURRENT == 3 )); then
+                    _message 'charge stop percent'
+                fi
+                ;;
             dgpu)
                 local -a dmodes=(status auto on)
                 _describe -t dmodes 'dgpu runtime pm' dmodes
@@ -60,11 +70,11 @@ case $state in
                 _describe -t bools 'turbo state' bools
                 ;;
             fan)
-                if [[ "${words[CURRENT-1]}" == "fan" ]]; then
+                if (( CURRENT == 2 )); then
                     local -a fsubs=(curve level unstick watchdog policy)
                     _describe -t fsubs 'fan subcommand' fsubs
-                else
-                    case "${words[CURRENT-1]}" in
+                elif (( CURRENT == 3 )); then
+                    case "${words[2]}" in
                         curve) _values 'fan curve' quiet balanced aggressive ;;
                         level) _values 'fan level' 0 1 2 3 4 5 6 7 auto full-speed disengaged curve ;;
                         watchdog|policy) _values 'state' on off ;;

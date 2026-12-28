@@ -1,0 +1,9 @@
+#compdef gsr-ui
+
+local -a actions=(
+    'launch-show:start and immediately open ui'
+    'launch-hide:start hidden until alt+z (opens if already running)'
+    'launch-hide-announce:start hidden and notify about alt+z'
+    'launch-daemon:start hidden daemon without opening if running'
+)
+_describe -t gsr-actions 'gsr-ui launch action' actions

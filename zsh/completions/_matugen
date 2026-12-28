@@ -1,0 +1,74 @@
+#compdef matugen
+
+local curcontext="$curcontext" state line
+typeset -A opt_args
+
+local -a schemes=(
+    scheme-content scheme-expressive scheme-fidelity scheme-fruit-salad
+    scheme-monochrome scheme-neutral scheme-rainbow scheme-tonal-spot
+    scheme-vibrant scheme-smart
+)
+
+local -a common_opts=(
+    '(-t --type)'{-t,--type}'[color scheme type]:type:('"${schemes[*]}"')'
+    '(-c --config)'{-c,--config}'[custom config file]:config file:_files -g "*.toml"'
+    '(-p --prefix)'{-p,--prefix}'[prefix added before paths]:path:_directories'
+    '--contrast[contrast value from -1 to 1]:contrast:'
+    '(-v --verbose)'{-v,--verbose}'[verbose output]'
+    '(-q --quiet)'{-q,--quiet}'[suppress output]'
+    '(-d --debug)'{-d,--debug}'[debug output]'
+    '--include-image-in-json[include image field in json]:bool:(true false)'
+    '(-m --mode)'{-m,--mode}'[color scheme mode]:mode:(light dark smart)'
+    '--dry-run[skip generating templates and running hooks]'
+    '--show-colors[print generated colors]'
+    '(-j --json)'{-j,--json}'[dump json colors]:format:(hex rgb rgba hsl hsla strip)'
+    '*--import-json[import json render data file]:json file:_files -g "*.json"'
+    '*--import-json-string[import json render data string]:json:'
+    '(-r --resize-filter)'{-r,--resize-filter}'[source color resize filter]:filter:(nearest triangle catmull-rom gaussian lanczos3)'
+    '--continue-on-error[continue despite template errors]'
+    '--fallback-color[fallback source color hex]:color:'
+    '--prefer[color extraction preference]:prefer:(darkness lightness saturation less-saturation value closest-to-fallback)'
+    '--old-json-output[use pre-4.0 json format]'
+    '(-b --base16-backend)'{-b,--base16-backend}'[base16 generation backend]:backend:(wal)'
+    '--lightness-dark[dark scheme lightness adjustment]:value:'
+    '--lightness-light[light scheme lightness adjustment]:value:'
+    '--source-color-index[dominant color index (0-4)]:index:(0 1 2 3 4)'
+    '--show-source-colors[print extracted source colors]'
+    '--opacity[opacity override]:opacity:'
+    '(-h --help)'{-h,--help}'[print help]'
+    '(-V --version)'{-V,--version}'[print version]'
+)
+
+_arguments -C \
+    "${common_opts[@]}" \
+    '1:command:->cmd' \
+    '*::arg:->args'
+
+case $state in
+    cmd)
+        local -a cmds=(
+            'image:generate scheme from image'
+            'color:generate scheme from source color'
+            'json:generate scheme from json file'
+            'help:print help for matugen or subcommand'
+        )
+        _describe -t matugen-cmds 'matugen command' cmds
+        ;;
+    args)
+        case $line[1] in
+            image)
+                _arguments "${common_opts[@]}" '1:image file:_files -g "*.{png,jpg,jpeg,webp,avif,gif,bmp,PNG,JPG,JPEG,WEBP,AVIF,GIF,BMP}"'
+                ;;
+            json)
+                _arguments "${common_opts[@]}" '1:json file:_files -g "*.json"'
+                ;;
+            color)
+                _arguments -C "${common_opts[@]}" '1:color format:(hex rgb hsl)' '2:color value:'
+                ;;
+            help)
+                local -a hcmds=(image color json)
+                _describe -t matugen-help 'subcommand' hcmds
+                ;;
+        esac
+        ;;
+esac

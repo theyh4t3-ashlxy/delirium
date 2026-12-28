@@ -29,9 +29,13 @@ _settings_sync_env() {
             [[ -z "${line//[[:space:]]/}" || "$line" == [[:space:]]#\#* ]] && continue
             [[ "$line" == *=* ]] || continue
             k="${line%%=*}"
+            k="${k##[[:space:]]##}"
+            k="${k%%[[:space:]]##}"
             [[ "$k" == [A-Za-z_][A-Za-z0-9_]* ]] || continue
-            (( ${+_SETTINGS_DEFAULTS[$k]} )) || continue
+            (( ${+_SETTINGS_DEFAULTS[$k]} )) || [[ "$k" == (PROMPT_GIT_UNTRACKED|PROMPT_SHLVL_MIN) ]] || continue
             raw="${line#*=}"
+            raw="${raw##[[:space:]]##}"
+            raw="${raw%%[[:space:]]##}"
             val="${(Q)raw}"
             typeset -g "${k}=${val}"
         done < "$PREFS_FILE"

@@ -1,4 +1,4 @@
-#compdef wx weather
+#compdef wx
 
 _arguments -s \
     '(-f --force)'{-f,--force}'[bypass cache and refresh open-meteo]' \

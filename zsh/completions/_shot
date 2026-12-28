@@ -30,7 +30,7 @@ _arguments -C \
     '--no-color[disable ansi colors]' \
     '(-h --help)'{-h,--help}'[show shot help]' \
     '1: :->command' \
-    '*: :->args'
+    '*:: :->args'
 
 case $state in
     command)
@@ -51,11 +51,23 @@ case $state in
                 _files
                 ;;
             post)
-                local -a pacts=(save copy both)
-                _describe -t pacts 'post action' pacts
+                if (( CURRENT == 2 )); then
+                    local -a pacts=(save copy both)
+                    _describe -t pacts 'post action' pacts
+                elif (( CURRENT == 3 )); then
+                    _files
+                fi
                 ;;
-            *)
-                return 0
+            copy-color)
+                _message 'hex color (e.g. #7aa2f7)'
+                ;;
+            notify)
+                if (( CURRENT == 2 )); then
+                    _files
+                else
+                    local -a pacts=(save copy both)
+                    _describe -t pacts 'action' pacts
+                fi
                 ;;
         esac
         ;;

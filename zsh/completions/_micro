@@ -1,0 +1,14 @@
+#compdef micro
+
+local curcontext="$curcontext" state line
+typeset -A opt_args
+
+_arguments -C \
+    '-clean[clean configuration directory and exit]' \
+    '-config-dir[custom configuration directory]:directory:_directories' \
+    '-options[show all options help and exit]' \
+    '-debug[enable debug logging to ./log.txt]' \
+    '-profile[enable cpu profiling to ./micro.prof]' \
+    '-version[show version information and exit]' \
+    '-plugin[manage plugins]:action:(install remove update search list available)' \
+    '*:file:_files'

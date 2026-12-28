@@ -1,0 +1,26 @@
+#compdef mpvpaper
+
+(( $+functions[_mpvpaper_outputs] )) || _mpvpaper_outputs() {
+    local -a outs=('*:all outputs' 'ALL:all outputs')
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && (( $+commands[hyprctl] )); then
+        local m
+        for m in ${(f)"$(timeout 1 hyprctl monitors -j 2>/dev/null | sed -n 's/^[[:space:]]*"name":[[:space:]]*"\([^"]*\)".*/\1/p')"}; do
+            [[ -n "$m" ]] && outs+=("$m:monitor output")
+        done
+    fi
+    _describe -t outputs 'output' outs
+}
+
+_arguments -s \
+    '(-h --help)'{-h,--help}'[display help message]' \
+    '(-d --help-output)'{-d,--help-output}'[display available outputs and quit]' \
+    \*{-v,--verbose}'[be more verbose (-vv for higher)]' \
+    '(-f --fork)'{-f,--fork}'[fork mpvpaper into background]' \
+    '(-p --auto-pause -s --auto-stop)'{-p,--auto-pause}'[auto-pause mpv when wallpaper is hidden]' \
+    '(-s --auto-stop -p --auto-pause)'{-s,--auto-stop}'[auto-stop mpv when wallpaper is hidden]' \
+    '(-a --auto-mode)'{-a,--auto-mode}'[trigger auto-pause/stop on window state]:mode:(FULL MAX)' \
+    '(-n --slideshow)'{-n,--slideshow}'[slideshow interval in seconds]:seconds:' \
+    '(-l --layer)'{-l,--layer}'[shell surface layer]:layer:(background bottom top overlay)' \
+    '(-o --mpv-options)'{-o,--mpv-options}'[forwarded mpv options (quoted)]:options:' \
+    '1:output:_mpvpaper_outputs' \
+    '2:video or url:_files -g "*.{mp4,webm,mkv,mov,gif,avi,MP4,WEBM,MKV,MOV,GIF,AVI}"'

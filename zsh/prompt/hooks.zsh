@@ -1,4 +1,4 @@
-# prompt lifecycle hooks, transient collapse, and precmd registration
+# prompt lifecycle hooks, vi-mode redraw, transient collapse, and precmd registration
 _gp_preexec() {
     emulate -L zsh
     unsetopt xtrace
@@ -10,6 +10,36 @@ _gp_preexec() {
         _GP_START="$now"
     fi
     _GP_RAN=1
+    return 0
+}
+
+_gp_zle_keymap_select() {
+    _gp_sync_opts
+    emulate -L zsh
+    unsetopt xtrace
+    local km="${KEYMAP:-main}"
+    [[ "$km" == "$_GP_KEYMAP" ]] && return 0
+    _GP_KEYMAP="$km"
+    [[ "${CONTEXT-}" == start ]] || return 0
+    _gp_build 1
+    _gp_set_prompts
+    zle .reset-prompt 2>/dev/null || zle reset-prompt 2>/dev/null || true
+    return 0
+}
+
+_gp_zle_line_init() {
+    _gp_sync_opts
+    emulate -L zsh
+    unsetopt xtrace
+    local km="${KEYMAP:-main}"
+    if [[ "$km" != "$_GP_KEYMAP" ]]; then
+        _GP_KEYMAP="$km"
+        if [[ "${CONTEXT-}" == start ]]; then
+            _gp_build 1
+            _gp_set_prompts
+            zle .reset-prompt 2>/dev/null || zle reset-prompt 2>/dev/null || true
+        fi
+    fi
     return 0
 }
 
@@ -39,6 +69,7 @@ _gp_reload() {
     emulate -L zsh
     unsetopt xtrace
     _GP_MOOD_KEY=""
+    _GP_KEYMAP="main"
     _gp_colors
     _gp_git
     _gp_mood
@@ -83,6 +114,7 @@ _gp_precmd() {
 
     _GP_LAST_WAS_130=0
     (( _GP_EXIT == 130 )) && _GP_LAST_WAS_130=1
+    _GP_KEYMAP="main"
 
     _gp_colors
     _gp_git
@@ -102,17 +134,23 @@ if [[ -o interactive ]]; then
     add-zsh-hook -d preexec _gp_preexec 2>/dev/null || true
     add-zsh-hook -d precmd _gp_precmd 2>/dev/null || true
 
-    # load zsh/zle first so add-zle-hook-widget does not silently no-op in minimal zshrcs
-    if [[ -o zle ]] && zmodload -i zsh/zle 2>/dev/null; then
+    # load zsh/zle unconditionally inside interactive shells (options[zle] is still off during .zshrc even on a tty)
+    if zmodload -i zsh/zle 2>/dev/null; then
         _GP_ZLE_HOOKED=0
         zle -N _gp_zle_line_finish 2>/dev/null || true
+        zle -N _gp_zle_keymap_select 2>/dev/null || true
+        zle -N _gp_zle_line_init 2>/dev/null || true
         if autoload -Uz add-zle-hook-widget 2>/dev/null; then
             add-zle-hook-widget -d zle-line-finish _gp_zle_line_finish 2>/dev/null || true
+            add-zle-hook-widget -d zle-keymap-select _gp_zle_keymap_select 2>/dev/null || true
+            add-zle-hook-widget -d zle-line-init _gp_zle_line_init 2>/dev/null || true
             if add-zle-hook-widget zle-line-finish _gp_zle_line_finish 2>/dev/null; then
                 _GP_ZLE_HOOKED=1
             fi
-        fi
-        if (( ! _GP_ZLE_HOOKED )); then
+            add-zle-hook-widget zle-keymap-select _gp_zle_keymap_select 2>/dev/null || true
+            add-zle-hook-widget zle-line-init _gp_zle_line_init 2>/dev/null || true
+        elif (( ! $+widgets[zle-line-finish] )); then
+            # never clobber an existing widget if add-zle-hook-widget is unavailable
             zle -N zle-line-finish _gp_zle_line_finish 2>/dev/null && _GP_ZLE_HOOKED=1
         fi
     fi

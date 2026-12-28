@@ -5,15 +5,10 @@ case "$service" in
         _files
         ;;
     safe-push)
-        local -a push_opts=(
-            '--force-with-lease:safe force push'
-            '--force:force push'
-            '-u:set upstream'
-            '--tags:push tags'
-            '--dry-run:dry run'
-        )
-        _arguments '*:git push arg:->push'
-        _describe -t push_opts 'git push flags' push_opts
+        words=(git push "${words[@]:1}")
+        (( CURRENT++ ))
+        service=git
+        _git
         ;;
     confirm)
         if (( CURRENT == 2 )); then

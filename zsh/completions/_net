@@ -1,4 +1,4 @@
-#compdef net netstat-ui
+#compdef net
 
 local curcontext="$curcontext" state line
 typeset -A opt_args
@@ -7,34 +7,36 @@ local -a commands=(
     'status:show active connection, ip, dns, traffic, hotspot & vpn'
     'list:list saved vpn & wi-fi profiles'
     'qr:render scannable wi-fi qr code in terminal'
+    'connect:connect to wi-fi ssid (pair with --password-stdin)'
     'hotspot:control wi-fi access point (on/off/toggle)'
     'vpn:connect, disconnect, or toggle saved vpn profile'
     'forget:delete saved networkmanager profile'
 )
+
+(( $+functions[_net_nm_profiles] )) || _net_nm_profiles() {
+    (( $+commands[nmcli] )) || return 1
+    local want_type="${1:-}"
+    local -a profs=()
+    local pname ptype
+    while IFS=: read -r pname ptype; do
+        [[ -z "$pname" ]] && continue
+        if [[ -z "$want_type" || "$ptype" == *"$want_type"* ]]; then
+            profs+=("${pname//:/\\:}:${ptype}")
+        fi
+    done < <(nmcli -t -f NAME,TYPE connection show 2>/dev/null)
+    (( ${#profs} )) && _describe -t profs 'networkmanager profile' profs
+}
 
 _arguments -C \
     '--json[emit json output]' \
     '--pretty[force boxed terminal ui output]' \
     '--kv[emit raw key=value output]' \
     '--show-password[reveal clear wi-fi password below qr output]' \
+    '--password-stdin[read wi-fi password from stdin for connect]' \
     '--no-color[disable ansi colors]' \
     '(-h --help)'{-h,--help}'[show net help]' \
     '1: :->command' \
-    '*: :->args'
-
-(( $+functions[_net_nm_profiles] )) || _net_nm_profiles() {
-    (( $+commands[nmcli] )) || return 1
-    local want_type="${1:-}"
-    local -a profs=()
-    local line name ptype
-    while IFS=: read -r name ptype; do
-        [[ -z "$name" ]] && continue
-        if [[ -z "$want_type" || "$ptype" == *"$want_type"* ]]; then
-            profs+=("${name//:/\\:}:${ptype}")
-        fi
-    done < <(nmcli -t -f NAME,TYPE connection show 2>/dev/null)
-    (( ${#profs} )) && _describe -t profs 'networkmanager profile' profs
-}
+    '*:: :->args'
 
 case $state in
     command)
@@ -42,23 +44,38 @@ case $state in
         ;;
     args)
         case $line[1] in
+            qr)
+                if (( CURRENT == 2 )); then
+                    _net_nm_profiles "wireless" || _net_nm_profiles ""
+                else
+                    _message 'optional password'
+                fi
+                ;;
+            connect)
+                if (( CURRENT == 2 )); then
+                    _net_nm_profiles "wireless" || _message 'wi-fi ssid'
+                fi
+                ;;
             hotspot)
-                local -a hs_cmds=(on off toggle)
-                _describe -t hs_cmds 'hotspot action' hs_cmds
+                if (( CURRENT == 2 )); then
+                    local -a hs_cmds=(on off toggle)
+                    _describe -t hs_cmds 'hotspot action' hs_cmds
+                elif (( CURRENT == 3 )); then
+                    _message 'hotspot ssid (default: quickshell-ap)'
+                else
+                    _message 'optional passphrase'
+                fi
                 ;;
             vpn)
-                if (( ${#line} == 1 )) || [[ "${words[CURRENT-1]}" == "vpn" ]]; then
+                if (( CURRENT == 2 )); then
                     local -a vpn_cmds=(up down toggle)
                     _describe -t vpn_cmds 'vpn action' vpn_cmds
-                else
+                elif (( CURRENT == 3 )); then
                     _net_nm_profiles "vpn" || _net_nm_profiles ""
                 fi
                 ;;
             forget)
-                _net_nm_profiles ""
-                ;;
-            *)
-                return 0
+                (( CURRENT == 2 )) && _net_nm_profiles ""
                 ;;
         esac
         ;;

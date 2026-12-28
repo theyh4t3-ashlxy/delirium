@@ -1,0 +1,17 @@
+#compdef zbarimg
+
+_arguments -s \
+    '(-h --help)'{-h,--help}'[display help text]' \
+    '--version[display version information]' \
+    '--polygon[output delimiting polygon points]' \
+    '(-q --quiet)'{-q,--quiet}'[only print decoded symbol data]' \
+    \*{-v,--verbose}'[increase debug output level]' \
+    '--verbose=[set debug output level]:level:' \
+    '(-d --display -D --nodisplay)'{-d,--display}'[display following images on screen]' \
+    '(-D --nodisplay -d --display)'{-D,--nodisplay}'[disable displaying images]' \
+    '(--xml --noxml)--xml[enable xml output format]' \
+    '(--xml --noxml)--noxml[disable xml output format]' \
+    '--raw[output decoded data without charset conversion]' \
+    '(-1 --oneshot)'{-1,--oneshot}'[exit after scanning one barcode]' \
+    \*{-S,--set}'[set decoder/scanner config (CONFIG[=VALUE])]:config:' \
+    '*:image file:_files -g "*.{png,jpg,jpeg,webp,gif,bmp,svg,PNG,JPG,JPEG,WEBP,GIF,BMP}"'

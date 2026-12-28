@@ -1,7 +1,303 @@
 #compdef qs quickshell
 
-_arguments \
-    '-d[run quickshell in detached daemon mode]' \
-    '-p[specify shell project directory]:directory:_directories' \
-    '1:action:(kill ipc)' \
-    '*:args:_default'
+# quickshell 0.3.2 completion with dynamic config, instance, and live ipc introspection
+
+(( $+functions[_qs_configs] )) || _qs_configs() {
+    local -a configs=()
+    local -a roots=("${XDG_CONFIG_HOME:-$HOME/.config}/quickshell")
+    local d
+    for d in ${(s.:.)XDG_CONFIG_DIRS:-/etc/xdg}; do
+        [[ -n "$d" ]] && roots+=("$d/quickshell")
+    done
+    local r sub
+    for r in "${roots[@]}"; do
+        [[ -d "$r" ]] || continue
+        if [[ -f "$r/shell.qml" ]]; then
+            configs+=("default:${r}/shell.qml")
+            continue
+        fi
+        for sub in "$r"/*(N/); do
+            [[ -f "$sub/shell.qml" ]] && configs+=("${sub:t}:${sub}")
+        done
+    done
+    (( ${#configs} )) && _describe -t qs-configs 'quickshell config' configs
+}
+
+(( $+functions[_qs_instances] )) || _qs_instances() {
+    local mode="${1:-id}"
+    (( $+commands[qs] )) || return 1
+    local raw
+    raw=$(timeout 1 qs list --all --json 2>/dev/null) || return 1
+    [[ -n "$raw" && "$raw" != "[]" ]] || return 1
+    local -a ids=() pids=()
+    local line id="" pid="" cfg=""
+    for line in "${(@f)raw}"; do
+        if [[ "$line" == *'"id":'* ]]; then
+            id="${line#*\"id\": \"}"
+            id="${id%%\"*}"
+        elif [[ "$line" == *'"pid":'* ]]; then
+            pid="${line#*\"pid\": }"
+            pid="${pid%%[,[:space:]]*}"
+        elif [[ "$line" == *'"config_path":'* ]]; then
+            cfg="${line#*\"config_path\": \"}"
+            cfg="${cfg%%\"*}"
+            cfg="${cfg/#$HOME/~}"
+        elif [[ "$line" == *'}'* ]]; then
+            if [[ -n "$id" ]]; then
+                ids+=("${id}:${cfg:-pid ${pid}}")
+                [[ -n "$pid" ]] && pids+=("${pid}:${id} ${cfg}")
+            fi
+            id="" pid="" cfg=""
+        fi
+    done
+    if [[ "$mode" == pid ]]; then
+        (( ${#pids} )) && _describe -t qs-pids 'quickshell pid' pids
+    else
+        (( ${#ids} )) && _describe -t qs-ids 'quickshell instance id' ids
+    fi
+}
+
+(( $+functions[_qs_instance_ids] )) || _qs_instance_ids() { _qs_instances id; }
+(( $+functions[_qs_instance_pids] )) || _qs_instance_pids() { _qs_instances pid; }
+
+(( $+functions[_qs_ipc_sel_args] )) || _qs_ipc_sel_args() {
+    reply=()
+    local k
+    for k in -i --id --pid -p --path -c --config -m --manifest; do
+        if (( ${+opt_args[$k]} )) && [[ -n "${opt_args[$k]}" ]]; then
+            reply+=("$k" "${opt_args[$k]}")
+        fi
+    done
+    for k in -n --newest --any-display; do
+        (( ${+opt_args[$k]} )) && reply+=("$k")
+    done
+}
+
+(( $+functions[_qs_ipc_dump] )) || _qs_ipc_dump() {
+    (( $+commands[qs] )) || return 1
+    local -a reply=()
+    _qs_ipc_sel_args
+    timeout 1 qs ipc "${reply[@]}" show 2>/dev/null
+}
+
+(( $+functions[_qs_ipc_targets] )) || _qs_ipc_targets() {
+    local raw line cur_t=""
+    raw=$(_qs_ipc_dump) || return 1
+    local -a targets=()
+    local -A counts=()
+    for line in "${(@f)raw}"; do
+        if [[ "$line" == target\ * ]]; then
+            cur_t="${line#target }"
+            counts[$cur_t]=0
+        elif [[ -n "$cur_t" && ( "$line" == "  function "* || "$line" == "  property "* || "$line" == "  signal "* ) ]]; then
+            (( counts[$cur_t]++ ))
+        fi
+    done
+    local t
+    for t in ${(ok)counts}; do
+        targets+=("${t}:${counts[$t]} member(s)")
+    done
+    (( ${#targets} )) && _describe -t ipc-targets 'ipc target' targets
+}
+
+(( $+functions[_qs_ipc_members] )) || _qs_ipc_members() {
+    local want_kind="$1" want_target="$2"
+    local raw line cur_t="" sig name desc
+    raw=$(_qs_ipc_dump) || return 1
+    local -a items=()
+    for line in "${(@f)raw}"; do
+        if [[ "$line" == target\ * ]]; then
+            cur_t="${line#target }"
+        elif [[ "$cur_t" == "$want_target" && "$line" == "  ${want_kind} "* ]]; then
+            sig="${line#  ${want_kind} }"
+            name="${sig%%[(:]*}"
+            desc="${sig//:/\\:}"
+            items+=("${name}:${desc}")
+        fi
+    done
+    (( ${#items} )) && _describe -t "ipc-${want_kind}s" "ipc ${want_kind}" items
+}
+
+(( $+functions[_qs_ipc_fn_arg_hint] )) || _qs_ipc_fn_arg_hint() {
+    local want_target="$1" want_fn="$2" arg_idx="$3"
+    local raw line cur_t="" sig params prefix="  function ${want_fn}("
+    raw=$(_qs_ipc_dump) || return 1
+    for line in "${(@f)raw}"; do
+        if [[ "$line" == target\ * ]]; then
+            cur_t="${line#target }"
+        elif [[ "$cur_t" == "$want_target" && "$line" == "$prefix"* ]]; then
+            sig="${line#"$prefix"}"
+            params="${sig%%)*}"
+            [[ -z "$params" ]] && { _message 'no arguments'; return 0; }
+            local -a plist=("${(@s:, :)params}")
+            local pspec="${plist[$arg_idx]:-}"
+            if [[ -z "$pspec" ]]; then
+                _message "extra argument (${params})"
+            elif [[ "$pspec" == *path:* || "$pspec" == *file:* || "$pspec" == *Path* ]]; then
+                _files
+            else
+                _message "$pspec"
+            fi
+            return 0
+        fi
+    done
+    return 1
+}
+
+(( $+functions[_qs_ipc] )) || _qs_ipc() {
+    local curcontext="$curcontext" state line
+    typeset -A opt_args
+    local -a sel_opts=(
+        '(-h --help)'{-h,--help}'[print help and exit]'
+        '(-i --id)'{-i,--id}'[instance id or unique substring]:instance id:_qs_instance_ids'
+        '--pid[process id of instance]:pid:_qs_instance_pids'
+        '(-p --path -c --config -m --manifest)'{-p,--path}'[path to QML file or config folder]:path:_files'
+        '(-c --config -p --path)'{-c,--config}'[quickshell configuration name]:config:_qs_configs'
+        '(-m --manifest -p --path)'{-m,--manifest}'[deprecated manifest path]:manifest:_files'
+        '(-n --newest)'{-n,--newest}'[operate on most recently launched instance]'
+        '--any-display[do not filter instances by display connection]'
+    )
+    _arguments -C \
+        "${sel_opts[@]}" \
+        '1:ipc command:->subcmd' \
+        '*::arg:->subargs'
+
+    case $state in
+        subcmd)
+            local -a ipc_cmds=(
+                'show:print available IPC targets'
+                'call:call an IpcHandler function'
+                'wait:wait for one IpcHandler signal'
+                'listen:listen for IpcHandler signals'
+                'prop:manipulate IpcHandler properties'
+            )
+            _describe -t ipc-commands 'ipc subcommand' ipc_cmds
+            ;;
+        subargs)
+            case $line[1] in
+                show)
+                    _arguments '(-h --help)'{-h,--help}'[print help and exit]'
+                    ;;
+                call)
+                    if [[ "${words[CURRENT]}" == -* ]]; then
+                        _arguments '(-h --help)'{-h,--help}'[print help and exit]'
+                    elif (( CURRENT == 2 )); then
+                        _qs_ipc_targets
+                    elif (( CURRENT == 3 )); then
+                        _qs_ipc_members function "${words[2]}"
+                    else
+                        _qs_ipc_fn_arg_hint "${words[2]}" "${words[3]}" "$(( CURRENT - 3 ))"
+                    fi
+                    ;;
+                wait|listen)
+                    if [[ "${words[CURRENT]}" == -* ]]; then
+                        _arguments '(-h --help)'{-h,--help}'[print help and exit]'
+                    elif (( CURRENT == 2 )); then
+                        _qs_ipc_targets
+                    elif (( CURRENT == 3 )); then
+                        _qs_ipc_members signal "${words[2]}"
+                    fi
+                    ;;
+                prop)
+                    if (( CURRENT == 2 )); then
+                        _arguments '(-h --help)'{-h,--help}'[print help and exit]' \
+                            '1:prop action:((get\:"read the value of a property"))'
+                    elif [[ "${words[2]}" == get ]]; then
+                        if [[ "${words[CURRENT]}" == -* ]]; then
+                            _arguments '(-h --help)'{-h,--help}'[print help and exit]'
+                        elif (( CURRENT == 3 )); then
+                            _qs_ipc_targets
+                        elif (( CURRENT == 4 )); then
+                            _qs_ipc_members property "${words[3]}"
+                        fi
+                    fi
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+local curcontext="$curcontext" state line
+typeset -A opt_args
+
+local -a config_opts=(
+    '(-p --path -c --config -m --manifest)'{-p,--path}'[path to QML file or config folder]:path:_files'
+    '(-c --config -p --path)'{-c,--config}'[quickshell configuration name]:config:_qs_configs'
+    '(-m --manifest -p --path)'{-m,--manifest}'[deprecated manifest path]:manifest:_files'
+)
+
+local -a instance_opts=(
+    '(-i --id)'{-i,--id}'[instance id or unique substring]:instance id:_qs_instance_ids'
+    '--pid[process id of instance]:pid:_qs_instance_pids'
+)
+
+local -a select_tail_opts=(
+    '(-n --newest)'{-n,--newest}'[operate on most recently launched instance]'
+    '--any-display[do not filter instances by display connection]'
+)
+
+local -a log_opts=(
+    '--no-color[disable colored logging]'
+    '--log-times[log timestamps with each message]'
+    '--log-rules[log rules in QT_LOGGING_RULES format]:rules:'
+    \*{-v,--verbose}'[increase log verbosity (-v info, -vv debug)]'
+)
+
+_arguments -C \
+    '(-h --help)'{-h,--help}'[print help and exit]' \
+    '(-V --version)'{-V,--version}'[print quickshell version and exit]' \
+    '(-n --no-duplicate)'{-n,--no-duplicate}'[exit if another instance of config is running]' \
+    '(-d --daemonize)'{-d,--daemonize}'[detach from controlling terminal]' \
+    "${config_opts[@]}" \
+    "${log_opts[@]}" \
+    '--debug[open port for QML debugger (0-65535)]:port:' \
+    '--waitfordebug[wait for QML debugger before executing (needs --debug)]' \
+    '1:subcommand:->subcmd' \
+    '*::arg:->subargs'
+
+case $state in
+    subcmd)
+        local -a subcmds=(
+            'log:print quickshell logs'
+            'list:list running quickshell instances'
+            'kill:kill quickshell instances'
+            'ipc:communicate with other quickshell instances'
+        )
+        _describe -t qs-subcommands 'quickshell subcommand' subcmds
+        ;;
+    subargs)
+        case $line[1] in
+            log)
+                _arguments \
+                    '(-h --help)'{-h,--help}'[print help and exit]' \
+                    '(-t --tail)'{-t,--tail}'[maximum number of lines from bottom]:lines:' \
+                    '(-f --follow)'{-f,--follow}'[keep reading until process terminates]' \
+                    '(-r --rules)'{-r,--rules}'[log rules in QT_LOGGING_RULES format]:rules:' \
+                    "${instance_opts[@]}" \
+                    "${config_opts[@]}" \
+                    "${select_tail_opts[@]}" \
+                    "${log_opts[@]}" \
+                    '1:log file:_files'
+                ;;
+            list)
+                _arguments \
+                    '(-h --help)'{-h,--help}'[print help and exit]' \
+                    '(-a --all)'{-a,--all}'[list all instances]' \
+                    '(-j --json)'{-j,--json}'[output list as json]' \
+                    '--show-dead[include dead instances in list]' \
+                    "${config_opts[@]}" \
+                    "${select_tail_opts[@]}"
+                ;;
+            kill)
+                _arguments \
+                    '(-h --help)'{-h,--help}'[print help and exit]' \
+                    "${instance_opts[@]}" \
+                    "${config_opts[@]}" \
+                    "${select_tail_opts[@]}"
+                ;;
+            ipc)
+                _qs_ipc
+                ;;
+        esac
+        ;;
+esac

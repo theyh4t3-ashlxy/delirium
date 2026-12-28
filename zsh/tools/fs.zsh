@@ -1,8 +1,6 @@
 # modern cli wrappers and integrations (rust/go first, safe fallbacks when absent)
 [[ -o interactive ]] || return 0
 
-autoload -Uz add-zsh-hook 2>/dev/null || true
-
 # detect terminal capability once so wrappers do not vomit nerd font boxes on tty1 or dumb terms
 _cli_is_ascii() {
     emulate -L zsh
@@ -151,19 +149,12 @@ if (( $+commands[bat] )); then
 
     b()    { command bat "$@"; }
     batp() { command bat --paging=always "$@"; }
-
-    # colorize man pages with bat only when col is installed (prevents broken man in minimal containers)
-    if (( $+commands[col] )) && [[ -z "${NO_COLOR-}" ]]; then
-        export MANROFFOPT="-c"
-        export GROFF_NO_SGR=1
-        export MANPAGER="sh -c 'col -bx | bat -l man -p'"
-    fi
 else
     preview() { command less -R -N "$@"; }
 fi
 
 # ripgrep (and ripgrep-all for pdfs/archives if present); keep grep safe for scripts
-unalias rgs rgh rgf grep 2>/dev/null || true
+unalias rgs rgh rgf rgall grep 2>/dev/null || true
 
 if (( $+commands[rg] )); then
     alias rgs="rg --smart-case"
@@ -173,8 +164,12 @@ fi
 if (( $+commands[rga] )); then
     alias rgall="rga --smart-case"
 fi
-if command grep --color=auto "" /dev/null >/dev/null 2>&1; then
-    alias grep="command grep --color=auto"
+if (( $+commands[grep] )); then
+    if [[ "${commands[grep]:A}" == *gnugrep* ]]; then
+        alias grep="command grep --color=auto"
+    elif command grep --color=auto "" /dev/null >/dev/null 2>&1; then
+        alias grep="command grep --color=auto"
+    fi
 fi
 
 # fd

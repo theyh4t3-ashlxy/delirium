@@ -10,7 +10,6 @@ local -a commands=(
     'palette:alias for theme'
     'flatpak:inspect flatpak sandbox state & theme sync'
     'sddm-sync:sync delirium-sddm theme & wallpaper'
-    'sync-sddm:alias for sddm-sync'
     'clean:remove stale quickshell runtime pid dirs'
     'logs:tail active quickshell or brain_shell runtime log'
     'shell:switch or toggle active shell (quickshell <-> brain_shell)'
@@ -28,6 +27,7 @@ local -a commands=(
     'quicksettings:toggle quicksettings'
     'notifs:toggle notification center'
     'dnd:toggle do not disturb (quickshell & gnome)'
+    'focus:alias for dnd'
     'clip:toggle clipboard history or forward args to clip'
     'notes:toggle quick notes / kanban'
     'files:open preferred file manager'
@@ -40,7 +40,7 @@ local -a commands=(
     'media:toggle now playing popup'
     'nowplaying:toggle now playing overlay'
     'wifi:network controls'
-    'net:network manager status, qr & vpn cli'
+    'net:network manager status, qr, connect & vpn cli'
     'bt:bluetooth controls'
     'vpn:vpn toggle'
     'hotspot:wireless hotspot toggle'
@@ -86,7 +86,7 @@ _arguments -C \
     '(-h --help)'{-h,--help}'[show cli help]' \
     '(-v --version)'{-v,--version}'[show desktop & shell runtime summary]' \
     '1: :->command' \
-    '*: :->args'
+    '*:: :->args'
 
 case $state in
     command)
@@ -110,113 +110,111 @@ case $state in
                     'window:record active window'
                     'stop:stop active recording'
                     'discard:discard active recording'
+                    'toggle:toggle active recording'
                 )
                 _describe -t rec_cmds 'record action' rec_cmds
                 ;;
             wp|wallpaper|wall|w)
-                local -a wp_cmds=(
-                    'status:show active wallpaper & palette'
-                    'info:alias for status'
-                    'dark:switch to dark mode'
-                    'light:switch to light mode'
-                    'toggle:toggle dark/light mode'
-                    'mode:switch dark/light mode'
-                    'scheme:switch matugen scheme'
-                    'pick:open fzf wallpaper picker'
-                    'random:roll random local wallpaper'
-                    'rand:alias for random'
-                    'roll:alias for random'
-                    'wh:roll online wallpaper from wallhaven'
-                    'wallhaven:alias for wh'
-                    'online:alias for wh'
-                    'reload:reapply current wallpaper & colors'
-                    'refresh:reapply current wallpaper'
-                    'reapply:reapply current wallpaper'
-                    'set:apply image or video file'
-                    'color:apply solid color theme'
-                    'preview:preview current wallpaper in kitty'
-                    'img:alias for preview'
-                    'scan:rescan wallpaper folders'
-                    'gnome-sync:refresh gnome wallpaper picker'
-                    'download:download url and apply'
-                    'batch-download:batch download urls'
-                    'pause:pause awww gif'
-                    'unpause:resume awww gif'
-                    'awww-toggle:toggle awww playback'
-                    'clear-cache:clear awww cache'
-                    'stop:stop live mpvpaper'
-                    'kill:alias for stop'
-                    'get:print current wallpaper path'
-                    'current:alias for get'
-                )
-                _describe -t wp_cmds 'wp action' wp_cmds
-                ;;
-            vol|audio|volume)
-                local -a vol_cmds=(
-                    'status:show sink, mic & active streams'
-                    'get:alias for status'
-                    'list:alias for status'
-                    'up:raise volume'
-                    'down:lower volume'
-                    'mute:toggle mute'
-                    'unmute:unmute output'
-                    'set:set exact output percentage'
-                    'mic:control microphone volume/mute'
-                    'sink:switch default output sink'
-                    'source:switch default input source'
-                    'app:control or reroute app stream'
-                )
-                _describe -t vol_cmds 'vol subcommand' vol_cmds
+                words=(wp "${words[@]:1}")
+                service=wp
+                _wp
                 ;;
             clip|clipboard|v)
-                local -a clip_cmds=(
-                    status info guard list copy decode thumb open open-pin
-                    pin unpin copy-pin add-pin edit-pin snippet ttl sweep delete wipe
-                )
-                _describe -t clip_cmds 'clip subcommand' clip_cmds
+                words=(clip "${words[@]:1}")
+                service=clip
+                _clip
                 ;;
             net)
-                local -a net_cmds=(status list qr hotspot vpn forget)
-                _describe -t net_cmds 'net subcommand' net_cmds
+                words=(net "${words[@]:1}")
+                service=net
+                _net
+                ;;
+            pwr|battery)
+                words=(pwr "${words[@]:1}")
+                service=pwr
+                _pwr
+                ;;
+            fan|fanctl|thermals)
+                words=(fanctl "${words[@]:1}")
+                service=fanctl
+                _fanctl
+                ;;
+            session)
+                words=(session "${words[@]:1}")
+                service=session
+                _session
+                ;;
+            wx|weather)
+                words=(wx "${words[@]:1}")
+                service=wx
+                _wx
+                ;;
+            ipc)
+                words=(qs ipc "${words[@]:1}")
+                (( CURRENT++ ))
+                service=qs
+                _qs
                 ;;
             ss|shot|screenshot)
-                local -a shot_cmds=(
-                    open close toggle region window full fullscreen annotate
-                    picker eyedropper ocr qr pin pinlast clearpins last edit
-                    delay export copy copy-color clipboard-load pick-color
-                )
-                _describe -t shot_cmds 'shot subcommand' shot_cmds
+                if (( CURRENT == 2 )); then
+                    local -a shot_cmds=(
+                        open close toggle region window full fullscreen annotate
+                        picker eyedropper ocr qr pin pinlast clearpins unpin last
+                        editlast edit clip clipboard delay export copy copy-color
+                        clipboard-load pick-color post notify
+                    )
+                    _describe -t shot_cmds 'shot subcommand' shot_cmds
+                else
+                    words=(shot "${words[@]:1}")
+                    service=shot
+                    _shot
+                fi
+                ;;
+            vol|audio|volume)
+                if (( CURRENT == 2 )); then
+                    local -a vol_cmds=(
+                        'status:show sink, mic & active streams'
+                        'get:alias for status'
+                        'list:alias for status'
+                        'up:raise volume'
+                        'down:lower volume'
+                        'mute:toggle mute'
+                        'unmute:unmute output'
+                        'set:set exact output percentage'
+                        'mic:control microphone volume/mute'
+                        'sink:switch default output sink'
+                        'source:switch default input source'
+                        'app:control or reroute app stream'
+                    )
+                    _describe -t vol_cmds 'vol subcommand' vol_cmds
+                elif [[ "${words[2]}" == (mic|input) && CURRENT -eq 3 ]]; then
+                    local -a mic_cmds=(up down mute unmute set status)
+                    _describe -t mic_cmds 'mic action' mic_cmds
+                elif [[ "${words[2]}" == (mute|unmute) && CURRENT -eq 3 ]]; then
+                    local -a mute_cmds=(toggle on off 1 0)
+                    _describe -t mute_cmds 'mute state' mute_cmds
+                elif [[ "${words[2]}" == (set|up|down) && CURRENT -eq 3 ]]; then
+                    _message 'percentage'
+                fi
                 ;;
             ocr|qr)
                 local -a scan_targets=(overlay region full)
                 _describe -t scan_targets 'scan target' scan_targets
                 _files
                 ;;
-            pwr|battery)
-                local -a pwr_cmds=(
-                    status watch ac dgpu probe profile epp turbo thresholds
-                    fan fan-curve fan-level fan-unstick fan-watchdog fan-policy
-                )
-                _describe -t pwr_cmds 'pwr subcommand' pwr_cmds
-                ;;
-            fan|fanctl|thermals)
-                local -a fan_cmds=(
-                    status -s --status set curve unstick watchdog policy
-                    json -j --json watch -w ui gui help
-                    0 1 2 3 4 5 6 7 auto full max off quiet balanced aggressive
-                )
-                _describe -t fan_cmds 'fanctl subcommand' fan_cmds
-                ;;
-            session)
-                local -a sess_cmds=(status lock is-locked logout suspend hibernate reboot poweroff caffeine)
-                _describe -t sess_cmds 'session action' sess_cmds
-                ;;
             studio|barstudio)
-                local -a studio_tabs=(layout style widgets motion)
+                local -a studio_tabs=(layout style widgets motion open close toggle)
                 _describe -t studio_tabs 'bar studio tab' studio_tabs
                 ;;
             logs|log)
-                local -a log_opts=('-f:follow log stream' '-e:show errors and warnings only' '40:last 40 lines' '100:last 100 lines')
+                local -a log_opts=(
+                    '-f:follow log stream'
+                    '--follow:follow log stream'
+                    '-e:show errors and warnings only'
+                    '--errors:show errors and warnings only'
+                    '40:last 40 lines'
+                    '100:last 100 lines'
+                )
                 _describe -t log_opts 'log option' log_opts
                 ;;
             files|fm|e)
@@ -271,9 +269,6 @@ case $state in
                     'powermenu:power menu'
                 )
                 _describe -t acts 'action' acts
-                ;;
-            *)
-                return 0
                 ;;
         esac
         ;;

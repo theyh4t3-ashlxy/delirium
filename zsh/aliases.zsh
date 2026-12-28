@@ -1,13 +1,15 @@
 # nixos system rebuild & package management (flake-driven)
+zmodload -i zsh/datetime 2>/dev/null || true
 _dotfiles_dir="${DOTFILES_DIR:-$HOME/.local/share/dotfiles}"
 alias rebuild="sudo nixos-rebuild switch --flake '$_dotfiles_dir#lost'"
 alias test-build="sudo nixos-rebuild test --flake '$_dotfiles_dir#lost'"
 alias boot-build="sudo nixos-rebuild boot --flake '$_dotfiles_dir#lost'"
-alias nsearch="nix search nixpkgs"
 alias nshell="nix-shell -p"
 
 # ephemeral nixpkgs command runner
 nrun() {
+    emulate -L zsh
+    unsetopt xtrace
     if [[ -z "${1:-}" ]]; then
         print -P "%F{3}󰀦 usage: nrun <package> [args...]%f"
         return 1
@@ -21,10 +23,11 @@ nrun() {
     fi
 }
 alias nix-gens="nixos-rebuild list-generations"
-alias neovim="nvim"
 
 # all-in-one nixos flake update -> rebuild -> commit flake.lock -> push
 sysup() {
+    emulate -L zsh
+    unsetopt xtrace
     local dir="${DOTFILES_DIR:-$HOME/.local/share/dotfiles}"
     local custom_msg="$*"
 
@@ -81,6 +84,8 @@ alias nixup="sysup"
 alias sudo="sudo "
 
 _cleanup_pick_days() {
+    emulate -L zsh
+    unsetopt xtrace
     local current="${1:-7}"
     local cur_label="${current}d"
     [[ "$current" == "0" || "$current" == "none" ]] && cur_label="none (-d)"
@@ -96,7 +101,7 @@ _cleanup_pick_days() {
     )
     local choice="" raw=""
     if (( $+commands[fzf] )); then
-        choice=$(printf '%s\n' "${opts[@]}" | fzf --height=45% --layout=reverse --border --prompt="cleanup retention (current: ${cur_label}) ❯ " --color=16) || return 1
+        choice=$(printf '%s\n' "${opts[@]}" | fzf --height=45% --layout=reverse --border=rounded --prompt="cleanup retention (current: ${cur_label}) ❯ ") || return 1
         raw="${choice%% *}"
     else
         print -P "%F{6}󰄛 cleanup retention%f (current: ${cur_label})"
@@ -107,7 +112,7 @@ _cleanup_pick_days() {
         print -Pn "pick [1-${#opts[@]}], none, or days (0-365) ❯ "
         IFS= read -r choice || return 1
         choice="${choice//[[:space:]]/}"
-        if [[ "$choice" =~ '^[1-8]$' ]]; then
+        if [[ "$choice" == [1-8] ]]; then
             raw="${opts[$choice]%% *}"
         else
             raw="$choice"
@@ -122,26 +127,42 @@ _cleanup_pick_days() {
     raw="${raw:l}"
     [[ "$raw" == "none" || "$raw" == "all" ]] && raw="0"
     raw="${raw%d}"
-    if [[ ! "$raw" =~ '^[0-9]+$' ]] || (( raw < 0 || raw > 365 )); then
+    if [[ "$raw" != <-> ]] || (( 10#$raw < 0 || 10#$raw > 365 )); then
         print -P "%F{1}󰅚 invalid retention:%f ${raw:-<empty>} (expected none or 0-365)"
         return 1
     fi
-    REPLY="$raw"
+    REPLY="$(( 10#$raw ))"
 }
 
 # purge dead nix store paths with remembered retention days (0 / none = -d)
 cleanup() {
+    emulate -L zsh
+    unsetopt xtrace
+    setopt extended_glob
     local prefs_file="${PREFS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/zsh/user_prefs.conf}"
     local saved_days="" open_settings=false save_override=false dry_run=false days=""
     local has_saved=false REPLY=""
 
     if [[ -f "$prefs_file" && -r "$prefs_file" ]]; then
-        saved_days=$(awk -F= '/^[[:space:]]*CLEANUP_DAYS[[:space:]]*=/{v=$2; gsub(/[[:space:]"\r'\'']/, "", v); print v; exit}' "$prefs_file")
+        local _line="" _k="" _v=""
+        while IFS= read -r _line || [[ -n "$_line" ]]; do
+            _line="${_line%$'\r'}"
+            [[ "$_line" == [[:space:]]#CLEANUP_DAYS[[:space:]]#=* ]] || continue
+            _v="${_line#*=}"
+            saved_days="${_v//[[:space:]\"\']/}"
+            break
+        done < "$prefs_file"
         [[ "${saved_days:l}" == "none" ]] && saved_days="0"
-        [[ "$saved_days" =~ '^[0-9]+$' ]] && (( saved_days >= 0 && saved_days <= 365 )) && has_saved=true
+        [[ "$saved_days" == <-> ]] && (( 10#$saved_days >= 0 && 10#$saved_days <= 365 )) && has_saved=true
     fi
-    local active_days="${saved_days:-${CLEANUP_DAYS:-7}}"
-    [[ "${active_days:l}" == "none" ]] && active_days="0"
+    local active_days="7"
+    if $has_saved; then
+        active_days="$saved_days"
+    elif [[ -n "${CLEANUP_DAYS:-}" ]]; then
+        local env_days="${CLEANUP_DAYS:l}"
+        [[ "$env_days" == "none" ]] && env_days="0"
+        [[ "$env_days" == <-> ]] && (( 10#$env_days >= 0 && 10#$env_days <= 365 )) && active_days="$env_days"
+    fi
     local active_label="${active_days}d"
     [[ "$active_days" == "0" ]] && active_label="none (-d)"
 
@@ -179,7 +200,7 @@ cleanup() {
                 local tok="${1:l}"
                 [[ "$tok" == "none" ]] && tok="0"
                 tok="${tok%d}"
-                if [[ "$tok" =~ '^[0-9]+$' ]] && (( tok >= 0 && tok <= 365 )); then
+                if [[ "$tok" == <-> ]] && (( 10#$tok >= 0 && 10#$tok <= 365 )); then
                     days="$tok"
                     shift
                 else
@@ -190,7 +211,7 @@ cleanup() {
         esac
     done
 
-    if [[ -n "$days" ]] && { [[ ! "$days" =~ '^[0-9]+$' ]] || (( days < 0 || days > 365 )); }; then
+    if [[ -n "$days" ]] && { [[ "$days" != <-> ]] || (( 10#$days < 0 || 10#$days > 365 )); }; then
         print -P "%F{1}󰅚 invalid retention:%f $days (expected none or 0-365)"
         return 1
     fi
@@ -216,7 +237,7 @@ cleanup() {
     local eff="${days:-$active_days}" rc=0
     local -a gc_args
     local label msg
-    if (( eff == 0 )); then
+    if (( 10#$eff == 0 )); then
         gc_args=(-d)
         label="none (-d)"
         msg="dropping all old generations (-d) because you like living dangerously .."
@@ -251,10 +272,12 @@ alias chgrp="chgrp --preserve-root"
 
 # launch file manager respecting PREFERRED_FILE_MANAGER without hijacking stdout
 fm() {
+    emulate -L zsh
+    unsetopt xtrace
     [[ "${1:-}" == -- ]] && shift
     local target="${1:-.}"
     local pref="${PREFERRED_FILE_MANAGER:-}"
-    if [[ "$pref" == yazi ]]; then
+    if [[ "$pref" == yazi ]] && (( $+functions[yz] )); then
         yz -- "$target"
         return $?
     elif [[ -n "$pref" ]] && (( $+commands[$pref] )); then
@@ -266,8 +289,11 @@ fm() {
         dolphin -- "$target" >/dev/null 2>&1 &!
     elif (( $+commands[nautilus] )); then
         nautilus -- "$target" >/dev/null 2>&1 &!
-    else
+    elif (( $+functions[yz] )); then
         yz -- "$target"
+    else
+        print -P "%F{1}󰅚 no file manager found%f" >&2
+        return 1
     fi
 }
 
@@ -279,6 +305,8 @@ fi
 # screen color picker (wraps standalone pick cli across hyprland & gnome)
 unalias color 2>/dev/null || true
 color() {
+    emulate -L zsh
+    unsetopt xtrace
     if (( $+commands[pick] )); then
         command pick --copy
     else
@@ -286,10 +314,7 @@ color() {
     fi
 }
 
-# friendly aliases for standalone python CLIs in ~/.local/bin
-alias weather="wx"
-alias batstat="pwr"
-alias netstat-ui="net"
+# fallbacks for standalone screenshot ocr/qr subcommands
 if (( ! $+commands[ocr] )); then alias ocr="shot ocr"; fi
 if (( ! $+commands[qr] )); then alias qr="shot qr"; fi
 
@@ -308,10 +333,19 @@ alias prompt-load="settings prompts"
 
 # quick timestamped backup copy
 bak() {
+    emulate -L zsh
+    unsetopt xtrace
     local src="${1:-}"
     [[ -e "$src" ]] || { print -P "%F{5}󰅚 missing path: ${src:-<none>}%f"; return 1; }
     local clean="${src%/}"
-    command cp -aiv -- "$clean" "${clean}.bak.$(date +%Y%m%d_%H%M%S)"
+    [[ -n "$clean" ]] || { print -P "%F{5}󰅚 refusing to back up filesystem root%f"; return 1; }
+    local ts=""
+    if (( $+EPOCHSECONDS )); then
+        strftime -s ts '%Y%m%d_%H%M%S' "$EPOCHSECONDS"
+    else
+        ts=$(command date +%Y%m%d_%H%M%S)
+    fi
+    command cp -aiv -- "$clean" "${clean}.bak.${ts}"
 }
 
 if (( $+commands[wl-copy] )); then
@@ -325,12 +359,12 @@ if (( $+commands[wl-copy] )); then
 fi
 
 # directory shortcuts
-hash -d dots="$HOME/.local/share/dotfiles"
-hash -d hypr="$HOME/.local/share/dotfiles/hypr"
-hash -d qs="$HOME/.local/share/dotfiles/quickshell"
-hash -d nix="$HOME/.local/share/dotfiles/nixos"
-hash -d btop="$HOME/.local/share/dotfiles/btop"
-hash -d mat="$HOME/.local/share/dotfiles/matugen"
+hash -d dots="$_dotfiles_dir"
+hash -d hypr="$_dotfiles_dir/hypr"
+hash -d qs="$_dotfiles_dir/quickshell"
+hash -d nix="$_dotfiles_dir/nixos"
+hash -d btop="$_dotfiles_dir/btop"
+hash -d mat="$_dotfiles_dir/matugen"
 hash -d wp="$HOME/.wallpapers"
 hash -d conf="$HOME/.config"
 
@@ -345,8 +379,11 @@ alias sz="source \${XDG_CONFIG_HOME:-\$HOME/.config}/zsh/sources.zsh"
 
 # explain last exit code (falls back to $_GP_EXIT recorded by prompt hook)
 why() {
-    local code="${1:-${_GP_EXIT:-$?}}"
-    if [[ ! "$code" =~ '^[0-9]+$' ]]; then
+    local -i prev_exit=$?
+    emulate -L zsh
+    unsetopt xtrace
+    local code="${1:-${_GP_EXIT:-$prev_exit}}"
+    if [[ "$code" != <-> ]]; then
         print -P "%F{1}󰅚 usage: why [exit-code]%f"
         return 1
     fi
@@ -369,8 +406,17 @@ why() {
 
 # repeat last command with sudo
 please() {
-    local last_cmd=$(fc -ln -1 | sed 's/^[[:space:]]*//')
-    if [[ -n "$last_cmd" ]]; then
+    emulate -L zsh
+    unsetopt xtrace
+    local last_cmd
+    last_cmd=$(fc -ln -1 2>/dev/null) || return 1
+    last_cmd="${last_cmd#"${last_cmd%%[![:space:]]*}"}"
+    [[ -n "$last_cmd" ]] || return 1
+    if [[ "$last_cmd" == sudo\ * ]]; then
+        print -Pn "%F{3}󰀦 re-running:%f "
+        print -r -- "$last_cmd"
+        eval "$last_cmd"
+    else
         print -Pn "%F{3}󰀦 escalating with sudo:%f "
         print -r -- "sudo $last_cmd"
         eval "sudo $last_cmd"

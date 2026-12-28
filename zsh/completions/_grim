@@ -1,0 +1,24 @@
+#compdef grim
+
+(( $+functions[_grim_outputs] )) || _grim_outputs() {
+    local -a outs=()
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && (( $+commands[hyprctl] )); then
+        local m
+        for m in ${(f)"$(timeout 1 hyprctl monitors -j 2>/dev/null | sed -n 's/^[[:space:]]*"name":[[:space:]]*"\([^"]*\)".*/\1/p')"}; do
+            [[ -n "$m" ]] && outs+=("$m")
+        done
+    fi
+    (( ${#outs} )) && _describe -t outputs 'output' outs
+}
+
+_arguments -s \
+    '(-h)-h[show help message and quit]' \
+    '-s[output image scale factor]:factor:' \
+    '-g[region geometry to capture]:geometry:' \
+    '-t[output filetype]:type:(png ppm jpeg)' \
+    '-q[jpeg quality (0-100)]:quality:' \
+    '-l[png compression level (0-9)]:level:(0 1 2 3 4 5 6 7 8 9)' \
+    '-o[output name to capture]:output:_grim_outputs' \
+    '-T[foreign toplevel handle identifier]:identifier:' \
+    '-c[include cursors in screenshot]' \
+    '1:output file:_files -g "*.{png,ppm,jpeg,jpg}"'

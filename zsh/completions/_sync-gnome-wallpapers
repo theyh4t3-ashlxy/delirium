@@ -2,8 +2,8 @@
 
 _arguments \
     '--source[source wallpapers directory]:directory:_directories' \
-    '--target[target backgrounds symlink directory]:directory:_directories' \
+    '--target[legacy backgrounds symlink directory for --clean]:directory:_directories' \
     '--props[gnome-background-properties output directory]:directory:_directories' \
     '--dry-run[simulate without writing files]' \
-    '--clean[remove stale symlinks first]' \
+    '--clean[remove old symlinks from target backgrounds directory]' \
     '(-h --help)'{-h,--help}'[show help]'

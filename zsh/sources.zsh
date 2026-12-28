@@ -36,7 +36,7 @@ for mod in "${_mods[@]}"; do
     f="$zdir/$mod.zsh"
     [[ -f "$f" ]] && source "$f"
 done
-unset _mods mod f
+unset _mods mod f zdir
 
 # interactive terminal greeting
 if [[ -o interactive && -t 0 && -t 1 ]]; then

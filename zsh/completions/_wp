@@ -39,11 +39,37 @@ local -a commands=(
     'current:alias for get'
 )
 
+local -a schemes=(
+    'scheme-tonal-spot:material tonal spot (balanced)'
+    'scheme-smart:smart adaptive palette'
+    'scheme-vibrant:high chroma vibrant colors'
+    'scheme-expressive:expressive complementary colors'
+    'scheme-content:content-faithful palette'
+    'scheme-fruit-salad:fruit salad playful tones'
+    'scheme-rainbow:full color wheel spectrum'
+    'scheme-fidelity:faithful to source colors'
+    'scheme-monochrome:monochrome grayscale'
+    'scheme-neutral:neutral low-saturation'
+)
+
+local wp_media_glob='*.{png,jpg,jpeg,webp,avif,gif,mp4,webm,mkv,mov,PNG,JPG,JPEG,WEBP,AVIF,GIF,MP4,WEBM,MKV,MOV}'
+
+(( $+functions[_wp_outputs] )) || _wp_outputs() {
+    local -a outs=(all)
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && (( $+commands[hyprctl] )); then
+        local m
+        for m in ${(f)"$(timeout 1 hyprctl monitors -j 2>/dev/null | sed -n 's/^[[:space:]]*"name":[[:space:]]*"\([^"]*\)".*/\1/p')"}; do
+            [[ -n "$m" ]] && outs+=("$m")
+        done
+    fi
+    _describe -t outputs 'monitor output' outs
+}
+
 _arguments -C \
     '--no-img[skip kitty inline preview]' \
     '(-h --help)'{-h,--help}'[show wp help]' \
     '1: :->command' \
-    '*: :->args'
+    '*:: :->args'
 
 case $state in
     command)
@@ -51,42 +77,78 @@ case $state in
         ;;
     args)
         case $line[1] in
+            status|info)
+                _arguments '--no-img[skip kitty inline preview]'
+                ;;
             mode)
                 local -a modes=('dark:dark mode' 'light:light mode' 'toggle:toggle mode')
                 _describe -t modes 'theme mode' modes
                 ;;
             scheme)
-                local -a schemes=(
-                    'scheme-tonal-spot:material tonal spot (balanced)'
-                    'scheme-smart:smart adaptive palette'
-                    'scheme-vibrant:high chroma vibrant colors'
-                    'scheme-expressive:expressive complementary colors'
-                    'scheme-fruit-salad:fruit salad playful tones'
-                    'scheme-rainbow:full color wheel spectrum'
-                    'scheme-fidelity:faithful to source colors'
-                    'scheme-monochrome:monochrome grayscale'
-                    'scheme-neutral:neutral low-saturation'
-                )
                 _describe -t schemes 'matugen scheme' schemes
                 ;;
-            set)
-                _files -g "*.{png,jpg,jpeg,webp,avif,gif,mp4,webm,mkv,mov,PNG,JPG,JPEG,WEBP,AVIF,GIF,MP4,WEBM,MKV,MOV}"
+            set|reload|refresh|reapply)
+                local -a s_args=(
+                    '(-t --transition)'{-t,--transition}'[awww transition type]:transition:(none simple fade left right top bottom wipe wave grow center any outer random)'
+                    '(-a --angle)'{-a,--angle}'[transition angle in degrees]:degrees:'
+                    '(-s --step)'{-s,--step}'[transition step size]:step:'
+                    '(-d --duration)'{-d,--duration}'[transition duration in seconds]:seconds:'
+                    '--fps[transition frame rate]:fps:'
+                    '(-f --filter --filt)'{-f,--filter,--filt}'[scaling filter]:filter:(Nearest Bilinear CatmullRom Mitchell Lanczos3)'
+                    '(-m --mode)'{-m,--mode}'[matugen color mode]:mode:(dark light toggle)'
+                    '--scheme[matugen palette scheme]:scheme:->scheme'
+                    '(-o --monitor --mon)'{-o,--monitor,--mon}'[target monitor output]:output:_wp_outputs'
+                    '--panscan[mpvpaper panscan ratio]:ratio:'
+                    '(-r --resize)'{-r,--resize}'[resize strategy]:resize:(crop fit stretch no)'
+                    '--no-resize[disable image resizing]'
+                    '(-p --transition-pos --pos)'{-p,--transition-pos,--pos}'[transition origin position]:pos:(center top bottom left right top-left top-right bottom-left bottom-right)'
+                    '(-g --crop-gravity --gravity)'{-g,--crop-gravity,--gravity}'[crop gravity]:gravity:(center north south east west)'
+                    '(--fill-color --fill)'{--fill-color,--fill}'[background fill hex color]:hex:'
+                    '(--transition-bezier --bezier)'{--transition-bezier,--bezier}'[cubic bezier curve]:bezier:'
+                    '(--transition-wave --wave)'{--transition-wave,--wave}'[wave transition width,height]:wave:'
+                    '(--audio --no-audio)'--audio'[enable mpvpaper audio]'
+                    '(--audio --no-audio)'--no-audio'[disable mpvpaper audio]'
+                    '(--invert-y --no-invert-y)'--invert-y'[invert transition y axis]'
+                    '(--invert-y --no-invert-y)'--no-invert-y'[do not invert transition y axis]'
+                )
+                if [[ $line[1] == set ]]; then
+                    s_args+=("1:wallpaper file:_files -g \"$wp_media_glob\"")
+                fi
+                _arguments -C "${s_args[@]}"
+                if [[ $state == scheme ]]; then
+                    _describe -t schemes 'matugen scheme' schemes
+                fi
+                ;;
+            preview|img)
+                _files -g "$wp_media_glob"
                 ;;
             random|rand|roll)
-                local -a cats
+                local -a cats=('online:roll from wallhaven instead of local library')
                 if [[ -d "$HOME/.wallpapers" ]]; then
                     local d
                     for d in "$HOME/.wallpapers"/*(N/); do
                         cats+=("${d:t}:wallpaper category")
                     done
                 fi
-                (( ${#cats} )) && _describe -t cats 'category' cats
+                _describe -t cats 'category' cats
+                ;;
+            wh|wallhaven|online)
+                _message 'optional search query'
+                ;;
+            download|batch-download)
+                _arguments \
+                    '--allow-http[permit plain http urls]' \
+                    '*:url:_urls'
                 ;;
             color)
-                _message 'hex color (e.g. #7aa2f7 or 7aa2f7)'
-                ;;
-            *)
-                return 0
+                if (( CURRENT == 2 )); then
+                    _message 'hex color (e.g. #7aa2f7 or 7aa2f7)'
+                elif (( CURRENT == 3 )); then
+                    local -a modes=('dark:dark mode' 'light:light mode')
+                    _describe -t modes 'mode' modes
+                elif (( CURRENT == 4 )); then
+                    _describe -t schemes 'matugen scheme' schemes
+                fi
                 ;;
         esac
         ;;

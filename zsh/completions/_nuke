@@ -1,9 +1,33 @@
 #compdef nuke
 
-local -a procs=()
-local pid comm
-while IFS= read -r pid comm; do
-    [[ -n "$pid" && -n "$comm" ]] && procs+=("${pid}:${comm}" "${comm}:pid ${pid}")
-done < <(ps -eo pid=,comm= 2>/dev/null)
+local curcontext="$curcontext" state line
+typeset -A opt_args
 
-_describe -t procs 'process or pid' procs
+local -a sigs=()
+local s
+for s in "${signals[@]}"; do
+    [[ "$s" == (EXIT|ZERR|DEBUG) ]] && continue
+    sigs+=("$s")
+done
+
+_arguments -s -C \
+    '(-h --help)'{-h,--help}'[show nuke usage]' \
+    '(-i --interactive)'{-i,--interactive}'[pick processes with fzf (optional initial query)]' \
+    '(-9 --hard -s --signal)'{-9,--hard}'[send SIGKILL immediately]' \
+    '(-s --signal -9 --hard)'{-s,--signal}'[send a specific signal without escalating]:signal:('"${sigs[*]}"')' \
+    '(-x --exact)'{-x,--exact}'[match exact process name instead of full command line]' \
+    '(-r --regex)'{-r,--regex}'[treat patterns as extended regex]' \
+    '(-y --yes -f --force)'{-y,--yes,-f,--force}'[skip confirmation prompt]' \
+    '(-n --dry-run)'{-n,--dry-run}'[show matched processes without killing]' \
+    '*:process or pid:->target'
+
+case $state in
+    target)
+        local -a procs=()
+        local pid comm
+        while IFS= read -r pid comm; do
+            [[ -n "$pid" && -n "$comm" ]] && procs+=("${pid}:${comm}" "${comm}:pid ${pid}")
+        done < <(ps -eo pid=,comm= 2>/dev/null)
+        (( ${#procs} )) && _describe -t procs 'process or pid' procs
+        ;;
+esac

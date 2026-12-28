@@ -7,10 +7,11 @@ export QT_LOGGING_RULES="quickshell.dbus.warning=false;quickshell.dbus.propertie
 # less clean display
 export LESS="-R -F -X -i"
 
-# colorized man pages using bat syntax highlighting
-if (( $+commands[bat] )); then
+# colorized man pages using bat syntax highlighting (requires col; GROFF_NO_SGR keeps groff 1.23+ clean)
+if (( $+commands[bat] && $+commands[col] )) && [[ -z "${NO_COLOR-}" ]]; then
     export MANPAGER="sh -c 'col -bx | bat -l man -p'"
     export MANROFFOPT="-c"
+    export GROFF_NO_SGR=1
 fi
 
 # xdg base directories
@@ -39,8 +40,14 @@ path=(
 )
 export PATH
 
-# flatpak desktop applications and icons
-export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+# flatpak desktop applications and icons (deduped across reloads)
+typeset -TUx XDG_DATA_DIRS xdg_data_dirs :
+[[ -n "$XDG_DATA_DIRS" ]] || xdg_data_dirs=(/usr/local/share /usr/share)
+xdg_data_dirs=(
+    "$HOME/.local/share/flatpak/exports/share"
+    /var/lib/flatpak/exports/share
+    $xdg_data_dirs
+)
 
 # bat syntax theme (pure ANSI follows kitty live dark/light reloads)
 export BAT_THEME="ansi"

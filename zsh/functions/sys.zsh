@@ -1,8 +1,11 @@
 # system, network, nixos, math, confirmation, and git snapshot helpers
+zmodload -i zsh/datetime 2>/dev/null || true
 
 # quick float/math expression evaluator in terminal
 _calc() {
-    if [[ -z "$1" ]]; then
+    emulate -L zsh
+    unsetopt xtrace
+    if [[ -z "${1:-}" ]]; then
         print -P "%F{3}󰀦 usage: calc <expression>  (e.g. calc '5/2', calc 'sqrt(144)')%f"
         return 1
     fi
@@ -136,10 +139,12 @@ alias calc="noglob _calc"
 
 # inspect listening TCP/UDP ports & processes
 ports() {
+    emulate -L zsh
+    unsetopt xtrace
     local filter="${1:-}"
     if (( $+commands[ss] )); then
         if [[ -n "$filter" ]]; then
-            ss -tulnp 2>/dev/null | grep -iE "(Netid|$filter)"
+            ss -tulnp 2>/dev/null | command grep -iE -- "(Netid|$filter)"
         else
             ss -tulnp 2>/dev/null
         fi
@@ -151,18 +156,25 @@ ports() {
 
 # quick local static web server
 serve() {
+    emulate -L zsh
+    unsetopt xtrace
     local port="${1:-8000}"
-    if [[ ! "$port" =~ '^[0-9]+$' ]] || (( port < 1 || port > 65535 )); then
-        print -P "%F{1}󰅚 invalid port:%f $port (expected 1-65535)"
+    if [[ "$port" != <-> ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
+        print -Pn "%F{1}󰅚 invalid port:%f "
+        print -r -- "$port (expected 1-65535)"
         return 1
     fi
-    print -P "%F{4}󰄛 serving $(pwd) at %Bhttp://127.0.0.1:${port}%b%f"
+    print -Pn "%F{4}󰄛 serving "
+    print -rn -- "$PWD"
+    print -P " at %Bhttp://127.0.0.1:${port}%b%f"
     python3 -m http.server "$port" --bind 127.0.0.1
 }
 
 # nix search shortcut
 nixs() {
-    if [[ -z "$1" ]]; then
+    emulate -L zsh
+    unsetopt xtrace
+    if [[ -z "${1:-}" ]]; then
         print -P "%F{3}󰀦 usage: nixs <query>%f"
         return 1
     fi
@@ -171,32 +183,33 @@ nixs() {
 
 # ephemeral nix-shell environment
 try() {
-    if [[ -z "$1" ]]; then
+    emulate -L zsh
+    unsetopt xtrace
+    if [[ -z "${1:-}" ]]; then
         print -P "%F{3}󰀦 usage: try <package ...>%f"
         return 1
     fi
-    print -P "%F{6}󰄛 entering ephemeral nix environment for: %F{2}$*%f"
+    print -Pn "%F{6}󰄛 entering ephemeral nix environment for: %F{2}"
+    print -rn -- "$*"
+    print -P "%f"
     nix-shell -p "$@"
 }
-alias in="try"
-alias fin="try"
 
 # package removal reminder for declarative system
 un() {
-    print -P "%F{3}󰀦 NixOS packages are declarative! Remove the package from ~nix/configuration.nix and run 'rebuild'.%f"
+    print -P "%F{3}󰀦 nixos packages are declarative. remove the package from ~nix/configuration.nix and run 'rebuild'.%f"
 }
-alias fun="un"
 
 # list nixos system generations
 gens() {
     print -P "%F{6}󰋊 [nixos system generations]%f"
     nixos-rebuild list-generations
 }
-alias generations="gens"
-alias snaps="gens"
 
 # command confirmation guard ([y]es / [n]o / [a]bort / [e]dit)
 confirm() {
+    emulate -L zsh
+    unsetopt xtrace
     if (( $# == 0 )); then
         print -P "%F{5}󰄛 confirm%f - ask before running risky commands ([y]es / [n]o / [a]bort / [e]dit)"
         print -P "  usage: %F{6}confirm <command ...>%f"
@@ -213,7 +226,7 @@ confirm() {
         print -Pn "  [%F{2}%By%f]es  [%F{3}%Bn%f]o  [%F{5}%Ba%f]bort  [%F{6}%Be%f]dit ❯ "
 
         local key=""
-        IFS= read -r -k 1 -u 0 key
+        IFS= read -r -k 1 -u 0 key || { print ""; return 1; }
         print ""
 
         case "$key" in
@@ -261,6 +274,8 @@ topcpu() { ps -eo pid,comm,%cpu,%mem --sort=-%cpu | head -n "${1:-11}"; }
 topmem() { ps -eo pid,comm,%mem,%cpu --sort=-%mem | head -n "${1:-11}"; }
 
 undo() {
+    emulate -L zsh
+    unsetopt xtrace
     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         print -P "%F{5}󰅚 not inside a git repository%f"
         return 1
@@ -278,6 +293,8 @@ undo() {
 
 # stage all working-tree changes into a quick timestamped wip commit (pair with 'undo')
 wip() {
+    emulate -L zsh
+    unsetopt xtrace
     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         print -P "%F{5}󰅚 not inside a git repository%f"
         return 1
@@ -286,17 +303,28 @@ wip() {
         print -P "%F{3}󰀦 working tree already clean%f"
         return 0
     fi
-    local msg="${*:-wip snapshot $(date +%Y-%m-%d_%H:%M)}"
+    local ts=""
+    if (( $+EPOCHSECONDS )); then
+        strftime -s ts '%Y-%m-%d_%H:%M' "$EPOCHSECONDS"
+    else
+        ts=$(command date +%Y-%m-%d_%H:%M)
+    fi
+    local msg="${*:-wip snapshot ${ts}}"
     git add -A && git commit -m "wip: ${msg}"
 }
 
-# copy git diff directly to wayland clipboard with compact line count
+# copy git diff directly to clipboard with compact line count
 diffcopy() {
+    emulate -L zsh
+    unsetopt xtrace
     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         print -P "%F{5}󰅚 not inside a git repository%f"
         return 1
     fi
-    (( $+commands[wl-copy] )) || { print -P "%F{5}󰅚 wl-copy not found%f"; return 1; }
+    if ! (( $+functions[copy] || $+commands[wl-copy] )); then
+        print -P "%F{5}󰅚 no clipboard backend available%f"
+        return 1
+    fi
     local diff_out
     diff_out=$(git diff "$@")
     if [[ -z "$diff_out" && $# -eq 0 ]]; then
@@ -306,13 +334,19 @@ diffcopy() {
         print -P "%F{3}󰀦 empty diff, nothing copied%f"
         return 0
     fi
-    print -rn -- "$diff_out" | wl-copy
-    local -i lines=${#${(f)diff_out}}
+    if (( $+functions[copy] )); then
+        print -rn -- "$diff_out" | copy || return $?
+    else
+        print -rn -- "$diff_out" | command wl-copy || return $?
+    fi
+    local -i lines=${#${(@f)diff_out}}
     print -P "%F{2}󰄲 copied diff (${lines} lines) -> clipboard%f"
 }
 
 # diff closures between previous and current nixos system generation (or two custom refs/paths)
 nix-diff() {
+    emulate -L zsh
+    unsetopt xtrace
     (( $+commands[nix] )) || { print -P "%F{5}󰅚 nix binary not found%f"; return 1; }
     local old_ref="${1:-}" new_ref="${2:-/run/current-system}"
     if [[ -z "$old_ref" ]]; then

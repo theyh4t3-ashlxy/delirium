@@ -1,0 +1,16 @@
+#compdef slurp
+
+_arguments -s \
+    '-h[show help message and quit]' \
+    '-d[display dimensions of selection]' \
+    '-b[background color (#rrggbbaa)]:color:' \
+    '-c[border color (#rrggbbaa)]:color:' \
+    '-s[selection color (#rrggbbaa)]:color:' \
+    '-B[option box color (#rrggbbaa)]:color:' \
+    '-F[font family for dimensions]:font:' \
+    '-w[border weight]:pixels:' \
+    '-f[output format]:format:' \
+    '-o[select a display output]' \
+    '-p[select a single point]' \
+    '-r[restrict selection to predefined boxes]' \
+    '-a[force aspect ratio (w:h)]:ratio:'

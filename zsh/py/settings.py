@@ -13,12 +13,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 ZSH_DIR = Path(__file__).resolve().parent.parent
 
-DEFAULT_PREFS: List[Tuple[str, str]] = [
+DEFAULT_PREFS: list[tuple[str, str]] = [
     ("SHOW_FASTFETCH", "false"),
     ("SHOW_SESSION_CHECKIN", "false"),
     ("SHOW_GIT_PROMPT", "true"),
@@ -53,9 +53,9 @@ DEFAULT_PREFS: List[Tuple[str, str]] = [
     ("PROMPT_CUSTOM_NAME", ""),
 ]
 
-DEFAULT_PREFS_MAP: Dict[str, str] = dict(DEFAULT_PREFS)
+DEFAULT_PREFS_MAP: dict[str, str] = dict(DEFAULT_PREFS)
 
-ALLOWED_KEYS: Tuple[str, ...] = (
+ALLOWED_KEYS: tuple[str, ...] = (
     "SHOW_FASTFETCH", "SHOW_SESSION_CHECKIN", "SHOW_GIT_PROMPT", "SHOW_CMD_TIMER",
     "ENABLE_SYNTAX_CRITIC", "PROMPT_STYLE", "PROMPT_SYMBOL", "PROMPT_ACCENT",
     "PROMPT_BLANK_LINE", "SHOW_PWD_ONLY", "SHOW_SHLVL", "SHOW_NIX_SHELL",
@@ -67,7 +67,7 @@ ALLOWED_KEYS: Tuple[str, ...] = (
     "PROMPT_CUSTOM_LEFT", "PROMPT_CUSTOM_RIGHT", "PROMPT_CUSTOM_NAME",
 )
 
-PRESET_KEYS: Tuple[str, ...] = (
+PRESET_KEYS: tuple[str, ...] = (
     "PROMPT_STYLE", "PROMPT_SYMBOL", "PROMPT_ACCENT", "PROMPT_BLANK_LINE",
     "SHOW_PWD_ONLY", "SHOW_NIX_SHELL", "PROMPT_HIDE_IDENTITY", "PROMPT_ASCII",
     "PROMPT_GIT_BRANCH_MAX", "PROMPT_SLOW_MIN", "PROMPT_BANTER_MIN_COLS",
@@ -75,7 +75,13 @@ PRESET_KEYS: Tuple[str, ...] = (
     "PROMPT_CUSTOM_LEFT", "PROMPT_CUSTOM_RIGHT", "PROMPT_CUSTOM_NAME",
 )
 
-BOOL_SPECS: Dict[str, Tuple[str, str]] = {
+PROMPT_STYLES: tuple[str, ...] = (
+    "two-line", "open-line", "bash", "pure", "robby", "lambda",
+    "face-prompt", "kaomoji-speech", "schematic", "capsule",
+    "single-line", "minimal", "custom",
+)
+
+BOOL_SPECS: dict[str, tuple[str, str]] = {
     "blankline": ("PROMPT_BLANK_LINE", "prompt blank spacer line"),
     "newline": ("PROMPT_BLANK_LINE", "prompt blank spacer line"),
     "shortpath": ("SHOW_PWD_ONLY", "short folder-only path"),
@@ -103,7 +109,7 @@ BOOL_SPECS: Dict[str, Tuple[str, str]] = {
     "time": ("SHOW_TIMESTAMP", "right prompt clock"),
 }
 
-INT_SPECS: Dict[str, Tuple[str, str, int, int, str]] = {
+INT_SPECS: dict[str, tuple[str, str, int, int, str]] = {
     "timermin": ("CMD_TIMER_MIN", "command timer threshold", 0, 3600, "s"),
     "timer-min": ("CMD_TIMER_MIN", "command timer threshold", 0, 3600, "s"),
     "slowmin": ("PROMPT_SLOW_MIN", "slow command threshold", 1, 3600, "s"),
@@ -116,7 +122,7 @@ INT_SPECS: Dict[str, Tuple[str, str, int, int, str]] = {
     "cleanup-days": ("CLEANUP_DAYS", "nix cleanup retention", 0, 365, "d"),
 }
 
-FOCUS_PRESET: Dict[str, str] = {
+FOCUS_PRESET: dict[str, str] = {
     "KAOMOJI_SET": "none",
     "SHOW_PROMPT_BANTER": "false",
     "SHOW_SESSION_CHECKIN": "false",
@@ -127,7 +133,7 @@ FOCUS_PRESET: Dict[str, str] = {
     "TRANSIENT_PROMPT": "true",
 }
 
-EXPRESSIVE_PRESET: Dict[str, str] = {
+EXPRESSIVE_PRESET: dict[str, str] = {
     "KAOMOJI_SET": "reactive",
     "SHOW_PROMPT_BANTER": "true",
     "SHOW_SESSION_CHECKIN": "true",
@@ -177,7 +183,7 @@ def writable_dest(dest: Path) -> Path:
 
 def quote_pref_val(val: str) -> str:
     if val == "" or UNSAFE_CHAR_RE.search(val):
-        out: List[str] = ["$'"]
+        out: list[str] = ["$'"]
         for ch in val:
             if ch == "\\":
                 out.append("\\\\")
@@ -199,7 +205,7 @@ def quote_pref_val(val: str) -> str:
 
 
 def _decode_ansi_c_escapes(inner: str) -> str:
-    out: List[str] = []
+    out: list[str] = []
     i = 0
     n = len(inner)
     simple = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
@@ -253,8 +259,8 @@ def unquote_zsh_val(raw: str) -> str:
     return s
 
 
-def parse_kv_file(path: Path, allowed: Optional[Sequence[str]] = ALLOWED_KEYS) -> Dict[str, str]:
-    out: Dict[str, str] = {}
+def parse_kv_file(path: Path, allowed: Sequence[str] | None = ALLOWED_KEYS) -> dict[str, str]:
+    out: dict[str, str] = {}
     if not path.is_file():
         return out
     allow_set = set(allowed) if allowed is not None else None
@@ -291,7 +297,7 @@ def atomic_write_lines(dest: Path, lines: Iterable[str]) -> None:
         raise
 
 
-def _is_ascii_ui(prefs: Dict[str, str]) -> bool:
+def _is_ascii_ui(prefs: dict[str, str]) -> bool:
     mode = prefs.get("PROMPT_ASCII", "auto").lower()
     term = os.environ.get("TERM", "")
     if mode in ("true", "1", "yes", "on"):
@@ -302,9 +308,9 @@ def _is_ascii_ui(prefs: Dict[str, str]) -> bool:
 
 
 class ActionSink:
-    def __init__(self, path: Optional[str]) -> None:
+    def __init__(self, path: str | None) -> None:
         self.path = Path(path) if path else None
-        self.actions: List[str] = []
+        self.actions: list[str] = []
 
     def emit(self, action: str) -> None:
         if action not in self.actions:
@@ -317,7 +323,8 @@ class ActionSink:
 
 
 def msg(level: str, text: str, ascii_mode: bool = False) -> None:
-    use_color = not os.environ.get("NO_COLOR") and sys.stdout.isatty() and os.environ.get("TERM") != "dumb"
+    stream = sys.stderr if level == "err" else sys.stdout
+    use_color = not os.environ.get("NO_COLOR") and stream.isatty() and os.environ.get("TERM") != "dumb"
     rst = "\x1b[0m" if use_color else ""
     colors = {
         "ok": "\x1b[32m",
@@ -339,11 +346,10 @@ def msg(level: str, text: str, ascii_mode: bool = False) -> None:
     }
     c = colors.get(level, "") if use_color else ""
     ico = icons.get(level, "")
-    stream = sys.stderr if level == "err" else sys.stdout
     print(f"{c}{ico}{text}{rst}", file=stream)
 
 
-def load_prefs(prefs_path: Path, actions: Optional[ActionSink] = None) -> Dict[str, str]:
+def load_prefs(prefs_path: Path) -> dict[str, str]:
     if not prefs_path.is_file():
         init_prefs(prefs_path)
     raw = parse_kv_file(prefs_path, ALLOWED_KEYS)
@@ -359,9 +365,9 @@ def init_prefs(prefs_path: Path) -> None:
 
 def save_prefs(
     prefs_path: Path,
-    updates: Dict[str, str],
+    updates: dict[str, str],
     deletes: Sequence[str] = (),
-    actions: Optional[ActionSink] = None,
+    actions: ActionSink | None = None,
 ) -> None:
     clean_updates = {k: str(v) for k, v in updates.items() if KEY_RE.match(k)}
     del_set = set(deletes) - set(clean_updates.keys())
@@ -369,12 +375,12 @@ def save_prefs(
         return
 
     target = writable_dest(prefs_path)
-    existing_lines: List[str] = []
+    existing_lines: list[str] = []
     if target.is_file():
         existing_lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
 
     seen: set[str] = set()
-    out_lines: List[str] = []
+    out_lines: list[str] = []
     for raw_line in existing_lines:
         line = raw_line.rstrip("\r")
         if "=" in line:
@@ -401,7 +407,7 @@ def save_prefs(
             actions.emit("RELOAD_VICURSOR")
 
 
-def resolve_editor(prefs: Dict[str, str]) -> List[str]:
+def resolve_editor(prefs: dict[str, str]) -> list[str]:
     raw = prefs.get("PREFERRED_EDITOR") or os.environ.get("EDITOR") or "micro"
     parts = raw.split()
     if parts and shutil.which(parts[0]):
@@ -412,7 +418,7 @@ def resolve_editor(prefs: Dict[str, str]) -> List[str]:
     return []
 
 
-def edit_file(path: Path, prefs: Dict[str, str], actions: Optional[ActionSink]) -> int:
+def edit_file(path: Path, prefs: dict[str, str], actions: ActionSink | None) -> int:
     if actions is not None and not sys.stdin.isatty():
         actions.emit(f"EDIT:{path}")
         return 0
@@ -423,7 +429,7 @@ def edit_file(path: Path, prefs: Dict[str, str], actions: Optional[ActionSink]) 
     return subprocess.call(ed + ["--", str(path)])
 
 
-def open_file_manager(target: Path, prefs: Dict[str, str], actions: Optional[ActionSink]) -> int:
+def open_file_manager(target: Path, prefs: dict[str, str], actions: ActionSink | None) -> int:
     pref = prefs.get("PREFERRED_FILE_MANAGER", "").strip().lower()
     if pref == "yazi" or not pref:
         if actions is not None:
@@ -443,7 +449,7 @@ def open_file_manager(target: Path, prefs: Dict[str, str], actions: Optional[Act
     return 0
 
 
-def run_fzf(items: Sequence[str], header: str, height: str = "50%", extra: Sequence[str] = ()) -> Optional[str]:
+def run_fzf(items: Sequence[str], header: str, height: str = "50%", extra: Sequence[str] = ()) -> str | None:
     fzf_bin = shutil.which("fzf")
     if not fzf_bin:
         return None
@@ -462,7 +468,7 @@ def run_fzf(items: Sequence[str], header: str, height: str = "50%", extra: Seque
 @dataclasses.dataclass(frozen=True)
 class ModuleSpec:
     mod_id: str
-    aliases: Tuple[str, ...]
+    aliases: tuple[str, ...]
     rel_path: str
     desc: str
 
@@ -483,8 +489,8 @@ def open_module(
     subdirs: Sequence[str],
     exts: Sequence[str],
     specs: Sequence[ModuleSpec],
-    prefs: Dict[str, str],
-    actions: Optional[ActionSink],
+    prefs: dict[str, str],
+    actions: ActionSink | None,
 ) -> int:
     target = ""
     if arg:
@@ -493,7 +499,7 @@ def open_module(
                 target = resolve_spec_target(base_dir, sp.rel_path)
                 break
         if not target and ".." not in arg and not arg.startswith("/"):
-            probes: List[Path] = [base_dir / arg]
+            probes: list[Path] = [base_dir / arg]
             for ext in exts:
                 probes.append(base_dir / f"{arg}.{ext}")
             for sd in subdirs:
@@ -530,7 +536,7 @@ def open_module(
     return 1
 
 
-def module_specs_for(cat: str, dots: Path, prefs_path: Path) -> Optional[Tuple[str, Path, Tuple[str, ...], Tuple[str, ...], List[ModuleSpec]]]:
+def module_specs_for(cat: str, dots: Path, prefs_path: Path) -> tuple[str, Path, tuple[str, ...], tuple[str, ...], list[ModuleSpec]] | None:
     if cat in ("nvim", "neovim"):
         return (
             "[neovim lua configs | choose module to edit]",
@@ -655,12 +661,20 @@ def module_specs_for(cat: str, dots: Path, prefs_path: Path) -> Optional[Tuple[s
     return None
 
 
-def preview_prompt(prefs: Dict[str, str], style: str = "", left: str = "", right: str = "", exit_code: int = 0) -> None:
+def preview_prompt(
+    prefs: dict[str, str],
+    style: str = "",
+    left: str = "",
+    right: str = "",
+    exit_code: int = 0,
+    keymap: str = "main",
+) -> None:
     zsh_bin = shutil.which("zsh")
     if not zsh_bin:
         return
     env = os.environ.copy()
     env.update(prefs)
+    env.setdefault("COLUMNS", str(shutil.get_terminal_size((80, 24)).columns))
     if style:
         env["PROMPT_STYLE"] = style
     if left:
@@ -668,6 +682,7 @@ def preview_prompt(prefs: Dict[str, str], style: str = "", left: str = "", right
     if right:
         env["PROMPT_CUSTOM_RIGHT"] = right
     env["_PREVIEW_EXIT"] = str(exit_code)
+    env["_PREVIEW_KEYMAP"] = keymap
     script = r'''
         emulate -L zsh
         unsetopt xtrace prompt_subst
@@ -676,16 +691,23 @@ def preview_prompt(prefs: Dict[str, str], style: str = "", left: str = "", right
             [[ -f "$z/prompt/$f.zsh" ]] && source "$z/prompt/$f.zsh"
         done
         _GP_EXIT="${_PREVIEW_EXIT:-0}"
+        _GP_KEYMAP="${_PREVIEW_KEYMAP:-main}"
         _GP_MOOD_KEY=""
         (( $+functions[_gp_sync_opts] )) && _gp_sync_opts
-        _gp_colors; _gp_git; _gp_mood; _gp_build
-        print -P -- "${_GP_LEFT}ls -la"
-        [[ -n "${_GP_RIGHT-}" ]] && print -P -- "%F{8}rprompt:%f ${_GP_RIGHT}"
+        _gp_colors; _gp_git; _gp_mood; _gp_build 1
+        print -rP -- "${_GP_LEFT}ls -la"
+        if [[ -n "${_GP_RIGHT-}" ]]; then
+            if (( _GP_NO_COLOR )); then
+                print -rP -- "rprompt: ${_GP_RIGHT}"
+            else
+                print -rP -- "%F{8}rprompt:%f ${_GP_RIGHT}"
+            fi
+        fi
     '''
     subprocess.run([zsh_bin, "-f", "-c", script, "settings-preview", str(ZSH_DIR)], env=env, check=False)
 
 
-def sanitize_preset_name(raw: str) -> Optional[str]:
+def sanitize_preset_name(raw: str) -> str | None:
     name = re.sub(r"[^A-Za-z0-9_.-]", "-", raw)
     name = re.sub(r"\.{2,}", "-", name).strip("-.")
     if not name or "/" in name or ".." in name:
@@ -693,7 +715,7 @@ def sanitize_preset_name(raw: str) -> Optional[str]:
     return name
 
 
-def save_prompt_preset(name: str, prefs: Dict[str, str], prefs_path: Path, actions: Optional[ActionSink]) -> int:
+def save_prompt_preset(name: str, prefs: dict[str, str], prefs_path: Path, actions: ActionSink | None) -> int:
     ascii_mode = _is_ascii_ui(prefs)
     if not name:
         if not sys.stdin.isatty():
@@ -724,7 +746,7 @@ def save_prompt_preset(name: str, prefs: Dict[str, str], prefs_path: Path, actio
     return 0
 
 
-def load_prompt_preset(name: str, prefs: Dict[str, str], prefs_path: Path, actions: Optional[ActionSink]) -> int:
+def load_prompt_preset(name: str, prefs: dict[str, str], prefs_path: Path, actions: ActionSink | None) -> int:
     ascii_mode = _is_ascii_ui(prefs)
     pdir = prompt_presets_dir()
     if not pdir.is_dir():
@@ -766,6 +788,9 @@ def load_prompt_preset(name: str, prefs: Dict[str, str], prefs_path: Path, actio
         msg("err", f"failed to read preset: {target}", ascii_mode)
         return 1
     loaded.setdefault("PROMPT_CUSTOM_NAME", name)
+    pstyle = loaded.get("PROMPT_STYLE", "").lower()
+    if pstyle and pstyle not in PROMPT_STYLES:
+        msg("warn", f"unknown PROMPT_STYLE '{pstyle}' in preset (falling back to two-line)", ascii_mode)
     save_prefs(prefs_path, loaded, actions=actions)
     prefs.update(loaded)
     msg("ok", f"loaded prompt preset -> {name}", ascii_mode)
@@ -773,7 +798,7 @@ def load_prompt_preset(name: str, prefs: Dict[str, str], prefs_path: Path, actio
     return 0
 
 
-def prompt_presets_hub(prefs: Dict[str, str], prefs_path: Path, actions: Optional[ActionSink]) -> int:
+def prompt_presets_hub(prefs: dict[str, str], prefs_path: Path, actions: ActionSink | None) -> int:
     if not shutil.which("fzf"):
         return load_prompt_preset("", prefs, prefs_path, actions)
     pdir = prompt_presets_dir()
@@ -815,60 +840,70 @@ def prompt_presets_hub(prefs: Dict[str, str], prefs_path: Path, actions: Optiona
                     msg("del", f"deleted preset: {del_name}", _is_ascii_ui(prefs))
 
 
-def custom_prompt_builder(prefs: Dict[str, str], prefs_path: Path, actions: Optional[ActionSink]) -> int:
+def custom_prompt_builder(prefs: dict[str, str], prefs_path: Path, actions: ActionSink | None) -> int:
     ascii_mode = _is_ascii_ui(prefs)
     if not shutil.which("fzf"):
         msg("err", "fzf is required for the interactive custom prompt builder", ascii_mode)
         return 1
 
     left_tokens = [
-        "{nl}      newline (for multi-line prompt)",
-        "{id}      user@host",
-        "{user}    username only",
-        "{host}    hostname only",
-        "{dir}     working dir (respects shortpath setting)",
-        "{pwd}     current folder name only",
-        "{full}    full ~/... path",
-        "{git}     git branch badge + counts + rebase/merge state",
-        "{branch}  plain branch name only",
-        "{action}  in-progress git rebase/merge/cherry-pick/bisect badge",
-        "{venv}    python/conda env badge",
-        "{nix}     nix shell [nix] badge",
-        "{extras}  lock / gone / jobs / ssh / shlvl / nix",
-        "{context} {git}{venv}{extras} combined",
-        "{face}    active kaomoji",
-        "{sym}     configured prompt symbol",
-        "{dollar}  classic $ / # indicator",
-        "{time24}  24h clock HH:MM:SS",
-        "{pri}     primary theme color",
-        "{sec}     secondary theme color",
-        "{ter}     tertiary theme color",
-        "{out}     muted outline color",
-        "{ok}      green color",
-        "{wrn}     yellow color",
-        "{err}     red color",
-        "{acc}     accent / exit status color",
-        "{rst}     reset foreground color (%f)",
+        "{nl}        newline (for multi-line prompt)",
+        "{id}        user@host",
+        "{user}      username only",
+        "{host}      hostname only",
+        "{dir}       working dir (respects shortpath setting)",
+        "{pwd}       current folder name only",
+        "{full}      full ~/... path",
+        "{git}       parenthesized git branch + counts + stash + action",
+        "{git_raw}   un-parenthesized git badge with counts + stash + action",
+        "{git_short} compact git branch + counts",
+        "{branch}    plain branch name only",
+        "{action}    in-progress git rebase/am/merge/cherry/revert/bisect",
+        "{stash}     git stash count badge (≡N / $N)",
+        "{vi}        vi normal-mode [n] badge (blank in emacs/viins)",
+        "{venv}      python/conda env badge",
+        "{nix}       nix shell [nix] badge",
+        "{extras}    lock / gone / jobs / ssh / shlvl / nix",
+        "{context}   {git}{venv}{extras} combined",
+        "{face}      active kaomoji",
+        "{sym}       configured prompt symbol",
+        "{dollar}    classic $ / # indicator",
+        "{time24}    24h clock HH:MM:SS",
+        "{pri}       primary theme color",
+        "{sec}       secondary theme color",
+        "{ter}       tertiary theme color",
+        "{out}       muted outline color",
+        "{ok}        green color",
+        "{wrn}       yellow color",
+        "{err}       red color",
+        "{acc}       accent / exit status color",
+        "{miss}      non-zero exit accent color",
+        "{rst}       reset foreground color (%f)",
     ]
     right_tokens = [
-        "{exit}    non-zero exit code / signal badge",
-        "{timer}   last command duration",
-        "{banter}  wide-screen banter line",
-        "{time}    timestamp (respects clock toggle)",
-        "{time24}  24h clock always",
-        "{time12}  12h clock always",
-        "{date}    mm/dd date",
-        "{git}     git badge",
-        "{action}  git rebase/merge/bisect badge",
-        "{face}    active kaomoji",
+        "{exit}      non-zero exit code / signal badge",
+        "{timer}     last command duration",
+        "{banter}    wide-screen banter line",
+        "{time}      timestamp (respects clock toggle)",
+        "{time24}    24h clock always",
+        "{time12}    12h clock always",
+        "{date}      mm/dd date",
+        "{git}       parenthesized git badge",
+        "{git_raw}   un-parenthesized git badge",
+        "{git_short} compact git badge",
+        "{action}    git rebase/am/merge/bisect badge",
+        "{stash}     git stash count badge",
+        "{vi}        vi normal-mode [n] badge",
+        "{face}      active kaomoji",
     ]
     starters = [
         "standard-two   :: {nl}{id} {out}in {dir}{context} {face}{nl}{sym} ",
-        "bash-remix     :: {ok}{user}{out}@{ok}{host}{out}:{pri}{dir}{context} {face} {dollar} ",
-        "minimal-clean  :: {pwd}{context} {face} {sym} ",
-        "wide-box       :: {nl}{out}╭─ {id} {out}:: {dir}{context} {face}{nl}{out}╰─ {sym} ",
-        "time-capsule   :: {out}[{time24}{out}] {dir}{git}{venv} {face} {sym} ",
-        "pure-kaomoji   :: {nl}{dir}{context} {face}{nl}{sym} ",
+        "open-rail      :: {nl}{out}│ {id} {out}· {dir}{context} {face}{nl}{acc}┃ {vi}{sym} ",
+        "circuit-bus    :: {nl}{out}┌─┬[ {id} :: {dir}{out} ] {face}{nl}{out}│ └─┤ {git_raw}{venv}{extras}{nl}{out}└──╼ {vi}{sym} ",
+        "bash-remix     :: {ok}{user}{out}@{ok}{host}{out}:{pri}{dir}{context} {face} {vi}{dollar} ",
+        "minimal-clean  :: {pwd}{git_short}{venv}{extras} {face} {vi}{sym} ",
+        "time-capsule   :: {out}[{time24}{out}] {dir}{git_raw}{venv} {face} {vi}{sym} ",
+        "pure-kaomoji   :: {nl}{dir}{context} {face}{nl}{vi}{sym} ",
     ]
     tight_tokens = {"{nl}", "{git}", "{venv}", "{nix}", "{extras}", "{context}", "{rst}"}
 
@@ -898,7 +933,7 @@ def custom_prompt_builder(prefs: Dict[str, str], prefs_path: Path, actions: Opti
         if not choice or "back" in choice:
             return 0
         if "edit left template" in choice:
-            msg("dim", "tokens: {nl} {id} {user} {host} {dir} {pwd} {full} {git} {branch} {action} {venv} {nix} {extras} {face} {sym} {dollar} {pri} {sec} {ter} {out} {acc} {rst}", ascii_mode)
+            msg("dim", "tokens: {nl} {id} {user} {host} {dir} {pwd} {full} {git} {git_raw} {git_short} {branch} {action} {stash} {vi} {venv} {nix} {extras} {face} {sym} {dollar} {pri} {sec} {ter} {out} {acc} {miss} {rst}", ascii_mode)
             try:
                 edited = input(f"left [{d_left}]> ")
             except EOFError:
@@ -907,7 +942,7 @@ def custom_prompt_builder(prefs: Dict[str, str], prefs_path: Path, actions: Opti
             save_prefs(prefs_path, upd, actions=actions)
             prefs.update(upd)
         elif "edit right template" in choice:
-            msg("dim", "tokens: {exit} {timer} {banter} {time} {time24} {time12} {date} {action} (blank = auto, 'none' = empty)", ascii_mode)
+            msg("dim", "tokens: {exit} {timer} {banter} {time} {time24} {time12} {date} {git} {git_raw} {git_short} {action} {stash} {vi} {face} (blank = auto, 'none' = empty)", ascii_mode)
             try:
                 edited = input(f"right [{prefs.get('PROMPT_CUSTOM_RIGHT', '')}]> ")
             except EOFError:
@@ -950,7 +985,7 @@ def custom_prompt_builder(prefs: Dict[str, str], prefs_path: Path, actions: Opti
             prompt_presets_hub(prefs, prefs_path, actions)
 
 
-def pick_file_manager(prefs: Dict[str, str], prefs_path: Path, actions: Optional[ActionSink]) -> int:
+def pick_file_manager(prefs: dict[str, str], prefs_path: Path, actions: ActionSink | None) -> int:
     if not shutil.which("fzf"):
         msg("err", "fzf required for picker; pass a name directly (e.g. settings fm yazi)", _is_ascii_ui(prefs))
         return 1
@@ -971,7 +1006,7 @@ def pick_file_manager(prefs: Dict[str, str], prefs_path: Path, actions: Optional
     return 0
 
 
-def _pause_tty(prefs: Dict[str, str], label: str) -> None:
+def _pause_tty(prefs: dict[str, str], label: str) -> None:
     msg("dim", label, _is_ascii_ui(prefs))
     if sys.stdin.isatty():
         try:
@@ -980,7 +1015,7 @@ def _pause_tty(prefs: Dict[str, str], label: str) -> None:
             pass
 
 
-def interactive_hub(prefs: Dict[str, str], prefs_path: Path, dots: Path, actions: Optional[ActionSink]) -> int:
+def interactive_hub(prefs: dict[str, str], prefs_path: Path, dots: Path, actions: ActionSink | None) -> int:
     ascii_mode = _is_ascii_ui(prefs)
     if not shutil.which("fzf"):
         msg("info", f"zsh preferences ({prefs_path})", ascii_mode)
@@ -1074,19 +1109,18 @@ def interactive_hub(prefs: Dict[str, str], prefs_path: Path, dots: Path, actions
         elif "prompt style" in choice:
             p = run_fzf(
                 [
-                    "two-line       (╭─[ user@host in dir ] face + ╰─ ❯)",
-                    "open-line      (╭── face user@host in dir + ╰─── ❯)",
-                    "bash           ([user@host:~/dir]$ classic bash style)",
-                    "pure           (minimal two-line: ~/dir + ❯)",
-                    "robby          (➜ dir git:(branch) oh-my-zsh classic)",
-                    "lambda         (λ ~/dir (git) clean functional)",
-                    "face-prompt    (uses the active kaomoji directly as the prompt symbol)",
-                    "kaomoji-speech (face 「dir」 user@host + ╰─ ❯)",
-                    "schematic      (┌──[ user@host :: dir ] face + └──╼ ❯)",
-                    "capsule        (rounded pill segments)",
-                    "single-line    (compact user@host in dir ❯)",
-                    "minimal        (clean dir ❯)",
-                    "bracket        ([user@host dir] ❯)",
+                    "two-line       (╭─[ id ]──[ dir ]──[ git ]──[ env ] face + ╰─❯)",
+                    "open-line      (borderless left-rail gutter │ id · dir + ┃ ❯)",
+                    "bash           (tight [id:dir] git env face $)",
+                    "pure           (un-parenthesized dir branch* ≡N ↑N ↓N · env + ❯)",
+                    "robby          (➜ dir git:(branch) ✗ ≡N ↑N ↓N)",
+                    "lambda         (λ dir git_raw env face)",
+                    "face-prompt    (side-by-side face gutter (face) │ id · dir + │ ❯)",
+                    "kaomoji-speech (face ◁ speech bubble with context + banter + ❯)",
+                    "schematic      (circuit bus ┌─┬[ id :: dir ] / │ └─┤ git · env / └──╼ ❯)",
+                    "capsule        (multi-pill powerline caps id/dir/git/nix/venv; ascii [...])",
+                    "single-line    (compact face id in dir ... ❯, degrades on narrow cols)",
+                    "minimal        (zen face dir branch* ≡N ↑N ↓N ❯)",
                     "custom         (use your custom {token} template)",
                 ],
                 "[choose your prompt layout style]",
@@ -1185,21 +1219,24 @@ def interactive_hub(prefs: Dict[str, str], prefs_path: Path, dots: Path, actions
             msg("info", "expressive preset enabled.", ascii_mode)
             _pause_tty(prefs, "press enter...")
         elif "view help cheatsheet" in choice:
-            subprocess.run(["zsh", "-i", "-c", "dots_help"], check=False)
+            zsh_bin = shutil.which("zsh") or "zsh"
+            subprocess.run([zsh_bin, "-i", "-c", "dots_help"], check=False)
             _pause_tty(prefs, "press enter to return to settings...")
         elif "recompile zsh" in choice:
             if actions and actions.path:
                 actions.emit("RUN_ZRECOMPILE")
                 _pause_tty(prefs, "queued .zwc recompile; press enter to continue...")
             else:
-                subprocess.run(["zsh", "-f", "-c", 'source "$1/core/bytecode.zsh" && zrecompile', "_", str(ZSH_DIR)], check=False)
+                zsh_bin = shutil.which("zsh") or "zsh"
+                subprocess.run([zsh_bin, "-f", "-c", 'source "$1/core/bytecode.zsh" && zrecompile', "_", str(ZSH_DIR)], check=False)
                 _pause_tty(prefs, "press enter to continue...")
         elif "purge .zwc" in choice:
             if actions and actions.path:
                 actions.emit("RUN_ZCLEAN")
                 _pause_tty(prefs, "queued .zwc cache purge; press enter to continue...")
             else:
-                subprocess.run(["zsh", "-f", "-c", 'source "$1/core/bytecode.zsh" && zclean', "_", str(ZSH_DIR)], check=False)
+                zsh_bin = shutil.which("zsh") or "zsh"
+                subprocess.run([zsh_bin, "-f", "-c", 'source "$1/core/bytecode.zsh" && zclean', "_", str(ZSH_DIR)], check=False)
                 _pause_tty(prefs, "press enter to continue...")
         else:
             toggle_map = {
@@ -1234,15 +1271,15 @@ def interactive_hub(prefs: Dict[str, str], prefs_path: Path, dots: Path, actions
 def print_help() -> None:
     print("usage: settings [--json] [subcommand] [value]")
     print("  modules: dots | nvim | zsh | hypr | qs | nix | matugen | micro | btop | kitty")
-    print("  prompt:  prompt | custom | presets | save-prompt | symbol | accent | kaomoji")
+    print("  prompt:  prompt|style | custom | presets|load-prompt | save-prompt | symbol | accent | kaomoji|mood")
     print("  toggles: git | timer | blankline | shortpath | shlvl | nixshell | hideid | transient | sudoprompt | banter | clock | autols | fastfetch | checkin | critic | vicursor")
-    print("  numbers: timermin | slowmin | branchmax | bantermin")
+    print("  numbers: timermin | slowmin | branchmax | bantermin | cleanup")
     print("  other:   ascii <auto|true|false> | editor [name] | fm [name] | focus | expressive | list | reset")
 
 
-def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
+def dispatch(argv: Sequence[str], action_file: str | None = None) -> int:
     as_json = False
-    clean_args: List[str] = []
+    clean_args: list[str] = []
     for a in argv:
         if a == "--json":
             as_json = True
@@ -1257,7 +1294,7 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
     actions = ActionSink(action_file)
 
     try:
-        prefs = load_prefs(prefs_path, actions=actions)
+        prefs = load_prefs(prefs_path)
         ascii_mode = _is_ascii_ui(prefs)
 
         if cmd in ("-h", "--help", "help"):
@@ -1313,6 +1350,9 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
                 msg("warn", f"usage: settings {cmd} <style> (current: {prefs.get('PROMPT_STYLE', 'two-line')})", ascii_mode)
                 return 2
             st = arg.lower()
+            if st not in PROMPT_STYLES:
+                msg("err", f"unknown prompt style '{st}' (valid: {', '.join(PROMPT_STYLES)})", ascii_mode)
+                return 1
             upd = {"PROMPT_STYLE": st} if st == "custom" else {"PROMPT_STYLE": st, "PROMPT_CUSTOM_NAME": ""}
             save_prefs(prefs_path, upd, actions=actions)
             msg("ok", f"prompt style set -> {st}", ascii_mode)
@@ -1415,10 +1455,10 @@ def dispatch(argv: Sequence[str], action_file: Optional[str] = None) -> int:
         actions.flush()
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    action_file: Optional[str] = None
-    rest: List[str] = []
+    action_file: str | None = None
+    rest: list[str] = []
     i = 0
     while i < len(args):
         if args[i] == "--action-file" and i + 1 < len(args):
