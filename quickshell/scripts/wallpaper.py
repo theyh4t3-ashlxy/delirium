@@ -1859,6 +1859,10 @@ def reapply(args, mode_override: str = "", scheme_override: str = "") -> bool:
   mode = _normalize_mode(mode_val, str(cfg.get("matugenMode", "dark")))
   scheme = _normalize_scheme(scheme_val, str(cfg.get("matugenScheme", "scheme-tonal-spot")))
 
+  # force gtk-themes-reload.zsh to pulse running apps even if palette bytes match
+  gtk_stamp = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state")) / "quickshell/.gtk-matugen-sha256"
+  gtk_stamp.unlink(missing_ok=True)
+
   cur_color = str(cfg.get("currentColor", "")).strip()
   if cur_color and _normalize_hex_color(cur_color):
     with state_lock():

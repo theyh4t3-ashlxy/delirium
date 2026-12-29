@@ -453,7 +453,7 @@ BarPill {
                 // Expressive Hero Date & Live Clock Card
                 Rectangle {
                     Layout.fillWidth: true
-                    implicitHeight: heroClockRow.implicitHeight + 24
+                    implicitHeight: heroClockRow.implicitHeight + 28
                     radius: clockRoot.cardOuterR
                     color: clockRoot.surfaceTier(1)
                     border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
@@ -461,7 +461,9 @@ BarPill {
 
                     RowLayout {
                         id: heroClockRow
-                        anchors.fill: parent
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
                         anchors.margins: 14
                         spacing: 12
 

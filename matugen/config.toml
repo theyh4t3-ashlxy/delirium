@@ -24,6 +24,7 @@ post_hook = "zsh -c 'tmp=$(mktemp \"$HOME/.config/zsh/.matugen.zsh.XXXXXX.zwc\")
 [templates.gtk4]
 input_path = "~/.config/matugen/templates/gtk4.css"
 output_path = "~/.config/gtk-4.0/matugen.css"
+post_hook = "$HOME/.config/matugen/post-hook-scripts/gtk-themes-reload.zsh || true"
 
 # write gtk3 palette to matugen.css and reload gtk/dconf once generated
 [templates.gtk3]
@@ -49,3 +50,8 @@ post_hook = "$HOME/.config/matugen/post-hook-scripts/gnome-theme-reload.zsh || t
 input_path = "~/.config/matugen/templates/ptyxis-colors.palette"
 output_path = "~/.local/share/org.gnome.Ptyxis/palettes/matugen.palette"
 post_hook = "$HOME/.config/matugen/post-hook-scripts/ptyxis-theme-reload.zsh || true"
+
+[templates.zen]
+input_path = "~/.config/matugen/templates/zen-matugen.css"
+output_path = "~/.cache/matugen/zen-matugen.css"
+post_hook = "$HOME/.config/matugen/post-hook-scripts/zen-theme-reload.zsh || true"

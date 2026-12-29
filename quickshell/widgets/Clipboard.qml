@@ -1142,7 +1142,7 @@ BarPill {
                         readonly property bool isImage: modelData.kind === "image" && modelData.thumb !== ""
 
                         width: clipList.width
-                        implicitHeight: col.implicitHeight + 18
+                        implicitHeight: col.implicitHeight + 20
                         color: isSelected
                             ? Theme.primary_overlay
                             : (cMouse.pressed ? root.surfaceTier(3) : (cMouse.containsMouse ? root.surfaceTier(2) : root.surfaceTier(1)))
@@ -1176,7 +1176,9 @@ BarPill {
 
                         ColumnLayout {
                             id: col
-                            anchors.fill: parent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
                             anchors.margins: 10
                             spacing: 6
 

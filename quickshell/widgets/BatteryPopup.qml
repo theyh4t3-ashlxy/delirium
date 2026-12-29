@@ -891,13 +891,15 @@ PopupPanel {
                     Rectangle {
                         visible: root.actionError !== ""
                         Layout.fillWidth: true
-                        implicitHeight: errTxt.implicitHeight + 10
+                        implicitHeight: errTxt.implicitHeight + 12
                         radius: root.isSharp ? 0 : Theme.radiusSm
                         color: Theme.error_overlay
 
                         Text {
                             id: errTxt
-                            anchors.fill: parent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
                             anchors.margins: 6
                             text: root.actionError
                             font.family: Theme.fontMono

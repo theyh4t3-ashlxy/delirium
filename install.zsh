@@ -843,6 +843,18 @@ link_selected_configurations() {
             done
 
             rewrite_gtk_bookmarks "$target/bookmarks"
+            if [[ "$folder" == "gtk-4.0" ]] && (( $+commands[flatpak] )); then
+                execute flatpak override --user \
+                    --filesystem=xdg-config/gtk-3.0:ro \
+                    --filesystem=xdg-config/gtk-4.0:ro \
+                    --filesystem=xdg-data/themes:ro \
+                    --filesystem=~/.themes:ro \
+                    --filesystem=xdg-data/icons:ro \
+                    --filesystem=~/.icons:ro \
+                    --filesystem=xdg-config/fontconfig:ro \
+                    --filesystem=xdg-data/fonts:ro
+                log_did "configured flatpak user overrides for gtk, themes, icons, and fonts."
+            fi
             log_did "synced $folder as real folder (flatpak happy)."
             continue
         fi

@@ -779,8 +779,8 @@ BarPill {
                     Layout.fillWidth: true
                     readonly property real outerR: root.isSharp ? 0 : Theme.radiusLg
                     implicitHeight: isRenamingActive
-                        ? 64
-                        : (activeTelemetryRow.visible ? (activeDnsRow.visible ? 102 : 84) : 60)
+                        ? (activeRenameRow.implicitHeight + 20)
+                        : (activeHeroCol.implicitHeight + 20)
                     color: NetworkService.isConnected
                         ? Theme.blend(root.tonalCard(1), Theme.primary, Theme.isLightMode ? 0.10 : 0.14)
                         : root.tonalCard(1)
@@ -796,7 +796,10 @@ BarPill {
                     Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     ColumnLayout {
-                        anchors.fill: parent
+                        id: activeHeroCol
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.margins: 10
                         spacing: 6
                         visible: !activeCard.isRenamingActive
@@ -879,7 +882,8 @@ BarPill {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 24
+                                Layout.preferredHeight: 26
+                                height: 26
                                 readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
                                 readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
                                 topLeftRadius: outerR
@@ -920,7 +924,8 @@ BarPill {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 24
+                                Layout.preferredHeight: 26
+                                height: 26
                                 radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.connectedInnerRadius)
                                 color: qrBtnMa.containsMouse ? root.tonalCard(3) : root.tonalCard(0)
 
@@ -954,7 +959,8 @@ BarPill {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 24
+                                Layout.preferredHeight: 26
+                                height: 26
                                 readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
                                 readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
                                 topLeftRadius: innerR
@@ -1031,7 +1037,10 @@ BarPill {
 
                     // inline alias editor
                     RowLayout {
-                        anchors.fill: parent
+                        id: activeRenameRow
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.margins: 10
                         spacing: 6
                         visible: activeCard.isRenamingActive
@@ -1271,7 +1280,7 @@ BarPill {
                                 property bool isExpanded: false
 
                                 width: netList.width
-                                height: isExpanded ? 96 : 52
+                                height: netRowCol.implicitHeight + 16
                                 color: isItemConnected
                                     ? Theme.primary_overlay
                                     : (itemHover.containsMouse ? root.tonalCard(3) : root.tonalCard(2))
@@ -1310,7 +1319,10 @@ BarPill {
                                 }
 
                                 ColumnLayout {
-                                    anchors.fill: parent
+                                    id: netRowCol
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
                                     anchors.margins: 8
                                     spacing: 6
 

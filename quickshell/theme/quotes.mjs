@@ -794,6 +794,286 @@ function getDeliriumSeasonPool(now = new Date()) {
     return resolveInsertYear(pool, now);
 }
 
+// action-matched hyprland-style splashes for non-system categories (system keeps full seasonal pool).
+export const HYPRLAND_ACTIONS = Object.freeze({
+    "network_on": [
+        "woo, packets!",
+        "now connected on wayland!",
+        "it's not lag, it's latency.",
+        "read the network wiki.",
+        "check your dns, bro.",
+        "five. hundred. open tabs."
+    ],
+    "network_off": [
+        "no wifi, only tty.",
+        "offline mode engaged.",
+        "127.0.0.1 never leaves you.",
+        "no internet? go rice your bar.",
+        "packets took a day off.",
+        "try turning ethernet off and on."
+    ],
+    "battery_charging": [
+        "power plugged in, woo!",
+        "compiling fuels the battery.",
+        "now with 200% more watts.",
+        "unlimited power (until unplugged).",
+        "charging up for animations.",
+        "thanks usb-c!"
+    ],
+    "battery_low": [
+        "find a charger before core dump.",
+        "battery says read the wiki.",
+        "low power, close a kitty.",
+        "almost time for suspend.",
+        "running on pure wayland spirit.",
+        "save your config now."
+    ],
+    "battery_full": [
+        "100% charged, woo!",
+        "battery maxed, animations smooth.",
+        "fully fueled for ricing.",
+        "unplug when ready.",
+        "max juice, zero throttling.",
+        "ready for 10 more workspaces."
+    ],
+    "media_playing": [
+        "woo, audio!",
+        "pipewire goes brrr.",
+        "music on, damage tracking off.",
+        "now playing on wayland!",
+        "good tracks, zero tearing.",
+        "turn up the subwoofer."
+    ],
+    "media_quiet": [
+        "nothing playing right now.",
+        "silence is golden, animations are loud.",
+        "queue empty, play something.",
+        "waiting on mpris.",
+        "quiet desk, quiet speakers.",
+        "press play when ready."
+    ],
+    "notes_empty": [
+        "zero todos, go rice.",
+        "blank buffer, fresh start.",
+        "nothing noted yet.",
+        "write down that keybind.",
+        "no tasks found.",
+        "empty scratchpad, clean mind."
+    ],
+    "notifs_empty": [
+        "no notifications, woo!",
+        "quiet inbox on wayland.",
+        "zero popups to dismiss.",
+        "nothing urgent today.",
+        "peaceful notification queue.",
+        "check out quickshell!"
+    ],
+    "dnd_on": [
+        "do not disturb is active.",
+        "notifications blocked like x11.",
+        "focus mode, zero popups.",
+        "shh, compiling.",
+        "pings paused for now.",
+        "quiet mode engaged."
+    ],
+    "volume_muted": [
+        "audio muted.",
+        "shh, quiet hours.",
+        "zero volume, zero surprises.",
+        "speakers taking a nap.",
+        "muted cleanly.",
+        "silence engaged."
+    ],
+    "volume_high": [
+        "loud volume warning!",
+        "these go past 100%.",
+        "mind your headphones.",
+        "maximum audio woo!",
+        "speakers working overtime.",
+        "volume turned way up."
+    ],
+    "brightness_high": [
+        "flashbang mode active!",
+        "maximum backlight woo!",
+        "bright as a white theme.",
+        "who turned the sun on?",
+        "full nits engaged.",
+        "sunglasses recommended."
+    ],
+    "brightness_low": [
+        "dim screen, late night mode.",
+        "minimum backlight woo.",
+        "dark theme supremacy.",
+        "easy on the eyes.",
+        "night lighting engaged.",
+        "candlelight mode."
+    ],
+    "idle_inhibited": [
+        "stay awake mode on!",
+        "sleep disabled, woo!",
+        "no lockscreen for now.",
+        "caffeine engaged.",
+        "keeping the monitor alive.",
+        "idle timer paused."
+    ],
+    "idle_normal": [
+        "normal idle timer active.",
+        "sleeping when you stop typing.",
+        "auto-lock armed.",
+        "resting after timeout.",
+        "idle behavior default.",
+        "screen naps when you do."
+    ],
+    "screenshot": [
+        "nice crop!",
+        "check out that screenshot.",
+        "captured in full wayland glory.",
+        "cheese!",
+        "pixels saved cleanly.",
+        "frame grabbed, woo!"
+    ]
+});
+
+// action-matched delirium splashes for non-system categories (system keeps full seasonal pool).
+export const DELIRIUM_ACTIONS = Object.freeze({
+    "network_on": [
+        "connected (dns still pending blame).",
+        "packets flowing over pure willpower.",
+        "wifi linked, flake still downloading.",
+        "online until networkmanager gets bored.",
+        "zero packet loss, five open tabs.",
+        "linked up, don't ask about dns."
+    ],
+    "network_off": [
+        "127.0.0.1 is still loyal.",
+        "offline, read a local man page.",
+        "no route to host, no problems.",
+        "network unreachable, peace achieved.",
+        "wifi card clocked out.",
+        "nmcli is taking a personal day."
+    ],
+    "battery_charging": [
+        "feeding watts to the spicy pillow.",
+        "charging up for another bad rebuild.",
+        "plugged in, fan curve unlocked.",
+        "ac power: limits revoked.",
+        "80% cap is a polite suggestion.",
+        "electrons going back in the box."
+    ],
+    "battery_low": [
+        "grab the charger before tty1.",
+        "running on fumes and cache.",
+        "one flake eval away from dark.",
+        "battery bleeding, tabs untouched.",
+        "upower is sweating.",
+        "sync now or gamble later."
+    ],
+    "battery_full": [
+        "100% (bms might be lying).",
+        "full charge, zero urgency.",
+        "topped up and ready to break qml.",
+        "electrons packed wall to wall.",
+        "charged enough to ignore the brick.",
+        "battery peaked, morale pending."
+    ],
+    "media_playing": [
+        "pipewire survived this track.",
+        "looping one song into dust.",
+        "mpris snitching your taste.",
+        "cava jumping in the corner.",
+        "playing audio, zero dropouts so far.",
+        "still better than coil whine."
+    ],
+    "media_quiet": [
+        "just fans and coil whine.",
+        "dead quiet, pipewire paused.",
+        "zero audio, check the sink.",
+        "silence until a ping hits.",
+        "wireplumber stopped talking.",
+        "nothing playing rn."
+    ],
+    "notes_empty": [
+        "zero notes, clean slate.",
+        "buffer empty, head empty.",
+        "nothing saved to @persist yet.",
+        "no tasks, no evidence.",
+        "wiped the scratchpad clean.",
+        "write it before tmpfs forgets."
+    ],
+    "notifs_empty": [
+        "no pings, check dbus later.",
+        "inbox empty for once.",
+        "zero toasts, zero drama.",
+        "quiet queue, leave it alone.",
+        "dbus says nobody texted.",
+        "all clear, suspiciously quiet."
+    ],
+    "dnd_on": [
+        "do not perceive me.",
+        "toasts routed to /dev/null.",
+        "dnd on, breaking dotfiles in peace.",
+        "bell silenced, queue frozen.",
+        "no pings during qml surgery.",
+        "urgent alerts can wait."
+    ],
+    "volume_muted": [
+        "sink muted, peace restored.",
+        "zero db, safe to click links.",
+        "wpctl choked the output.",
+        "muted before autoplay strikes.",
+        "no pcm escapes today.",
+        "silence on the wire."
+    ],
+    "volume_high": [
+        "past 100%, ears warned.",
+        "preamp in the red zone.",
+        "pipewire overdrive engaged.",
+        "headphones filing a grievance.",
+        "too loud for 3am.",
+        "distortion speedrun active."
+    ],
+    "brightness_high": [
+        "backlight set to flashbang.",
+        "full nits in a dark room.",
+        "retinas lightly toasted.",
+        "sunlight simulator active.",
+        "panel eating half the battery.",
+        "bright enough to see dust."
+    ],
+    "brightness_low": [
+        "dimmed down to cave mode.",
+        "squinting at dark theme text.",
+        "zero nits, full gremlin.",
+        "stealth backlight engaged.",
+        "barely brighter than the led.",
+        "saving half a watt of light."
+    ],
+    "idle_inhibited": [
+        "dpms held hostage.",
+        "caffeine on, sleep denied.",
+        "keep awake until the build ends.",
+        "logind told to wait.",
+        "screen locked awake.",
+        "no sleep till generation switches."
+    ],
+    "idle_normal": [
+        "idle timer ticking.",
+        "zero input, fans cooling down.",
+        "screen resting soon.",
+        "cpu parked, brain parked.",
+        "hands off the keyboard.",
+        "wayland waiting for a mouse nudge."
+    ],
+    "screenshot": [
+        "grim + slurp: receipts captured.",
+        "cropping the border for the third time.",
+        "saved straight to clipboard.",
+        "pixels yoinked cleanly.",
+        "cursor stayed out of frame.",
+        "snitch mode: engaged."
+    ]
+});
+
 function normalizeFlavorMode(mode) {
     if (mode === "hyprland" || mode === "delirium" || mode === "quotes" || mode === "actions" || mode === "off") return mode;
     return "actions";
@@ -802,8 +1082,18 @@ function normalizeFlavorMode(mode) {
 export function getFlavorPool(mode, category) {
     const m = normalizeFlavorMode(mode);
     if (m === "off") return [];
-    if (m === "hyprland") return getHyprlandSeasonPool();
-    if (m === "delirium") return getDeliriumSeasonPool();
+    if (m === "hyprland") {
+        if (category && category !== "system" && HYPRLAND_ACTIONS[category]) {
+            return HYPRLAND_ACTIONS[category];
+        }
+        return getHyprlandSeasonPool();
+    }
+    if (m === "delirium") {
+        if (category && category !== "system" && DELIRIUM_ACTIONS[category]) {
+            return DELIRIUM_ACTIONS[category];
+        }
+        return getDeliriumSeasonPool();
+    }
     const table = m === "quotes" ? QUOTES : ACTIONS;
     return table[category] ?? table.system ?? [];
 }

@@ -1,0 +1,24 @@
+@import url("zen-matugen.css");
+
+@-moz-document url("about:blank"), url("about:newtab"), url("about:home"), url-prefix("about:preferences"), url-prefix("about:config"), url-prefix("about:addons") {
+  :root {
+    --in-content-page-background: var(--m3-surface) !important;
+    --in-content-page-color: var(--m3-on-surface) !important;
+    --in-content-box-background: var(--m3-surface-container) !important;
+    --in-content-box-border-color: color-mix(in srgb, var(--m3-outline-variant) 45%, transparent) !important;
+    --in-content-primary-button-background: var(--m3-primary) !important;
+    --in-content-primary-button-text-color: var(--m3-on-primary) !important;
+    --in-content-button-background: var(--m3-surface-high) !important;
+    --in-content-button-background-hover: var(--m3-surface-highest) !important;
+    --in-content-accent-color: var(--m3-primary) !important;
+    --newtab-background-color: var(--m3-surface-lowest) !important;
+    --newtab-background-color-secondary: var(--m3-surface-container) !important;
+    --newtab-text-primary-color: var(--m3-on-surface) !important;
+    --newtab-text-secondary-color: var(--m3-on-surface-variant) !important;
+  }
+
+  body {
+    background-color: var(--m3-surface-lowest) !important;
+    color: var(--m3-on-surface) !important;
+  }
+}

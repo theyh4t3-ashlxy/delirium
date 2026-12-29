@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 import ".."
 
 Flickable {
@@ -33,27 +32,13 @@ Flickable {
         }
     }
 
-    Item {
+    Grid {
         id: contentLayout
+        columns: root.orientation === Qt.Horizontal ? -1 : 1
+        rows: root.orientation === Qt.Horizontal ? 1 : -1
+        spacing: root.spacing
         width: root.orientation === Qt.Horizontal ? implicitWidth : root.width
         height: root.orientation === Qt.Vertical ? implicitHeight : root.height
-
-        implicitWidth: root.orientation === Qt.Horizontal ? (horizRow ? horizRow.implicitWidth : 0) : root.width
-        implicitHeight: root.orientation === Qt.Vertical ? (vertCol ? vertCol.implicitHeight : 0) : root.height
-
-        Column {
-            id: vertCol
-            visible: root.orientation === Qt.Vertical
-            width: parent.width
-            spacing: root.spacing
-        }
-
-        Row {
-            id: horizRow
-            visible: root.orientation === Qt.Horizontal
-            height: parent.height
-            spacing: root.spacing
-        }
     }
 
     // Edge fade indicators for horizontal mode

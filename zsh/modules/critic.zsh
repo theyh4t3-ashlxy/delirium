@@ -154,11 +154,12 @@ command_not_found_handler() {
     )
 
     if (( hour >= 0 && hour < 5 )); then
+        local -i hour12=$(( hour == 0 ? 12 : hour ))
         notes+=(
-            "'${cmd}' missing at ${hour}am. your motor accuracy has officially clocked out."
-            "exit 127 at ${hour}am. the terminal isn't broken, you just need actual sleep."
-            "'${cmd}' failed. staring harder at the screen at ${hour}am won't compile your typos."
-            "it's ${hour}am and '${cmd}' isn't real. wrap it up for tonight."
+            "'${cmd}' missing at ${hour12}am. your motor accuracy has officially clocked out."
+            "exit 127 at ${hour12}am. the terminal isn't broken, you just need actual sleep."
+            "'${cmd}' failed. staring harder at the screen at ${hour12}am won't compile your typos."
+            "it's ${hour12}am and '${cmd}' isn't real. wrap it up for tonight."
         )
     fi
 
@@ -295,11 +296,12 @@ session_checkin() {
     )
 
     if (( hour >= 0 && hour < 5 )); then
+        local -i hour12=$(( hour == 0 ? 12 : hour ))
         checkins+=(
-            "it's ${hour}am. dim the brightness before your eyes melt through your skull."
-            "${hour}am check-in. save your edits cleanly—future-you won't remember this context in the morning."
-            "late session (${hour}am). wrap up the current bug and actually get real rest."
-            "${hour}am terminal check-in. don't touch 'nixos-rebuild' when half asleep."
+            "it's ${hour12}am. dim the brightness before your eyes melt through your skull."
+            "${hour12}am check-in. save your edits cleanly—future-you won't remember this context in the morning."
+            "late session (${hour12}am). wrap up the current bug and actually get real rest."
+            "${hour12}am terminal check-in. don't touch 'nixos-rebuild' when half asleep."
         )
     elif (( hour >= 13 && hour <= 16 )); then
         checkins+=(
@@ -309,8 +311,9 @@ session_checkin() {
     fi
 
     if [[ "$dow" == (Mon|Tue|Wed|Thu) ]] && (( hour >= 0 && hour < 6 )); then
+        local -i hour12=$(( hour == 0 ? 12 : hour ))
         checkins+=(
-            "${hour}am on a school night. tomorrow's alarm isn't negotiating with your uptime."
+            "${hour12}am on a school night. tomorrow's alarm isn't negotiating with your uptime."
             "early weekday morning check-in. close the config after one last check."
         )
     elif [[ "$dow" == "Mon" ]] && (( hour >= 7 && hour < 11 )); then

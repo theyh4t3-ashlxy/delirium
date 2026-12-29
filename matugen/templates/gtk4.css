@@ -1,4 +1,4 @@
-/* matugen gtk4 + libadwaita 1.6-1.10 tokens */
+/* matugen gtk4 + libadwaita 1.6-1.10 native tonal theme */
 @define-color accent_color {{colors.primary.default.hex}};
 @define-color accent_bg_color {{colors.primary.default.hex}};
 @define-color accent_fg_color {{colors.on_primary.default.hex}};
@@ -13,40 +13,40 @@
 
 @define-color headerbar_bg_color {{colors.surface_container_low.default.hex}};
 @define-color headerbar_fg_color {{colors.on_surface.default.hex}};
-@define-color headerbar_border_color {{colors.outline_variant.default.hex}};
+@define-color headerbar_border_color alpha({{colors.outline_variant.default.hex}}, <* if {{is_dark_mode}} *>0.30<* else *>0.45<* endif *>);
 @define-color headerbar_backdrop_color {{colors.surface.default.hex}};
-@define-color headerbar_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.28)<* else *>rgba(0, 0, 0, 0.08)<* endif *>;
-@define-color headerbar_darker_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.45)<* else *>rgba(0, 0, 0, 0.12)<* endif *>;
+@define-color headerbar_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.22)<* else *>rgba(0, 0, 0, 0.06)<* endif *>;
+@define-color headerbar_darker_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.36)<* else *>rgba(0, 0, 0, 0.09)<* endif *>;
 
 @define-color sidebar_bg_color {{colors.surface_container_low.default.hex}};
 @define-color sidebar_fg_color {{colors.on_surface.default.hex}};
-@define-color sidebar_border_color {{colors.outline_variant.default.hex}};
+@define-color sidebar_border_color alpha({{colors.outline_variant.default.hex}}, <* if {{is_dark_mode}} *>0.26<* else *>0.40<* endif *>);
 @define-color sidebar_backdrop_color {{colors.surface.default.hex}};
-@define-color sidebar_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.20)<* else *>rgba(0, 0, 0, 0.06)<* endif *>;
+@define-color sidebar_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.16)<* else *>rgba(0, 0, 0, 0.04)<* endif *>;
 
 @define-color secondary_sidebar_bg_color {{colors.surface_container_lowest.default.hex}};
 @define-color secondary_sidebar_fg_color {{colors.on_surface.default.hex}};
-@define-color secondary_sidebar_border_color {{colors.outline_variant.default.hex}};
+@define-color secondary_sidebar_border_color alpha({{colors.outline_variant.default.hex}}, <* if {{is_dark_mode}} *>0.26<* else *>0.40<* endif *>);
 @define-color secondary_sidebar_backdrop_color {{colors.surface.default.hex}};
-@define-color secondary_sidebar_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.18)<* else *>rgba(0, 0, 0, 0.05)<* endif *>;
+@define-color secondary_sidebar_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.14)<* else *>rgba(0, 0, 0, 0.04)<* endif *>;
 
 @define-color card_bg_color {{colors.surface_container.default.hex}};
 @define-color card_fg_color {{colors.on_surface.default.hex}};
-@define-color card_border_color alpha({{colors.outline_variant.default.hex}}, 0.55);
+@define-color card_border_color alpha({{colors.outline_variant.default.hex}}, <* if {{is_dark_mode}} *>0.26<* else *>0.38<* endif *>);
 @define-color card_backdrop_color @card_bg_color;
-@define-color card_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.26)<* else *>rgba(0, 0, 0, 0.06)<* endif *>;
+@define-color card_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.16)<* else *>rgba(0, 0, 0, 0.05)<* endif *>;
 
 @define-color dialog_bg_color {{colors.surface_container_high.default.hex}};
 @define-color dialog_fg_color {{colors.on_surface.default.hex}};
-@define-color dialog_border_color {{colors.outline_variant.default.hex}};
+@define-color dialog_border_color alpha({{colors.outline_variant.default.hex}}, <* if {{is_dark_mode}} *>0.32<* else *>0.46<* endif *>);
 @define-color dialog_backdrop_color @dialog_bg_color;
-@define-color dialog_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.34)<* else *>rgba(0, 0, 0, 0.10)<* endif *>;
+@define-color dialog_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.28)<* else *>rgba(0, 0, 0, 0.08)<* endif *>;
 
 @define-color popover_bg_color {{colors.surface_container_highest.default.hex}};
 @define-color popover_fg_color {{colors.on_surface.default.hex}};
-@define-color popover_border_color {{colors.outline_variant.default.hex}};
+@define-color popover_border_color alpha({{colors.outline_variant.default.hex}}, <* if {{is_dark_mode}} *>0.34<* else *>0.48<* endif *>);
 @define-color popover_backdrop_color @popover_bg_color;
-@define-color popover_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.28)<* else *>rgba(0, 0, 0, 0.08)<* endif *>;
+@define-color popover_shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.24)<* else *>rgba(0, 0, 0, 0.07)<* endif *>;
 
 @define-color thumbnail_bg_color {{colors.surface_container.default.hex}};
 @define-color thumbnail_fg_color {{colors.on_surface.default.hex}};
@@ -77,9 +77,9 @@
 @define-color error_bg_color {{colors.error_container.default.hex}};
 @define-color error_fg_color {{colors.on_error_container.default.hex}};
 
-@define-color border_color alpha({{colors.outline_variant.default.hex}}, 0.55);
-@define-color shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.28)<* else *>rgba(0, 0, 0, 0.07)<* endif *>;
-@define-color scrollbar_outline_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.45)<* else *>rgba(255, 255, 255, 0.85)<* endif *>;
+@define-color border_color alpha({{colors.outline_variant.default.hex}}, <* if {{is_dark_mode}} *>0.30<* else *>0.45<* endif *>);
+@define-color shade_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.22)<* else *>rgba(0, 0, 0, 0.06)<* endif *>;
+@define-color scrollbar_outline_color <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.42)<* else *>rgba(255, 255, 255, 0.85)<* endif *>;
 
 /* libadwaita 1.6+ custom properties sourced directly from the @define-color tokens above */
 :root {
@@ -143,58 +143,138 @@
 
   --overview-bg-color: {{colors.surface_container_low.default.hex}};
   --overview-fg-color: @window_fg_color;
-  --active-toggle-bg-color: @popover_bg_color;
+  --active-toggle-bg-color: <* if {{is_dark_mode}} *>alpha({{colors.on_surface.default.hex}}, 0.12)<* else *>{{colors.surface_container_lowest.default.hex}}<* endif *>;
   --active-toggle-fg-color: @window_fg_color;
 
   --shade-color: @shade_color;
   --scrollbar-outline-color: @scrollbar_outline_color;
-  --border-opacity: <* if {{is_dark_mode}} *>18%<* else *>14%<* endif *>;
+  --border-opacity: <* if {{is_dark_mode}} *>12%<* else *>14%<* endif *>;
 }
 
 selection {
-  background-color: alpha({{colors.primary.default.hex}}, 0.35);
+  background-color: alpha({{colors.primary.default.hex}}, 0.30);
   color: {{colors.on_surface.default.hex}};
 }
 
 .dim-behind {
-  background-color: <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.45)<* else *>rgba(0, 0, 0, 0.25)<* endif *>;
+  background-color: <* if {{is_dark_mode}} *>rgba(0, 0, 0, 0.44)<* else *>rgba(0, 0, 0, 0.22)<* endif *>;
 }
 
-button:focus-visible,
-entry:focus-visible,
-row:focus-visible,
-listview > row:focus-visible,
-listbox > row:focus-visible,
-flowboxchild:focus-visible,
-expander > title:focus-visible,
-menubutton > button:focus-visible,
-notebook > header > tabs > tab:focus-visible,
-tab:focus-visible,
-checkbutton:focus-visible,
-radiobutton:focus-visible,
-switch:focus-visible,
-scale:focus-visible,
-spinbutton:focus-visible,
-dropdown:focus-visible {
-  outline: 2px solid @accent_color;
-  outline-offset: 2px;
+/* keep libadwaita headerbar flat and quietly separated */
+headerbar {
+  background-image: none;
+  box-shadow: none;
+  border-bottom: 1px solid @headerbar_border_color;
+}
+
+headerbar:backdrop {
+  box-shadow: none;
+}
+
+/* soften sidebar selection and boxed-list dividers without changing adwaita geometry */
+.navigation-sidebar > row:selected {
+  background-color: alpha({{colors.primary.default.hex}}, <* if {{is_dark_mode}} *>0.14<* else *>0.13<* endif *>);
+  color: @window_fg_color;
+}
+
+.navigation-sidebar > row:selected:hover {
+  background-color: alpha({{colors.primary.default.hex}}, <* if {{is_dark_mode}} *>0.20<* else *>0.18<* endif *>);
+}
+
+.card,
+list.boxed-list {
+  box-shadow: <* if {{is_dark_mode}} *>0 0 0 1px alpha({{colors.outline_variant.default.hex}}, 0.22), 0 1px 3px rgba(0, 0, 0, 0.18)<* else *>0 0 0 1px alpha({{colors.outline_variant.default.hex}}, 0.34), 0 1px 2px rgba(0, 0, 0, 0.05)<* endif *>;
+}
+
+list.boxed-list > row:not(:last-child) {
+  border-bottom-color: alpha({{colors.outline_variant.default.hex}}, <* if {{is_dark_mode}} *>0.22<* else *>0.34<* endif *>);
+}
+
+/* keep switch thumb legible on pastel dark and monochrome accents */
+switch:checked > slider {
+  background-color: @accent_fg_color;
+}
+
+/* keep button contrast legible across pastel dark accents and light palettes */
+button.suggested-action {
+  color: @accent_fg_color;
+}
+
+button.destructive-action {
+  background-color: alpha({{colors.error.default.hex}}, 0.15);
+  color: {{colors.error.default.hex}};
+}
+
+button.destructive-action:hover {
+  background-color: alpha({{colors.error.default.hex}}, 0.24);
+}
+
+button.destructive-action:active {
+  background-color: {{colors.error.default.hex}};
+  color: {{colors.on_error.default.hex}};
+}
+
+/* subtle native-feeling close hover on window controls */
+windowcontrols > button.close:hover > image {
+  background-color: alpha({{colors.error.default.hex}}, 0.22);
+  color: {{colors.error.default.hex}};
+}
+
+/* clean entries without boxing AdwEntryRow */
+entry:not(.flat) {
+  caret-color: {{colors.primary.default.hex}};
+}
+
+searchbar > revealer > box {
+  background-color: {{colors.surface_container_low.default.hex}};
+  border-bottom: 1px solid @headerbar_border_color;
+}
+
+searchbar entry {
+  background-color: {{colors.surface_container.default.hex}};
+  border: 1px solid @border_color;
+}
+
+searchbar entry:focus-within {
+  border-color: alpha({{colors.primary.default.hex}}, 0.65);
+}
+
+/* elevated surfaces with softened hairline borders */
+popover > contents,
+popover > arrow {
+  border-color: @popover_border_color;
+}
+
+popover > contents {
+  box-shadow: <* if {{is_dark_mode}} *>0 6px 20px rgba(0, 0, 0, 0.34)<* else *>0 6px 18px rgba(0, 0, 0, 0.12)<* endif *>;
+}
+
+banner > revealer > widget {
+  background-color: alpha({{colors.primary.default.hex}}, <* if {{is_dark_mode}} *>0.14<* else *>0.12<* endif *>);
+  color: {{colors.on_surface.default.hex}};
 }
 
 toast {
   background-color: {{colors.surface_container_highest.default.hex}};
   color: {{colors.on_surface.default.hex}};
-  border: 1px solid alpha({{colors.outline_variant.default.hex}}, 0.7);
-  border-radius: 9999px;
-  box-shadow: <* if {{is_dark_mode}} *>0 6px 18px rgba(0, 0, 0, 0.28)<* else *>0 4px 14px rgba(0, 0, 0, 0.12)<* endif *>;
+  border: 1px solid @popover_border_color;
+  box-shadow: <* if {{is_dark_mode}} *>0 6px 18px rgba(0, 0, 0, 0.32)<* else *>0 4px 14px rgba(0, 0, 0, 0.12)<* endif *>;
 }
 
 .osd:not(progressbar):not(button):not(menubutton):not(splitbutton):not(inline-view-switcher) {
-  background-color: alpha({{colors.surface_container_highest.default.hex}}, 0.92);
+  background-color: alpha({{colors.surface_container_highest.default.hex}}, 0.94);
   color: {{colors.on_surface.default.hex}};
-  border: 1px solid alpha({{colors.outline_variant.default.hex}}, 0.65);
-  border-radius: 14px;
+  border: 1px solid @popover_border_color;
 }
 
+tooltip > * {
+  background-color: {{colors.surface_container_highest.default.hex}};
+  color: {{colors.on_surface.default.hex}};
+  border: 1px solid @popover_border_color;
+  box-shadow: <* if {{is_dark_mode}} *>0 4px 12px rgba(0, 0, 0, 0.28)<* else *>0 3px 10px rgba(0, 0, 0, 0.12)<* endif *>;
+}
+
+/* subtle overlay scrollbars tinted lightly on hover */
 scrollbar trough {
   background: none;
 }
@@ -207,8 +287,8 @@ scrollbar.vertical slider {
 }
 
 scrollbar.vertical slider:hover {
-  min-width: 9px;
-  background-color: alpha({{colors.primary.default.hex}}, 0.7);
+  min-width: 8px;
+  background-color: alpha({{colors.primary.default.hex}}, 0.65);
 }
 
 scrollbar.horizontal slider {
@@ -219,29 +299,6 @@ scrollbar.horizontal slider {
 }
 
 scrollbar.horizontal slider:hover {
-  min-height: 9px;
-  background-color: alpha({{colors.primary.default.hex}}, 0.7);
-}
-
-/* keep standalone search/entries clean without boxing AdwEntryRow */
-entry:not(.flat) {
-  caret-color: {{colors.primary.default.hex}};
-}
-
-searchbar entry {
-  background-color: {{colors.surface_container.default.hex}};
-  border: 1px solid alpha({{colors.outline_variant.default.hex}}, 0.55);
-}
-
-searchbar entry:focus-within {
-  border-color: {{colors.primary.default.hex}};
-}
-
-tooltip > * {
-  background-color: {{colors.surface_container_highest.default.hex}};
-  color: {{colors.on_surface.default.hex}};
-  border: 1px solid {{colors.outline_variant.default.hex}};
-  border-radius: 10px;
-  padding: 5px 10px;
-  box-shadow: <* if {{is_dark_mode}} *>0 4px 12px rgba(0, 0, 0, 0.28)<* else *>0 3px 10px rgba(0, 0, 0, 0.12)<* endif *>;
+  min-height: 8px;
+  background-color: alpha({{colors.primary.default.hex}}, 0.65);
 }

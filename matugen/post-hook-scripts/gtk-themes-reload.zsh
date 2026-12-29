@@ -110,6 +110,76 @@ def atomic_write(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
             pass
         raise
 
+def write_if_changed(path: pathlib.Path, content: str, mode: int = 0o644) -> None:
+    if path.is_file():
+        try:
+            if path.read_text(encoding="utf-8", errors="ignore") == content:
+                return
+        except OSError:
+            pass
+    atomic_write(path, content, mode)
+
+def copy_writable_tree(src: pathlib.Path, dst: pathlib.Path) -> None:
+    if dst.exists():
+        return
+    tmp = dst.parent / f".{dst.name}.tmp.{os.getpid()}"
+    if tmp.exists():
+        shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(src, tmp, symlinks=False)
+    for root, dirs, files in os.walk(tmp):
+        os.chmod(root, 0o755)
+        for fn in files:
+            os.chmod(os.path.join(root, fn), 0o644)
+    os.replace(tmp, dst)
+
+def find_adw_gtk3_dir(variant: str) -> pathlib.Path | None:
+    for root in (home / ".themes", xdg_data / "themes", pathlib.Path("/run/current-system/sw/share/themes")):
+        cand = root / variant / "gtk-3.0"
+        if (cand / "gtk.css").is_file() and (cand / "assets").is_dir():
+            return cand
+    return None
+
+def sync_gtk3_slot(slot_name: str, mode: str, css_text: str) -> bool:
+    dark_src = find_adw_gtk3_dir("adw-gtk3-dark")
+    light_src = find_adw_gtk3_dir("adw-gtk3")
+    if not dark_src or not light_src:
+        return False
+
+    slot_root = xdg_data / "themes" / slot_name
+    gtk3_slot = slot_root / "gtk-3.0"
+    gtk3_slot.mkdir(parents=True, exist_ok=True)
+    copy_writable_tree(dark_src / "assets", gtk3_slot / "assets")
+
+    for src_dir, out_name in ((dark_src, "adw-base-dark.css"), (light_src, "adw-base-light.css")):
+        src_bytes = (src_dir / "gtk.css").read_bytes()
+        dst_file = gtk3_slot / out_name
+        need = True
+        if dst_file.is_file():
+            try:
+                need = dst_file.read_bytes() != src_bytes
+            except OSError:
+                need = True
+        if need:
+            atomic_write(dst_file, src_bytes.decode("utf-8", errors="ignore"), 0o644)
+
+    index_text = (
+        "[Desktop Entry]\n"
+        "Type=X-GNOME-Metatheme\n"
+        f"Name={slot_name}\n"
+        "Comment=adw-gtk3 wrapper synced live with matugen\n"
+        "Encoding=UTF-8\n\n"
+        "[X-GNOME-Metatheme]\n"
+        f"GtkTheme={slot_name}\n"
+    )
+    write_if_changed(slot_root / "index.theme", index_text, 0o644)
+    write_if_changed(gtk3_slot / "matugen.css", css_text, 0o644)
+
+    base_file = "adw-base-light.css" if mode == "light" else "adw-base-dark.css"
+    wrapper_css = f'@import url("{base_file}");\n@import url("matugen.css");\n'
+    write_if_changed(gtk3_slot / "gtk.css", wrapper_css, 0o644)
+    write_if_changed(gtk3_slot / "gtk-dark.css", wrapper_css, 0o644)
+    return True
+
 def ensure_import_css(path: pathlib.Path) -> None:
     expected = '@import url("matugen.css");\n'
     if path.exists():
@@ -165,36 +235,17 @@ def icon_theme_exists(name: str) -> bool:
             return True
     return False
 
-def gnome_shell_running() -> bool:
-    uid = os.geteuid()
-    for entry in pathlib.Path("/proc").iterdir():
-        if not entry.name.isdigit():
-            continue
+def wait_for_gtk_css() -> None:
+    prev = (-1, -1)
+    for _ in range(8):
         try:
-            if (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip() != "gnome-shell":
-                continue
-            status = (entry / "status").read_text(encoding="utf-8", errors="ignore")
-            for line in status.splitlines():
-                if line.startswith("Uid:"):
-                    parts = line.split()
-                    if len(parts) >= 3 and int(parts[2]) == uid:
-                        return True
-                    break
-        except (OSError, ValueError):
-            continue
-    return False
-
-def wait_for_gtk4_css() -> None:
-    prev_size = -1
-    for _ in range(6):
-        if gtk4_matugen.is_file():
-            try:
-                sz = gtk4_matugen.stat().st_size
-                if sz > 0 and sz == prev_size:
-                    return
-                prev_size = sz
-            except OSError:
-                pass
+            s3 = gtk3_matugen.stat().st_size if gtk3_matugen.is_file() else 0
+            s4 = gtk4_matugen.stat().st_size if gtk4_matugen.is_file() else 0
+            if s3 > 0 and s4 > 0 and (s3, s4) == prev:
+                return
+            prev = (s3, s4)
+        except OSError:
+            pass
         time.sleep(0.05)
 
 def palette_digest() -> str:
@@ -208,7 +259,7 @@ def palette_digest() -> str:
         h.update(b"\0")
     return h.hexdigest()
 
-wait_for_gtk4_css()
+wait_for_gtk_css()
 qs = read_quickshell_conf(settings_conf)
 
 # start from matugenMode in quickshell state, then trust freshly written gtk3 matugen.css if present
@@ -240,7 +291,7 @@ if font_weight >= 700:
 elif font_weight >= 500:
     title_weight = "SemiBold"
 else:
-    title_weight = "SemiBold"
+    title_weight = "Medium"
 
 font_family = qs.get("fontFamily", "").strip() or "Google Sans Flex"
 font_mono = qs.get("fontMono", "").strip() or "JetBrainsMono Nerd Font"
@@ -270,9 +321,18 @@ show_weekday = show_bar_date and ("ddd" in date_fmt_raw.lower())
 
 gtk3_dir.mkdir(parents=True, exist_ok=True)
 gtk4_dir.mkdir(parents=True, exist_ok=True)
-ensure_import_css(gtk3_dir / "gtk.css")
 ensure_import_css(gtk4_dir / "gtk.css")
 ensure_import_css(gtk4_dir / "gtk-dark.css")
+
+use_gtk3_wrapper = bool(find_adw_gtk3_dir("adw-gtk3-dark") and find_adw_gtk3_dir("adw-gtk3"))
+if use_gtk3_wrapper:
+    write_if_changed(
+        gtk3_dir / "gtk.css",
+        "/* loaded via ~/.local/share/themes/Matugen-{A,B}/gtk-3.0/ so gtk3 live-reloads */\n",
+        0o644,
+    )
+else:
+    ensure_import_css(gtk3_dir / "gtk.css")
 
 deprecated_gtk3 = {
     "gtk-toolbar-style",
@@ -280,18 +340,6 @@ deprecated_gtk3 = {
     "gtk-button-images",
     "gtk-menu-images",
 }
-update_ini(
-    gtk3_dir / "settings.ini",
-    {
-        "gtk-theme-name": target_theme,
-        "gtk-application-prefer-dark-theme": dark_bool,
-        "gtk-icon-theme-name": icon_theme,
-        "gtk-font-name": font_name,
-        "gtk-cursor-theme-name": cursor_theme,
-    },
-    deprecated_gtk3,
-    {("gtk-modules", "colorreload-gtk-module")},
-)
 update_ini(
     gtk4_dir / "settings.ini",
     {
@@ -347,7 +395,43 @@ try:
             except OSError:
                 prev_digest = ""
         palette_changed = cur_digest != prev_digest
-        shell_active = gnome_shell_running()
+        cur_theme_raw = (
+            dconf_read("/org/gnome/desktop/interface/gtk-theme")
+            if dconf
+            else gsettings_get("org.gnome.desktop.interface", "gtk-theme")
+        )
+        cur_theme = cur_theme_raw.strip("'\"")
+
+        effective_gtk3_theme = target_theme
+        if use_gtk3_wrapper and gtk3_matugen.is_file():
+            slot_dir = xdg_data / "themes" / cur_theme / "gtk-3.0"
+            slot_ready = cur_theme in ("Matugen-A", "Matugen-B") and (slot_dir / "gtk.css").is_file() and (slot_dir / "assets").is_dir()
+            cur_scheme_probe = (
+                dconf_read("/org/gnome/desktop/interface/color-scheme")
+                if dconf
+                else gsettings_get("org.gnome.desktop.interface", "color-scheme")
+            )
+            scheme_mismatch = cur_scheme_probe != gv_str(target_scheme)
+            if palette_changed or scheme_mismatch or not slot_ready:
+                next_slot = "Matugen-B" if cur_theme == "Matugen-A" else "Matugen-A"
+            else:
+                next_slot = cur_theme
+            gtk3_css_text = gtk3_matugen.read_text(encoding="utf-8", errors="ignore")
+            if sync_gtk3_slot(next_slot, mode, gtk3_css_text):
+                effective_gtk3_theme = next_slot
+
+        update_ini(
+            gtk3_dir / "settings.ini",
+            {
+                "gtk-theme-name": effective_gtk3_theme,
+                "gtk-application-prefer-dark-theme": dark_bool,
+                "gtk-icon-theme-name": icon_theme,
+                "gtk-font-name": font_name,
+                "gtk-cursor-theme-name": cursor_theme,
+            },
+            deprecated_gtk3,
+            {("gtk-modules", "colorreload-gtk-module")},
+        )
 
         if dconf:
             kv = {
@@ -356,7 +440,7 @@ try:
                 "/org/gnome/desktop/interface/font-name": gv_str(font_name),
                 "/org/gnome/desktop/interface/document-font-name": gv_str(font_name),
                 "/org/gnome/desktop/interface/monospace-font-name": gv_str(mono_font_name),
-                "/org/gnome/desktop/interface/gtk-theme": gv_str(target_theme),
+                "/org/gnome/desktop/interface/gtk-theme": gv_str(effective_gtk3_theme),
                 "/org/gnome/desktop/interface/clock-format": gv_str(clock_format),
                 "/org/gnome/desktop/interface/clock-show-date": "true" if show_bar_date else "false",
                 "/org/gnome/desktop/interface/clock-show-seconds": "true" if show_seconds else "false",
@@ -368,9 +452,10 @@ try:
 
             cur_scheme = dconf_read("/org/gnome/desktop/interface/color-scheme")
             mode_changed = cur_scheme != gv_str(target_scheme)
-            if mode_changed or (shell_active and palette_changed):
-                subprocess.run([dconf, "write", "/org/gnome/desktop/interface/color-scheme", gv_str(pulse_scheme)], capture_output=True)
-                time.sleep(0.08)
+            if mode_changed or palette_changed:
+                if not mode_changed:
+                    subprocess.run([dconf, "write", "/org/gnome/desktop/interface/color-scheme", gv_str(pulse_scheme)], capture_output=True)
+                    time.sleep(0.15)
                 subprocess.run([dconf, "write", "/org/gnome/desktop/interface/color-scheme", gv_str(target_scheme)], capture_output=True)
         else:
             settings_pairs = [
@@ -379,7 +464,7 @@ try:
                 ("org.gnome.desktop.interface", "font-name", font_name),
                 ("org.gnome.desktop.interface", "document-font-name", font_name),
                 ("org.gnome.desktop.interface", "monospace-font-name", mono_font_name),
-                ("org.gnome.desktop.interface", "gtk-theme", target_theme),
+                ("org.gnome.desktop.interface", "gtk-theme", effective_gtk3_theme),
                 ("org.gnome.desktop.interface", "clock-format", clock_format),
                 ("org.gnome.desktop.interface", "clock-show-date", "true" if show_bar_date else "false"),
                 ("org.gnome.desktop.interface", "clock-show-seconds", "true" if show_seconds else "false"),
@@ -391,9 +476,10 @@ try:
 
             cur_scheme = gsettings_get("org.gnome.desktop.interface", "color-scheme")
             mode_changed = cur_scheme != gv_str(target_scheme)
-            if mode_changed or (shell_active and palette_changed):
-                subprocess.run([gsettings, "set", "org.gnome.desktop.interface", "color-scheme", pulse_scheme], capture_output=True)
-                time.sleep(0.08)
+            if mode_changed or palette_changed:
+                if not mode_changed:
+                    subprocess.run([gsettings, "set", "org.gnome.desktop.interface", "color-scheme", pulse_scheme], capture_output=True)
+                    time.sleep(0.15)
                 subprocess.run([gsettings, "set", "org.gnome.desktop.interface", "color-scheme", target_scheme], capture_output=True)
 
         if palette_changed:
