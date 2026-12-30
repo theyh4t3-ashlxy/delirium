@@ -27,5 +27,8 @@
     "statusline": true,
     "tabsize": 4,
     "tabstospaces": true,
-    "truecolor": "off"
+    "truecolor": "off",
+    "ft:markdown": {
+        "rmtrailingws": false
+    }
 }
