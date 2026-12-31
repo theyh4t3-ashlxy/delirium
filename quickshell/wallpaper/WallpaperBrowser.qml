@@ -61,7 +61,8 @@ BarPill {
     property bool showWpTagStudio: false
     property var tagAssignTarget: null
 
-    readonly property string wallhavenConfPath: (Quickshell.env("XDG_STATE_HOME") || ((Quickshell.env("HOME") || "") + "/.local/state")) + "/quickshell/wallhaven.conf"
+    readonly property string wallhavenStateDir: (Quickshell.env("XDG_STATE_HOME") || ((Quickshell.env("HOME") || "") + "/.local/state")) + "/quickshell"
+    readonly property string wallhavenConfPath: wallhavenStateDir + "/wallhaven.conf"
     readonly property string wallhavenFavsPath: (Quickshell.env("XDG_DATA_HOME") || ((Quickshell.env("HOME") || "") + "/.local/share")) + "/quickshell/wallpaper_favs.conf"
     property var wallhavenFavs: []
     property var selectedDetailItem: null
@@ -183,22 +184,53 @@ BarPill {
         }
     }
 
+    property bool _wallhavenRetrySave: false
+    property bool _wallhavenRetriedSave: false
+
+    Process {
+        id: ensureWallhavenConfProc
+        command: [
+            "sh", "-c",
+            'mkdir -m 0700 -p -- "$1" && chmod 0700 -- "$1" && ' +
+            'if [ ! -e "$2" ] && [ ! -L "$2" ]; then (umask 077 && : > "$2"); elif [ -f "$2" ] && [ ! -L "$2" ]; then chmod 0600 -- "$2"; fi',
+            "--", root.wallhavenStateDir, root.wallhavenConfPath
+        ]
+        onExited: (code) => {
+            if (code === 0 && root._wallhavenRetrySave) {
+                root._wallhavenRetrySave = false;
+                root._writeWallhavenConf();
+            } else {
+                root._wallhavenRetrySave = false;
+            }
+        }
+    }
+
+    function _writeWallhavenConf() {
+        wallhavenConfFile.setText(WpHelpers.buildWallhavenConfText({
+            sorting: root.onlineSorting,
+            order: root.onlineOrder,
+            topRange: root.onlineTopRange,
+            categories: root.onlineCategories,
+            purity: root.onlinePurity,
+            ratios: root.onlineRatios,
+            atleast: root.onlineAtleast,
+            color: root.onlineColor,
+            resolution: root.onlineResolution,
+            apiKey: root.onlineApiKey
+        }, ConfFmt.escapeField));
+    }
+
     Timer {
         id: wallhavenConfSaveTimer
         interval: 250
         onTriggered: {
-            wallhavenConfFile.setText(WpHelpers.buildWallhavenConfText({
-                sorting: root.onlineSorting,
-                order: root.onlineOrder,
-                topRange: root.onlineTopRange,
-                categories: root.onlineCategories,
-                purity: root.onlinePurity,
-                ratios: root.onlineRatios,
-                atleast: root.onlineAtleast,
-                color: root.onlineColor,
-                resolution: root.onlineResolution,
-                apiKey: root.onlineApiKey
-            }, ConfFmt.escapeField));
+            root._wallhavenRetriedSave = false;
+            if (!ensureWallhavenConfProc.running) {
+                root._wallhavenRetrySave = true;
+                ensureWallhavenConfProc.running = true;
+            } else {
+                root._wallhavenRetrySave = true;
+            }
         }
     }
 
@@ -208,6 +240,7 @@ BarPill {
         blockLoading: true
         printErrors: false
         onLoaded: {
+            Quickshell.execDetached(["sh", "-c", '[ -f "$1" ] && [ ! -L "$1" ] && chmod 0600 -- "$1" || true', "--", root.wallhavenConfPath]);
             let d = ConfFmt.parseFlatConf(text());
             if (d.sorting) root.onlineSorting = ConfFmt.unescapeField(d.sorting);
             if (d.order) root.onlineOrder = ConfFmt.unescapeField(d.order);
@@ -219,6 +252,17 @@ BarPill {
             if (d.color !== undefined) root.onlineColor = ConfFmt.unescapeField(d.color);
             if (d.resolution !== undefined && d.resolution !== "") root.onlineResolution = ConfFmt.unescapeField(d.resolution);
             if (d.apiKey !== undefined) root.onlineApiKey = ConfFmt.unescapeField(d.apiKey);
+        }
+        onSaved: {
+            root._wallhavenRetriedSave = false;
+            Quickshell.execDetached(["sh", "-c", '[ -f "$1" ] && [ ! -L "$1" ] && chmod 0600 -- "$1" || true', "--", root.wallhavenConfPath]);
+        }
+        onSaveFailed: {
+            if (!root._wallhavenRetriedSave) {
+                root._wallhavenRetriedSave = true;
+                root._wallhavenRetrySave = true;
+                if (!ensureWallhavenConfProc.running) ensureWallhavenConfProc.running = true;
+            }
         }
     }
 

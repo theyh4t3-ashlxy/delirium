@@ -112,6 +112,7 @@ ColumnLayout {
 
         Text {
             text: LHelpers.fmtText(mgrRoot.activeManagingCatId !== "" ? ("assign apps: " + mgrRoot.getActiveCatName()) : "category studio", mgrRoot.textCase)
+            textFormat: Text.PlainText
             font.family: Theme.fontDisplay
             font.variableAxes: Theme.displayAxes
             font.pixelSize: Theme.fontSizeMd
@@ -381,6 +382,7 @@ ColumnLayout {
                             Text {
                                 visible: !catRowCard.isEditing
                                 text: LHelpers.fmtText(modelData.name || "", mgrRoot.textCase)
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontDisplay
                                 font.variableAxes: Theme.displayAxes
                                 font.pixelSize: Theme.fontSizeSm
@@ -420,6 +422,7 @@ ColumnLayout {
                             Text {
                                 visible: !catRowCard.isEditing
                                 text: LHelpers.fmtText((modelData.appIds ? modelData.appIds.length : 0) + " apps assigned" + (catRowCard.normColor ? (" • " + catRowCard.normColor) : ""), mgrRoot.textCase)
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.weight: Theme.monoWeightRegular
@@ -682,6 +685,7 @@ ColumnLayout {
 
                     Text {
                         text: LHelpers.fmtText(modelData?.name ?? "", mgrRoot.textCase)
+                        textFormat: Text.PlainText
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.pixelSize: Theme.fontSizeSm

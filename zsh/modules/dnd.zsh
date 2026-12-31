@@ -47,7 +47,7 @@ dnd() {
             ;;
     esac
 
-    [[ -d "$state_dir" ]] || command mkdir -p "$state_dir"
+    [[ -d "$state_dir" ]] || command mkdir -m 0700 -p -- "$state_dir"
     local -a out_lines=()
     local -i found_dnd=0
     if [[ -s "$conf_file" && -r "$conf_file" ]]; then

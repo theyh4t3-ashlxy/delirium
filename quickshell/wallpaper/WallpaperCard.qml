@@ -214,6 +214,7 @@ Rectangle {
                         spacing: 3
                         Text {
                             text: String(modelData?.name || "").toLowerCase()
+                            textFormat: Text.PlainText
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: 9
@@ -236,6 +237,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: (cardRoot.titleText !== "" ? cardRoot.titleText : "click to set").toLowerCase()
+                textFormat: Text.PlainText
                 font.family: Theme.fontFamily
                 font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs

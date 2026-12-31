@@ -8,8 +8,8 @@ fi
 
 (( $+commands[dconf] )) || exit 0
 
-uuid=$(dconf read /org/gnome/Ptyxis/default-profile-uuid | tr -d "'")
-[[ -n "$uuid" ]] || exit 0
+uuid=$(dconf read /org/gnome/Ptyxis/default-profile-uuid | tr -d "' \t\r\n")
+[[ "$uuid" =~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$|^[0-9a-fA-F]{32}$' ]] || exit 0
 
 key="/org/gnome/Ptyxis/Profiles/${uuid}/palette"
 cur=$(dconf read "$key")

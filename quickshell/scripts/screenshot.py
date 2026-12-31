@@ -7,7 +7,9 @@ import fcntl
 import json
 import os
 import re
+import select
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -27,17 +29,60 @@ CACHE_DIR = _default_cache_dir()
 PINS_DIR = CACHE_DIR / "pins"
 MAX_CACHE_FILES = 18
 MAX_PIN_FILES = 24
+MAX_CLIPBOARD_BYTES = 50 * 1024 * 1024
+MAX_CANVAS_SIDE = 12000
+MAX_CANVAS_PIXELS = 64_000_000
+HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 
 
 @contextmanager
 def _file_lock(lock_path: Path):
     lock_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with open(lock_path, "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+    if lock_path.parent.is_symlink():
+        raise OSError(f"refusing symlinked lock directory: {lock_path.parent}")
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("lock file is not a regular file")
+        fcntl.flock(fd, fcntl.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _atomic_copy_file(src: str | Path, dst: str | Path, mode: int = 0o600) -> None:
+    dst_p = Path(dst)
+    if dst_p.is_symlink():
+        raise OSError(f"refusing to write through symlink: {dst_p}")
+    dst_p.parent.mkdir(parents=True, exist_ok=True)
+    src_fd = os.open(str(src), os.O_RDONLY)
+    tmp_name = ""
+    try:
+        st = os.fstat(src_fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("source is not a regular file")
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{dst_p.name}.", dir=str(dst_p.parent))
+        os.fchmod(fd, mode)
+        with os.fdopen(src_fd, "rb") as src_fh, os.fdopen(fd, "wb") as dst_fh:
+            src_fd = -1
+            fd = -1
+            shutil.copyfileobj(src_fh, dst_fh)
+            dst_fh.flush()
+            os.fsync(dst_fh.fileno())
+        os.replace(tmp_name, dst_p)
+        tmp_name = ""
+    finally:
+        if src_fd >= 0:
+            os.close(src_fd)
+        if tmp_name:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
 
 def _prune_cache_entries(directory: Path, prefixes: tuple[str, ...], keep: int) -> None:
@@ -280,9 +325,11 @@ def notify_capture(preview_path: str, dest_path: str, action: str) -> None:
         body = f"saved {file_name} and copied to clipboard"
 
     icon = preview_path if (preview_path and os.path.exists(preview_path)) else "camera-photo"
+    if icon.startswith("-"):
+        icon = str(Path(icon).resolve()) if os.path.exists(icon) else "camera-photo"
     try:
         subprocess.run(
-            ["notify-send", "-a", "quickshell", "-i", icon, "screenshot captured", body],
+            ["notify-send", "-a", "quickshell", "-i", icon, "--", "screenshot captured", body],
             check=False,
             timeout=3,
         )
@@ -298,7 +345,7 @@ def apply_redactions(src_png: str, out_png: str, rects: list, logical_w: float, 
 
     if not rects:
         if src_fmt == "png":
-            shutil.copyfile(src_png, out_png)
+            _atomic_copy_file(src_png, out_png, 0o600)
         else:
             safe_in = _safe_magick_input(src_png, "[0]")
             if not safe_in:
@@ -398,7 +445,7 @@ def apply_redactions(src_png: str, out_png: str, rects: list, logical_w: float, 
             cur_fmt = "png"
 
         if cur_fmt == "png":
-            shutil.copyfile(cur, out_png)
+            _atomic_copy_file(cur, out_png, 0o600)
         else:
             subprocess.run(["magick", f"{cur_fmt}:{Path(cur).resolve()}[0]", f"png:{out_png}"], check=True, timeout=10)
     return True
@@ -432,6 +479,8 @@ def apply_prettify(src_png: str, out_png: str, cfg: dict) -> bool:
 
     canvas_w = img_w + eff_pad * 2
     canvas_h = img_h + eff_pad * 2
+    if canvas_w > MAX_CANVAS_SIDE or canvas_h > MAX_CANVAS_SIDE or (canvas_w * canvas_h) > MAX_CANVAS_PIXELS:
+        return False
 
     try:
         with tempfile.TemporaryDirectory(prefix="qs_pretty_") as tmpdir:
@@ -464,7 +513,7 @@ def apply_prettify(src_png: str, out_png: str, cfg: dict) -> bool:
                     timeout=10,
                 )
             elif _detect_image_file(src_png) == "png":
-                shutil.copyfile(src_png, fg_path)
+                _atomic_copy_file(src_png, fg_path, 0o600)
             else:
                 subprocess.run(["magick", safe_src, f"png:{fg_path}"], check=True, timeout=10)
 
@@ -570,12 +619,14 @@ def encode_final(src_png: str, dest_path: str, fmt: str, quality: int) -> str:
 
     q = max(50, min(100, int(quality)))
     dest_p = Path(dest_path)
+    if dest_p.is_symlink():
+        raise ValueError(f"refusing to write through symlink: {dest_p}")
     dest_p.parent.mkdir(parents=True, exist_ok=True)
     dest_resolved = str(dest_p.resolve())
 
     if fmt == "png":
         if _detect_image_file(src_png) == "png":
-            shutil.copyfile(src_png, dest_p)
+            _atomic_copy_file(src_png, dest_p, 0o644)
         else:
             subprocess.run(["magick", safe_in, f"png:{dest_resolved}"], check=True, timeout=10)
     elif fmt == "jpg":
@@ -663,9 +714,9 @@ def run_export(spec_arg: str) -> None:
                     emit_kv({"ok": False, "error": "prettify failed (imagemagick error)"})
                     return
             else:
-                shutil.copyfile(stage1, stage2)
+                _atomic_copy_file(stage1, stage2, 0o600)
 
-            shutil.copyfile(stage2, preview_png)
+            _atomic_copy_file(stage2, preview_png, 0o600)
 
             saved_path = ""
             saved = False
@@ -682,8 +733,14 @@ def run_export(spec_arg: str) -> None:
                     raw_res = Path(raw_path).resolve()
                     saved_res = Path(saved_path).resolve() if saved_path else None
                     prev_res = Path(preview_png).resolve()
-                    if raw_res != prev_res and (saved_res is None or raw_res != saved_res):
-                        os.remove(raw_path)
+                    allowed_rm_roots = (
+                        CACHE_DIR.resolve(),
+                        PINS_DIR.resolve(),
+                        Path(tempfile.gettempdir()).resolve(),
+                    )
+                    in_allowed = any(raw_res.is_relative_to(root) for root in allowed_rm_roots)
+                    if in_allowed and raw_res != prev_res and (saved_res is None or raw_res != saved_res):
+                        os.remove(raw_res)
                 except OSError:
                     pass
     except Exception as exc:
@@ -737,7 +794,7 @@ def handle_post_legacy(action: str, file_path: str, send_notification: bool) -> 
     os.close(fd)
     try:
         if _detect_image_file(file_path) == "png":
-            shutil.copyfile(file_path, preview_png)
+            _atomic_copy_file(file_path, preview_png, 0o600)
         else:
             safe_in = _safe_magick_input(file_path, "[0]")
             if not safe_in:
@@ -805,8 +862,39 @@ def clipboard_load() -> None:
         emit_kv({"ok": False, "error": "clipboard does not contain an image"})
         return
 
+    proc = None
     try:
-        raw = subprocess.check_output(["wl-paste", "--type", mime.strip()], timeout=5)
+        proc = subprocess.Popen(
+            ["wl-paste", "--type", mime.strip()],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        assert proc.stdout is not None
+        fd_p = proc.stdout.fileno()
+        os.set_blocking(fd_p, False)
+        deadline = time.monotonic() + 5.0
+        buf = bytearray()
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                proc.kill()
+                proc.wait(timeout=1)
+                raise TimeoutError("wl-paste timed out")
+            ready, _, _ = select.select([fd_p], [], [], rem)
+            if not ready:
+                proc.kill()
+                proc.wait(timeout=1)
+                raise TimeoutError("wl-paste timed out")
+            chunk = os.read(fd_p, 65536)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > MAX_CLIPBOARD_BYTES:
+                proc.kill()
+                proc.wait(timeout=1)
+                raise ValueError(f"clipboard image exceeds {MAX_CLIPBOARD_BYTES // (1024 * 1024)} MiB limit")
+        if proc.wait(timeout=max(0.1, deadline - time.monotonic())) != 0:
+            raise RuntimeError("wl-paste failed")
+        raw = bytes(buf)
         detected = _detect_image_magic_bytes(raw, len(raw))
         if not detected:
             raise ValueError("clipboard payload failed image magic check")
@@ -820,6 +908,12 @@ def clipboard_load() -> None:
             raise ValueError("loaded clipboard image is unreadable")
         emit_kv({"ok": True, "path": out_png, "width": w, "height": h})
     except Exception as exc:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=1)
+            except Exception:
+                pass
         try:
             os.remove(out_png)
         except OSError:
@@ -849,7 +943,7 @@ def open_editor(file_path: str) -> bool:
             except Exception:
                 pass
     try:
-        subprocess.Popen(["xdg-open", file_path])
+        subprocess.Popen(["xdg-open", "--", str(Path(file_path).resolve())])
         return True
     except Exception:
         pass
@@ -1005,7 +1099,7 @@ def trigger_native_capture(mode: str = "region") -> None:
 
 def _notify_text(title: str, body: str) -> None:
     try:
-        subprocess.run(["notify-send", "-a", "quickshell", title, body], check=False, timeout=3)
+        subprocess.run(["notify-send", "-a", "quickshell", "--", title, body], check=False, timeout=3)
     except Exception:
         pass
 
@@ -1045,9 +1139,14 @@ def run_ocr(file_path: str, lang: str = "eng", send_notify: bool = False, as_jso
             except (subprocess.TimeoutExpired, OSError):
                 pass
 
+        prep_abs = str(Path(prep_path).resolve())
+        if prep_abs.startswith("-"):
+            _emit_scan_err("ocr", "refusing unsafe image path", as_json)
+            return False
         try:
+            # tesseract does not support '--'; prep_abs is resolved to an absolute path
             proc = subprocess.run(
-                ["tesseract", prep_path, "stdout", "-l", lang, "--psm", "6"],
+                ["tesseract", prep_abs, "stdout", "-l", lang, "--psm", "6"],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -1087,9 +1186,10 @@ def run_qr(file_path: str, send_notify: bool = False, as_json: bool = False) -> 
         _emit_scan_err("qr", "zbarimg not installed (run sudo nixos-rebuild switch)", as_json, send_notify, "qr scanner unavailable")
         return False
 
+    target_abs = str(Path(file_path).resolve())
     try:
         proc = subprocess.run(
-            ["zbarimg", "--raw", "--quiet", file_path],
+            ["zbarimg", "--raw", "--quiet", "--", target_abs],
             capture_output=True,
             text=True,
             check=False,
@@ -1243,7 +1343,10 @@ def main():
         if not ok:
             sys.exit(1)
     elif cmd == "copy-color" and len(clean) >= 2:
-        hex_col = clean[1]
+        hex_col = clean[1].strip()
+        if not HEX_COLOR_RE.fullmatch(hex_col):
+            emit_kv({"ok": False, "error": "invalid hex color"})
+            sys.exit(1)
         ok = copy_text_to_clipboard(hex_col)
         if ok:
             _notify_text("color copied", f"{hex_col} copied to clipboard")

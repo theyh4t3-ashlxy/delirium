@@ -116,7 +116,7 @@ help() {
         if (( $+functions[run-help] )); then
             \run-help "$@"
         else
-            man "$@"
+            man -- "$@"
         fi
     fi
 }

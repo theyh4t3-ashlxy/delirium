@@ -52,43 +52,134 @@ Rectangle {
         );
     }
 
-    readonly property string syncDir: cfgStr("syncDir", "/var/lib/delirium-sddm")
-
-    Loader {
-        id: syncedTheme
-        source: "file://" + root.syncDir + "/ThemeOverride.qml"
+    function isSafeAbsPath(raw) {
+        let s = String(raw || "").trim();
+        if (!s || !s.startsWith("/") || s.indexOf("\x00") !== -1 || s.indexOf("\\") !== -1) return false;
+        if (/(^|\/)\.\.(\/|$)/.test(s)) return false;
+        if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return false;
+        if (/[\r\n]/.test(s)) return false;
+        return true;
     }
 
-    readonly property var ov: (syncedTheme.status === Loader.Ready && syncedTheme.item) ? syncedTheme.item : null
+    readonly property string syncDir: {
+        let raw = cfgStr("syncDir", "/var/lib/delirium-sddm").replace(/\/+$/, "");
+        return isSafeAbsPath(raw) ? raw : "/var/lib/delirium-sddm";
+    }
+
+    function confinedSyncUrl(rawPath) {
+        let p = String(rawPath || "").trim();
+        if (!p || !isSafeAbsPath(p)) return "";
+        let prefix = root.syncDir + "/";
+        if (!p.startsWith(prefix)) return "";
+        let safe = p.replace(/%/g, "%25").replace(/#/g, "%23").replace(/\?/g, "%3F");
+        return "file://" + safe;
+    }
+
+    property var themeData: null
+
+    function loadSyncedTheme() {
+        let url = confinedSyncUrl(root.syncDir + "/theme.json");
+        if (!url) return;
+        try {
+            let xhr = new XMLHttpRequest();
+            xhr.open("GET", url, false);
+            xhr.send();
+            if ((xhr.status === 200 || xhr.status === 0) && xhr.responseText && xhr.responseText.trim() !== "") {
+                let parsed = JSON.parse(xhr.responseText);
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                    root.themeData = parsed;
+                }
+            }
+        } catch (e) {
+            root.themeData = null;
+        }
+    }
+
+    function tdObj(section) {
+        if (!root.themeData || typeof root.themeData !== "object") return null;
+        if (!section) return root.themeData;
+        let sub = root.themeData[section];
+        return (sub && typeof sub === "object" && !Array.isArray(sub)) ? sub : null;
+    }
+
+    function tdStr(section, key, fallback) {
+        let o = tdObj(section);
+        if (o && typeof o[key] === "string") return o[key];
+        return fallback;
+    }
+
+    function tdBool(section, key, fallback) {
+        let o = tdObj(section);
+        if (o && typeof o[key] === "boolean") return o[key];
+        return fallback;
+    }
+
+    function tdNum(section, key, fallback, lo, hi) {
+        let o = tdObj(section);
+        if (o && typeof o[key] === "number" && isFinite(o[key])) {
+            return Math.max(lo, Math.min(hi, o[key]));
+        }
+        return fallback;
+    }
+
+    function tdInt(section, key, fallback, lo, hi) {
+        return Math.round(tdNum(section, key, fallback, lo, hi));
+    }
+
+    function tdEnum(section, key, allowed, fallback) {
+        let v = tdStr(section, key, "").trim();
+        return allowed.indexOf(v) !== -1 ? v : fallback;
+    }
+
+    function tdHex(section, key, fallback) {
+        let v = tdStr(section, key, "").trim();
+        return isValidHex(v) ? v : fallback;
+    }
+
+    function tdFontUrl(key) {
+        return confinedSyncUrl(tdStr("fonts", key, ""));
+    }
+
+    readonly property var tdQuotesPool: {
+        let o = tdObj("ui");
+        if (!o || !Array.isArray(o.quotesPool)) return [];
+        let out = [];
+        for (let i = 0; i < o.quotesPool.length && out.length < 64; i++) {
+            if (typeof o.quotesPool[i] === "string" && o.quotesPool[i].trim() !== "") {
+                out.push(o.quotesPool[i]);
+            }
+        }
+        return out;
+    }
 
     FontLoader {
         id: customUiFont
-        source: (ov && ov.uiFontPath !== "") ? ("file://" + ov.uiFontPath) : ""
+        source: root.tdFontUrl("ui")
     }
 
     FontLoader {
         id: customDisplayFont
-        source: (ov && ov.displayFontPath !== "") ? ("file://" + ov.displayFontPath) : ""
+        source: root.tdFontUrl("display")
     }
 
     FontLoader {
         id: customMonoFont
-        source: (ov && ov.monoFontPath !== "") ? ("file://" + ov.monoFontPath) : ""
+        source: root.tdFontUrl("mono")
     }
 
     FontLoader {
         id: customSerifFont
-        source: (ov && ov.serifFontPath !== "") ? ("file://" + ov.serifFontPath) : ""
+        source: root.tdFontUrl("serif")
     }
 
     FontLoader {
         id: customClockFont
-        source: (ov && ov.customClockFontPath !== undefined && ov.customClockFontPath !== "") ? ("file://" + ov.customClockFontPath) : ""
+        source: root.tdFontUrl("customClock")
     }
 
     FontLoader {
         id: materialIconFont
-        source: (ov && ov.iconFontPath !== "") ? ("file://" + ov.iconFontPath) : ""
+        source: root.tdFontUrl("icons")
     }
 
     readonly property bool hasMaterialIcons: materialIconFont.status === FontLoader.Ready
@@ -96,20 +187,18 @@ Rectangle {
 
     readonly property string uiFont: customUiFont.status === FontLoader.Ready
         ? customUiFont.name
-        : ((ov && ov.fontFamily) ? ov.fontFamily : cfgStr("fontFamily", "Noto Sans"))
+        : (tdStr(null, "fontFamily", "").trim() || cfgStr("fontFamily", "Noto Sans"))
     readonly property string displayFont: customDisplayFont.status === FontLoader.Ready
         ? customDisplayFont.name
-        : ((ov && ov.displayFamily) ? ov.displayFamily : uiFont)
+        : (tdStr(null, "displayFamily", "").trim() || uiFont)
     readonly property string monoFont: customMonoFont.status === FontLoader.Ready
         ? customMonoFont.name
-        : ((ov && ov.monoFamily) ? ov.monoFamily : cfgStr("monoFamily", "JetBrainsMono Nerd Font"))
+        : (tdStr(null, "monoFamily", "").trim() || cfgStr("monoFamily", "JetBrainsMono Nerd Font"))
     readonly property string serifFont: customSerifFont.status === FontLoader.Ready
         ? customSerifFont.name
-        : ((ov && ov.serifFamily) ? ov.serifFamily : "Georgia")
-    readonly property string customClockFontFamily: (ov && ov.customClockFontFamily !== undefined)
-        ? String(ov.customClockFontFamily)
-        : cfgStr("customClockFontFamily", "")
-    readonly property real fontScale: ov && ov.fontScale !== undefined ? ov.fontScale : 1.0
+        : (tdStr(null, "serifFamily", "").trim() || "Georgia")
+    readonly property string customClockFontFamily: tdStr(null, "customClockFontFamily", cfgStr("customClockFontFamily", ""))
+    readonly property real fontScale: tdNum(null, "fontScale", 1.0, 0.75, 1.5)
 
     function axesFor(familyName, pxSize, isDisplay, isMono) {
         let key = String(familyName || "").toLowerCase();
@@ -126,46 +215,55 @@ Rectangle {
         return ({});
     }
 
-    readonly property color colAccent: (ov && ov.primary) ? ov.primary : cfgStr("accentColor", "#d0bcff")
-    readonly property color colOnAccent: (ov && ov.fgPrimary) ? ov.fgPrimary : cfgStr("onAccentColor", "#381e72")
-    readonly property color colTertiary: (ov && ov.tertiary) ? ov.tertiary : colAccent
-    readonly property color colBase: (ov && ov.surface) ? ov.surface : cfgStr("surfaceBase", "#141218")
-    readonly property color colContainer: (ov && ov.surfaceContainer) ? ov.surfaceContainer : cfgStr("surfaceContainer", "#211f26")
-    readonly property color colContainerHigh: (ov && ov.surfaceContainerHigh) ? ov.surfaceContainerHigh : cfgStr("surfaceContainerHigh", "#2b2930")
-    readonly property color colOutline: (ov && ov.outlineVariant) ? ov.outlineVariant : cfgStr("outlineColor", "#49454f")
-    readonly property color colText: (ov && ov.fgSurface) ? ov.fgSurface : cfgStr("textPrimary", "#e6e0e9")
-    readonly property color colMuted: (ov && ov.fgSurfaceVariant) ? ov.fgSurfaceVariant : cfgStr("textMuted", "#938f99")
-    readonly property color colError: (ov && ov.errorColor) ? ov.errorColor : cfgStr("errorColor", "#ffb4ab")
-    readonly property color colOnError: (ov && ov.fgError) ? ov.fgError : "#690005"
-    readonly property color colWarn: (ov && ov.warnColor) ? ov.warnColor : cfgStr("warnColor", "#f9e2af")
-    readonly property color colScrim: (ov && ov.scrimColor) ? ov.scrimColor : "#000000"
-    readonly property bool isLight: ov ? ov.isLight : false
-    readonly property bool hasCustomClockColor: (ov && ov.clockColorOverride !== undefined && isValidHex(ov.clockColorOverride))
-    readonly property color colClock: hasCustomClockColor ? Qt.color(ov.clockColorOverride) : colText
-    readonly property bool hasCustomDateColor: (ov && ov.dateColorOverride !== undefined && isValidHex(ov.dateColorOverride))
-    readonly property color colDate: hasCustomDateColor ? Qt.color(ov.dateColorOverride) : colAccent
-    readonly property bool hasCustomQuoteColor: (ov && ov.quoteColorOverride !== undefined && isValidHex(ov.quoteColorOverride))
-    readonly property color colQuote: hasCustomQuoteColor ? Qt.color(ov.quoteColorOverride) : colMuted
+    readonly property color colAccent: tdHex("palette", "primary", cfgStr("accentColor", "#d0bcff"))
+    readonly property color colOnAccent: tdHex("palette", "onPrimary", cfgStr("onAccentColor", "#381e72"))
+    readonly property color colTertiary: tdHex("palette", "tertiary", String(colAccent))
+    readonly property color colBase: tdHex("palette", "surface", cfgStr("surfaceBase", "#141218"))
+    readonly property color colContainer: tdHex("palette", "surfaceContainer", cfgStr("surfaceContainer", "#211f26"))
+    readonly property color colContainerHigh: tdHex("palette", "surfaceContainerHigh", cfgStr("surfaceContainerHigh", "#2b2930"))
+    readonly property color colOutline: tdHex("palette", "outlineVariant", cfgStr("outlineColor", "#49454f"))
+    readonly property color colText: tdHex("palette", "onSurface", cfgStr("textPrimary", "#e6e0e9"))
+    readonly property color colMuted: tdHex("palette", "onSurfaceVariant", cfgStr("textMuted", "#938f99"))
+    readonly property color colError: tdHex("palette", "error", cfgStr("errorColor", "#ffb4ab"))
+    readonly property color colOnError: tdHex("palette", "onError", "#690005")
+    readonly property color colWarn: tdHex("palette", "warn", cfgStr("warnColor", "#f9e2af"))
+    readonly property color colScrim: tdHex("palette", "scrim", "#000000")
+    readonly property bool isLight: tdBool("palette", "isLight", false)
+    readonly property string _clockColorRaw: tdHex("palette", "clockColorOverride", "")
+    readonly property bool hasCustomClockColor: _clockColorRaw !== ""
+    readonly property color colClock: hasCustomClockColor ? Qt.color(_clockColorRaw) : colText
+    readonly property string _dateColorRaw: tdHex("palette", "dateColorOverride", "")
+    readonly property bool hasCustomDateColor: _dateColorRaw !== ""
+    readonly property color colDate: hasCustomDateColor ? Qt.color(_dateColorRaw) : colAccent
+    readonly property string _quoteColorRaw: tdHex("palette", "quoteColorOverride", "")
+    readonly property bool hasCustomQuoteColor: _quoteColorRaw !== ""
+    readonly property color colQuote: hasCustomQuoteColor ? Qt.color(_quoteColorRaw) : colMuted
 
-    readonly property string syncedWallpaperUrl: (ov && ov.wallpaperPath !== "")
-        ? ("file://" + ov.wallpaperPath)
-        : (typeof config !== "undefined" && config && config.background ? String(config.background) : "")
+    readonly property string syncedWallpaperUrl: {
+        let wp = confinedSyncUrl(tdStr(null, "wallpaper", ""));
+        if (wp !== "") return wp;
+        if (typeof config !== "undefined" && config && config.background) {
+            let bg = String(config.background).trim();
+            if (isSafeAbsPath(bg)) return "file://" + bg.replace(/%/g, "%25").replace(/#/g, "%23").replace(/\?/g, "%3F");
+        }
+        return "";
+    }
 
-    readonly property bool showClock: ov && ov.showClock !== undefined ? ov.showClock : true
-    readonly property bool showDate: ov && ov.showDate !== undefined ? ov.showDate : true
-    readonly property bool clock24h: ov ? ov.clock24h : cfgBool("clock24h", true)
-    readonly property bool showSeconds: ov ? ov.showSeconds : cfgBool("showSeconds", true)
-    readonly property string dateFormat: (ov && ov.dateFormat) ? ov.dateFormat : "dddd, MMMM d"
-    readonly property bool dateAboveClock: ov ? ov.dateAboveClock : true
-    readonly property string clockStyle: (ov && ov.clockStyle) ? ov.clockStyle : cfgStr("clockStyle", "inline")
-    readonly property string secondsStyle: (ov && ov.secondsStyle) ? ov.secondsStyle : cfgStr("secondsStyle", "badge")
-    readonly property string clockFont: (ov && ov.clockFont) ? ov.clockFont : "display"
-    readonly property string clockWeight: (ov && ov.clockWeight) ? ov.clockWeight : "bold"
-    readonly property int clockWeightValue: (ov && ov.clockWeightValue !== undefined) ? ov.clockWeightValue : 0
-    readonly property real clockLetterSpacing: (ov && ov.clockLetterSpacing !== undefined) ? ov.clockLetterSpacing : cfgReal("clockLetterSpacing", 0.0)
-    readonly property real clockScale: ov ? ov.clockScale : 1.05
-    readonly property real dateScale: (ov && ov.dateScale !== undefined) ? ov.dateScale : cfgReal("dateScale", 1.0)
-    readonly property real quoteScale: (ov && ov.quoteScale !== undefined) ? ov.quoteScale : cfgReal("quoteScale", 1.0)
+    readonly property bool showClock: tdBool("clock", "showClock", true)
+    readonly property bool showDate: tdBool("clock", "showDate", true)
+    readonly property bool clock24h: tdBool("clock", "clock24h", cfgBool("clock24h", true))
+    readonly property bool showSeconds: tdBool("clock", "showSeconds", cfgBool("showSeconds", true))
+    readonly property string dateFormat: tdStr("clock", "dateFormat", "").trim() || "dddd, MMMM d"
+    readonly property bool dateAboveClock: tdBool("clock", "dateAboveClock", true)
+    readonly property string clockStyle: tdEnum("clock", "clockStyle", ["inline", "stacked", "split", "typo", "digital", "editorial", "minimal"], cfgStr("clockStyle", "inline"))
+    readonly property string secondsStyle: tdEnum("clock", "secondsStyle", ["badge", "supersub", "tower", "inline"], cfgStr("secondsStyle", "badge"))
+    readonly property string clockFont: tdEnum("clock", "clockFont", ["display", "sans", "mono", "serif", "custom"], "display")
+    readonly property string clockWeight: tdEnum("clock", "clockWeight", ["light", "bold", "black"], "bold")
+    readonly property int clockWeightValue: tdInt("clock", "clockWeightValue", 0, 0, 900)
+    readonly property real clockLetterSpacing: tdNum("clock", "clockLetterSpacing", cfgReal("clockLetterSpacing", 0.0), -4.0, 12.0)
+    readonly property real clockScale: tdNum("clock", "clockScale", 1.05, 0.65, 1.65)
+    readonly property real dateScale: tdNum("clock", "dateScale", cfgReal("dateScale", 1.0), 0.70, 1.60)
+    readonly property real quoteScale: tdNum("clock", "quoteScale", cfgReal("quoteScale", 1.0), 0.80, 1.60)
 
     readonly property string resolvedClockFontFamily: {
         if (clockFont === "custom") {
@@ -191,30 +289,28 @@ Rectangle {
         return Font.Bold;
     }
 
-    readonly property string textCase: (ov && ov.textCase) ? ov.textCase : "lower"
-    readonly property string layoutPosition: (ov && ov.layoutPosition) ? ov.layoutPosition : "center"
-    readonly property real customNormX: (ov && ov.customNormX !== undefined) ? ov.customNormX : 0.50
-    readonly property real customNormY: (ov && ov.customNormY !== undefined) ? ov.customNormY : 0.48
-    readonly property int stageWidth: (ov && ov.stageWidth) ? ov.stageWidth : cfgInt("stageWidth", 448)
-    readonly property int stageBlockGap: (ov && ov.stageBlockGap !== undefined) ? ov.stageBlockGap : cfgInt("stageBlockGap", 20)
-    readonly property string stageAlign: (ov && ov.stageAlign) ? ov.stageAlign : cfgStr("stageAlign", "center")
-    readonly property string shapePreset: (ov && ov.shapePreset) ? ov.shapePreset : cfgStr("shapePreset", "squircle")
-    readonly property int customCornerRadius: (ov && ov.customCornerRadius !== undefined) ? ov.customCornerRadius : cfgInt("customCornerRadius", 18)
-    readonly property int cardBorderWidth: (ov && ov.cardBorderWidth !== undefined) ? ov.cardBorderWidth : cfgInt("cardBorderWidth", 1)
-    readonly property string backdropTexture: (ov && ov.backdropTexture !== undefined)
-        ? ov.backdropTexture
-        : cfgStr("backdropTexture", "dots")
-    readonly property real backdropTexOpacity: (ov && ov.backdropTexOpacity !== undefined) ? ov.backdropTexOpacity : cfgReal("backdropTexOpacity", isLight ? 0.12 : 0.09)
-    readonly property int backdropTexSpacing: (ov && ov.backdropTexSpacing !== undefined) ? ov.backdropTexSpacing : cfgInt("backdropTexSpacing", 28)
-    readonly property bool ambientOrbs: (ov && ov.ambientOrbs !== undefined) ? ov.ambientOrbs : cfgBool("ambientOrbs", true)
-    readonly property real orbOpacity: (ov && ov.orbOpacity !== undefined) ? ov.orbOpacity : cfgReal("orbOpacity", 0.85)
-    readonly property real orbScale: (ov && ov.orbScale !== undefined) ? ov.orbScale : cfgReal("orbScale", 1.0)
-    readonly property real scrimDim: ov ? ov.scrimDim : 0.60
-    readonly property real vignetteStrength: (ov && ov.vignetteStrength !== undefined) ? ov.vignetteStrength : 0.35
-    readonly property real cardOpacityBase: ov ? ov.cardOpacity : 0.92
-    readonly property real cardOpacityBoost: (ov && ov.cardOpacityBoost !== undefined) ? ov.cardOpacityBoost : 0.0
+    readonly property string textCase: tdEnum("ui", "textCase", ["lower", "normal", "upper"], "lower")
+    readonly property string layoutPosition: tdEnum("ui", "layoutPosition", ["center", "top", "bottom", "left", "right", "custom"], "center")
+    readonly property real customNormX: tdNum("ui", "customNormX", 0.50, 0.02, 0.98)
+    readonly property real customNormY: tdNum("ui", "customNormY", 0.48, 0.05, 0.95)
+    readonly property int stageWidth: tdInt("ui", "stageWidth", cfgInt("stageWidth", 448), 340, 620)
+    readonly property int stageBlockGap: tdInt("ui", "stageBlockGap", cfgInt("stageBlockGap", 20), 4, 48)
+    readonly property string stageAlign: tdEnum("ui", "stageAlign", ["left", "center", "right"], cfgStr("stageAlign", "center"))
+    readonly property string shapePreset: tdEnum("ui", "shapePreset", ["theme", "pill", "squircle", "sharp", "custom"], cfgStr("shapePreset", "squircle"))
+    readonly property int customCornerRadius: tdInt("ui", "customCornerRadius", cfgInt("customCornerRadius", 18), 0, 44)
+    readonly property int cardBorderWidth: tdInt("ui", "cardBorderWidth", cfgInt("cardBorderWidth", 1), 0, 3)
+    readonly property string backdropTexture: tdEnum("ui", "backdropTexture", ["none", "dots", "grid"], cfgStr("backdropTexture", "dots"))
+    readonly property real backdropTexOpacity: tdNum("ui", "backdropTexOpacity", cfgReal("backdropTexOpacity", isLight ? 0.12 : 0.09), 0.02, 0.40)
+    readonly property int backdropTexSpacing: tdInt("ui", "backdropTexSpacing", cfgInt("backdropTexSpacing", 28), 12, 72)
+    readonly property bool ambientOrbs: tdBool("ui", "ambientOrbs", cfgBool("ambientOrbs", true))
+    readonly property real orbOpacity: tdNum("ui", "orbOpacity", cfgReal("orbOpacity", 0.85), 0.0, 1.0)
+    readonly property real orbScale: tdNum("ui", "orbScale", cfgReal("orbScale", 1.0), 0.50, 1.80)
+    readonly property real scrimDim: tdNum("ui", "scrimDim", 0.60, 0.05, 0.96)
+    readonly property real vignetteStrength: tdNum("ui", "vignetteStrength", 0.35, 0.0, 0.95)
+    readonly property real cardOpacityBase: tdNum("ui", "cardOpacity", 0.92, 0.35, 1.0)
+    readonly property real cardOpacityBoost: tdNum("ui", "cardOpacityBoost", 0.0, -0.35, 0.35)
     readonly property real cardOpacity: Math.max(0.30, Math.min(1.0, cardOpacityBase + cardOpacityBoost))
-    readonly property int popupRadius: ov ? ov.popupRadius : 16
+    readonly property int popupRadius: tdInt("ui", "popupRadius", 16, 6, 32)
 
     readonly property int uiRadiusSm: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 0.45)) : (shapePreset === "sharp" ? 0 : (shapePreset === "pill" ? 9999 : (shapePreset === "squircle" ? 10 : Math.max(4, Math.round(popupRadius * 0.5)))))
     readonly property int uiRadiusMd: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 0.65)) : (shapePreset === "sharp" ? 2 : (shapePreset === "pill" ? 9999 : (shapePreset === "squircle" ? 14 : Math.max(6, Math.round(popupRadius * 0.65)))))
@@ -222,32 +318,30 @@ Rectangle {
     readonly property int uiRadiusXl: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 1.25)) : (shapePreset === "sharp" ? 4 : (shapePreset === "pill" ? 42 : (shapePreset === "squircle" ? 28 : Math.max(14, Math.round(popupRadius * 1.5)))))
     readonly property int uiRadiusPill: shapePreset === "custom" ? (customCornerRadius <= 3 ? customCornerRadius : (customCornerRadius >= 22 ? 9999 : customCornerRadius)) : (shapePreset === "sharp" ? 2 : 9999)
 
-    readonly property bool showUser: ov ? ov.showUser : true
-    readonly property bool showStatusBar: ov ? ov.showStatusBar : true
-    readonly property bool showPowerDock: ov ? ov.showPowerDock : true
-    readonly property bool confirmPowerActions: ov ? ov.confirmPowerActions : true
-    readonly property bool showAttemptBadge: (ov && ov.showAttemptBadge !== undefined) ? ov.showAttemptBadge : false
-    readonly property bool autoSubmitLength: (ov && ov.autoSubmitLength !== undefined) ? ov.autoSubmitLength : false
-    readonly property int autoSubmitTargetLen: (ov && ov.autoSubmitTargetLen !== undefined) ? ov.autoSubmitTargetLen : 8
-    readonly property string sddmIdentityLabel: (ov && ov.sddmIdentityLabel !== undefined) ? String(ov.sddmIdentityLabel) : cfgStr("sddmIdentityLabel", "")
-    readonly property bool sddmShowDateBadge: (ov && ov.sddmShowDateBadge !== undefined) ? ov.sddmShowDateBadge : cfgBool("sddmShowDateBadge", true)
-    readonly property string sddmGreetingOverride: (ov && ov.sddmGreetingOverride !== undefined) ? String(ov.sddmGreetingOverride) : cfgStr("sddmGreetingOverride", "")
+    readonly property bool showUser: tdBool("ui", "showUser", true)
+    readonly property bool showStatusBar: tdBool("ui", "showStatusBar", true)
+    readonly property bool showPowerDock: tdBool("ui", "showPowerDock", true)
+    readonly property bool confirmPowerActions: tdBool("ui", "confirmPowerActions", true)
+    readonly property bool showAttemptBadge: tdBool("ui", "showAttemptBadge", false)
+    readonly property string sddmIdentityLabel: tdStr("ui", "sddmIdentityLabel", cfgStr("sddmIdentityLabel", ""))
+    readonly property bool sddmShowDateBadge: tdBool("ui", "sddmShowDateBadge", cfgBool("sddmShowDateBadge", true))
+    readonly property string sddmGreetingOverride: tdStr("ui", "sddmGreetingOverride", cfgStr("sddmGreetingOverride", ""))
 
-    readonly property var quotesPool: (ov && ov.quotesPool && ov.quotesPool.length > 0) ? ov.quotesPool : []
+    readonly property var quotesPool: tdQuotesPool
     property int quoteIndex: 0
     readonly property string greetingText: {
         if (sddmGreetingOverride.trim() !== "") return sddmGreetingOverride.trim();
         if (quotesPool.length > 0) {
             return String(quotesPool[quoteIndex % quotesPool.length] || "");
         }
-        return ov ? String(ov.greeting || "") : "welcome back";
+        return tdStr("ui", "greeting", "welcome back");
     }
 
-    readonly property string placeholderText: (ov && ov.passwordPlaceholder) ? ov.passwordPlaceholder : "password..."
-    readonly property string wrongPwText: (ov && ov.wrongPasswordText) ? ov.wrongPasswordText : "incorrect password"
-    readonly property string checkingPwText: (ov && ov.checkingText) ? ov.checkingText : "authenticating..."
-    readonly property string unlockedPwText: (ov && ov.unlockedText) ? ov.unlockedText : "unlocked"
-    readonly property string pwMaskChar: (ov && ov.pwMaskChar) ? ov.pwMaskChar : "•"
+    readonly property string placeholderText: tdStr("ui", "passwordPlaceholder", "").trim() || "password..."
+    readonly property string wrongPwText: tdStr("ui", "wrongPasswordText", "").trim() || "incorrect password"
+    readonly property string checkingPwText: tdStr("ui", "checkingText", "").trim() || "authenticating..."
+    readonly property string unlockedPwText: tdStr("ui", "unlockedText", "").trim() || "unlocked"
+    readonly property string pwMaskChar: tdStr("ui", "pwMaskChar", "") || "•"
 
     function fmtText(s) {
         let str = String(s || "");
@@ -338,18 +432,28 @@ Rectangle {
 
     function submitLogin() {
         let user = activeUsername;
+        let pw = pwInput.text;
         if (!user || isAuthenticating) return;
+        pwInput.text = "";
+        showPassword = false;
         isAuthenticating = true;
         authFailed = false;
         statusMessage = checkingPwText;
         if (typeof sddm !== "undefined" && sddm) {
-            sddm.login(user, pwInput.text, currentSessionIdx);
+            authTimeoutTimer.restart();
+            sddm.login(user, pw, currentSessionIdx);
+        } else {
+            isAuthenticating = false;
         }
     }
 
     function cycleUser() {
         if (usersList.length <= 1) return;
         currentUserIdx = (currentUserIdx + 1) % usersList.length;
+        pwInput.text = "";
+        showPassword = false;
+        authFailed = false;
+        statusMessage = "";
         pwInput.forceActiveFocus();
     }
 
@@ -402,6 +506,22 @@ Rectangle {
     }
 
     Timer {
+        id: authTimeoutTimer
+        interval: 9000
+        repeat: false
+        onTriggered: {
+            if (!root.isAuthenticating) return;
+            root.isAuthenticating = false;
+            root.authFailed = true;
+            root.showPassword = false;
+            root.statusMessage = "authentication timed out";
+            pwInput.text = "";
+            pwInput.forceActiveFocus();
+            failResetTimer.restart();
+        }
+    }
+
+    Timer {
         id: failResetTimer
         interval: 3200
         repeat: false
@@ -448,15 +568,19 @@ Rectangle {
         target: (typeof sddm !== "undefined") ? sddm : null
         function onLoginSucceeded() {
             if (!root.isAuthenticating) return;
+            authTimeoutTimer.stop();
             root.isAuthenticating = false;
             root.authFailed = false;
+            root.showPassword = false;
             root.statusMessage = root.unlockedPwText;
         }
         function onLoginFailed() {
             // sddm 0.21 emits LoginFailed twice per failed pam transaction; only count once per submit
             if (!root.isAuthenticating) return;
+            authTimeoutTimer.stop();
             root.isAuthenticating = false;
             root.authFailed = true;
+            root.showPassword = false;
             root.failedAttempts += 1;
             let base = root.wrongPwText.trim() !== "" ? root.wrongPwText : "incorrect password";
             root.statusMessage = base + (root.showAttemptBadge ? (" (#" + root.failedAttempts + ")") : "");
@@ -671,6 +795,7 @@ Rectangle {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: root.hostLabel !== ""
                     ? (root.hostLabel + " • " + root.fmtText("sddm"))
                     : root.fmtText("delirium • sddm")
@@ -749,6 +874,7 @@ Rectangle {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: root.kbShortName
                         font.family: root.monoFont
                         font.pixelSize: 11
@@ -871,6 +997,7 @@ Rectangle {
                 visible: root.showDate && root.dateAboveClock && root.clockStyle !== "editorial"
                 Layout.alignment: centerStage.stageHAlign
                 horizontalAlignment: centerStage.stageTxtAlign
+                textFormat: Text.PlainText
                 text: clockBlock.formattedDateText
                 font.family: root.displayFont
                 font.variableAxes: root.axesFor(root.displayFont, Math.round(14 * root.fontScale * root.dateScale), true, false)
@@ -1287,6 +1414,7 @@ Rectangle {
                         Text {
                             id: edDateTxt
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: clockBlock.formattedDateText
                             font.family: root.uiFont
                             font.pixelSize: Math.max(10, Math.round(11 * root.fontScale * root.dateScale))
@@ -1335,6 +1463,7 @@ Rectangle {
                 visible: root.showDate && !root.dateAboveClock && root.clockStyle !== "editorial"
                 Layout.alignment: centerStage.stageHAlign
                 horizontalAlignment: centerStage.stageTxtAlign
+                textFormat: Text.PlainText
                 text: clockBlock.formattedDateText
                 font.family: root.displayFont
                 font.variableAxes: root.axesFor(root.displayFont, Math.round(14 * root.fontScale * root.dateScale), true, false)
@@ -1382,6 +1511,7 @@ Rectangle {
                         id: quoteTxt
                         anchors.centerIn: parent
                         width: parent.width - 24
+                        textFormat: Text.PlainText
                         text: root.fmtText(root.greetingText)
                         font.family: root.uiFont
                         font.pixelSize: quoteMetrics.font.pixelSize
@@ -1474,6 +1604,7 @@ Rectangle {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: root.activeDisplayName
                                 font.family: root.monoFont
                                 font.pixelSize: 12
@@ -1531,6 +1662,7 @@ Rectangle {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: root.activeSessionName
                                 font.family: root.monoFont
                                 font.pixelSize: 12
@@ -1613,11 +1745,12 @@ Rectangle {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 visible: pwInput.text.length === 0 || (root.pwMaskChar === "none" && !root.showPassword)
                                 text: root.isAuthenticating
                                     ? root.fmtText(root.checkingPwText)
                                     : (root.pwMaskChar === "none" && pwInput.text.length > 0
-                                        ? root.fmtText(pwInput.text.length + " chars typed (stealth)...")
+                                        ? root.fmtText("typing (stealth)...")
                                         : root.fmtText(root.placeholderText))
                                 font.family: root.monoFont
                                 font.pixelSize: 13
@@ -1633,6 +1766,7 @@ Rectangle {
                                 echoMode: root.showPassword
                                     ? TextInput.Normal
                                     : (root.pwMaskChar === "none" ? TextInput.NoEcho : TextInput.Password)
+                                inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData
                                 passwordCharacter: (root.pwMaskChar !== "" && root.pwMaskChar !== "none") ? root.pwMaskChar : "•"
                                 passwordMaskDelay: 0
                                 color: root.colText
@@ -1648,9 +1782,6 @@ Rectangle {
                                         root.statusMessage = "";
                                     }
                                     keyPulseAnim.restart();
-                                    if (root.autoSubmitLength && root.autoSubmitTargetLen >= 4 && pwInput.text.length >= root.autoSubmitTargetLen && !root.isAuthenticating) {
-                                        root.submitLogin();
-                                    }
                                 }
                                 Keys.onReturnPressed: root.submitLogin()
                                 Keys.onEnterPressed: root.submitLogin()
@@ -1794,6 +1925,7 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: {
                     if (root.statusMessage !== "") return root.fmtText(root.statusMessage);
                     if (root.capsLockOn) return root.fmtText("caps lock is on");
@@ -2021,6 +2153,7 @@ Rectangle {
                         }
 
                         Text {
+                            textFormat: Text.PlainText
                             text: root.fmtText("desktop session for " + root.activeDisplayName)
                             font.family: root.monoFont
                             font.pixelSize: 11
@@ -2117,6 +2250,7 @@ Rectangle {
                                         spacing: 1
 
                                         Text {
+                                            textFormat: Text.PlainText
                                             text: root.fmtText(modelData?.name || "session")
                                             font.family: root.monoFont
                                             font.pixelSize: 13
@@ -2127,6 +2261,7 @@ Rectangle {
                                         }
 
                                         Text {
+                                            textFormat: Text.PlainText
                                             text: root.fmtText(root.sessionSubtitle(modelData?.name))
                                             font.family: root.uiFont
                                             font.pixelSize: 11
@@ -2194,6 +2329,7 @@ Rectangle {
     }
 
     Component.onCompleted: {
+        loadSyncedTheme();
         entered = true;
         if (quotesPool.length > 1) {
             quoteIndex = Math.floor(Math.random() * quotesPool.length);

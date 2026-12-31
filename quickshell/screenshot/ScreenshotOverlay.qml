@@ -316,17 +316,40 @@ PanelWindow {
         return overlayRoot.hoveredHex;
     }
 
+    function resolveCaptureRuntimeDir(): string {
+        let xdg = (Quickshell.env("XDG_RUNTIME_DIR") || "").trim();
+        if (xdg !== "") return xdg;
+        let home = (Quickshell.env("HOME") || "").trim();
+        return home !== "" ? (home + "/.local/state/quickshell/captures") : "";
+    }
+
+    function ensureCaptureRuntimeDir() {
+        if ((Quickshell.env("XDG_RUNTIME_DIR") || "").trim() !== "") return;
+        let dir = resolveCaptureRuntimeDir();
+        if (dir !== "") {
+            Quickshell.execDetached(["mkdir", "-m", "0700", "-p", "--", dir]);
+        }
+    }
+
+    function toFileUrl(p: string): string {
+        if (!p) return "";
+        return "file://" + String(p).split("/").map(encodeURIComponent).join("/");
+    }
+
+    Component.onCompleted: ensureCaptureRuntimeDir()
+
     function captureStageForSampling() {
         if (overlayRoot.isEditingFile) {
             if (overlayRoot.frozenStageUrl !== "") {
                 pixelSamplerCanvas.unloadImage(overlayRoot.frozenStageUrl);
             }
-            overlayRoot.frozenStageUrl = "file://" + ScreenshotService.editingFilePath;
+            overlayRoot.frozenStageUrl = overlayRoot.toFileUrl(ScreenshotService.editingFilePath);
             pixelSamplerCanvas.loadImage(overlayRoot.frozenStageUrl);
             return;
         }
         if (!frozenScreencopy.hasContent || overlayRoot.isQuickFullscreen) return;
-        let runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
+        let runtime = overlayRoot.resolveCaptureRuntimeDir();
+        if (runtime === "") return;
         let prevTmp = overlayRoot._stageTmpPath;
         let path = runtime + "/qs_stage_" + overlayRoot.screen.name + "_" + Date.now() + ".png";
         overlayRoot._stageTmpPath = path;
@@ -339,7 +362,7 @@ PanelWindow {
                 if (prevTmp && prevTmp !== path) {
                     Quickshell.execDetached(["rm", "-f", "--", prevTmp]);
                 }
-                overlayRoot.frozenStageUrl = "file://" + path;
+                overlayRoot.frozenStageUrl = overlayRoot.toFileUrl(path);
                 pixelSamplerCanvas.loadImage(overlayRoot.frozenStageUrl);
             }
         });
@@ -456,7 +479,12 @@ PanelWindow {
         cropExporter.width = grabW;
         cropExporter.height = grabH;
 
-        let runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
+        let runtime = overlayRoot.resolveCaptureRuntimeDir();
+        if (runtime === "") {
+            overlayRoot.isCapturing = false;
+            ScreenshotService.close();
+            return;
+        }
         let rawTmp = runtime + "/qs_raw_" + Date.now() + "_" + overlayRoot.screen.name + ".png";
 
         // only blur redactions need post-export ImageMagick pass; mosaic and solid are already baked into captureContent
@@ -531,9 +559,10 @@ PanelWindow {
                 pendingGrabTimer.stop();
                 pendingGrabTimer.retries = 0;
             } else if (overlayRoot.activeOnThisScreen) {
+                overlayRoot.ensureCaptureRuntimeDir();
                 let rawDir = Settings?.screenshotDir || "~/Pictures/Screenshots";
                 let dir = rawDir.replace(/^~/, Quickshell.env("HOME") || "");
-                Quickshell.execDetached(["mkdir", "-p", dir]);
+                Quickshell.execDetached(["mkdir", "-p", "--", dir]);
 
                 actionsBar.randomizeQuote();
                 actionsBar.annotating = ScreenshotService.startAnnotating || overlayRoot.isEditingFile;
@@ -640,7 +669,7 @@ PanelWindow {
             Image {
                 id: editSourceImage
                 visible: overlayRoot.isEditingFile
-                source: overlayRoot.isEditingFile ? ("file://" + ScreenshotService.editingFilePath) : ""
+                source: overlayRoot.isEditingFile ? overlayRoot.toFileUrl(ScreenshotService.editingFilePath) : ""
                 fillMode: Image.PreserveAspectFit
                 smooth: true
                 cache: false
@@ -1440,6 +1469,7 @@ PanelWindow {
             Text {
                 visible: overlayRoot.hoveredClient !== null && Boolean(overlayRoot.hoveredClient.class || overlayRoot.hoveredClient.title)
                 text: overlayRoot.hoveredClient ? (overlayRoot.hoveredClient.class || overlayRoot.hoveredClient.title) : ""
+                textFormat: Text.PlainText
                 font.family: Theme.fontFamily
                 font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs

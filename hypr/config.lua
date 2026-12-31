@@ -116,6 +116,7 @@ hl.config({
 		-- thank god we can disable the classic anime mascot wallpaper from staring into our soul
 		disable_hyprland_logo = true,
 		disable_splash_rendering = true,
+		allow_session_lock_restore = true,
 		background_color = colors.surface,
 	},
 

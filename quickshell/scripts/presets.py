@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Scan, list, and delete Bar Studio .conf presets cleanly without JSON."""
+import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -34,16 +36,24 @@ def escape_field(raw: str) -> str:
 
 
 def _read_conf_safe(path: Path) -> str | None:
-    if path.name.startswith("."):
+    if path.name.startswith(".") or path.is_symlink():
         return None
     try:
-        if not path.is_file():
-            return None
-        if path.stat().st_size > MAX_CONF_BYTES:
-            return None
-        return path.read_text(encoding="utf-8", errors="replace")
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except OSError:
         return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_CONF_BYTES:
+            return None
+        with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as fh:
+            fd = -1
+            return fh.read(MAX_CONF_BYTES + 1)[:MAX_CONF_BYTES]
+    except OSError:
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 def parse_conf_text(text: str) -> dict[str, str]:

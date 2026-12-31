@@ -114,6 +114,216 @@ export function getAppCategories(app, customCats, textCase, resolveCategoryIcon,
     return res;
 }
 
+const MATH_FUNCS = {
+    sqrt: Math.sqrt,
+    abs: Math.abs,
+    sin: Math.sin,
+    cos: Math.cos,
+    tan: Math.tan,
+    log: Math.log,
+    floor: Math.floor,
+    ceil: Math.ceil,
+    round: Math.round
+};
+
+const MATH_CONSTS = {
+    pi: Math.PI,
+    e: Math.E
+};
+
+function tokenizeMath(input) {
+    const tokens = [];
+    let i = 0;
+    const n = input.length;
+    while (i < n) {
+        const ch = input[i];
+        if (/\s/.test(ch)) {
+            i++;
+            continue;
+        }
+        if (ch === "0" && (input[i + 1] === "x" || input[i + 1] === "X")) {
+            let j = i + 2;
+            while (j < n && /[0-9a-fA-F]/.test(input[j])) j++;
+            if (j === i + 2) return null;
+            tokens.push({ type: "num", value: parseInt(input.slice(i + 2, j), 16) });
+            i = j;
+            continue;
+        }
+        if (ch === "0" && (input[i + 1] === "b" || input[i + 1] === "B")) {
+            let j = i + 2;
+            while (j < n && (input[j] === "0" || input[j] === "1")) j++;
+            if (j === i + 2) return null;
+            tokens.push({ type: "num", value: parseInt(input.slice(i + 2, j), 2) });
+            i = j;
+            continue;
+        }
+        if (/\d/.test(ch) || (ch === "." && /\d/.test(input[i + 1] || ""))) {
+            let j = i;
+            let seenDot = false;
+            while (j < n) {
+                const c = input[j];
+                if (/\d/.test(c)) j++;
+                else if (c === "." && !seenDot) { seenDot = true; j++; }
+                else break;
+            }
+            const val = Number(input.slice(i, j));
+            if (isNaN(val)) return null;
+            tokens.push({ type: "num", value: val });
+            i = j;
+            continue;
+        }
+        if (/[a-zA-Z]/.test(ch)) {
+            let j = i;
+            while (j < n && /[a-zA-Z]/.test(input[j])) j++;
+            const ident = input.slice(i, j).toLowerCase();
+            if (Object.prototype.hasOwnProperty.call(MATH_FUNCS, ident)) {
+                tokens.push({ type: "fn", value: ident });
+            } else if (Object.prototype.hasOwnProperty.call(MATH_CONSTS, ident)) {
+                tokens.push({ type: "num", value: MATH_CONSTS[ident] });
+            } else {
+                return null;
+            }
+            i = j;
+            continue;
+        }
+        if (input.slice(i, i + 3) === ">>>") {
+            tokens.push({ type: "op", value: ">>>" });
+            i += 3;
+            continue;
+        }
+        const two = input.slice(i, i + 2);
+        if (two === "<<" || two === ">>") {
+            tokens.push({ type: "op", value: two });
+            i += 2;
+            continue;
+        }
+        if ("+-*/%^()&|~".indexOf(ch) !== -1) {
+            tokens.push({ type: ch === "(" || ch === ")" ? ch : "op", value: ch });
+            i++;
+            continue;
+        }
+        return null;
+    }
+    return tokens;
+}
+
+function evalMathTokens(tokens) {
+    let pos = 0;
+    const maxDepth = 64;
+    const peek = () => tokens[pos];
+    const next = () => tokens[pos++];
+
+    function parseBitOr(depth) {
+        if (depth > maxDepth) throw new Error("depth");
+        let left = parseBitAnd(depth + 1);
+        while (peek()?.type === "op" && peek().value === "|") {
+            next();
+            left = left | parseBitAnd(depth + 1);
+        }
+        return left;
+    }
+
+    function parseBitAnd(depth) {
+        if (depth > maxDepth) throw new Error("depth");
+        let left = parseShift(depth + 1);
+        while (peek()?.type === "op" && peek().value === "&") {
+            next();
+            left = left & parseShift(depth + 1);
+        }
+        return left;
+    }
+
+    function parseShift(depth) {
+        if (depth > maxDepth) throw new Error("depth");
+        let left = parseAdd(depth + 1);
+        while (peek()?.type === "op" && (peek().value === "<<" || peek().value === ">>" || peek().value === ">>>")) {
+            const op = next().value;
+            const right = parseAdd(depth + 1);
+            if (op === "<<") left = left << right;
+            else if (op === ">>") left = left >> right;
+            else left = left >>> right;
+        }
+        return left;
+    }
+
+    function parseAdd(depth) {
+        if (depth > maxDepth) throw new Error("depth");
+        let left = parseMul(depth + 1);
+        while (peek()?.type === "op" && (peek().value === "+" || peek().value === "-")) {
+            const op = next().value;
+            const right = parseMul(depth + 1);
+            left = op === "+" ? left + right : left - right;
+        }
+        return left;
+    }
+
+    function parseMul(depth) {
+        if (depth > maxDepth) throw new Error("depth");
+        let left = parseUnary(depth + 1);
+        while (peek()?.type === "op" && (peek().value === "*" || peek().value === "/" || peek().value === "%")) {
+            const op = next().value;
+            const right = parseUnary(depth + 1);
+            if (op === "*") left = left * right;
+            else if (op === "/") left = left / right;
+            else left = left % right;
+        }
+        return left;
+    }
+
+    function parseUnary(depth) {
+        if (depth > maxDepth) throw new Error("depth");
+        const tok = peek();
+        if (tok?.type === "op" && (tok.value === "+" || tok.value === "-" || tok.value === "~")) {
+            next();
+            if (tok.value === "+") return +parseUnary(depth + 1);
+            if (tok.value === "-") return -parseUnary(depth + 1);
+            return ~parseUnary(depth + 1);
+        }
+        return parsePower(depth + 1);
+    }
+
+    function parsePower(depth) {
+        if (depth > maxDepth) throw new Error("depth");
+        const base = parsePrimary(depth + 1);
+        if (peek()?.type === "op" && peek().value === "^") {
+            next();
+            return Math.pow(base, parseUnary(depth + 1));
+        }
+        return base;
+    }
+
+    function parsePrimary(depth) {
+        if (depth > maxDepth) throw new Error("depth");
+        const tok = peek();
+        if (!tok) throw new Error("eof");
+        if (tok.type === "num") {
+            next();
+            return tok.value;
+        }
+        if (tok.type === "fn") {
+            const fnName = next().value;
+            if (peek()?.type !== "(") throw new Error("lparen");
+            next();
+            const arg = parseBitOr(depth + 1);
+            if (peek()?.type !== ")") throw new Error("rparen");
+            next();
+            return MATH_FUNCS[fnName](arg);
+        }
+        if (tok.type === "(") {
+            next();
+            const val = parseBitOr(depth + 1);
+            if (peek()?.type !== ")") throw new Error("rparen");
+            next();
+            return val;
+        }
+        throw new Error("tok");
+    }
+
+    const res = parseBitOr(0);
+    if (pos !== tokens.length) throw new Error("trailing");
+    return res;
+}
+
 /*
 math & programmer calculator:
 handles "% of", "to hex", "to bin", 0xff hex literals, trig, and standard expressions safely
@@ -148,32 +358,15 @@ export function evaluateMath(expr) {
     // "15% of 240" -> "((15 / 100) * 240)"
     const normalized = s.replace(/(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)/gi, "(($1 / 100) * $2)");
 
-    // strip allowed function names before checking remaining chars so words like "cat" or "steam" don't match
-    const strippedTokens = normalized
-        .replace(/\b(sqrt|abs|sin|cos|tan|log|floor|ceil|round|pi|e)\b/gi, "")
-        .replace(/0x[0-9a-fA-F]+/g, "0");
+    if (!/[\+\-\*\/\^\%\<\>\&\|\~]|sqrt|abs|sin|cos|tan|log|floor|ceil|round/i.test(normalized)) {
+        return null;
+    }
 
-    if (!/^[\d\s\+\-\*\/\(\)\.\^\%\<\>\&\|\~]+$/.test(strippedTokens)) {
-        return null;
-    }
-    if (!/[\+\-\*\/\^\%\<\>\&\|]|sqrt|abs|sin|cos|tan|log|floor|ceil|round/i.test(normalized)) {
-        return null;
-    }
+    const tokens = tokenizeMath(normalized);
+    if (!tokens || tokens.length === 0) return null;
 
     try {
-        const sanitized = normalized
-            .replace(/\bsqrt\(/gi, "Math.sqrt(")
-            .replace(/\babs\(/gi, "Math.abs(")
-            .replace(/\bsin\(/gi, "Math.sin(")
-            .replace(/\bcos\(/gi, "Math.cos(")
-            .replace(/\btan\(/gi, "Math.tan(")
-            .replace(/\blog\(/gi, "Math.log(")
-            .replace(/\bfloor\(/gi, "Math.floor(")
-            .replace(/\bceil\(/gi, "Math.ceil(")
-            .replace(/\bround\(/gi, "Math.round(")
-            .replace(/\^/g, "**")
-            .replace(/\bpi\b/gi, "Math.PI");
-        const res = Function('"use strict"; return (' + sanitized + ')')();
+        const res = evalMathTokens(tokens);
         if (typeof res === "number" && !isNaN(res) && isFinite(res)) {
             return String(Math.round(res * 1000000) / 1000000);
         }

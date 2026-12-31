@@ -63,12 +63,67 @@ def _sanitize_display(val: str) -> str:
     return " ".join(cleaned.split())
 
 
+MAX_API_BYTES = 1 * 1024 * 1024
+
+
+def _is_public_hostname(hostname: str) -> bool:
+    import ipaddress
+    import socket
+
+    host = (hostname or "").strip().rstrip(".").lower()
+    if not host or host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            return False
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified or ip.is_multicast:
+            return False
+    return True
+
+
+def _validate_https_url(url: str) -> None:
+    import urllib.parse
+
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme.lower() != "https":
+        raise ValueError(f"disallowed url scheme '{parsed.scheme or 'none'}'")
+    if not parsed.hostname or not _is_public_hostname(parsed.hostname):
+        raise ValueError(f"refusing non-public or unresolvable host '{parsed.hostname or ''}'")
+
+
 def _fetch_json(url: str, timeout: int = 6) -> dict:
+    import urllib.parse
     import urllib.request
 
+    _validate_https_url(url)
+
+    class _BoundedHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def __init__(self):
+            self._count = 0
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            self._count += 1
+            if self._count > 5:
+                raise ValueError("too many redirects")
+            resolved = urllib.parse.urljoin(req.full_url, newurl)
+            _validate_https_url(resolved)
+            return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+    opener = urllib.request.build_opener(_BoundedHttpsRedirectHandler())
     req = urllib.request.Request(url, headers={"User-Agent": "quickshell-weather/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    with opener.open(req, timeout=timeout) as resp:
+        raw = resp.read(MAX_API_BYTES + 1)
+        if len(raw) > MAX_API_BYTES:
+            raise ValueError("weather api response exceeded size limit")
+        return json.loads(raw.decode("utf-8"))
 
 
 def _wmo_condition(code: int) -> str:

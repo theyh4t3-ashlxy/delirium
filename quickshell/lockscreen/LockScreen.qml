@@ -26,9 +26,12 @@ Scope {
     property bool pamHasModuleMessage: false
     property bool pamErroredThisTurn: false
     property bool pamSettledThisTurn: false
+    property int pamAttemptId: 0
+    property int _activePamAttemptId: -1
     property string pamFeedback: ""
     property bool pamFeedbackIsError: false
     property int failedAttempts: 0
+    property int faillockDenyLimit: 3
 
     property var activeSurface: null
     property var _lockSurfaces: []
@@ -36,7 +39,6 @@ Scope {
     property date lockedAtTime: new Date()
     property string pendingPassword: ""
     property string sharedPassword: ""
-    property bool revealPassword: false
     property int manualPlayerIndex: -1
     property bool zenMode: false
     property double _zenEnteredMs: 0
@@ -51,14 +53,54 @@ Scope {
     readonly property string lockStatePath: lockStateDir + "/state"
 
     readonly property string runtimeDir: {
-        let xdg = (Quickshell.env("XDG_RUNTIME_DIR") || "").trim();
-        if (xdg !== "") return xdg;
-        return homeDir !== "" ? (homeDir + "/.local/state/quickshell/runtime") : "/tmp";
+        let xdg = (Quickshell.env("XDG_RUNTIME_DIR") || "").trim().replace(/\/+$/, "");
+        if (xdg !== "" && xdg !== "/tmp") return xdg;
+        return homeDir !== "" ? (homeDir + "/.local/state/quickshell/runtime") : "";
     }
-    readonly property string currentUser: (Quickshell.env("USER") || Quickshell.env("LOGNAME") || "user")
-    readonly property string lockTokenPath: runtimeDir + "/qs_session_locked_" + currentUser + ".token"
-    readonly property string remoteArtCachePath: runtimeDir + "/qs_lock_art_" + currentUser + ".img"
+    readonly property string currentUser: (Quickshell.env("USER") || Quickshell.env("LOGNAME") || "").trim()
+    readonly property string safeUserTag: currentUser.replace(/[^a-zA-Z0-9._-]/g, "_")
+    readonly property string lockTokenPath: (runtimeDir !== "" && safeUserTag !== "") ? (runtimeDir + "/qs_session_locked_" + safeUserTag + ".token") : ""
+    readonly property string remoteArtCachePath: (runtimeDir !== "" && safeUserTag !== "") ? (runtimeDir + "/qs_lock_art_" + safeUserTag + ".img") : ""
     readonly property string sddmSyncScript: decodeURIComponent(Qt.resolvedUrl("../scripts/sddm_sync.py").toString().replace(/^file:\/\//, ""))
+    readonly property var allowedPamServices: ["swaylock", "login"]
+    readonly property var allowedMatugenSchemes: [
+        "scheme-content",
+        "scheme-expressive",
+        "scheme-fidelity",
+        "scheme-fruit-salad",
+        "scheme-monochrome",
+        "scheme-neutral",
+        "scheme-rainbow",
+        "scheme-tonal-spot",
+        "scheme-vibrant"
+    ]
+    readonly property var securitySensitiveKeys: [
+        "pamService",
+        "allowLogoutOnLock",
+        "showPowerDock",
+        "confirmPowerActions",
+        "autoSubmitLength",
+        "autoSubmitTargetLen",
+        "customWallpaper",
+        "wallpaperSync",
+        "sddmIdentityLabel",
+        "sddmShowDateBadge",
+        "sddmGreetingOverride",
+        "studioLocked"
+    ]
+
+    function isAllowedPamService(raw: string): bool {
+        return raw === "swaylock" || raw === "login";
+    }
+
+    function isSafeLocalFileUrl(rawUrl: string): bool {
+        let s = String(rawUrl || "").trim();
+        if (!s.startsWith("file:///")) return false;
+        let pathPart = s.slice(7);
+        if (pathPart.indexOf("\x00") !== -1 || pathPart.indexOf("\\") !== -1 || /[\r\n]/.test(pathPart)) return false;
+        if (/(^|\/)\.\.(\/|$)/.test(pathPart) || /%2e%2e/i.test(pathPart)) return false;
+        return true;
+    }
 
     function isSafeRemoteArtUrl(rawUrl: string): bool {
         return (typeof Theme !== "undefined" && Theme?.isSafeRemoteArtUrl) ? Theme.isSafeRemoteArtUrl(rawUrl) : false;
@@ -119,7 +161,7 @@ Scope {
     property string passwordPlaceholder: "enter password to unlock..."
     property bool showAttemptBadge: false
     property string backdropMode: "auto"       // "auto" | "dark" | "light"
-    property string pamService: "login"
+    property string pamService: ""
     property real scrimDim: 0.58
     property real vignetteStrength: 0.35
     property real focusZoom: 1.05
@@ -498,12 +540,22 @@ Scope {
     readonly property string coverArtUrl: fixCoverUrl(activePlayer?.trackArtUrl)
     property string lastFetchedRemoteArtUrl: ""
     property string localQuantizerArtUrl: ""
+    readonly property string safeArtImageUrl: {
+        if (lockRoot.localQuantizerArtUrl !== "" && lockRoot.isSafeLocalFileUrl(lockRoot.localQuantizerArtUrl)) {
+            return lockRoot.localQuantizerArtUrl;
+        }
+        return "";
+    }
 
     property string pendingCurlUrl: ""
     property Process artFetchProc: Process {
-        command: ["curl", "-fsSL", "--proto", "=https", "--max-redirs", "0", "--max-filesize", "5242880", "--max-time", "4", "-o", lockRoot.remoteArtCachePath, "--", lockRoot.pendingCurlUrl]
+        command: [
+            "sh", "-c",
+            "[ -n \"$1\" ] && [ ! -L \"$1\" ] && exec curl -fsSL --proto =https --max-redirs 0 --max-filesize 5242880 --max-time 4 -o \"$1\" -- \"$2\"",
+            "--", lockRoot.remoteArtCachePath, lockRoot.pendingCurlUrl
+        ]
         onExited: (code) => {
-            if (code === 0 && lockRoot.coverArtUrl === lockRoot.pendingCurlUrl) {
+            if (code === 0 && lockRoot.remoteArtCachePath !== "" && lockRoot.coverArtUrl === lockRoot.pendingCurlUrl) {
                 lockRoot.lastFetchedRemoteArtUrl = lockRoot.pendingCurlUrl;
                 lockRoot.localQuantizerArtUrl = "";
                 lockRoot.localQuantizerArtUrl = "file://" + lockRoot.remoteArtCachePath;
@@ -521,10 +573,10 @@ Scope {
             return;
         }
         if (coverArtUrl.startsWith("file://")) {
-            localQuantizerArtUrl = coverArtUrl;
+            localQuantizerArtUrl = isSafeLocalFileUrl(coverArtUrl) ? coverArtUrl : "";
             return;
         }
-        if (coverArtUrl.startsWith("https://") && isSafeRemoteArtUrl(coverArtUrl)) {
+        if (remoteArtCachePath !== "" && coverArtUrl.startsWith("https://") && isSafeRemoteArtUrl(coverArtUrl)) {
             if (coverArtUrl === lastFetchedRemoteArtUrl) {
                 localQuantizerArtUrl = "file://" + remoteArtCachePath;
             } else {
@@ -645,9 +697,9 @@ Scope {
         if (!wp || /\.(mp4|webm|mkv|mov)$/i.test(wp)) {
             wp = (typeof WallpaperService !== "undefined" ? WallpaperService?.currWallStatic : "") || (lockRoot.homeDir + "/.curr_wall_static.jpg");
         }
-        if (!wp) return;
+        if (!wp || /^https?:/i.test(wp) || wp.indexOf("\x00") !== -1) return;
         let mode = lockRoot.isLight ? "light" : "dark";
-        let scheme = lockRoot.lockMatugenScheme || "scheme-tonal-spot";
+        let scheme = allowedMatugenSchemes.includes(lockRoot.lockMatugenScheme) ? lockRoot.lockMatugenScheme : "scheme-tonal-spot";
         lockRoot.isExtractingPalette = true;
         if (lockMatugenProc.running) lockMatugenProc.running = false;
         lockMatugenProc.command = ["matugen", "image", "--source-color-index", "0", "--dry-run", "-j", "hex", "-m", mode, "-t", scheme, "--", wp];
@@ -711,6 +763,7 @@ Scope {
     function applyStateMap(parsed) {
         if (!parsed) return;
         for (const k in parsed) {
+            if (lockRoot.locked && lockRoot.securitySensitiveKeys.includes(k)) continue;
             let v = ConfFmt.unescapeField(parsed[k]);
             switch (k) {
                 case "studioLocked": lockRoot.studioLocked = parseBool(v, lockRoot.studioLocked); break;
@@ -785,7 +838,9 @@ Scope {
                 case "lockAnimSpeed":
                     if (["snappy", "hyprland", "smooth", "cinematic"].includes(v)) lockRoot.lockAnimSpeed = v;
                     break;
-                case "pamService": if (v !== "") lockRoot.pamService = v; break;
+                case "pamService":
+                    if (lockRoot.isAllowedPamService(v)) lockRoot.pamService = v;
+                    break;
                 case "scrimDim": lockRoot.scrimDim = parseClamped(v, 0.05, 0.98, 0.58); break;
                 case "vignetteStrength": lockRoot.vignetteStrength = parseClamped(v, 0.0, 0.95, 0.35); break;
                 case "focusZoom": lockRoot.focusZoom = parseClamped(v, 1.0, 1.25, 1.05); break;
@@ -809,7 +864,9 @@ Scope {
                 case "wallpaperSync": lockRoot.wallpaperSync = parseBool(v, lockRoot.wallpaperSync); break;
                 case "customWallpaper": lockRoot.localWallpaperOverride = v; break;
                 case "syncPaletteWithDesktop": lockRoot.syncPaletteWithDesktop = parseBool(v, lockRoot.syncPaletteWithDesktop); break;
-                case "lockMatugenScheme": if (v !== "") lockRoot.lockMatugenScheme = v; break;
+                case "lockMatugenScheme":
+                    if (lockRoot.allowedMatugenSchemes.includes(v)) lockRoot.lockMatugenScheme = v;
+                    break;
                 case "lockPalPrimary": lockRoot.lockPalPrimary = v; break;
                 case "lockPalOnPrimary": lockRoot.lockPalOnPrimary = v; break;
                 case "lockPalSecondary": lockRoot.lockPalSecondary = v; break;
@@ -855,7 +912,15 @@ Scope {
             return;
         }
         if (lockRoot.studioLocked) return;
-        lockRoot.applyStateMap(parsed);
+        if (lockRoot.locked) {
+            let filtered = {};
+            for (const k in parsed) {
+                if (!lockRoot.securitySensitiveKeys.includes(k)) filtered[k] = parsed[k];
+            }
+            lockRoot.applyStateMap(filtered);
+        } else {
+            lockRoot.applyStateMap(parsed);
+        }
         lockRoot.refreshQuotes();
         lockRoot._internalSaveSandbox(false);
     }
@@ -964,8 +1029,10 @@ Scope {
         lockRoot.dateFormat = "dddd, MMMM d";
         lockRoot.textCase = "lower";
         lockRoot.pwMaskChar = "•";
-        lockRoot.autoSubmitLength = false;
-        lockRoot.autoSubmitTargetLen = 8;
+        if (!lockRoot.locked) {
+            lockRoot.autoSubmitLength = false;
+            lockRoot.autoSubmitTargetLen = 8;
+        }
         lockRoot.stageWidth = 448;
         lockRoot.stageBlockGap = 20;
         lockRoot.stageAlign = "center";
@@ -1003,16 +1070,21 @@ Scope {
         lockRoot.showUserPill = true;
         lockRoot.showStatusBar = true;
         lockRoot.showSystemVol = true;
-        lockRoot.showPowerDock = true;
-        lockRoot.confirmPowerActions = true;
-        lockRoot.allowLogoutOnLock = true;
+        if (!lockRoot.locked) {
+            lockRoot.showPowerDock = true;
+            lockRoot.confirmPowerActions = true;
+            lockRoot.allowLogoutOnLock = true;
+            lockRoot.pamService = lockRoot.defaultPamService;
+        }
         lockRoot.showScreenCorners = true;
         lockRoot.ambientOrbs = true;
         lockRoot.albumArtBackdrop = false;
         lockRoot.autoZenIdle = false;
         lockRoot.autoZenSeconds = 30;
-        lockRoot.wallpaperSync = true;
-        lockRoot.localWallpaperOverride = "";
+        if (!lockRoot.locked) {
+            lockRoot.wallpaperSync = true;
+            lockRoot.localWallpaperOverride = "";
+        }
         lockRoot.syncPaletteWithDesktop = true;
         lockRoot.lockMatugenScheme = "scheme-tonal-spot";
         lockRoot.lockPalError = "";
@@ -1020,9 +1092,11 @@ Scope {
         lockRoot.clockColorOverride = "";
         lockRoot.dateColorOverride = "";
         lockRoot.quoteColorOverride = "";
-        lockRoot.sddmIdentityLabel = "";
-        lockRoot.sddmShowDateBadge = true;
-        lockRoot.sddmGreetingOverride = "";
+        if (!lockRoot.locked) {
+            lockRoot.sddmIdentityLabel = "";
+            lockRoot.sddmShowDateBadge = true;
+            lockRoot.sddmGreetingOverride = "";
+        }
         lockRoot.saveSandbox();
     }
 
@@ -1136,7 +1210,7 @@ Scope {
             "backdropTexture=" + ConfFmt.escapeField(lockRoot.backdropTexture),
             "lockTransition=" + ConfFmt.escapeField(lockRoot.lockTransition),
             "lockAnimSpeed=" + ConfFmt.escapeField(lockRoot.lockAnimSpeed),
-            "pamService=" + ConfFmt.escapeField(lockRoot.pamService),
+            "pamService=" + ConfFmt.escapeField(lockRoot.isAllowedPamService(lockRoot.pamService) ? lockRoot.pamService : lockRoot.defaultPamService),
             "scrimDim=" + Number(lockRoot.scrimDim).toFixed(2),
             "vignetteStrength=" + Number(lockRoot.vignetteStrength).toFixed(2),
             "focusZoom=" + Number(lockRoot.focusZoom).toFixed(3),
@@ -1183,9 +1257,57 @@ Scope {
 
     function flushStateToDisk() {
         lockStateFile.setText(serializeStateLines().join("\n") + "\n");
-        if (lockRoot.sddmSyncScript) {
+        if (lockRoot.sddmSyncScript && !lockRoot.locked) {
             Quickshell.execDetached(["python3", lockRoot.sddmSyncScript]);
         }
+    }
+
+    property string _pendingTokenOp: ""
+    property Process lockTokenProc: Process {
+        running: false
+        onExited: {
+            let nextOp = lockRoot._pendingTokenOp;
+            lockRoot._pendingTokenOp = "";
+            if (nextOp !== "") lockRoot._runTokenOp(nextOp);
+        }
+    }
+
+    function _runTokenOp(op: string) {
+        if (lockRoot.runtimeDir === "" || lockRoot.lockTokenPath === "") return;
+        if (op === "write") {
+            lockTokenProc.command = [
+                "sh", "-c",
+                "d=\"$1\"; f=\"$2\"; [ -n \"$d\" ] && [ \"$d\" != \"/tmp\" ] && [ -n \"$f\" ] || exit 0; " +
+                "mkdir -p -- \"$d\" && [ ! -L \"$d\" ] && chmod 700 -- \"$d\" || exit 1; " +
+                "[ ! -L \"$f\" ] || exit 1; " +
+                "tmp=$(mktemp \"$d/.qs_lock.XXXXXX\") && printf 'locked\\n' > \"$tmp\" && chmod 600 -- \"$tmp\" && mv -f -- \"$tmp\" \"$f\"",
+                "--", lockRoot.runtimeDir, lockRoot.lockTokenPath
+            ];
+        } else {
+            lockTokenProc.command = [
+                "sh", "-c",
+                "[ -n \"$1\" ] && [ ! -L \"$1\" ] && rm -f -- \"$1\" || true",
+                "--", lockRoot.lockTokenPath
+            ];
+        }
+        lockTokenProc.running = true;
+    }
+
+    function _enqueueTokenOp(op: string) {
+        if (lockRoot.runtimeDir === "" || lockRoot.lockTokenPath === "") return;
+        if (lockTokenProc.running) {
+            _pendingTokenOp = op;
+            return;
+        }
+        _runTokenOp(op);
+    }
+
+    function writeLockToken() {
+        _enqueueTokenOp("write");
+    }
+
+    function clearLockToken() {
+        _enqueueTokenOp("remove");
     }
 
     property FileView lockTokenFile: FileView {
@@ -1194,6 +1316,11 @@ Scope {
         watchChanges: false
         printErrors: false
         onLoaded: {
+            if (lockRoot.noNewPrivsActive) {
+                lockRoot.clearLockToken();
+                return;
+            }
+            if (lockRoot.currentUser === "") return;
             let t = (text() || "").trim();
             if (t === "locked" && !lockRoot.locked) {
                 lockRoot.locked = true;
@@ -1202,7 +1329,11 @@ Scope {
     }
 
     property Process mkdirProc: Process {
-        command: ["sh", "-c", "mkdir -p -- \"$1\" \"$2\" && chmod 700 -- \"$2\"", "--", lockRoot.lockStateDir, lockRoot.runtimeDir]
+        command: [
+            "sh", "-c",
+            "if [ -n \"$1\" ]; then mkdir -p -- \"$1\"; fi; if [ -n \"$2\" ] && [ \"$2\" != \"/tmp\" ]; then mkdir -p -- \"$2\" && [ ! -L \"$2\" ] && chmod 700 -- \"$2\"; fi",
+            "--", lockRoot.lockStateDir, lockRoot.runtimeDir
+        ]
     }
 
     property Process splashProc: Process {
@@ -1226,8 +1357,11 @@ Scope {
             "sh", "-c",
             "caps=0; for f in /sys/class/leds/*capslock*/brightness; do [ -f \"$f\" ] && [ \"$(cat \"$f\" 2>/dev/null)\" = \"1\" ] && caps=1 && break; done; " +
             "lay=$(hyprctl devices -j 2>/dev/null | grep -o '\"active_keymap\": *\"[^\"]*\"' | head -n1 | cut -d'\"' -f4); " +
-            "fl=$(faillock --user \"$USER\" 2>/dev/null | awk 'NR>1 && /V/{c++} END{print c+0}'); " +
-            "printf '%s|%s|%s\\n' \"$caps\" \"$lay\" \"$fl\""
+            "deny=3; " +
+            "if [ -r /etc/security/faillock.conf ]; then d=$(awk -F= '/^[[:space:]]*deny[[:space:]]*=/{gsub(/[^0-9]/,\"\",$2); if ($2+0>0) print $2+0}' /etc/security/faillock.conf | tail -n1); [ -n \"$d\" ] && deny=\"$d\"; fi; " +
+            "fl=0; if [ -n \"$1\" ]; then fl=$(faillock --user \"$1\" 2>/dev/null | awk 'NR>1 && $NF==\"V\"{c++} END{print c+0}'); fi; " +
+            "printf '%s|%s|%s|%s\\n' \"$caps\" \"$lay\" \"$fl\" \"$deny\"",
+            "--", lockRoot.currentUser
         ]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -1241,9 +1375,17 @@ Scope {
                         lockRoot.kbLayoutShort = paren ? paren[1] : fullLay.slice(0, 3);
                     }
                 }
+                if (parts.length >= 4) {
+                    let denyParsed = parseInt(parts[3].trim(), 10);
+                    lockRoot.faillockDenyLimit = (!isNaN(denyParsed) && denyParsed > 0) ? denyParsed : 3;
+                }
                 if (parts.length >= 3) {
-                    let validFails = parseInt(parts[2].trim()) || 0;
-                    lockRoot.faillockTripped = validFails >= 3;
+                    let validFails = parseInt(parts[2].trim(), 10) || 0;
+                    lockRoot.faillockTripped = validFails >= lockRoot.faillockDenyLimit;
+                    if (lockRoot.authFailed && lockRoot.faillockTripped) {
+                        lockRoot.pamFeedback = "account locked by pam_faillock (run 'faillock --reset' in tty)";
+                        lockRoot.pamFeedbackIsError = true;
+                    }
                 }
             }
         }
@@ -1351,13 +1493,23 @@ Scope {
                 (parsed, presetName) => lockRoot.applyCustomLockMap(parsed, presetName)
             );
         }
-        let t = (lockTokenFile.text() || "").trim();
-        if (sessionPersist.wasLocked || t === "locked") {
-            if (lockRoot.noNewPrivsActive) {
+        if (!lockRoot.isAllowedPamService(lockRoot.pamService)) {
+            lockRoot.pamService = lockRoot.defaultPamService;
+        }
+        let t = lockRoot.lockTokenPath !== "" ? (lockTokenFile.text() || "").trim() : "";
+        if (lockRoot.noNewPrivsActive) {
+            lockRoot.locked = false;
+            if (sessionPersist.wasLocked || t === "locked") {
                 console.warn("[LockScreen] refusing auto-relock on startup under NoNewPrivs=1");
                 sessionPersist.wasLocked = false;
-                lockTokenFile.setText("");
-                Quickshell.execDetached(["rm", "-f", "--", lockTokenPath]);
+                lockRoot.clearLockToken();
+            }
+        } else if (sessionPersist.wasLocked || t === "locked") {
+            if (lockRoot.currentUser === "") {
+                console.warn("[LockScreen] refusing auto-relock on startup with empty currentUser");
+                sessionPersist.wasLocked = false;
+                lockRoot.locked = false;
+                lockRoot.clearLockToken();
             } else {
                 if (sessionPersist.lockedAtEpochMs > 0) {
                     lockRoot.lockedAtTime = new Date(sessionPersist.lockedAtEpochMs);
@@ -1391,6 +1543,11 @@ Scope {
 
     onLockedChanged: {
         if (locked) {
+            if (lockRoot.noNewPrivsActive || lockRoot.currentUser === "") {
+                console.warn("[LockScreen] refusing lock (NoNewPrivs=1 or empty user)");
+                locked = false;
+                return;
+            }
             syncQuantizerArt();
             if (!sessionPersist.wasLocked) {
                 lockedAtTime = new Date();
@@ -1402,11 +1559,13 @@ Scope {
             authFailed = false;
             isChecking = false;
             pamRespondedThisTurn = false;
+            pamHasModuleMessage = false;
+            pamErroredThisTurn = false;
+            pamSettledThisTurn = false;
             pamFeedback = "";
             pamFeedbackIsError = false;
             pendingPassword = "";
             sharedPassword = "";
-            revealPassword = false;
             freeDragMode = false;
             zenMode = false;
             clearAllInputs();
@@ -1417,10 +1576,24 @@ Scope {
             }
             refreshQuotes();
             pollKeyboardState();
-            lockTokenFile.setText("locked");
+            writeLockToken();
         } else {
+            _activePamAttemptId = -1;
             if (pam.active) pam.abort();
             pamSafetyTimeout.stop();
+            unlockFinalizeTimer.stop();
+            shakeTimer.stop();
+            kbPollDelayTimer.stop();
+            unlocking = false;
+            isChecking = false;
+            authFailed = false;
+            pamRespondedThisTurn = false;
+            pamHasModuleMessage = false;
+            pamErroredThisTurn = false;
+            pamSettledThisTurn = false;
+            pamFeedback = "";
+            pamFeedbackIsError = false;
+            faillockTripped = false;
             activeSurface = null;
             sessionPersist.wasLocked = false;
             sessionPersist.lockedAtEpochMs = 0;
@@ -1428,14 +1601,11 @@ Scope {
             failedAttempts = 0;
             pendingPassword = "";
             sharedPassword = "";
-            revealPassword = false;
             freeDragMode = false;
             zenMode = false;
-            pamFeedback = "";
             clearAllInputs();
             syncToGlobalSettings();
-            lockTokenFile.setText("");
-            Quickshell.execDetached(["rm", "-f", "--", lockTokenPath]);
+            clearLockToken();
         }
     }
 
@@ -1475,10 +1645,12 @@ Scope {
         id: pamSafetyTimeout
         interval: 9000
         onTriggered: {
-            if (lockRoot.isChecking) {
+            if (lockRoot.isChecking && lockRoot._activePamAttemptId === lockRoot.pamAttemptId && lockRoot._activePamAttemptId >= 0) {
+                lockRoot._activePamAttemptId = -1;
                 if (pam.active) pam.abort();
                 lockRoot.isChecking = false;
                 lockRoot.pamRespondedThisTurn = false;
+                lockRoot.pamSettledThisTurn = true;
                 lockRoot.pendingPassword = "";
                 lockRoot.authFailed = true;
                 lockRoot.pamFeedback = "authentication timed out";
@@ -1492,6 +1664,15 @@ Scope {
     IpcHandler {
         target: "lock"
         function lock(): bool {
+            if (lockRoot.currentUser === "") {
+                console.warn("[LockScreen] refusing to lock with empty USER/LOGNAME");
+                Quickshell.execDetached([
+                    "notify-send", "-u", "critical", "-a", "lockscreen",
+                    "Refusing to lock screen",
+                    "USER/LOGNAME is empty; refusing to lock because PAM cannot verify the session owner."
+                ]);
+                return false;
+            }
             if (lockRoot.noNewPrivsActive) {
                 console.warn("[LockScreen] refusing to lock under NoNewPrivs=1 (unix_chkpwd setuid blocked)");
                 Quickshell.execDetached([
@@ -1528,8 +1709,20 @@ Scope {
     }
 
     FileView {
+        id: nixPamSwaylockProbe
+        path: "/etc/static/pam.d/swaylock"
+        blockLoading: true
+        watchChanges: false
+        printErrors: false
+    }
+
+    readonly property bool hasStaticSwaylockPam: (nixPamSwaylockProbe.text() || "") !== ""
+    readonly property string defaultPamService: hasStaticSwaylockPam ? "swaylock" : "login"
+    readonly property string safePamService: isAllowedPamService(lockRoot.pamService) ? lockRoot.pamService : defaultPamService
+
+    FileView {
         id: nixPamSelectedProbe
-        path: "/etc/static/pam.d/" + (lockRoot.pamService || "login")
+        path: "/etc/static/pam.d/" + (lockRoot.safePamService === "swaylock" ? "swaylock" : "login")
         blockLoading: true
         watchChanges: false
         printErrors: false
@@ -1539,7 +1732,7 @@ Scope {
     readonly property bool useStaticPamDir: (nixPamLoginProbe.text() || "") !== ""
     readonly property string resolvedPamConfigDir: useStaticPamDir ? "/etc/static/pam.d" : "/etc/pam.d"
     readonly property string resolvedPamService: {
-        let svc = (lockRoot.pamService || "login").trim();
+        let svc = lockRoot.safePamService;
         if (useStaticPamDir && (nixPamSelectedProbe.text() || "") === "") {
             return "login";
         }
@@ -1555,9 +1748,10 @@ Scope {
         id: pam
         config: lockRoot.resolvedPamService
         configDirectory: lockRoot.resolvedPamConfigDir
-        user: Quickshell.env("USER") ?? ""
+        user: lockRoot.currentUser
 
         function handleResponse(): void {
+            if (!lockRoot.isChecking || lockRoot._activePamAttemptId !== lockRoot.pamAttemptId || lockRoot._activePamAttemptId < 0) return;
             if (responseRequired && !lockRoot.pamRespondedThisTurn) {
                 lockRoot.pamRespondedThisTurn = true;
                 pam.respond(lockRoot.pendingPassword);
@@ -1565,6 +1759,7 @@ Scope {
         }
 
         onPamMessage: {
+            if (!lockRoot.isChecking || lockRoot._activePamAttemptId !== lockRoot.pamAttemptId || lockRoot._activePamAttemptId < 0) return;
             if (pam.message && pam.message.trim() !== "") {
                 let msg = pam.message.trim();
                 if (!msg.toLowerCase().startsWith("password")) {
@@ -1577,6 +1772,7 @@ Scope {
         }
 
         onResponseRequiredChanged: {
+            if (!lockRoot.isChecking || lockRoot._activePamAttemptId !== lockRoot.pamAttemptId || lockRoot._activePamAttemptId < 0) return;
             if (!responseRequired) {
                 lockRoot.pamRespondedThisTurn = false;
             } else {
@@ -1586,7 +1782,8 @@ Scope {
 
         onCompleted: (result) => {
             // ignore duplicate or stale callbacks so one wrong password never increments failedAttempts twice
-            if (!lockRoot.isChecking || lockRoot.pamSettledThisTurn) return;
+            if (!lockRoot.isChecking || lockRoot.pamSettledThisTurn || lockRoot._activePamAttemptId !== lockRoot.pamAttemptId || lockRoot._activePamAttemptId < 0) return;
+            lockRoot._activePamAttemptId = -1;
             lockRoot.pamSettledThisTurn = true;
             pamSafetyTimeout.stop();
             lockRoot.isChecking = false;
@@ -1622,7 +1819,8 @@ Scope {
 
         onError: (err) => {
             console.warn("[LockScreen PAM Error]:", err, PamError.toString(err));
-            if (!lockRoot.isChecking || lockRoot.pamSettledThisTurn) return;
+            if (!lockRoot.isChecking || lockRoot.pamSettledThisTurn || lockRoot._activePamAttemptId !== lockRoot.pamAttemptId || lockRoot._activePamAttemptId < 0) return;
+            lockRoot._activePamAttemptId = -1;
             lockRoot.pamSettledThisTurn = true;
             pamSafetyTimeout.stop();
             lockRoot.isChecking = false;
@@ -1640,12 +1838,16 @@ Scope {
     }
 
     function tryUnlock(pw: string) {
-        if (isChecking) return;
+        if (isChecking || unlocking || !locked) return;
+        if (currentUser === "" || noNewPrivsActive) return;
 
+        _activePamAttemptId = -1;
         if (pam.active) {
             pam.abort();
         }
 
+        pamAttemptId += 1;
+        _activePamAttemptId = pamAttemptId;
         isChecking = true;
         pamRespondedThisTurn = false;
         pamHasModuleMessage = false;
@@ -1656,15 +1858,16 @@ Scope {
         pamFeedbackIsError = false;
         pendingPassword = pw ?? "";
         sharedPassword = "";
-        revealPassword = false;
         clearAllInputs();
         pamSafetyTimeout.restart();
 
         if (!pam.start()) {
+            _activePamAttemptId = -1;
             pamSafetyTimeout.stop();
             isChecking = false;
             pamRespondedThisTurn = false;
             pamErroredThisTurn = true;
+            pamSettledThisTurn = true;
             pendingPassword = "";
             authFailed = true;
             pamFeedback = "failed to start pam session (" + resolvedPamService + ")";
@@ -1675,6 +1878,7 @@ Scope {
     }
 
     function cancelAuth() {
+        _activePamAttemptId = -1;
         if (pam.active) pam.abort();
         pamSafetyTimeout.stop();
         isChecking = false;
@@ -1689,7 +1893,6 @@ Scope {
     function resetAuthState() {
         cancelAuth();
         sharedPassword = "";
-        revealPassword = false;
         authFailed = false;
         clearAllInputs();
     }
@@ -1815,7 +2018,6 @@ Scope {
                         powerActionResetTimer.stop();
                         surface.optionsOpen = false;
                         _selfScope.sharedPassword = "";
-                        _selfScope.revealPassword = false;
                         _selfScope.clearAllInputs();
                         Quickshell.execDetached(cmd);
                     } else {
@@ -1829,6 +2031,7 @@ Scope {
                 readonly property int currentPlayerIdx: _selfScope.currentPlayerIdx
                 readonly property bool playerIsPlaying: _selfScope.playerIsPlaying
                 readonly property string coverArtUrl: _selfScope.coverArtUrl
+                readonly property string safeArtImageUrl: _selfScope.safeArtImageUrl
                 readonly property color artAccent: _selfScope.artAccent
 
                 readonly property real liveAudioPeak: {

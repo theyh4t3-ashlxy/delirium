@@ -114,25 +114,39 @@ for _, entry in ipairs(repeating_keys) do
 end
 
 -- delay dpms toggle slightly so key release doesn't wake or race display power
+local dpms_timer = nil
+local dpms_gen = 0
 bind("XF86Display", function()
-	hl.timer(function()
+	dpms_gen = dpms_gen + 1
+	local gen = dpms_gen
+	if dpms_timer then
+		if type(dpms_timer.cancel) == "function" then
+			pcall(dpms_timer.cancel, dpms_timer)
+		elseif type(dpms_timer.stop) == "function" then
+			pcall(dpms_timer.stop, dpms_timer)
+		end
+		dpms_timer = nil
+	end
+	dpms_timer = hl.timer(function()
+		if gen ~= dpms_gen then return end
+		dpms_timer = nil
 		hl.dispatch(hl.dsp.dpms({ action = "toggle" }))
 	end, { timeout = 500, type = "oneshot" })
 end, { locked = true, description = "toggle dpms" })
 
--- command-based hardware toggles
+-- command-based hardware toggles (4th field = allow while screen is locked)
 local single_toggles = {
-	{ "XF86AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", "mute output" },
-	{ "XF86AudioMicMute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle", "mute mic" },
-	{ "XF86WLAN", "nmcli radio wifi toggle", "toggle wifi" },
-	{ "XF86Favorites", cli_cmd("lock"), "lock screen" },
-	{ "XF86NotificationCenter", cli_cmd("notifs"), "notifications" },
-	{ "XF86PickupPhone", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle", "mute mic" },
-	{ "XF86HangupPhone", "playerctl play-pause", "play/pause media" },
+	{ "XF86AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", "mute output", true },
+	{ "XF86AudioMicMute", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle", "mute mic", false },
+	{ "XF86WLAN", "nmcli radio wifi toggle", "toggle wifi", false },
+	{ "XF86Favorites", cli_cmd("lock"), "lock screen", true },
+	{ "XF86NotificationCenter", cli_cmd("notifs"), "notifications", false },
+	{ "XF86PickupPhone", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle", "mute mic", false },
+	{ "XF86HangupPhone", "playerctl play-pause", "play/pause media", true },
 }
 
 for _, entry in ipairs(single_toggles) do
-	bind(entry[1], hl.dsp.exec_cmd(entry[2]), { locked = true, description = entry[3] })
+	bind(entry[1], hl.dsp.exec_cmd(entry[2]), { locked = entry[4], description = entry[3] })
 end
 
 -- workspaces 1 to 10 (1-9, 0)

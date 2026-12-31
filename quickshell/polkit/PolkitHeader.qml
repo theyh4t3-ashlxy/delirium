@@ -90,6 +90,7 @@ Item {
             spacing: 4
 
             Text {
+                textFormat: Text.PlainText
                 text: (Settings?.polkitTitleText ?? "").trim() !== ""
                     ? Settings.polkitTitleText.trim()
                     : "authentication required"
@@ -121,6 +122,7 @@ Item {
                     spacing: 5
 
                     Text {
+                        textFormat: Text.PlainText
                         text: headerRoot.actionId || "org.freedesktop.policykit.exec"
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
@@ -191,6 +193,7 @@ Item {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: headerRoot.activeIdentityName
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes

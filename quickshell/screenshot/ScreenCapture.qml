@@ -1411,7 +1411,7 @@ BarPill {
                                     Image {
                                         anchors.fill: parent
                                         visible: capTile.isImg
-                                        source: capTile.isImg ? ("file://" + capTile.modelData.path) : ""
+                                        source: capTile.isImg ? ("file://" + String(capTile.modelData.path).split("/").map(encodeURIComponent).join("/")) : ""
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
                                         smooth: true
@@ -1435,6 +1435,7 @@ BarPill {
                                         Text {
                                             width: parent.width
                                             text: capTile.modelData.name
+                                            textFormat: Text.PlainText
                                             font.family: Theme.fontMono
                                             font.variableAxes: Theme.monoAxes
                                             font.weight: Theme.monoWeightRegular
@@ -1455,7 +1456,7 @@ BarPill {
                                             let p = capTile.modelData.path;
                                             if (!p) return;
                                             if (mouse.button === Qt.MiddleButton || mouse.button === Qt.RightButton || !capTile.isImg) {
-                                                Quickshell.execDetached(["xdg-open", p]);
+                                                Quickshell.execDetached(["xdg-open", "--", p]);
                                             } else {
                                                 Quickshell.execDetached(["python3", ScreenshotService.scriptPath, "copy", p]);
                                                 root.copiedCapturePath = p;
@@ -1478,6 +1479,7 @@ BarPill {
                                             text: capTile.justCopied
                                                 ? "copied!"
                                                 : (tileMouse.containsMouse ? (capTile.isImg ? "click: copy" : "click: open") : capTile.modelData.name)
+                                            textFormat: Text.PlainText
                                             font.family: Theme.fontMono
                                             font.variableAxes: Theme.monoAxes
                                             font.pixelSize: 8
@@ -1600,7 +1602,7 @@ BarPill {
                                                 anchors.fill: parent
                                                 hoverEnabled: true
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: Quickshell.execDetached(["xdg-open", capTile.modelData.path])
+                                                onClicked: Quickshell.execDetached(["xdg-open", "--", capTile.modelData.path])
                                             }
                                         }
 
@@ -1659,7 +1661,7 @@ BarPill {
                         popup.open = false;
                         let rawDir = Settings?.screenshotDir || ((Quickshell.env("HOME") || "") + "/Pictures/Screenshots");
                         let dir = ScreenshotService?.expandHome ? ScreenshotService.expandHome(rawDir) : rawDir.replace(/^~/, Quickshell.env("HOME") || "");
-                        Quickshell.execDetached(["xdg-open", dir]);
+                        Quickshell.execDetached(["xdg-open", "--", dir]);
                     }
                 }
 
@@ -1671,7 +1673,7 @@ BarPill {
                     onClicked: {
                         popup.open = false;
                         let dir = ScreenRecService?.outputDirectory || ((Quickshell.env("HOME") || "") + "/Videos");
-                        Quickshell.execDetached(["xdg-open", dir]);
+                        Quickshell.execDetached(["xdg-open", "--", dir]);
                     }
                 }
             }

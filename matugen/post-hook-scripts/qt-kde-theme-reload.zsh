@@ -12,9 +12,13 @@ KDEGLOBALS="$HOME/.config/kdeglobals"
 if [[ -f "$COLORS_FILE" ]] && (( $+commands[python3] )); then
     python3 - "$COLORS_FILE" "$KDEGLOBALS" <<'PY'
 import configparser
+import errno
 import os
 import pathlib
+import re
+import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -122,6 +126,78 @@ except Exception:
     raise
 
 # copy Matugen.colors and kdeglobals only into Qt/KDE-runtime flatpaks
+APP_ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_][A-Za-z0-9_-]*){2,}$")
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+FILE_TMP_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+
+
+def open_subdir_nofollow(parent_fd: int, name: str, create: bool = False, mode: int = 0o755) -> int | None:
+    try:
+        return os.open(name, DIR_FLAGS, dir_fd=parent_fd)
+    except FileNotFoundError:
+        if not create:
+            return None
+        try:
+            os.mkdir(name, mode, dir_fd=parent_fd)
+        except FileExistsError:
+            pass
+        except OSError:
+            return None
+        try:
+            return os.open(name, DIR_FLAGS, dir_fd=parent_fd)
+        except OSError:
+            return None
+    except OSError:
+        return None
+
+
+def traverse_dirs_nofollow(root: pathlib.Path, parts: tuple[str, ...], create: bool = False) -> int | None:
+    try:
+        cur_fd = os.open(str(root), DIR_FLAGS)
+    except OSError:
+        return None
+    for part in parts:
+        nxt_fd = open_subdir_nofollow(cur_fd, part, create=create)
+        os.close(cur_fd)
+        if nxt_fd is None:
+            return None
+        cur_fd = nxt_fd
+    return cur_fd
+
+
+def write_bytes_atomic_at(dst_dir_fd: int, name: str, data: bytes, mode: int = 0o644) -> None:
+    try:
+        st = os.lstat(name, dir_fd=dst_dir_fd)
+        if not stat.S_ISREG(st.st_mode):
+            return
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return
+    tmp_name = f".{name}.{secrets.token_hex(6)}"
+    try:
+        fd = os.open(tmp_name, FILE_TMP_FLAGS, mode, dir_fd=dst_dir_fd)
+    except OSError:
+        return
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fd = -1
+            fh.write(data)
+            fh.flush()
+            os.fchmod(fh.fileno(), mode)
+        os.replace(tmp_name, name, src_dir_fd=dst_dir_fd, dst_dir_fd=dst_dir_fd)
+    except OSError:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            os.unlink(tmp_name, dir_fd=dst_dir_fd)
+        except OSError:
+            pass
+
+
+colors_bytes = colors_path.read_bytes()
+kde_bytes = kde_path.read_bytes()
+
 flatpak = shutil.which("flatpak")
 if flatpak:
     r = subprocess.run(
@@ -137,19 +213,31 @@ if flatpak:
             app_id, runtime = parts[0], parts[1]
             if not runtime.startswith("org.kde.Platform"):
                 continue
-            app_root = home / ".var/app" / app_id
-            if not app_root.is_dir():
+            if not APP_ID_RE.fullmatch(app_id) or "/" in app_id or ".." in app_id:
                 continue
-            cs_dir = app_root / "data/color-schemes"
-            cfg_dir = app_root / "config"
-            cs_dir.mkdir(parents=True, exist_ok=True)
-            cfg_dir.mkdir(parents=True, exist_ok=True)
-            dst_colors = cs_dir / "Matugen.colors"
-            dst_kde = cfg_dir / "kdeglobals"
-            shutil.copyfile(colors_path, dst_colors)
-            os.chmod(dst_colors, 0o644)
-            shutil.copyfile(kde_path, dst_kde)
-            os.chmod(dst_kde, 0o644)
+            app_fd = traverse_dirs_nofollow(home, (".var", "app", app_id), create=False)
+            if app_fd is None:
+                continue
+            try:
+                data_fd = open_subdir_nofollow(app_fd, "data", create=True)
+                if data_fd is not None:
+                    try:
+                        cs_fd = open_subdir_nofollow(data_fd, "color-schemes", create=True)
+                        if cs_fd is not None:
+                            try:
+                                write_bytes_atomic_at(cs_fd, "Matugen.colors", colors_bytes, 0o644)
+                            finally:
+                                os.close(cs_fd)
+                    finally:
+                        os.close(data_fd)
+                cfg_fd = open_subdir_nofollow(app_fd, "config", create=True)
+                if cfg_fd is not None:
+                    try:
+                        write_bytes_atomic_at(cfg_fd, "kdeglobals", kde_bytes, 0o644)
+                    finally:
+                        os.close(cfg_fd)
+            finally:
+                os.close(app_fd)
 PY
 fi
 

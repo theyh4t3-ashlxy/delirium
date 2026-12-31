@@ -135,7 +135,7 @@ ClippingRectangle {
 
                                         Image {
                                             anchors.fill: parent
-                                            source: lockSurface.coverArtUrl
+                                            source: lockSurface.safeArtImageUrl
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             visible: status === Image.Ready && source != ""
@@ -148,7 +148,7 @@ ClippingRectangle {
                                             font.variableAxes: Theme.iconAxes
                                             font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeSm : Theme.fontSizeLg
                                             color: lockSurface.artAccent
-                                            visible: lockSurface.coverArtUrl === ""
+                                            visible: lockSurface.safeArtImageUrl === ""
                                         }
                                     }
 
@@ -162,6 +162,7 @@ ClippingRectangle {
                                             spacing: 6
 
                                             Text {
+                                                textFormat: Text.PlainText
                                                 text: root.fmtText(lockSurface.activePlayer?.trackTitle || "Unknown Track")
                                                 font.family: Theme.fontDisplay
                                                 font.variableAxes: Theme.displayAxes
@@ -184,6 +185,7 @@ ClippingRectangle {
                                                 Text {
                                                     id: mediaBadgeTxt
                                                     anchors.centerIn: parent
+                                                    textFormat: Text.PlainText
                                                     text: lockSurface.volumeHudVisible
                                                         ? lockSurface.volumeHudLabel
                                                         : root.fmtText((lockSurface.activePlayer?.identity || "player") + " " + (lockSurface.currentPlayerIdx + 1) + "/" + lockSurface.playerList.length)
@@ -207,6 +209,7 @@ ClippingRectangle {
                                         }
 
                                         Text {
+                                            textFormat: Text.PlainText
                                             text: root.fmtText(lockSurface.activePlayer?.trackArtist || "Unknown Artist")
                                             font.family: Theme.fontFamily
                                             font.variableAxes: Theme.sansAxes

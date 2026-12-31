@@ -155,7 +155,24 @@ BarPill {
 
     Process {
         id: netActProc
-        onExited: root.busyAction = false
+        property string _pendingPassword: ""
+        property bool _sendPassword: false
+        stdinEnabled: true
+        onStarted: {
+            if (_sendPassword) {
+                const pw = _pendingPassword;
+                _pendingPassword = "";
+                _sendPassword = false;
+                write(pw + "\n");
+            }
+        }
+        onExited: {
+            if (!running) {
+                _pendingPassword = "";
+                _sendPassword = false;
+            }
+            root.busyAction = false;
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 root.busyAction = false;
@@ -209,6 +226,23 @@ BarPill {
 
     Process {
         id: qrProc
+        property string _pendingPassword: ""
+        property bool _sendPassword: false
+        stdinEnabled: true
+        onStarted: {
+            if (_sendPassword) {
+                const pw = _pendingPassword;
+                _pendingPassword = "";
+                _sendPassword = false;
+                write(pw + "\n");
+            }
+        }
+        onExited: {
+            if (!running) {
+                _pendingPassword = "";
+                _sendPassword = false;
+            }
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 let kv = root.parseKv(text);
@@ -246,16 +280,21 @@ BarPill {
         if (!netProbeProc.running) netProbeProc.running = true;
     }
 
-    function runNetCmd(args) {
+    function runNetCmd(args, rawPassword) {
         if (root.busyAction) return;
         root.busyAction = true;
         root.statusError = "";
         let list = args || [];
+        const hasPw = (rawPassword !== undefined && rawPassword !== "");
         let cmd = ["python3", root.netScript, "--kv"];
         if (list.length > 0) {
-            cmd.push(list[0], "--");
+            cmd.push(list[0]);
+            if (hasPw) cmd.push("--password-stdin");
+            cmd.push("--");
             for (let i = 1; i < list.length; i++) cmd.push(list[i]);
         }
+        netActProc._pendingPassword = hasPw ? String(rawPassword) : "";
+        netActProc._sendPassword = hasPw;
         netActProc.command = cmd;
         netActProc.running = true;
     }
@@ -276,12 +315,14 @@ BarPill {
     }
 
     function fetchWifiQr(targetOverride, passOverride) {
-        let cmd = ["python3", root.netScript, "--kv", "qr", "--"];
-        if (targetOverride) {
-            cmd.push(targetOverride);
-            if (passOverride !== undefined && passOverride !== "") cmd.push(passOverride);
-        }
+        const hasPw = (passOverride !== undefined && passOverride !== "");
+        let cmd = ["python3", root.netScript, "--kv", "qr"];
+        if (hasPw) cmd.push("--password-stdin");
+        cmd.push("--");
+        if (targetOverride) cmd.push(targetOverride);
         if (qrProc.running) qrProc.running = false;
+        qrProc._pendingPassword = hasPw ? String(passOverride) : "";
+        qrProc._sendPassword = hasPw;
         qrProc.command = cmd;
         qrProc.running = true;
     }
@@ -602,6 +643,7 @@ BarPill {
                         id: netErrTxt
                         Layout.fillWidth: true
                         text: root.statusError
+                        textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: 9
@@ -714,6 +756,7 @@ BarPill {
                                 text: root.qrPassword !== ""
                                     ? ("pass: " + (root.qrRevealPass ? root.qrPassword : "•".repeat(Math.min(root.qrPassword.length, 14))))
                                     : "open network (no password)"
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
                                 font.pixelSize: 10
@@ -1788,8 +1831,8 @@ BarPill {
                                         if (p !== "") Settings.hotspotPassword = p;
                                     }
                                     let args = ["hotspot", root.hotspotActive ? "off" : "on", s];
-                                    if (p !== "") args.push(p);
-                                    root.runNetCmd(args);
+                                    let pw = (!root.hotspotActive && p !== "") ? p : "";
+                                    root.runNetCmd(args, pw);
                                 }
                             }
                         }

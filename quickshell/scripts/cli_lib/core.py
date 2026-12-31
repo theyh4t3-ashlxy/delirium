@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -235,21 +237,62 @@ def _gdbus_call(dest: str, path: str, method: str, *args: str, timeout: float = 
 
 
 def _sync_dnd_conf(enabled: bool):
-    conf_file = STATE_DIR / "quickshell" / "settings.conf"
-    lines = conf_file.read_text(encoding="utf-8", errors="ignore").splitlines() if conf_file.exists() else []
-    target_val = "true" if enabled else "false"
-    out = []
-    updated = False
-    for ln in lines:
-        if ln.startswith("dnd="):
-            if not updated:
-                out.append(f"dnd={target_val}")
-                updated = True
-        else:
-            out.append(ln)
-    if not updated:
-        out.append(f"dnd={target_val}")
-    _atomic_write_text(conf_file, "\n".join(out) + "\n")
+    state_qs = STATE_DIR / "quickshell"
+    state_qs.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if state_qs.is_symlink():
+        raise OSError(f"refusing symlinked state directory: {state_qs}")
+    os.chmod(state_qs, 0o700)
+    lock_file = state_qs / ".wp_state.lock"
+    conf_file = state_qs / "settings.conf"
+    lock_fd = os.open(str(lock_file), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        lst = os.fstat(lock_fd)
+        if not stat.S_ISREG(lst.st_mode):
+            raise OSError("state lock is not a regular file")
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            if conf_file.is_symlink():
+                raise OSError(f"refusing symlinked settings.conf: {conf_file}")
+            # open with O_NOFOLLOW and write in-place to preserve FileView's watched inode
+            cf_fd = os.open(str(conf_file), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            try:
+                cst = os.fstat(cf_fd)
+                if not stat.S_ISREG(cst.st_mode):
+                    raise OSError("settings.conf is not a regular file")
+                os.fchmod(cf_fd, 0o600)
+                existing = b""
+                while True:
+                    chunk = os.read(cf_fd, 65536)
+                    if not chunk:
+                        break
+                    existing += chunk
+                lines = existing.decode("utf-8", errors="ignore").splitlines()
+                target_val = "true" if enabled else "false"
+                out = []
+                updated = False
+                for ln in lines:
+                    if ln.startswith("dnd="):
+                        if not updated:
+                            out.append(f"dnd={target_val}")
+                            updated = True
+                    else:
+                        out.append(ln)
+                if not updated:
+                    out.append(f"dnd={target_val}")
+                payload = ("\n".join(out) + "\n").encode("utf-8")
+                os.lseek(cf_fd, 0, os.SEEK_SET)
+                os.ftruncate(cf_fd, 0)
+                view = memoryview(payload)
+                written = 0
+                while written < len(view):
+                    written += os.write(cf_fd, view[written:])
+                os.fsync(cf_fd)
+            finally:
+                os.close(cf_fd)
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+    finally:
+        os.close(lock_fd)
 
 
 def _reload_gnome_theme() -> Tuple[bool, str]:
@@ -633,14 +676,14 @@ def launch_in_terminal(inner_cmd: List[str]) -> Tuple[bool, str]:
     elif name in ("ptyxis", "gnome-terminal", "kgx"):
         cmd = [term, "--", *inner_cmd]
     elif name == "foot":
-        cmd = [term, *inner_cmd]
+        cmd = [term, "--", *inner_cmd]
     else:
         cmd = [term, "-e", *inner_cmd]
     return launch_detached(wrap_uwsm(cmd))
 
 
 def open_file_manager(target_dir: Optional[str] = None) -> Tuple[bool, str]:
-    target_path = Path(target_dir).expanduser() if target_dir else HOME
+    target_path = Path(target_dir).expanduser().resolve() if target_dir else HOME
     if target_path.exists() and target_path.is_file():
         target_path = target_path.parent
     target = str(target_path)
@@ -649,26 +692,26 @@ def open_file_manager(target_dir: Optional[str] = None) -> Tuple[bool, str]:
     pref_fm = prefs.get("PREFERRED_FILE_MANAGER", "yazi") or "yazi"
 
     if pref_fm == "yazi" and shutil.which("yazi"):
-        ok, err = launch_in_terminal(["yazi", target])
+        ok, err = launch_in_terminal(["yazi", "--", target])
         if ok:
             return True, f"opened yazi at {target}"
 
     if pref_fm in ("dolphin", "nautilus", "thunar") and shutil.which(pref_fm):
-        ok, err = launch_detached(wrap_uwsm([pref_fm, target]))
+        ok, err = launch_detached(wrap_uwsm([pref_fm, "--", target]))
         return ok, f"opened {pref_fm} at {target}" if ok else err
 
     if pref_fm not in ("yazi", "dolphin", "nautilus", "thunar") and shutil.which(pref_fm):
-        ok, err = launch_detached(wrap_uwsm([pref_fm, target]))
+        ok, err = launch_detached(wrap_uwsm([pref_fm, "--", target]))
         return ok, f"opened {pref_fm} at {target}" if ok else err
 
     if shutil.which("yazi"):
-        ok, err = launch_in_terminal(["yazi", target])
+        ok, err = launch_in_terminal(["yazi", "--", target])
         if ok:
             return True, f"opened yazi at {target}"
     fallback_fms = ("nautilus", "dolphin", "thunar", "xdg-open") if in_gnome_session() else ("dolphin", "nautilus", "thunar", "xdg-open")
     for fm in fallback_fms:
         if shutil.which(fm):
-            ok, err = launch_detached(wrap_uwsm([fm, target]))
+            ok, err = launch_detached(wrap_uwsm([fm, "--", target]))
             return ok, f"opened {fm} at {target}" if ok else err
     return False, "no file manager found on path"
 

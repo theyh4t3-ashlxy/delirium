@@ -10,6 +10,10 @@ from fanctl.hardware import HardwareController
 from fanctl.curve import CurveController
 from fanctl.watchdog import UnstickEngine
 
+OVERHEAT_TRIGGER_C = 92.0
+OVERHEAT_CLEAR_C = 85.0
+
+
 class FanDaemon:
     def __init__(self):
         self.hardware = HardwareController()
@@ -18,6 +22,7 @@ class FanDaemon:
 
         self._state_lock = threading.Lock()
         self.mode = "curve"
+        self._overheat_active = False
         self.auto_unstick = True
         self.auto_power_policy = True
         self._last_ac_state = None
@@ -89,16 +94,29 @@ class FanDaemon:
                 dgpu = self.hardware.read_dgpu_status()
 
                 cpu_temp = sensors.get("cpu_temp", 45.0)
+                max_temp = max(cpu_temp, sensors.get("max_temp", cpu_temp))
                 on_battery = (ac_online is False)
 
                 is_shocking = self.unstick.is_shocking
                 target_level = None
                 run_unstick = False
+                overheat_entered = False
                 if not is_shocking:
                     with self._state_lock:
-                        if self.mode == "curve":
+                        if max_temp >= OVERHEAT_TRIGGER_C:
+                            if not self._overheat_active:
+                                overheat_entered = True
+                            self._overheat_active = True
+                        elif self._overheat_active and max_temp <= OVERHEAT_CLEAR_C:
+                            self._overheat_active = False
+                        if self._overheat_active:
+                            target_level = "full-speed"
+                        elif self.mode == "curve":
                             target_level = self.curve.calculate_target_level(cpu_temp)
                         run_unstick = self.auto_unstick
+
+                    if overheat_entered:
+                        print(f"[WARN] overheat override active ({max_temp:.1f}C): forcing full-speed", file=sys.stderr, flush=True)
 
                     if target_level is not None and fan_info.get("level") != target_level:
                         self.hardware.write_fan_level(target_level)
@@ -140,11 +158,16 @@ class FanDaemon:
             time.sleep(1.0)
 
     def set_level(self, level: str) -> bool:
+        with self._state_lock:
+            overheat = self._overheat_active
+        if overheat and level not in ("full-speed", "disengaged", "curve"):
+            return False
+
         if level == "curve":
             with self._state_lock:
                 self.mode = "curve"
                 self.curve.reset()
-                target = self.curve.calculate_target_level(self.cached_status.get("temp", 50.0))
+                target = "full-speed" if self._overheat_active else self.curve.calculate_target_level(self.cached_status.get("temp", 50.0))
             self.hardware.write_fan_level(target)
             return True
 
@@ -197,41 +220,47 @@ class FanDaemon:
             return bool(self.auto_power_policy)
 
     def handle_method_call(self, conn, sender, object_path, interface_name, method_name, parameters, invocation):
-        args = parameters.unpack()
+        try:
+            args = parameters.unpack()
 
-        if method_name == "SetLevel":
-            level = args[0]
-            res = self.set_level(level)
-            invocation.return_value(GLib.Variant("(b)", (res,)))
+            if method_name == "SetLevel":
+                level = str(args[0])
+                res = self.set_level(level)
+                invocation.return_value(GLib.Variant("(b)", (res,)))
 
-        elif method_name == "GetStatus":
-            status_json = self.get_status_json()
-            invocation.return_value(GLib.Variant("(s)", (status_json,)))
+            elif method_name == "GetStatus":
+                status_json = self.get_status_json()
+                invocation.return_value(GLib.Variant("(s)", (status_json,)))
 
-        elif method_name == "EnableAutoUnstick":
-            val = bool(args[0])
-            res = self.enable_auto_unstick(val)
-            invocation.return_value(GLib.Variant("(b)", (res,)))
+            elif method_name == "EnableAutoUnstick":
+                val = bool(args[0])
+                res = self.enable_auto_unstick(val)
+                invocation.return_value(GLib.Variant("(b)", (res,)))
 
-        elif method_name == "TriggerUnstick":
-            res = self.trigger_unstick()
-            invocation.return_value(GLib.Variant("(b)", (res,)))
+            elif method_name == "TriggerUnstick":
+                res = self.trigger_unstick()
+                invocation.return_value(GLib.Variant("(b)", (res,)))
 
-        elif method_name == "SetCurveProfile":
-            profile = str(args[0])
-            res = self.set_curve_profile(profile)
-            invocation.return_value(GLib.Variant("(b)", (res,)))
+            elif method_name == "SetCurveProfile":
+                profile = str(args[0])
+                res = self.set_curve_profile(profile)
+                invocation.return_value(GLib.Variant("(b)", (res,)))
 
-        elif method_name == "GetCurveProfile":
-            prof = self.get_curve_profile()
-            invocation.return_value(GLib.Variant("(s)", (prof,)))
+            elif method_name == "GetCurveProfile":
+                prof = self.get_curve_profile()
+                invocation.return_value(GLib.Variant("(s)", (prof,)))
 
-        elif method_name == "SetAutoPowerPolicy":
-            res = self.set_auto_power_policy(bool(args[0]))
-            invocation.return_value(GLib.Variant("(b)", (res,)))
+            elif method_name == "SetAutoPowerPolicy":
+                res = self.set_auto_power_policy(bool(args[0]))
+                invocation.return_value(GLib.Variant("(b)", (res,)))
 
-        elif method_name == "GetAutoPowerPolicy":
-            invocation.return_value(GLib.Variant("(b)", (self.get_auto_power_policy(),)))
+            elif method_name == "GetAutoPowerPolicy":
+                invocation.return_value(GLib.Variant("(b)", (self.get_auto_power_policy(),)))
+
+            else:
+                invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", f"unknown method: {method_name}")
+        except Exception as exc:
+            invocation.return_dbus_error("org.thinkpad.FanControl.Error", str(exc))
 
 def on_bus_acquired(conn, name, daemon):
     node_info = Gio.DBusNodeInfo.new_for_xml(DBUS_XML)
@@ -255,12 +284,14 @@ def main():
             return
         cleaned["done"] = True
         daemon.running = False
+        if daemon.worker_thread.is_alive():
+            daemon.worker_thread.join(timeout=1.5)
         daemon.hardware.write_fan_level("auto")
 
     def _sig_handler(_sig, _frame):
-        _cleanup()
-        if loop.is_running():
-            loop.quit()
+        # never acquire locks or touch hardware inside a signal handler
+        daemon.running = False
+        GLib.idle_add(loop.quit)
 
     signal.signal(signal.SIGINT, _sig_handler)
     signal.signal(signal.SIGTERM, _sig_handler)

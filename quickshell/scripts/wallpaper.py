@@ -2,20 +2,32 @@
 from contextlib import contextmanager
 import fcntl
 import hashlib
+import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import random
 import re
+import secrets
 import shutil
+import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import List, Optional, Tuple
+import urllib.error
+import urllib.parse
+import urllib.request
 
-from _cli_ui import FZF_ANSI_COLORS, xdg_dir as _xdg_dir
+from _cli_ui import (
+    FZF_ANSI_COLORS,
+    detect_image_magic_bytes as _detect_image_magic_bytes,
+    xdg_dir as _xdg_dir,
+)
 
 
 # disable ansi paint when piped or NO_COLOR is set so logs and scripts stay clean
@@ -88,9 +100,10 @@ def _ensure_state_dirs() -> None:
     except OSError:
       pass
   # keep saved_wp on disk when state is initialized so quickshell's FileView has an inode to watch
-  if not SAVED_WP_FILE.exists():
+  if not SAVED_WP_FILE.exists() and not SAVED_WP_FILE.is_symlink():
     try:
-      SAVED_WP_FILE.write_text("", encoding="utf-8")
+      fd = os.open(str(SAVED_WP_FILE), os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600)
+      os.close(fd)
     except OSError:
       pass
 
@@ -144,7 +157,7 @@ RASTERIZE_FOR_STATIC_EXTS = VIDEO_EXTS | ANIM_EXTS | {".svg"}
 MIME_TO_EXT = {
     "image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg",
     "image/webp": ".webp", "image/avif": ".avif", "image/gif": ".gif",
-    "image/svg+xml": ".svg", "image/bmp": ".bmp", "image/tiff": ".tiff",
+    "image/bmp": ".bmp", "image/tiff": ".tiff",
     "video/mp4": ".mp4", "video/webm": ".webm", "video/x-matroska": ".mkv",
     "video/quicktime": ".mov",
 }
@@ -188,22 +201,33 @@ def state_lock():
 
     fd = None
     try:
-      STATE_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-      fd = os.open(str(STATE_LOCK_FILE), os.O_CREAT | os.O_RDWR, 0o600)
+      STATE_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+      if STATE_LOCK_FILE.parent.is_symlink():
+        raise OSError("state directory is a symlink")
+      os.chmod(STATE_LOCK_FILE.parent, 0o700)
+      fd = os.open(str(STATE_LOCK_FILE), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+      st = os.fstat(fd)
+      if not stat.S_ISREG(st.st_mode):
+        raise OSError("lock file is not a regular file")
       fcntl.flock(fd, fcntl.LOCK_EX)
-    except OSError:
-      pass
+    except OSError as exc:
+      if fd is not None:
+        try:
+          os.close(fd)
+        except OSError:
+          pass
+      log_err(f"could not acquire state lock safely: {exc}")
+      raise
     _LOCK_TLS.depth = 1
     try:
       yield
     finally:
       _LOCK_TLS.depth = 0
-      if fd is not None:
-        for fn in (lambda: fcntl.flock(fd, fcntl.LOCK_UN), lambda: os.close(fd)):
-          try:
-            fn()
-          except OSError:
-            pass
+      for fn in (lambda: fcntl.flock(fd, fcntl.LOCK_UN), lambda: os.close(fd)):
+        try:
+          fn()
+        except OSError:
+          pass
 
 
 def _is_nonempty_file(p: Path) -> bool:
@@ -260,13 +284,19 @@ def ensure_fallback_wallpaper(copy_all_walls: bool = False) -> Optional[Path]:
     for item in targets:
       dest = FALLBACK_WALLPAPER_DIR / item.name
       if not _is_nonempty_file(dest):
-        tmp = dest.with_name(f".tmp_{dest.name}_{os.getpid()}")
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", dir=str(FALLBACK_WALLPAPER_DIR))
+        tmp = Path(tmp_name)
         try:
-          # copyfile + chmod 0644 because /nix/store assets are 0444 read-only
-          shutil.copyfile(item, tmp)
-          os.chmod(tmp, 0o644)
+          # copyfileobj + fchmod 0644 because /nix/store assets are 0444 read-only
+          with open(item, "rb") as src_fh, os.fdopen(fd, "wb") as dst_fh:
+            fd = -1
+            shutil.copyfileobj(src_fh, dst_fh)
+            dst_fh.flush()
+            os.fchmod(dst_fh.fileno(), 0o644)
           os.replace(tmp, dest)
         finally:
+          if fd >= 0:
+            os.close(fd)
           tmp.unlink(missing_ok=True)
       if copied_primary is None and _is_nonempty_file(dest):
         copied_primary = dest
@@ -447,19 +477,18 @@ def update_settings(updates: dict):
   with state_lock():
     try:
       SETTINGS_CONF.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+      if SETTINGS_CONF.parent.is_symlink():
+        log_warn("refusing to update settings.conf inside symlinked state directory")
+        return
       try:
         os.chmod(SETTINGS_CONF.parent, 0o700)
       except OSError:
         pass
-      if SETTINGS_CONF.exists() or SETTINGS_CONF.is_symlink():
+      state_root = APP_STATE_DIR.resolve()
+      if SETTINGS_CONF.is_symlink():
         resolved = SETTINGS_CONF.resolve()
-        # if home-manager symlinked settings.conf into /nix/store, break it into a writable local copy
-        is_ro = (
-            str(resolved).startswith("/nix/store/")
-            or not os.access(resolved, os.W_OK)
-            or (resolved.exists() and not (resolved.stat().st_mode & 0o222))
-        )
-        if is_ro:
+        # only break home-manager read-only symlinks into /nix/store; reject arbitrary symlinks
+        if str(resolved).startswith("/nix/store/"):
           lines = (
               resolved.read_text(encoding="utf-8").splitlines()
               if resolved.is_file()
@@ -468,14 +497,24 @@ def update_settings(updates: dict):
           SETTINGS_CONF.unlink(missing_ok=True)
           real_conf = SETTINGS_CONF
         else:
-          real_conf = resolved
-          lines = real_conf.read_text(encoding="utf-8").splitlines()
-      elif FALLBACK_SETTINGS_CONF.exists():
+          log_warn(f"refusing to follow symlinked settings.conf -> {resolved}")
+          return
+      elif SETTINGS_CONF.exists():
+        real_conf = SETTINGS_CONF.resolve()
+        if not real_conf.is_relative_to(state_root):
+          log_warn(f"refusing to write settings.conf outside {state_root}")
+          return
+        lines = real_conf.read_text(encoding="utf-8").splitlines()
+      elif FALLBACK_SETTINGS_CONF.exists() and not FALLBACK_SETTINGS_CONF.is_symlink():
         real_conf = SETTINGS_CONF
         lines = FALLBACK_SETTINGS_CONF.read_text(encoding="utf-8").splitlines()
       else:
         real_conf = SETTINGS_CONF
         lines = [f"{k}={format_kv_value(v)}" for k, v in DEFAULT_SETTINGS.items()]
+
+      if not real_conf.resolve(strict=False).is_relative_to(state_root):
+        log_warn(f"refusing to write settings.conf outside {state_root}")
+        return
 
       keys_to_update = dict(updates)
       updated_lines = []
@@ -492,12 +531,24 @@ def update_settings(updates: dict):
       for k, v in keys_to_update.items():
         updated_lines.append(f"{k}={format_kv_value(v)}")
 
-      # write in-place so Settings.qml's FileView keeps its inotify watch glued to the inode
-      real_conf.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+      payload = ("\n".join(updated_lines) + "\n").encode("utf-8")
+      fd, tmp_name = tempfile.mkstemp(prefix=".settings.conf.", dir=str(real_conf.parent))
       try:
-        os.chmod(real_conf, 0o600)
-      except OSError:
-        pass
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+          fd = -1
+          fh.write(payload)
+          fh.flush()
+          os.fsync(fh.fileno())
+        os.replace(tmp_name, real_conf)
+      except BaseException:
+        if fd >= 0:
+          os.close(fd)
+        try:
+          os.unlink(tmp_name)
+        except OSError:
+          pass
+        raise
     except Exception as e:
       log_warn(f"failed to update settings.conf: {e}")
 
@@ -560,9 +611,28 @@ def write_saved_wp(
       out_lines.extend(existing_wps)
 
     try:
-      SAVED_WP_FILE.parent.mkdir(parents=True, exist_ok=True)
-      # write in-place so FileView's inotify watcher stays glued to the inode
-      SAVED_WP_FILE.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+      SAVED_WP_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+      if SAVED_WP_FILE.parent.is_symlink() or SAVED_WP_FILE.is_symlink():
+        log_warn("refusing to write saved_wp via symlink")
+        return
+      payload = ("\n".join(out_lines) + "\n").encode("utf-8")
+      fd, tmp_name = tempfile.mkstemp(prefix=".saved_wp.", dir=str(SAVED_WP_FILE.parent))
+      try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+          fd = -1
+          fh.write(payload)
+          fh.flush()
+          os.fsync(fh.fileno())
+        os.replace(tmp_name, SAVED_WP_FILE)
+      except BaseException:
+        if fd >= 0:
+          os.close(fd)
+        try:
+          os.unlink(tmp_name)
+        except OSError:
+          pass
+        raise
     except Exception as e:
       log_warn(f"failed to write saved_wp: {e}")
 
@@ -612,6 +682,27 @@ def read_saved_wp_list() -> list:
   return wps
 
 
+def _detect_media_magic(head: bytes, total_size: Optional[int] = None) -> Optional[str]:
+  img_fmt = _detect_image_magic_bytes(head, total_size=total_size)
+  if img_fmt:
+    return img_fmt
+  if len(head) >= 12 and head[4:8] == b"ftyp":
+    brand = head[8:12]
+    if brand in (b"avif", b"avis", b"mif1"):
+      return "avif"
+    if brand == b"qt  ":
+      return "mov"
+    return "mp4"
+  if head.startswith(b"\x1a\x45\xdf\xa3"):
+    return "webm" if b"webm" in head[:128].lower() else "mkv"
+  return None
+
+
+def _looks_like_svg(head: bytes) -> bool:
+  sample = head.lstrip()[:512].lower()
+  return sample.startswith(b"<svg") or (sample.startswith(b"<?xml") and b"<svg" in sample)
+
+
 def _thumb_is_fresh(src_path: str, target_thumb: Path) -> bool:
   try:
     if not target_thumb.exists():
@@ -623,27 +714,46 @@ def _thumb_is_fresh(src_path: str, target_thumb: Path) -> bool:
 
 
 def make_static_thumb(src_path: str, target_thumb: Path) -> bool:
-  """Atomically render a static jpg frame from video, gif, or svg into target_thumb."""
-  if _thumb_is_fresh(src_path, target_thumb):
+  """Atomically render a static jpg frame from video, gif, or local svg into target_thumb."""
+  try:
+    resolved_path = Path(src_path).expanduser().resolve(strict=True)
+    st = resolved_path.stat()
+    if not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+      return False
+    with open(resolved_path, "rb") as fh:
+      head = fh.read(512)
+  except OSError:
+    return False
+
+  resolved_src = str(resolved_path)
+  if _thumb_is_fresh(resolved_src, target_thumb):
     return True
   target_thumb.parent.mkdir(parents=True, exist_ok=True)
-  ext = Path(src_path).suffix.lower()
-  uniq = f".tmp_{os.getpid()}_{threading.get_ident()}"
-  tmp_jpg = target_thumb.with_name(f"{uniq}_{target_thumb.name}")
+  ext = resolved_path.suffix.lower()
+  media_fmt = _detect_media_magic(head, total_size=st.st_size)
+  is_local_svg = ext == ".svg" and _looks_like_svg(head)
+  if not media_fmt and not is_local_svg:
+    return False
+
+  fd, tmp_jpg_name = tempfile.mkstemp(prefix=".thumb_", suffix=".jpg", dir=str(target_thumb.parent))
+  os.close(fd)
+  tmp_jpg = Path(tmp_jpg_name)
 
   try:
-    if ext == ".svg":
+    if is_local_svg:
       if shutil.which("rsvg-convert"):
-        tmp_png = target_thumb.with_name(f"{uniq}_svg.png")
+        fd_p, tmp_png_name = tempfile.mkstemp(prefix=".thumb_", suffix=".png", dir=str(target_thumb.parent))
+        os.close(fd_p)
+        tmp_png = Path(tmp_png_name)
         try:
           subprocess.run(
-              ["rsvg-convert", "-w", "1920", "-o", str(tmp_png), src_path],
+              ["rsvg-convert", "-w", "1920", "-o", str(tmp_png), "--", resolved_src],
               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
           )
           if _is_nonempty_file(tmp_png):
             if shutil.which("magick"):
               subprocess.run(
-                  ["magick", str(tmp_png), str(tmp_jpg)],
+                  ["magick", f"png:{tmp_png}", f"jpeg:{tmp_jpg}"],
                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=True,
               )
               if _is_nonempty_file(tmp_jpg):
@@ -651,7 +761,7 @@ def make_static_thumb(src_path: str, target_thumb: Path) -> bool:
                 return True
             elif shutil.which("ffmpeg"):
               subprocess.run(
-                  ["ffmpeg", "-y", "-i", str(tmp_png), "-vframes", "1", "-q:v", "2", str(tmp_jpg)],
+                  ["ffmpeg", "-y", "-i", f"file:{tmp_png}", "-vframes", "1", "-q:v", "2", f"file:{tmp_jpg}"],
                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=True,
               )
               if _is_nonempty_file(tmp_jpg):
@@ -664,7 +774,7 @@ def make_static_thumb(src_path: str, target_thumb: Path) -> bool:
       if shutil.which("magick"):
         try:
           subprocess.run(
-              ["magick", src_path, str(tmp_jpg)],
+              ["magick", f"svg:{resolved_src}[0]", f"jpeg:{tmp_jpg}"],
               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
           )
           if _is_nonempty_file(tmp_jpg):
@@ -674,14 +784,14 @@ def make_static_thumb(src_path: str, target_thumb: Path) -> bool:
           pass
       return False
 
-    if shutil.which("ffmpeg"):
+    if shutil.which("ffmpeg") and (media_fmt in ("gif", "mp4", "mov", "webm", "mkv") or ext in (VIDEO_EXTS | ANIM_EXTS)):
       # skip the 0.5s seek on gifs so short loops don't pay for two ffmpeg spawns
       attempts = (
-          [["ffmpeg", "-y", "-i", src_path, "-vframes", "1", "-q:v", "2", str(tmp_jpg)]]
-          if ext in ANIM_EXTS
+          [["ffmpeg", "-y", "-i", f"file:{resolved_src}", "-vframes", "1", "-q:v", "2", f"file:{tmp_jpg}"]]
+          if media_fmt == "gif" or ext in ANIM_EXTS
           else [
-              ["ffmpeg", "-y", "-ss", "00:00:00.5", "-i", src_path, "-vframes", "1", "-q:v", "2", str(tmp_jpg)],
-              ["ffmpeg", "-y", "-i", src_path, "-vframes", "1", "-q:v", "2", str(tmp_jpg)],
+              ["ffmpeg", "-y", "-ss", "00:00:00.5", "-i", f"file:{resolved_src}", "-vframes", "1", "-q:v", "2", f"file:{tmp_jpg}"],
+              ["ffmpeg", "-y", "-i", f"file:{resolved_src}", "-vframes", "1", "-q:v", "2", f"file:{tmp_jpg}"],
           ]
       )
       for args in attempts:
@@ -694,11 +804,11 @@ def make_static_thumb(src_path: str, target_thumb: Path) -> bool:
         except Exception:
           pass
 
-    if shutil.which("magick"):
+    if shutil.which("magick") and media_fmt:
       try:
         tmp_jpg.unlink(missing_ok=True)
         subprocess.run(
-            ["magick", f"{src_path}[0]", str(tmp_jpg)],
+            ["magick", f"{media_fmt}:{resolved_src}[0]", f"jpeg:{tmp_jpg}"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True,
         )
         if _is_nonempty_file(tmp_jpg):
@@ -744,6 +854,54 @@ def extract_filename(url: str, is_live: bool, content_type: str = "") -> str:
 
 
 MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
+MAX_API_BYTES = 4 * 1024 * 1024
+
+
+def _is_public_hostname(hostname: str) -> bool:
+  host = (hostname or "").strip().rstrip(".").lower()
+  if not host or host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+    return False
+  try:
+    infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+  except OSError:
+    return False
+  if not infos:
+    return False
+  for info in infos:
+    addr = info[4][0]
+    try:
+      ip = ipaddress.ip_address(addr)
+    except ValueError:
+      return False
+    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified or ip.is_multicast:
+      return False
+  return True
+
+
+def _validate_remote_url(url: str, allow_http: bool = False) -> None:
+  allowed_schemes = ("https", "http") if allow_http else ("https",)
+  parsed = urllib.parse.urlsplit(url)
+  scheme = parsed.scheme.lower()
+  if scheme not in allowed_schemes:
+    raise ValueError(f"disallowed url scheme '{scheme or 'none'}'")
+  if not parsed.hostname or not _is_public_hostname(parsed.hostname):
+    raise ValueError(f"refusing non-public or unresolvable host '{parsed.hostname or ''}'")
+
+
+def _build_safe_opener(allow_http: bool = False, max_redirects: int = 5):
+  class _BoundedSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self):
+      self._count = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+      self._count += 1
+      if self._count > max_redirects:
+        raise ValueError("too many redirects")
+      resolved = urllib.parse.urljoin(req.full_url, newurl)
+      _validate_remote_url(resolved, allow_http=allow_http)
+      return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+  return urllib.request.build_opener(_BoundedSafeRedirectHandler())
 
 
 def _find_cached_download(dest_path: Path) -> Optional[Path]:
@@ -751,70 +909,73 @@ def _find_cached_download(dest_path: Path) -> Optional[Path]:
     return dest_path
   if dest_path.parent.is_dir():
     for cand in dest_path.parent.glob(f"{dest_path.stem}.*"):
-      if cand.suffix.lower() in ALL_EXTS and _is_nonempty_file(cand):
+      if cand.suffix.lower() in (ALL_EXTS - {".svg"}) and _is_nonempty_file(cand):
         return cand
   return None
 
 
 def stream_download(url: str, dest_path: Path, timeout: int = 30, max_bytes: int = MAX_DOWNLOAD_BYTES, allow_http: bool = False) -> Optional[Path]:
-  """Download url atomically with byte/deadline limits, scheme checks, and media Content-Type checks."""
-  import urllib.parse
-  import urllib.request
-
-  allowed_schemes = ("https", "http") if allow_http else ("https",)
-  scheme = urllib.parse.urlsplit(url).scheme.lower()
-  if scheme not in allowed_schemes:
-    log_err(f"refusing non-https download url: {url}")
+  """Download url atomically with byte/deadline limits, bounded public HTTPS redirects, and media magic checks."""
+  try:
+    _validate_remote_url(url, allow_http=allow_http)
+  except ValueError as e:
+    log_err(f"refusing download url: {e}: {url}")
     return None
 
-  class _SchemeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-      target_scheme = urllib.parse.urlsplit(newurl).scheme.lower()
-      if target_scheme not in allowed_schemes:
-        raise ValueError(f"redirect to disallowed scheme '{target_scheme}': {newurl}")
-      return super().redirect_request(req, fp, code, msg, headers, newurl)
+  url_ext = Path(urllib.parse.unquote(urllib.parse.urlsplit(url).path)).suffix.lower()
+  if url_ext == ".svg" or dest_path.suffix.lower() == ".svg":
+    log_err(f"refusing remote svg download: {url}")
+    return None
 
-  opener = urllib.request.build_opener(_SchemeRedirectHandler())
+  opener = _build_safe_opener(allow_http=allow_http, max_redirects=5)
   dest_path.parent.mkdir(parents=True, exist_ok=True)
-  uniq = f"{os.getpid()}_{threading.get_ident()}"
-  temp_dest = dest_path.with_name(f".part_{uniq}_{dest_path.name}")
+  fd, tmp_name = tempfile.mkstemp(prefix=".part_", dir=str(dest_path.parent))
+  temp_dest = Path(tmp_name)
   req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) quickshell/1.0"})
   deadline = time.monotonic() + max(90, timeout * 4)
   try:
     with opener.open(req, timeout=timeout) as resp:
       ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+      if ct == "image/svg+xml":
+        raise ValueError("refusing remote image/svg+xml response")
       if ct and not (ct.startswith(("image/", "video/")) or ct == "application/octet-stream"):
-        log_err(f"server returned non-media Content-Type '{ct}' for {url}")
-        return None
+        raise ValueError(f"server returned non-media Content-Type '{ct}'")
       cl_raw = resp.headers.get("Content-Length")
       if cl_raw and cl_raw.isdigit() and int(cl_raw) > max_bytes:
-        log_err(f"remote file exceeds {max_bytes // (1024 * 1024)} MiB limit: {url}")
-        return None
+        raise ValueError(f"remote file exceeds {max_bytes // (1024 * 1024)} MiB limit")
 
-      url_ext = Path(urllib.parse.unquote(urllib.parse.urlsplit(url).path)).suffix.lower()
       final_dest = dest_path.with_suffix(MIME_TO_EXT[ct]) if (url_ext not in ALL_EXTS and ct in MIME_TO_EXT) else dest_path
 
       total = 0
-      with open(temp_dest, "wb") as out_file:
+      head = bytearray()
+      with os.fdopen(fd, "wb") as out_file:
+        fd = -1
         while True:
           if time.monotonic() > deadline:
             raise TimeoutError("download exceeded total deadline")
           chunk = resp.read(65536)
           if not chunk:
             break
+          if len(head) < 512:
+            head.extend(chunk[: 512 - len(head)])
           total += len(chunk)
           if total > max_bytes:
             raise ValueError(f"download exceeded {max_bytes // (1024 * 1024)} MiB limit")
           out_file.write(chunk)
 
-    if not _is_nonempty_file(temp_dest):
-      temp_dest.unlink(missing_ok=True)
-      log_err(f"downloaded empty file from {url}")
-      return None
-
+    if total <= 0:
+      raise ValueError("downloaded empty file")
+    if _looks_like_svg(bytes(head)):
+      raise ValueError("refusing remote svg content")
+    detected = _detect_media_magic(bytes(head), total_size=total)
+    if not detected:
+      raise ValueError("downloaded content failed raster/video magic byte verification")
+    os.chmod(temp_dest, 0o644)
     os.replace(temp_dest, final_dest)
     return final_dest
   except Exception as e:
+    if fd >= 0:
+      os.close(fd)
     temp_dest.unlink(missing_ok=True)
     log_err(f"download failed for {url}: {e}")
     return None
@@ -972,8 +1133,31 @@ def _stable_wallpaper_path(p: Path) -> str:
   return str(resolved)
 
 
-def _visit_dir_once(path: str, visited: set) -> bool:
+def _allowed_wallpaper_roots(include_nix_store: bool = False) -> list[Path]:
+  roots: list[Path] = []
+  for r in [WALLPAPERS_DIR, *EXTRA_WALLPAPER_DIRS, *SYSTEM_HYPR_SHARE_DIRS]:
+    try:
+      if r.exists():
+        roots.append(r.resolve())
+    except OSError:
+      continue
+  if include_nix_store:
+    roots.append(Path("/nix/store"))
+  return roots
+
+
+def _is_within_roots(path: Path, roots: list[Path]) -> bool:
   try:
+    resolved = path.resolve()
+  except OSError:
+    return False
+  return any(resolved.is_relative_to(root) for root in roots)
+
+
+def _visit_dir_once(path: str, visited: set, allowed_roots: Optional[list[Path]] = None) -> bool:
+  try:
+    if allowed_roots is not None and not _is_within_roots(Path(path), allowed_roots):
+      return False
     st = os.stat(path)
     key = (st.st_dev, st.st_ino)
     if key in visited:
@@ -991,17 +1175,19 @@ def scan() -> list:
   wallpapers = []
   seen_inodes, seen_paths, visited_dirs = set(), set(), set()
   videos_to_thumb = []
+  walk_roots = _allowed_wallpaper_roots(include_nix_store=False)
+  file_roots = _allowed_wallpaper_roots(include_nix_store=True)
 
   search_roots = [WALLPAPERS_DIR] + [d for d in EXTRA_WALLPAPER_DIRS if d.is_dir()]
   for base_dir in search_roots:
-    if not base_dir.is_dir() or not _visit_dir_once(str(base_dir), visited_dirs):
+    if not base_dir.is_dir() or not _visit_dir_once(str(base_dir), visited_dirs, walk_roots):
       continue
 
     for root_dir, dirnames, files in os.walk(base_dir, followlinks=True):
-      # skip hidden dirs (.git, .thumbs) and guard against infinite symlink loops
+      # skip hidden dirs (.git, .thumbs), symlink loops, and links escaping allowed roots
       dirnames[:] = [
           d for d in dirnames
-          if not d.startswith(".") and _visit_dir_once(os.path.join(root_dir, d), visited_dirs)
+          if not d.startswith(".") and _visit_dir_once(os.path.join(root_dir, d), visited_dirs, walk_roots)
       ]
 
       for fname in files:
@@ -1010,6 +1196,8 @@ def scan() -> list:
         p = Path(root_dir) / fname
         ext = p.suffix.lower()
         if ext not in ALL_EXTS:
+          continue
+        if not _is_within_roots(p, file_roots):
           continue
 
         # skip broken symlinks and 0-byte ghosts
@@ -1081,7 +1269,7 @@ def atomic_symlink(target_path: Path, symlink_path: Path):
     target_str = str(target_path.resolve())
 
   symlink_path.parent.mkdir(parents=True, exist_ok=True)
-  tmp_link = symlink_path.parent / f".tmp_{symlink_path.name}_{os.getpid()}"
+  tmp_link = symlink_path.parent / f".{symlink_path.name}.{secrets.token_hex(6)}"
   try:
     if tmp_link.is_symlink() or tmp_link.exists():
       tmp_link.unlink()
@@ -1128,12 +1316,14 @@ def resolve_wallpaper_path(path_str: Optional[str] = None, allow_fallback: bool 
     except Exception:
       pass
 
+  cache_roots = _allowed_wallpaper_roots(include_nix_store=False)
   for cache_p in (CACHE_WALLPAPER, GLOBAL_CACHE_WALLPAPER):
     if cache_p.exists():
       try:
         line = cache_p.read_text(encoding="utf-8").strip()
-        if line and _is_nonempty_file(Path(line)):
-          return _stable_wallpaper_path(Path(line))
+        cand = Path(line) if line else None
+        if cand is not None and _is_nonempty_file(cand) and _is_within_roots(cand, cache_roots):
+          return _stable_wallpaper_path(cand)
       except Exception:
         pass
 
@@ -1154,18 +1344,22 @@ def resolve_wallpaper_path(path_str: Optional[str] = None, allow_fallback: bool 
     if c is not None and _is_nonempty_file(c):
       return _stable_wallpaper_path(c)
 
+  walk_roots = _allowed_wallpaper_roots(include_nix_store=False)
+  file_roots = _allowed_wallpaper_roots(include_nix_store=True)
   for base_dir in [WALLPAPERS_DIR] + EXTRA_WALLPAPER_DIRS:
     if base_dir.is_dir():
       visited = set()
+      if not _visit_dir_once(str(base_dir), visited, walk_roots):
+        continue
       for root_dir, dirnames, files in os.walk(base_dir, followlinks=True):
         dirnames[:] = [
             d for d in dirnames
-            if not d.startswith(".") and _visit_dir_once(os.path.join(root_dir, d), visited)
+            if not d.startswith(".") and _visit_dir_once(os.path.join(root_dir, d), visited, walk_roots)
         ]
         for f in files:
           if not f.startswith(".") and Path(f).suffix.lower() in IMAGE_EXTS:
             cand = Path(root_dir) / f
-            if _is_nonempty_file(cand):
+            if _is_nonempty_file(cand) and _is_within_roots(cand, file_roots):
               return _stable_wallpaper_path(cand)
   return None
 
@@ -1265,15 +1459,21 @@ def _normalize_mode(raw: str, default: str = "dark") -> str:
 
 def _clamp_int(val: str, lo: int, hi: int, default: int) -> int:
   try:
-    return max(lo, min(hi, int(float(val))))
-  except (ValueError, TypeError):
+    f = float(val)
+    if not math.isfinite(f):
+      return default
+    return max(lo, min(hi, int(f)))
+  except (ValueError, TypeError, OverflowError):
     return default
 
 
 def _clamp_float(val: str, lo: float, hi: float, default: float) -> float:
   try:
-    return max(lo, min(hi, float(val)))
-  except (ValueError, TypeError):
+    f = float(val)
+    if not math.isfinite(f):
+      return default
+    return max(lo, min(hi, f))
+  except (ValueError, TypeError, OverflowError):
     return default
 
 
@@ -1496,7 +1696,7 @@ def _set_wallpaper_locked(raw_args) -> bool:
     mpv_opts = f"loop-file=inf loop-playlist=inf panscan={panscan} {audio_flag} hwdec=auto-safe keep-open=yes"
     try:
       mpv_proc = subprocess.Popen(
-          ["mpvpaper", "-f", "-o", mpv_opts, mpv_out, img_path],
+          ["mpvpaper", "-f", "-o", mpv_opts, "--", mpv_out, img_path],
           start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
       )
       time.sleep(0.15)
@@ -1562,7 +1762,7 @@ def _set_wallpaper_locked(raw_args) -> bool:
     awww_cmd.extend(["--resize", resize])
 
   awww_cmd.extend([
-      img_path, "--transition-type", transition,
+      "--transition-type", transition,
       "--transition-step", str(step), "--transition-duration", str(duration),
       "--transition-fps", str(fps), "--filter", filt,
   ])
@@ -1576,6 +1776,7 @@ def _set_wallpaper_locked(raw_args) -> bool:
     awww_cmd.extend(["--transition-pos", pos])
     if invert_y:
       awww_cmd.append("--invert-y")
+  awww_cmd.extend(["--", img_path])
 
   # fire awww and matugen in parallel so colors morph during the wipe instead of after
   try:
@@ -1684,26 +1885,45 @@ def random_wallpaper(args) -> bool:
   return set_wallpaper([chosen] + rest)
 
 
-def _wallhaven_headers() -> dict:
-  return {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) quickshell/1.0"}
+def _wallhaven_headers(api_key: str = "") -> dict:
+  headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) quickshell/1.0"}
+  if api_key:
+    headers["X-API-Key"] = api_key
+  return headers
+
+
+def _wallhaven_page_id(url: str) -> Optional[str]:
+  try:
+    parsed = urllib.parse.urlsplit(url)
+  except Exception:
+    return None
+  if parsed.scheme.lower() != "https":
+    return None
+  host = (parsed.hostname or "").lower()
+  if host not in ("wallhaven.cc", "www.wallhaven.cc"):
+    return None
+  m = re.fullmatch(r"/w/([a-zA-Z0-9]+)", parsed.path)
+  return m.group(1) if m else None
 
 
 def _resolve_wallhaven_page_url(url: str) -> Optional[str]:
   """Turn a wallhaven.cc/w/<id> page URL into its direct image URL via the v1 API."""
-  m = re.search(r"wallhaven\.cc/w/([a-zA-Z0-9]+)", url)
-  if not m:
+  wid = _wallhaven_page_id(url)
+  if not wid:
     return None
-  import urllib.parse
-  import urllib.request
 
-  wid = m.group(1)
   cfg = load_settings()
   api_key = os.environ.get("WALLHAVEN_API_KEY", "").strip() or str(cfg.get("wallhavenApiKey", "")).strip()
-  api_url = f"https://wallhaven.cc/api/v1/w/{wid}" + (f"?{urllib.parse.urlencode({'apikey': api_key})}" if api_key else "")
-  req = urllib.request.Request(api_url, headers=_wallhaven_headers())
+  api_url = f"https://wallhaven.cc/api/v1/w/{wid}"
   try:
-    with urllib.request.urlopen(req, timeout=12) as resp:
-      payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    _validate_remote_url(api_url, allow_http=False)
+    opener = _build_safe_opener(allow_http=False, max_redirects=5)
+    req = urllib.request.Request(api_url, headers=_wallhaven_headers(api_key))
+    with opener.open(req, timeout=12) as resp:
+      raw = resp.read(MAX_API_BYTES + 1)
+      if len(raw) > MAX_API_BYTES:
+        raise ValueError("wallhaven api response exceeded limit")
+      payload = json.loads(raw.decode("utf-8", errors="ignore"))
       return (payload.get("data") or {}).get("path")
   except Exception as e:
     log_err(f"could not resolve wallhaven page {wid}: {e}")
@@ -1711,10 +1931,6 @@ def _resolve_wallhaven_page_url(url: str) -> Optional[str]:
 
 
 def fetch_wallhaven_wallpaper(query: str = "", category: str = "all", sorting: str = "random") -> Optional[str]:
-  import urllib.error
-  import urllib.parse
-  import urllib.request
-
   cfg = load_settings()
   api_key = os.environ.get("WALLHAVEN_API_KEY", "").strip() or str(cfg.get("wallhavenApiKey", "")).strip()
   cat_code = {"all": "111", "general": "100", "anime": "010", "people": "001"}.get(category.lower(), "111")
@@ -1726,14 +1942,17 @@ def fetch_wallhaven_wallpaper(query: str = "", category: str = "all", sorting: s
   }
   if query:
     params["q"] = query
-  if api_key:
-    params["apikey"] = api_key
 
   api_url = f"https://wallhaven.cc/api/v1/search?{urllib.parse.urlencode(params)}"
-  req = urllib.request.Request(api_url, headers=_wallhaven_headers())
   try:
-    with urllib.request.urlopen(req, timeout=12) as resp:
-      payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    _validate_remote_url(api_url, allow_http=False)
+    opener = _build_safe_opener(allow_http=False, max_redirects=5)
+    req = urllib.request.Request(api_url, headers=_wallhaven_headers(api_key))
+    with opener.open(req, timeout=12) as resp:
+      raw = resp.read(MAX_API_BYTES + 1)
+      if len(raw) > MAX_API_BYTES:
+        raise ValueError("wallhaven api response exceeded limit")
+      payload = json.loads(raw.decode("utf-8", errors="ignore"))
       paths = [item["path"] for item in (payload.get("data") or []) if isinstance(item, dict) and item.get("path")]
       return random.choice(paths) if paths else None
   except urllib.error.HTTPError as e:
@@ -1922,16 +2141,32 @@ def set_scheme(args) -> bool:
 
 def download(args) -> bool:
   if not args:
-    log_err("usage: wp download [--allow-http] <url>")
+    log_err("usage: wp download [--allow-http] [--local] <url>")
     return False
-  allow_http = "--allow-http" in args
-  clean_args = [a for a in args if a != "--allow-http"]
+  allow_http = False
+  allow_local = False
+  clean_args = []
+  after_ddash = False
+  for a in args:
+    if not after_ddash and a == "--":
+      after_ddash = True
+      continue
+    if not after_ddash and a == "--allow-http":
+      allow_http = True
+      continue
+    if not after_ddash and a == "--local":
+      allow_local = True
+      continue
+    clean_args.append(a)
   if not clean_args:
-    log_err("usage: wp download [--allow-http] <url>")
+    log_err("usage: wp download [--allow-http] [--local] <url>")
     return False
   raw_url, rest = clean_args[0].strip(), clean_args[1:]
 
   if raw_url.startswith(("/", "~", "file://")):
+    if not allow_local:
+      log_err("refusing local path in wp download (pass --local explicitly to apply a local file)")
+      return False
     local_path = _normalize_local_path(raw_url)
     if _is_nonempty_file(local_path):
       res = set_wallpaper([str(local_path)] + rest)
@@ -1945,7 +2180,7 @@ def download(args) -> bool:
     log_err(f"unsupported url scheme (https required unless --allow-http): {raw_url}")
     return False
 
-  if "wallhaven.cc/w/" in raw_url:
+  if _wallhaven_page_id(raw_url):
     log_info("resolving wallhaven page url...", raw_url)
     resolved_url = _resolve_wallhaven_page_url(raw_url)
     if not resolved_url:
@@ -1984,7 +2219,7 @@ def batch_download(args) -> bool:
     return False
 
   def _dl(url: str) -> str:
-    if "wallhaven.cc/w/" in url:
+    if _wallhaven_page_id(url):
       url = _resolve_wallhaven_page_url(url) or ""
       if not url:
         return "failed"
@@ -2042,13 +2277,13 @@ def _render_terminal_image(img_path: str, max_w: int = 420, max_h: int = 210) ->
     pass
   if os.environ.get("KITTY_WINDOW_ID") and shutil.which("kitten"):
     try:
-      return subprocess.run(["kitten", "icat", "--align=left", "--transfer-mode=memory", img_path], timeout=5).returncode == 0
+      return subprocess.run(["kitten", "icat", "--align=left", "--transfer-mode=memory", "--", img_path], timeout=5).returncode == 0
     except Exception:
       pass
   # nice fallback for ptyxis / ghostty / foot on GNOME or Hyprland
   if shutil.which("chafa") and sys.stdout.isatty():
     try:
-      return subprocess.run(["chafa", "--size=48x18", "--animate=off", img_path], timeout=5).returncode == 0
+      return subprocess.run(["chafa", "--size=48x18", "--animate=off", "--", img_path], timeout=5).returncode == 0
     except Exception:
       pass
   return False
@@ -2056,12 +2291,21 @@ def _render_terminal_image(img_path: str, max_w: int = 420, max_h: int = 210) ->
 
 def preview_wallpaper(args) -> bool:
   cfg = load_settings()
-  target = args[0] if args else _active_preview_path(cfg)
-  if not target or not _is_nonempty_file(Path(target)):
+  raw_target = args[0] if args else _active_preview_path(cfg)
+  if not raw_target:
     log_warn("no previewable image found")
     return False
-  if Path(target).suffix.lower() in RASTERIZE_FOR_STATIC_EXTS:
-    v_thumb = THUMB_DIR / f"{hashlib.md5(str(Path(target).resolve()).encode('utf-8')).hexdigest()}.jpg"
+  try:
+    resolved = _normalize_local_path(raw_target).resolve(strict=True)
+  except OSError:
+    log_warn("no previewable image found")
+    return False
+  target = str(resolved)
+  if not _is_nonempty_file(resolved):
+    log_warn("no previewable image found")
+    return False
+  if resolved.suffix.lower() in RASTERIZE_FOR_STATIC_EXTS:
+    v_thumb = THUMB_DIR / f"{hashlib.md5(target.encode('utf-8')).hexdigest()}.jpg"
     if not _thumb_is_fresh(target, v_thumb):
       make_static_thumb(target, v_thumb)
     target = str(v_thumb)
@@ -2203,16 +2447,17 @@ def fzf_prompt(lines: List[str], fzf_args: List[str]) -> Optional[str]:
 
 
 def _fzf_preview_cmd(fallback_field: str = "{4}") -> str:
+  fb = fallback_field if re.fullmatch(r"\{\d+\}", fallback_field) else "{4}"
   return (
-      'img={4}; '
+      f'img={{4}}; fb={fb}; '
       'if [ -n "${KITTY_WINDOW_ID:-}" ] && command -v kitten >/dev/null 2>&1 && [ -f "$img" ]; then '
       '  kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no '
-      '    --place="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}@0x0" "$img"; '
+      '    --place="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}@0x0" -- "$img"; '
       'elif command -v chafa >/dev/null 2>&1 && [ -f "$img" ]; then '
-      '  chafa --size="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}" --animate=off "$img"; '
+      '  chafa --size="${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}" --animate=off -- "$img"; '
       'elif command -v viu >/dev/null 2>&1 && [ -f "$img" ]; then '
-      '  viu -w "${FZF_PREVIEW_COLUMNS}" "$img"; '
-      f'else file -b {fallback_field}; fi'
+      '  viu -w "${FZF_PREVIEW_COLUMNS}" -- "$img"; '
+      'else file -b -- "$fb"; fi'
   )
 
 

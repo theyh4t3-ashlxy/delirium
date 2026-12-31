@@ -4,8 +4,10 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
+from typing import Optional
 
 def run(cmd: list[str], timeout: int = 5) -> bool:
     """Run command quietly with timeout and return True if exit code is 0."""
@@ -82,31 +84,36 @@ def run_hyprctl(args: list[str]) -> bool:
     except Exception:
         return False
 
-def is_session_locked() -> bool:
-    """Check if the session is currently marked as locked."""
-    if in_gnome_session() and shutil.which("loginctl"):
+def _is_session_locked_live() -> Optional[bool]:
+    """Check lock state strictly from live IPC or loginctl (never trusts stale token files)."""
+    if not in_gnome_session():
+        ok, out = run_qs_ipc("lock", "isLocked")
+        if ok:
+            val = out.strip().lower()
+            if val in ("true", "1", "yes", "locked"):
+                return True
+            if val in ("false", "0", "no", "unlocked"):
+                return False
+
+    if shutil.which("loginctl"):
         try:
-            sid = os.environ.get("XDG_SESSION_ID", "")
+            sid = os.environ.get("XDG_SESSION_ID", "").strip()
             cmd = ["loginctl", "show-session", sid, "-p", "LockedHint", "--value"] if sid else ["loginctl", "show-session", "self", "-p", "LockedHint", "--value"]
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=2, check=False)
-            if res.returncode == 0 and res.stdout.strip().lower() == "yes":
-                return True
+            if res.returncode == 0:
+                val = res.stdout.strip().lower()
+                if val == "yes":
+                    return True
+                if val == "no":
+                    return False
         except Exception:
             pass
-    runtime_env = (os.environ.get("XDG_RUNTIME_DIR") or "").strip()
-    runtime_dir = Path(runtime_env) if runtime_env else (Path.home() / ".local" / "state" / "quickshell" / "runtime")
-    user = os.environ.get("USER") or os.environ.get("LOGNAME") or "user"
-    for token_path in (
-        runtime_dir / f"qs_session_locked_{user}.token",
-        runtime_dir / "qs_session_locked.token",
-    ):
-        if token_path.is_file():
-            try:
-                if token_path.read_text(encoding="utf-8", errors="ignore").strip() == "locked":
-                    return True
-            except OSError:
-                pass
-    return False
+    return None
+
+
+def is_session_locked() -> bool:
+    """Return True only when a live source confirms the session is locked."""
+    return _is_session_locked_live() is True
 
 def lock_session() -> bool:
     """Lock screen via native Quickshell IPC (Hyprland) or loginctl / GNOME."""
@@ -164,9 +171,25 @@ def toggle_caffeine() -> bool:
             cur_val = 300
 
         state_file = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state"))) / "quickshell" / "gnome_prev_idle_delay"
-        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         if cur_val > 0:
-            state_file.write_text(str(cur_val), encoding="utf-8")
+            if not state_file.parent.is_symlink() and not state_file.is_symlink():
+                fd, tmp_name = tempfile.mkstemp(prefix=".gnome_idle_", dir=str(state_file.parent))
+                try:
+                    os.fchmod(fd, 0o600)
+                    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                        fd = -1
+                        fh.write(str(cur_val))
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                    os.replace(tmp_name, state_file)
+                except OSError:
+                    if fd >= 0:
+                        os.close(fd)
+                    try:
+                        os.unlink(tmp_name)
+                    except OSError:
+                        pass
             ok = run(["gsettings", "set", "org.gnome.desktop.session", "idle-delay", "uint32 0"], timeout=3)
             is_caffeine = True
         else:
@@ -239,20 +262,40 @@ def logout_session() -> bool:
 
     return False
 
+def _ensure_locked_for_sleep(action: str) -> bool:
+    """Lock the screen if needed and verify live lock state before sleeping."""
+    state = _is_session_locked_live()
+    if state is True:
+        return True
+    if not lock_session():
+        run([
+            "notify-send",
+            "-u", "critical",
+            "-a", "power manager",
+            f"{action} aborted",
+            f"refusing to {action}: screen locker failed to engage.",
+        ])
+        return False
+    # wait briefly for compositor/logind to report locked live
+    deadline = time.monotonic() + 1.8
+    while time.monotonic() < deadline:
+        time.sleep(0.15)
+        if _is_session_locked_live() is True:
+            return True
+    run([
+        "notify-send",
+        "-u", "critical",
+        "-a", "power manager",
+        f"{action} aborted",
+        f"refusing to {action}: could not confirm live screen lock.",
+    ])
+    return False
+
+
 def suspend_system():
-    """Lock first, allow the lock surface to engage, then suspend."""
-    if not is_session_locked():
-        if not lock_session():
-            run([
-                "notify-send",
-                "-u", "critical",
-                "-a", "power manager",
-                "suspend aborted",
-                "refusing to suspend: screen locker failed to engage.",
-            ])
-            return
-        # Brief pause to let compositor map and render lock layer
-        time.sleep(0.35)
+    """Lock first, confirm live lock state, then suspend."""
+    if not _ensure_locked_for_sleep("suspend"):
+        return
 
     if run(["systemctl", "suspend"], timeout=10):
         return
@@ -271,7 +314,9 @@ def poweroff_system():
     run(["loginctl", "poweroff"], timeout=10)
 
 def hibernate_system():
-    """Hibernate via systemctl with loginctl fallback."""
+    """Lock first, confirm live lock state, then hibernate."""
+    if not _ensure_locked_for_sleep("hibernate"):
+        return
     if run(["systemctl", "hibernate"], timeout=10):
         return
     run(["loginctl", "hibernate"], timeout=10)
@@ -298,9 +343,12 @@ def cmd_status(as_json: bool = False):
     desktop = "gnome" if in_gnome else ("hyprland" if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") else os.environ.get("XDG_CURRENT_DESKTOP", "unknown").lower())
     caffeine = "unknown"
     if in_gnome and shutil.which("gsettings"):
-        r = subprocess.run(["gsettings", "get", "org.gnome.desktop.session", "idle-delay"], capture_output=True, text=True, check=False)
-        if r.returncode == 0 and r.stdout.strip():
-            caffeine = "on (idle=0)" if r.stdout.strip().split()[-1] == "0" else f"off ({r.stdout.strip().split()[-1]}s)"
+        try:
+            r = subprocess.run(["gsettings", "get", "org.gnome.desktop.session", "idle-delay"], capture_output=True, text=True, timeout=3, check=False)
+            if r.returncode == 0 and r.stdout.strip():
+                caffeine = "on (idle=0)" if r.stdout.strip().split()[-1] == "0" else f"off ({r.stdout.strip().split()[-1]}s)"
+        except Exception:
+            pass
     elif not in_gnome:
         ok_i, out_i = run_qs_ipc("idle", "status")
         if ok_i and out_i.strip().lower() in ("true", "false"):

@@ -111,6 +111,7 @@ Rectangle {
 
                     Text {
                         text: LHelpers.fmtText(sheetRoot.targetApp?.name ?? "", sheetRoot.textCase)
+                        textFormat: Text.PlainText
                         font.family: Theme.fontDisplay
                         font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeMd
@@ -122,6 +123,7 @@ Rectangle {
 
                     Text {
                         text: (sheetRoot.targetApp?.id ?? "")
+                        textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.weight: Theme.monoWeightRegular
@@ -275,6 +277,7 @@ Rectangle {
 
                             Text {
                                 text: LHelpers.fmtText(modelData.name || modelData.id || "action", sheetRoot.textCase)
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
@@ -378,6 +381,7 @@ Rectangle {
 
                         Text {
                             text: LHelpers.fmtText(modelData.name || "", sheetRoot.textCase)
+                            textFormat: Text.PlainText
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.pixelSize: Theme.fontSizeXs

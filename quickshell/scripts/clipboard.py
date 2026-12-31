@@ -7,8 +7,10 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -49,36 +51,57 @@ RISKY_DL_EXTS = (
 )
 
 
+def _ensure_private_dir(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.is_symlink():
+        raise OSError(f"refusing symlinked directory: {path}")
+    os.chmod(path, 0o700)
+
+
 @contextmanager
 def _file_lock(lock_path: Path):
     fd: Optional[int] = None
     try:
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        _ensure_private_dir(lock_path.parent)
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("lock file is not a regular file")
         fcntl.flock(fd, fcntl.LOCK_EX)
     except OSError:
-        pass
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        raise
     try:
         yield
     finally:
-        if fd is not None:
-            for op in (lambda: fcntl.flock(fd, fcntl.LOCK_UN), lambda: os.close(fd)):
-                try:
-                    op()
-                except OSError:
-                    pass
+        for op in (lambda: fcntl.flock(fd, fcntl.LOCK_UN), lambda: os.close(fd)):
+            try:
+                op()
+            except OSError:
+                pass
 
 
 def _atomic_write_bytes(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent in (DATA_DIR, PIN_BLOBS_DIR, CACHE_DIR):
+        _ensure_private_dir(path.parent)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     try:
+        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as fh:
+            fd = -1
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp_name, path)
     except BaseException:
+        if fd >= 0:
+            os.close(fd)
         try:
             os.unlink(tmp_name)
         except OSError:
@@ -118,9 +141,9 @@ def _sanitize_display(text: str, keep_newlines: bool = False) -> str:
 def _has_terminal_escapes(data: bytes | str) -> bool:
     # ignore benign crlf, flag lone cr overwrite tricks, esc/osc, nul, and weird control bytes
     if isinstance(data, bytes):
-        sample = data[:8192].replace(b"\r\n", b"\n")
+        sample = data.replace(b"\r\n", b"\n")
         return any((b < 32 and b not in (9, 10)) or b == 127 for b in sample)
-    sample_s = data[:8192].replace("\r\n", "\n")
+    sample_s = data.replace("\r\n", "\n")
     return any((ord(c) < 32 and c not in ("\t", "\n")) or ord(c) == 127 for c in sample_s)
 
 
@@ -274,10 +297,45 @@ def confirm_action(
 def cliphist_decode(cid: str) -> bytes:
     if not _is_valid_clip_id(cid) or not shutil.which("cliphist"):
         return b""
+    proc = None
     try:
-        res = subprocess.run(["cliphist", "decode", cid], capture_output=True, timeout=5)
-        return res.stdout if res.returncode == 0 else b""
+        proc = subprocess.Popen(
+            ["cliphist", "decode", cid],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        assert proc.stdout is not None
+        fd = proc.stdout.fileno()
+        os.set_blocking(fd, False)
+        deadline = time.monotonic() + 5.0
+        buf = bytearray()
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                proc.kill()
+                proc.wait(timeout=1)
+                return b""
+            ready, _, _ = select.select([fd], [], [], rem)
+            if not ready:
+                proc.kill()
+                proc.wait(timeout=1)
+                return b""
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > MAX_STORE_BYTES:
+                proc.kill()
+                proc.wait(timeout=1)
+                return b""
+        rc = proc.wait(timeout=max(0.1, deadline - time.monotonic()))
+        return bytes(buf) if rc == 0 else b""
     except Exception:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=1)
+            except Exception:
+                pass
         return b""
 
 
@@ -285,22 +343,50 @@ def wl_copy_bytes(data: bytes, mime: str | None = None) -> bool:
     if not shutil.which("wl-copy"):
         sys.stderr.write("error=wl-copy not found in PATH\n")
         return False
+    if len(data) > MAX_STORE_BYTES:
+        sys.stderr.write("error=clipboard payload exceeds size limit\n")
+        return False
     cmd = ["wl-copy", "--type", mime] if mime else ["wl-copy"]
+    proc = None
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         assert proc.stdin is not None
+        fd = proc.stdin.fileno()
+        os.set_blocking(fd, False)
+        view = memoryview(data)
+        sent = 0
+        deadline = time.monotonic() + 2.0
+        while sent < len(view):
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                proc.kill()
+                return False
+            _, writable, _ = select.select([], [fd], [], rem)
+            if not writable:
+                proc.kill()
+                return False
+            try:
+                n = os.write(fd, view[sent : sent + 65536])
+                if n <= 0:
+                    break
+                sent += n
+            except BlockingIOError:
+                continue
+            except BrokenPipeError:
+                break
         try:
-            proc.stdin.write(data)
-        except BrokenPipeError:
+            proc.stdin.close()
+        except OSError:
             pass
-        proc.stdin.close()
         try:
-            rc = proc.wait(timeout=2)
+            rc = proc.wait(timeout=max(0.2, deadline - time.monotonic()))
             return rc == 0
         except subprocess.TimeoutExpired:
             # wl-copy forks into background to serve the selection; timeout means still serving
             return True
     except Exception:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
         return False
 
 
@@ -350,8 +436,8 @@ def _sweep_locked(
     dry_run: bool = False,
     add_ids: Sequence[str] = (),
 ) -> tuple[int, list[str]]:
-    raw_lines = _cliphist_lines() if lines is None else lines
     with _file_lock(META_LOCK_FILE):
+        raw_lines = _cliphist_lines() if lines is None else lines
         ttl, seen = _load_meta_unlocked()
         orig_seen = dict(seen)
         if ttl_override is not None:
@@ -439,20 +525,22 @@ def _is_sensitive_clipboard() -> bool:
     if clip_state in ("clear", "sensitive", "nil"):
         return True
     if not shutil.which("wl-paste"):
-        return False
+        return True
     try:
         res = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, timeout=2)
-        if res.returncode == 0:
-            lowered = res.stdout.lower()
-            return any(hint in lowered for hint in SENSITIVE_MIME_HINTS)
+        if res.returncode != 0:
+            return True
+        lowered = res.stdout.lower()
+        return any(hint in lowered for hint in SENSITIVE_MIME_HINTS)
     except Exception:
-        pass
-    return False
+        return True
 
 
 def cmd_watch_store() -> None:
+    if _is_sensitive_clipboard() or not shutil.which("cliphist"):
+        return
     raw = sys.stdin.buffer.read(MAX_STORE_BYTES + 1)
-    if not raw or len(raw) > MAX_STORE_BYTES or _is_sensitive_clipboard() or not shutil.which("cliphist"):
+    if not raw or len(raw) > MAX_STORE_BYTES:
         return
     if subprocess.run(["cliphist", "store"], input=raw, capture_output=True, timeout=5).returncode != 0:
         return
@@ -490,7 +578,7 @@ def ensure_thumb(cid: str, ext: str) -> str:
     if not magic_fmt:
         return ""
 
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    _ensure_private_dir(CACHE_DIR)
     out_ext = "jpg" if (ext.lower() in ("jpg", "jpeg") or magic_fmt == "jpeg") else "png"
     thumb = CACHE_DIR / f"{cid}.{out_ext}"
     if shutil.which("magick"):
@@ -714,7 +802,7 @@ def cmd_pin(cid: str, label: str = "") -> None:
         pin_id = f"{int(time.time() * 1000)}_{cid}"
 
         if rec["kind"] == "image":
-            PIN_BLOBS_DIR.mkdir(parents=True, exist_ok=True)
+            _ensure_private_dir(PIN_BLOBS_DIR)
             magic_fmt = _detect_image_magic(data)
             ext_m = IMG_EXT_RE.search(rec["meta"])
             ext = magic_fmt or (ext_m.group(1).lower() if ext_m else "png")
@@ -880,7 +968,7 @@ def cmd_open_url(cid: str, is_pin: bool = False, force_yes: bool = False) -> Non
         print("error=xdg-open not found in PATH", file=sys.stderr)
         sys.exit(1)
 
-    subprocess.Popen(["xdg-open", candidate], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(["xdg-open", "--", candidate], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def cmd_unpin(pin_id: str) -> bool:
@@ -912,13 +1000,36 @@ def cmd_copy_pin(pin_id: str, force_yes: bool = False) -> bool:
     for p in load_pins():
         if p.get("id") == pin_id:
             if p.get("kind") == "image":
-                thumb = Path(p.get("thumb", ""))
-                if not thumb.is_file():
+                raw_thumb = p.get("thumb", "")
+                if not raw_thumb:
                     sys.stderr.write(f"error=pinned image blob missing for {pin_id}\n")
                     return False
+                try:
+                    blobs_root = PIN_BLOBS_DIR.resolve()
+                    thumb = Path(raw_thumb).resolve()
+                    if not thumb.is_relative_to(blobs_root):
+                        sys.stderr.write(f"error=pinned image blob path outside {blobs_root}\n")
+                        return False
+                    fd = os.open(str(thumb), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                except OSError:
+                    sys.stderr.write(f"error=pinned image blob unreadable for {pin_id}\n")
+                    return False
+                try:
+                    st = os.fstat(fd)
+                    if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_STORE_BYTES:
+                        sys.stderr.write(f"error=pinned image blob invalid or oversized for {pin_id}\n")
+                        return False
+                    with os.fdopen(fd, "rb") as fh:
+                        fd = -1
+                        blob = fh.read(MAX_STORE_BYTES + 1)
+                    if len(blob) > MAX_STORE_BYTES:
+                        return False
+                finally:
+                    if fd >= 0:
+                        os.close(fd)
                 ext = thumb.suffix.lstrip(".").lower() or "png"
                 mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
-                return wl_copy_bytes(thumb.read_bytes(), mime=mime)
+                return wl_copy_bytes(blob, mime=mime)
             txt = p.get("text", "")
             if _has_terminal_escapes(txt):
                 if not confirm_action(
@@ -1307,7 +1418,11 @@ def main() -> None:
             elif not sys.stdin.isatty():
                 txt = sys.stdin.read()
             elif shutil.which("wl-paste"):
-                txt = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=3).stdout
+                try:
+                    res = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=3)
+                    txt = res.stdout if res.returncode == 0 else ""
+                except (subprocess.SubprocessError, OSError):
+                    txt = ""
             else:
                 txt = ""
             pid = cmd_add_pin_text(txt, label=lbl)

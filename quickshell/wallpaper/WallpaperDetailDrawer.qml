@@ -97,6 +97,7 @@ Rectangle {
                         text: drawerRoot.selectedDetailItem?.isLocal
                             ? String(drawerRoot.selectedDetailItem?.id ?? "wallpaper").toLowerCase()
                             : ("wallhaven #" + (drawerRoot.selectedDetailItem?.id ?? ""))
+                        textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: Theme.fontSizeMd
@@ -121,6 +122,7 @@ Rectangle {
                             if (drawerRoot.detailMeta?.uploader) parts.push("by @" + drawerRoot.detailMeta.uploader);
                             return parts.join(" • ");
                         }
+                        textFormat: Text.PlainText
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular

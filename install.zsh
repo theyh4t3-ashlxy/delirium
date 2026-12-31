@@ -352,8 +352,7 @@ verify_nixos() {
 
 # Lock downloads to HTTPS + cap total time/size so a slow mirror can't hang forever.
 https_fetch_to() {
-    local url="$1" dest_tmp="$2" max_time="${3:-25}"
-    local max_bytes=52428800
+    local url="$1" dest_tmp="$2" max_time="${3:-25}" max_bytes="${4:-52428800}"
 
     [[ "$url" == https://* ]] || return 1
 
@@ -462,13 +461,19 @@ fetch_wallhaven_wallpaper() {
         local -a seed_chars=( {a..z} {A..Z} {0..9} )
         for seed_i in {1..6}; do seed+="${seed_chars[$(( RANDOM % ${#seed_chars} + 1 ))]}"; done
         local api_url="https://wallhaven.cc/api/v1/search?sorting=random&seed=${seed}&categories=100&purity=100"
+        local api_max_bytes=2097152
         local json_payload=""
 
         if (( $+commands[curl] )); then
             json_payload=$(curl -fsSL --proto '=https' --proto-redir '=https' \
-                --connect-timeout 8 --max-time 15 "$api_url" 2>/dev/null || true)
+                --connect-timeout 8 --max-time 15 --max-filesize "$api_max_bytes" \
+                "$api_url" 2>/dev/null | head -c $(( api_max_bytes + 1 )) || true)
         else
-            json_payload=$(wget -q --https-only --timeout=15 --tries=1 -O - "$api_url" 2>/dev/null || true)
+            json_payload=$(wget -q --https-only --max-redirect=0 --timeout=15 --tries=1 -O - "$api_url" 2>/dev/null | head -c $(( api_max_bytes + 1 )) || true)
+        fi
+        if (( ${#json_payload} > api_max_bytes )); then
+            log_warn "wallhaven api response exceeded size limit; ignoring it."
+            json_payload=""
         fi
 
         local -a img_urls=()
@@ -1072,7 +1077,7 @@ install_cli_bins() {
                 log_warn "$dest is a directory; not touching it (skipping '$cmd')."
                 continue
             elif [[ -e "$dest" && ! -L "$dest" ]]; then
-                local bin_bak="$BACKUP_DIR/bin/${cmd}.$(date +%Y%m%d_%H%M%S)"
+                local bin_bak="$BACKUP_DIR/bin/${cmd}.$(date +%Y%m%d_%H%M%S)_$$"
                 log_warn "$dest already exists and isn't ours; moving it to $bin_bak"
                 execute mkdir -p "$BACKUP_DIR/bin"
                 execute mv -- "$dest" "$bin_bak"
@@ -1129,6 +1134,7 @@ setup_directories_and_permissions() {
     execute mkdir -p "$CACHE_DIR/zsh"
     execute mkdir -p "$DATA_DIR"/{quickshell/scratch,quicknav/marks,fonts,themes/Matugen/gnome-shell,color-schemes,org.gnome.Ptyxis/palettes,backgrounds,gnome-background-properties,zsh/plugins}
     execute mkdir -p "$HOME/.local/bin" "$STATE_DIR/quickshell"
+    [[ "$DRY_RUN" == "true" ]] || chmod 700 "$STATE_DIR/quickshell"
     execute mkdir -p "$BACKUP_DIR"
     [[ "$DRY_RUN" == "true" ]] || chmod 700 "$BACKUP_DIR"
 
@@ -1255,18 +1261,26 @@ update_settings_wallpaper() {
         return 0
     fi
 
+    if [[ -L "${cf:h}" || -L "$cf" ]]; then
+        log_warn "refusing to update symlinked settings path: $cf"
+        return 1
+    fi
+
     mkdir -p "${cf:h}"
+    chmod 700 "${cf:h}" 2>/dev/null || true
     local esc_wp="${target_wp//\\/\\\\}"
     esc_wp="${esc_wp//\"/\\\"}"
 
+    local tmp_cf
+    tmp_cf=$( umask 077; mktemp "${cf:h}/.conf.XXXXXX" ) || return 1
+    _TMP_PATHS+=( "$tmp_cf" )
+
     if [[ ! -f "$cf" ]]; then
-        print -r -- "currentWallpaper=\"${esc_wp}\"" > "$cf"
+        print -r -- "currentWallpaper=\"${esc_wp}\"" > "$tmp_cf"
+        chmod 600 -- "$tmp_cf"
+        mv -f -- "$tmp_cf" "$cf"
         return 0
     fi
-
-    local tmp_cf
-    tmp_cf=$(mktemp "${cf:h}/.conf.XXXXXX")
-    _TMP_PATHS+=( "$tmp_cf" )
 
     local line found=false
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -1279,7 +1293,7 @@ update_settings_wallpaper() {
     done < "$cf" > "$tmp_cf"
 
     [[ "$found" == "true" ]] || print -r -- "currentWallpaper=\"${esc_wp}\"" >> "$tmp_cf"
-    chmod --reference="$cf" -- "$tmp_cf" 2>/dev/null || true     # mktemp makes 0600; keep the original mode
+    chmod 600 -- "$tmp_cf"
     mv -f -- "$tmp_cf" "$cf"
 }
 
@@ -1633,6 +1647,10 @@ confirm_host_match() {
 pick_flake_host() {
     REPLY=""
     if [[ -n "$OPT_HOST" ]]; then
+        if [[ ! "$OPT_HOST" =~ '^[A-Za-z0-9._-]+$' ]]; then
+            log_err "invalid --host value '$OPT_HOST' (allowed: letters, digits, ., _, -)."
+            return 1
+        fi
         REPLY="$OPT_HOST"      # verbatim: flake output names may legitimately contain dots
         return 0
     fi
@@ -1661,7 +1679,7 @@ except Exception:
     fi
 
     if (( ${#flake_hosts} > 0 )); then
-        if (( ${flake_hosts[(Ie)$guess]} )); then
+        if (( ${flake_hosts[(ie)$guess]} <= ${#flake_hosts} )); then
             confirm_host_match "$guess" || return 1
             REPLY="$guess"
             return 0
@@ -2065,10 +2083,22 @@ main() {
                 if (( $# < 2 )); then log_err "--set needs KEY=VALUE."; exit 1; fi
                 opt_sets+=( "$2" ); shift 2
                 ;;
-            --host=*)                     OPT_HOST="${1#*=}"; shift ;;
+            --host=*)
+                OPT_HOST="${1#*=}"
+                if [[ ! "$OPT_HOST" =~ '^[A-Za-z0-9._-]+$' ]]; then
+                    log_err "invalid --host value '$OPT_HOST'."
+                    exit 1
+                fi
+                shift
+                ;;
             --host)
                 if (( $# < 2 )); then log_err "--host needs a hostname."; exit 1; fi
-                OPT_HOST="$2"; shift 2
+                OPT_HOST="$2"
+                if [[ ! "$OPT_HOST" =~ '^[A-Za-z0-9._-]+$' ]]; then
+                    log_err "invalid --host value '$OPT_HOST'."
+                    exit 1
+                fi
+                shift 2
                 ;;
             --dots=*)
                 local val="${1#*=}"

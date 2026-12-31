@@ -49,6 +49,7 @@ Item {
         Text {
             Layout.alignment: Qt.AlignHCenter
             text: emptyRoot.message
+            textFormat: Text.PlainText
             font.family: Theme.fontFamily
             font.variableAxes: Theme.sansAxes
             font.weight: Theme.fontWeightRegular

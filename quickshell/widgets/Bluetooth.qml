@@ -853,7 +853,6 @@ BarPill {
                                                         if (modelData.pairing && modelData.cancelPair) {
                                                             modelData.cancelPair();
                                                         } else if (modelData.pair) {
-                                                            modelData.trusted = true;
                                                             modelData.pair();
                                                         }
                                                         profileRefreshDelayTimer.restart();

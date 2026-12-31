@@ -654,16 +654,37 @@ def _resolve_wifi_creds(ssid: str = "", password: str = "") -> dict[str, Any]:
     elif not target_pass:
         info = _inspect_wifi_profile(_con_selector(target_ssid))
         if not info["ok"]:
-            # Fall back to matching 802-11-wireless.ssid in case NM auto-suffixed the connection ID (e.g. "CafeWiFi 1")
+            # Fall back to matching 802-11-wireless.ssid without -s; reveal secrets only for the matched UUID
             rc_c, out_c, _ = _run(["nmcli", "-t", "-f", "UUID,TYPE", "con", "show"], timeout=4)
             if rc_c == 0 and out_c:
-                for line in out_c.splitlines():
-                    cols = _split_nmcli_terse(line)
-                    if len(cols) >= 2 and cols[1] == "802-11-wireless":
-                        cand = _inspect_wifi_profile(["uuid", cols[0]])
-                        if cand["ok"] and cand["ssid"] == target_ssid:
-                            info = cand
-                            break
+                wifi_uuids = [
+                    cols[0]
+                    for line in out_c.splitlines()
+                    for cols in (_split_nmcli_terse(line),)
+                    if len(cols) >= 2 and cols[1] == "802-11-wireless" and UUID_RE.match(cols[0])
+                ]
+                if wifi_uuids:
+                    rc_s, out_s, _ = _run(
+                        ["nmcli", "-t", "-f", "connection.uuid,802-11-wireless.ssid", "con", "show", *wifi_uuids],
+                        timeout=4,
+                    )
+                    if rc_s == 0 and out_s:
+                        cur_uuid = ""
+                        matched_uuid = ""
+                        for raw in out_s.splitlines():
+                            cols = _split_nmcli_terse(raw)
+                            if len(cols) < 2:
+                                continue
+                            k, v = cols[0], ":".join(cols[1:])
+                            if k == "connection.uuid":
+                                cur_uuid = v.strip()
+                            elif k == "802-11-wireless.ssid" and cur_uuid and v == target_ssid:
+                                matched_uuid = cur_uuid
+                                break
+                        if matched_uuid:
+                            cand = _inspect_wifi_profile(["uuid", matched_uuid])
+                            if cand["ok"]:
+                                info = cand
         if info["ok"]:
             target_ssid = info["ssid"] or target_ssid
             hidden = info["hidden"]
@@ -709,9 +730,15 @@ _CREATED_UUID_RE = re.compile(r"\(([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 @contextlib.contextmanager
 def _nm_passwd_file(psk: str, prefix: str = "nm-psk-") -> Iterator[str]:
     rt_dir = os.environ.get("XDG_RUNTIME_DIR", "").strip()
-    tmp_dir: Optional[str] = None
-    if rt_dir and os.path.isdir(rt_dir) and os.access(rt_dir, os.W_OK | os.X_OK):
+    if rt_dir and os.path.isdir(rt_dir) and not os.path.islink(rt_dir) and os.access(rt_dir, os.W_OK | os.X_OK):
         tmp_dir = rt_dir
+    else:
+        fb_dir = Path.home() / ".local" / "state" / "quickshell" / "runtime"
+        fb_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if fb_dir.is_symlink():
+            raise OSError(f"refusing symlinked runtime directory: {fb_dir}")
+        os.chmod(fb_dir, 0o700)
+        tmp_dir = str(fb_dir)
     fd, path = tempfile.mkstemp(prefix=prefix, dir=tmp_dir)
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -786,17 +813,17 @@ def _find_infra_profile_uuid(ssid: str) -> str:
                     by_uuid_exact = cur_uuid
                 cur_uuid = cur_mode = cur_ssid = ""
                 continue
-            if ":" not in raw:
+            cols = _split_nmcli_terse(raw)
+            if len(cols) < 2:
                 continue
-            k, v = raw.split(":", 1)
-            v = v.strip()
+            k, v = cols[0], ":".join(cols[1:])
             if k == "connection.uuid":
                 if cur_uuid and cur_mode != "ap" and cur_ssid == ssid and not by_uuid_exact:
                     by_uuid_exact = cur_uuid
-                cur_uuid = v
+                cur_uuid = v.strip()
                 cur_mode = cur_ssid = ""
             elif k == "802-11-wireless.mode":
-                cur_mode = v
+                cur_mode = v.strip()
             elif k == "802-11-wireless.ssid":
                 cur_ssid = v
         if by_uuid_exact:
@@ -1278,9 +1305,9 @@ def _print_help(no_color: bool = False) -> None:
             ("commands", [
                 ("net [status] [--json]", "show interface, ip, dns, signal, traffic & vpn"),
                 ("net list [--json]", "list saved vpn & wi-fi profiles"),
-                ("net qr [ssid] [pw] [--show-password]", "render scannable wi-fi qr in terminal"),
+                ("net qr [--password-stdin] [ssid] [pw]", "render scannable wi-fi qr in terminal"),
                 ("net connect [--password-stdin] <ssid>", "connect wi-fi without password on argv"),
-                ("net hotspot <on|off|toggle> [ssid] [pw]", "control wi-fi hotspot"),
+                ("net hotspot <on|off|toggle> [ssid] [pw]", "control wi-fi hotspot (--password-stdin supported)"),
                 ("net vpn <up|down|toggle> <name|uuid>", "connect, disconnect, or toggle vpn profile"),
                 ("net forget <name|uuid>", "delete saved networkmanager profile"),
             ]),
@@ -1352,7 +1379,7 @@ def main() -> None:
             cmd_list()
     elif cmd == "qr":
         ssid = clean_args[1] if len(clean_args) > 1 else ""
-        pw = clean_args[2] if len(clean_args) > 2 else ""
+        pw = sys.stdin.readline().rstrip("\r\n") if pw_stdin else (clean_args[2] if len(clean_args) > 2 else "")
         if pretty:
             _pretty_qr(ssid, pw, show_password=show_pw, no_color=no_color)
         else:
@@ -1370,7 +1397,11 @@ def main() -> None:
     elif cmd == "hotspot":
         act = clean_args[1].lower() if len(clean_args) > 1 else "toggle"
         ssid = clean_args[2] if len(clean_args) > 2 else "quickshell-ap"
-        pwd = clean_args[3] if len(clean_args) > 3 else ""
+        pwd = (
+            sys.stdin.readline().rstrip("\r\n")
+            if (pw_stdin and act in ("on", "toggle"))
+            else (clean_args[3] if len(clean_args) > 3 else "")
+        )
         if pretty:
             res = _do_hotspot(act, ssid, pwd)
             if res.get("note"):

@@ -152,7 +152,7 @@ PanelWindow {
         Image {
             anchors.fill: parent
             anchors.margins: pinCard.border.width
-            source: pinData.path ? ("file://" + pinData.path) : ""
+            source: pinData.path ? ("file://" + String(pinData.path).split("/").map(encodeURIComponent).join("/")) : ""
             fillMode: Image.PreserveAspectFit
             smooth: true
             cache: false

@@ -95,7 +95,8 @@ Rectangle {
                     || (lockRoot.homeDir + "/.curr_wall_static.jpg");
             }
             if (!wp) return "";
-            return (wp.startsWith("file://") || wp.startsWith("http://") || wp.startsWith("https://")) ? wp : ("file://" + wp);
+            let url = wp.startsWith("file://") ? wp : (wp.startsWith("/") ? ("file://" + wp) : "");
+            return (url !== "" && lockRoot.isSafeLocalFileUrl(url)) ? url : "";
         }
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
@@ -118,7 +119,7 @@ Rectangle {
 
     Image {
         anchors.fill: parent
-        source: (lockRoot.albumArtBackdrop && lockSurface.coverArtUrl !== "") ? lockSurface.coverArtUrl : ""
+        source: (lockRoot.albumArtBackdrop && lockSurface.safeArtImageUrl !== "") ? lockSurface.safeArtImageUrl : ""
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         opacity: (lockRoot.albumArtBackdrop && lockSurface.playerIsPlaying && status === Image.Ready) ? 0.55 : 0.0

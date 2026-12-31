@@ -92,7 +92,6 @@ BarPill {
         onFileChanged: {
             if (root.isSavingNotes) return;
             reload();
-            root.loadNotes(text());
         }
         onLoaded: root.loadNotes(text())
     }
@@ -104,7 +103,6 @@ BarPill {
         onFileChanged: {
             if (root.isSavingTasks) return;
             reload();
-            root.loadTasks(text());
         }
         onLoaded: root.loadTasks(text())
     }
@@ -916,6 +914,7 @@ BarPill {
 
                                         Text {
                                             text: noteTabPill.title !== "" ? noteTabPill.title : ("note " + (noteTabPill.index + 1))
+                                            textFormat: Text.PlainText
                                             font.family: Theme.fontFamily
                                             font.variableAxes: Theme.sansAxes
                                             font.pixelSize: Theme.fontSizeXs

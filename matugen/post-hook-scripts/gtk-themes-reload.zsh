@@ -120,17 +120,20 @@ def write_if_changed(path: pathlib.Path, content: str, mode: int = 0o644) -> Non
     atomic_write(path, content, mode)
 
 def copy_writable_tree(src: pathlib.Path, dst: pathlib.Path) -> None:
-    if dst.exists():
+    if dst.exists() or dst.is_symlink():
         return
-    tmp = dst.parent / f".{dst.name}.tmp.{os.getpid()}"
-    if tmp.exists():
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix=f".{dst.name}.", dir=str(dst.parent)))
+    try:
+        shutil.copytree(src, tmp, dirs_exist_ok=True, symlinks=False)
+        for root, _dirs, files in os.walk(tmp):
+            os.chmod(root, 0o755)
+            for fn in files:
+                os.chmod(os.path.join(root, fn), 0o644)
+        os.replace(tmp, dst)
+    except Exception:
         shutil.rmtree(tmp, ignore_errors=True)
-    shutil.copytree(src, tmp, symlinks=False)
-    for root, dirs, files in os.walk(tmp):
-        os.chmod(root, 0o755)
-        for fn in files:
-            os.chmod(os.path.join(root, fn), 0o644)
-    os.replace(tmp, dst)
+        raise
 
 def find_adw_gtk3_dir(variant: str) -> pathlib.Path | None:
     for root in (home / ".themes", xdg_data / "themes", pathlib.Path("/run/current-system/sw/share/themes")):
@@ -259,102 +262,8 @@ def palette_digest() -> str:
         h.update(b"\0")
     return h.hexdigest()
 
-wait_for_gtk_css()
-qs = read_quickshell_conf(settings_conf)
-
-# start from matugenMode in quickshell state, then trust freshly written gtk3 matugen.css if present
-mode = qs.get("matugenMode", "dark").lower()
-if mode not in ("light", "dark"):
-    mode = "dark"
-
-if gtk3_matugen.is_file():
-    css = gtk3_matugen.read_text(encoding="utf-8", errors="ignore")
-    m = re.search(r"^\s*@define-color\s+window_bg_color\s+#([0-9a-fA-F]{6})", css, re.MULTILINE)
-    if m:
-        hx = m.group(1)
-        r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
-        lum = (r * 299 + g * 587 + b * 114) / 1000.0
-        mode = "light" if lum > 128.0 else "dark"
-
-if mode == "light":
-    target_scheme, pulse_scheme = "prefer-light", "prefer-dark"
-    target_theme, dark_bool = "adw-gtk3", "false"
-else:
-    target_scheme, pulse_scheme = "prefer-dark", "prefer-light"
-    target_theme, dark_bool = "adw-gtk3-dark", "true"
-
-font_scale = parse_float(qs.get("fontScale"), 1.0, 0.7, 1.6)
-font_size = max(7, min(18, round(10 * font_scale)))
-font_weight = parse_int(qs.get("fontWeightValue"), 400, 300, 800)
-if font_weight >= 700:
-    title_weight = "Bold"
-elif font_weight >= 500:
-    title_weight = "SemiBold"
-else:
-    title_weight = "Medium"
-
-font_family = qs.get("fontFamily", "").strip() or "Google Sans Flex"
-font_mono = qs.get("fontMono", "").strip() or "JetBrainsMono Nerd Font"
-font_name = f"{font_family} {font_size}"
-mono_font_name = f"{font_mono} {font_size}"
-titlebar_font = f"{font_family} {title_weight} {font_size}"
-cursor_theme = qs.get("cursorTheme", "").strip() or "Windows-Aero"
-
-req_icon = qs.get("iconTheme", "").strip()
-if icon_theme_exists(req_icon):
-    icon_theme = req_icon
-elif icon_theme_exists("MoreWaita"):
-    icon_theme = "MoreWaita"
-else:
-    icon_theme = "Adwaita"
-
-clock_military = parse_bool(qs.get("clockMilitary"), False)
-clock_fmt_raw = qs.get("clockFormat", "")
-if clock_military or ("H" in clock_fmt_raw and "ap" not in clock_fmt_raw.lower()):
-    clock_format = "24h"
-else:
-    clock_format = "12h"
-show_bar_date = parse_bool(qs.get("showBarDate"), False)
-show_seconds = parse_bool(qs.get("clockShowSeconds"), False)
-date_fmt_raw = qs.get("dateFormat", "")
-show_weekday = show_bar_date and ("ddd" in date_fmt_raw.lower())
-
-gtk3_dir.mkdir(parents=True, exist_ok=True)
-gtk4_dir.mkdir(parents=True, exist_ok=True)
-ensure_import_css(gtk4_dir / "gtk.css")
-ensure_import_css(gtk4_dir / "gtk-dark.css")
-
-use_gtk3_wrapper = bool(find_adw_gtk3_dir("adw-gtk3-dark") and find_adw_gtk3_dir("adw-gtk3"))
-if use_gtk3_wrapper:
-    write_if_changed(
-        gtk3_dir / "gtk.css",
-        "/* loaded via ~/.local/share/themes/Matugen-{A,B}/gtk-3.0/ so gtk3 live-reloads */\n",
-        0o644,
-    )
-else:
-    ensure_import_css(gtk3_dir / "gtk.css")
-
-deprecated_gtk3 = {
-    "gtk-toolbar-style",
-    "gtk-toolbar-icon-size",
-    "gtk-button-images",
-    "gtk-menu-images",
-}
-update_ini(
-    gtk4_dir / "settings.ini",
-    {
-        "gtk-icon-theme-name": icon_theme,
-        "gtk-font-name": font_name,
-        "gtk-cursor-theme-name": cursor_theme,
-    },
-    {"gtk-application-prefer-dark-theme", "gtk-theme-name"},
-    {("gtk-modules", "colorreload-gtk-module")},
-)
-
 dconf = shutil.which("dconf")
 gsettings = shutil.which("gsettings")
-if not dconf and not gsettings:
-    sys.exit(0)
 
 def dconf_read(key: str) -> str:
     r = subprocess.run([dconf, "read", key], capture_output=True, text=True)
@@ -379,6 +288,8 @@ def gsettings_set_if_changed(schema: str, key: str, val: str) -> None:
     if r.returncode != 0 and r.stderr.strip():
         print(f"gtk-themes-reload: gsettings set {key} failed: {r.stderr.strip()}", file=sys.stderr)
 
+wait_for_gtk_css()
+
 lock_fd = open_lock()
 if lock_fd is None:
     print("gtk-themes-reload: unable to open lock file safely", file=sys.stderr)
@@ -387,6 +298,113 @@ if lock_fd is None:
 try:
     fcntl.flock(lock_fd, fcntl.LOCK_EX)
     try:
+        qs = read_quickshell_conf(settings_conf)
+
+        # start from matugenMode in quickshell state, then trust freshly written gtk3 matugen.css if present
+        mode = qs.get("matugenMode", "dark").lower()
+        if mode not in ("light", "dark"):
+            mode = "dark"
+
+        gtk3_css_text = ""
+        if gtk3_matugen.is_file():
+            gtk3_css_text = gtk3_matugen.read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r"^\s*@define-color\s+window_bg_color\s+#([0-9a-fA-F]{6})", gtk3_css_text, re.MULTILINE)
+            if m:
+                hx = m.group(1)
+                r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+                lum = (r * 299 + g * 587 + b * 114) / 1000.0
+                mode = "light" if lum > 128.0 else "dark"
+
+        if mode == "light":
+            target_scheme, pulse_scheme = "prefer-light", "prefer-dark"
+            target_theme, dark_bool = "adw-gtk3", "false"
+        else:
+            target_scheme, pulse_scheme = "prefer-dark", "prefer-light"
+            target_theme, dark_bool = "adw-gtk3-dark", "true"
+
+        font_scale = parse_float(qs.get("fontScale"), 1.0, 0.7, 1.6)
+        font_size = max(7, min(18, round(10 * font_scale)))
+        font_weight = parse_int(qs.get("fontWeightValue"), 400, 300, 800)
+        if font_weight >= 700:
+            title_weight = "Bold"
+        elif font_weight >= 500:
+            title_weight = "SemiBold"
+        else:
+            title_weight = "Medium"
+
+        font_family = qs.get("fontFamily", "").strip() or "Google Sans Flex"
+        font_mono = qs.get("fontMono", "").strip() or "JetBrainsMono Nerd Font"
+        font_name = f"{font_family} {font_size}"
+        mono_font_name = f"{font_mono} {font_size}"
+        titlebar_font = f"{font_family} {title_weight} {font_size}"
+        cursor_theme = qs.get("cursorTheme", "").strip() or "Windows-Aero"
+
+        req_icon = qs.get("iconTheme", "").strip()
+        if icon_theme_exists(req_icon):
+            icon_theme = req_icon
+        elif icon_theme_exists("MoreWaita"):
+            icon_theme = "MoreWaita"
+        else:
+            icon_theme = "Adwaita"
+
+        clock_military = parse_bool(qs.get("clockMilitary"), False)
+        clock_fmt_raw = qs.get("clockFormat", "")
+        if clock_military or ("H" in clock_fmt_raw and "ap" not in clock_fmt_raw.lower()):
+            clock_format = "24h"
+        else:
+            clock_format = "12h"
+        show_bar_date = parse_bool(qs.get("showBarDate"), False)
+        show_seconds = parse_bool(qs.get("clockShowSeconds"), False)
+        date_fmt_raw = qs.get("dateFormat", "")
+        show_weekday = show_bar_date and ("ddd" in date_fmt_raw.lower())
+
+        gtk3_dir.mkdir(parents=True, exist_ok=True)
+        gtk4_dir.mkdir(parents=True, exist_ok=True)
+        ensure_import_css(gtk4_dir / "gtk.css")
+        ensure_import_css(gtk4_dir / "gtk-dark.css")
+
+        use_gtk3_wrapper = bool(find_adw_gtk3_dir("adw-gtk3-dark") and find_adw_gtk3_dir("adw-gtk3"))
+        if use_gtk3_wrapper:
+            write_if_changed(
+                gtk3_dir / "gtk.css",
+                "/* loaded via ~/.local/share/themes/Matugen-{A,B}/gtk-3.0/ so gtk3 live-reloads */\n",
+                0o644,
+            )
+        else:
+            ensure_import_css(gtk3_dir / "gtk.css")
+
+        deprecated_gtk3 = {
+            "gtk-toolbar-style",
+            "gtk-toolbar-icon-size",
+            "gtk-button-images",
+            "gtk-menu-images",
+        }
+        update_ini(
+            gtk4_dir / "settings.ini",
+            {
+                "gtk-icon-theme-name": icon_theme,
+                "gtk-font-name": font_name,
+                "gtk-cursor-theme-name": cursor_theme,
+            },
+            {"gtk-application-prefer-dark-theme", "gtk-theme-name"},
+            {("gtk-modules", "colorreload-gtk-module")},
+        )
+
+        if not dconf and not gsettings:
+            update_ini(
+                gtk3_dir / "settings.ini",
+                {
+                    "gtk-theme-name": target_theme,
+                    "gtk-application-prefer-dark-theme": dark_bool,
+                    "gtk-icon-theme-name": icon_theme,
+                    "gtk-font-name": font_name,
+                    "gtk-cursor-theme-name": cursor_theme,
+                },
+                deprecated_gtk3,
+                {("gtk-modules", "colorreload-gtk-module")},
+            )
+            sys.exit(0)
+
         cur_digest = palette_digest()
         prev_digest = ""
         if stamp_file.is_file():
@@ -403,7 +421,7 @@ try:
         cur_theme = cur_theme_raw.strip("'\"")
 
         effective_gtk3_theme = target_theme
-        if use_gtk3_wrapper and gtk3_matugen.is_file():
+        if use_gtk3_wrapper and gtk3_css_text:
             slot_dir = xdg_data / "themes" / cur_theme / "gtk-3.0"
             slot_ready = cur_theme in ("Matugen-A", "Matugen-B") and (slot_dir / "gtk.css").is_file() and (slot_dir / "assets").is_dir()
             cur_scheme_probe = (
@@ -416,7 +434,6 @@ try:
                 next_slot = "Matugen-B" if cur_theme == "Matugen-A" else "Matugen-A"
             else:
                 next_slot = cur_theme
-            gtk3_css_text = gtk3_matugen.read_text(encoding="utf-8", errors="ignore")
             if sync_gtk3_slot(next_slot, mode, gtk3_css_text):
                 effective_gtk3_theme = next_slot
 

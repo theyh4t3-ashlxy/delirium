@@ -643,7 +643,7 @@ PopupPanel {
                                 if (root.isPathQuery && root.expandedPath.length > 0) {
                                     if (shiftHeld) root.openPathInTerminal(root.expandedPath);
                                     else {
-                                        Quickshell.execDetached(["xdg-open", root.expandedPath]);
+                                        Quickshell.execDetached(["xdg-open", "--", root.expandedPath]);
                                         root.open = false;
                                     }
                                     event.accepted = true;
@@ -905,6 +905,7 @@ PopupPanel {
                                         }
                                         Text {
                                             text: modelData.label
+                                            textFormat: Text.PlainText
                                             font.family: Theme.fontFamily
                                             font.variableAxes: Theme.sansAxes
                                             font.pixelSize: Theme.fontSizeXs
@@ -1018,7 +1019,7 @@ PopupPanel {
                     root.open = false;
                 }
                 onOpenPathRequested: (p) => {
-                    Quickshell.execDetached(["xdg-open", p]);
+                    Quickshell.execDetached(["xdg-open", "--", p]);
                     root.open = false;
                 }
                 onCopyPathRequested: (p) => Quickshell.execDetached(["wl-copy", "--", p])
@@ -1194,6 +1195,7 @@ PopupPanel {
 
                                 Text {
                                     text: root.fmtText(winDel.modelData.title || winDel.winClass)
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontDisplay
                                     font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeSm
@@ -1205,6 +1207,7 @@ PopupPanel {
 
                                 Text {
                                     text: root.fmtText(winDel.winClass)
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.weight: Theme.monoWeightRegular
@@ -1224,6 +1227,7 @@ PopupPanel {
                                     id: wsTxt
                                     anchors.centerIn: parent
                                     text: root.fmtText("ws " + winDel.wsName)
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: Theme.fontSizeXs

@@ -31,6 +31,7 @@ Scope {
         property string copiedKey: ""
         property bool capsLockActive: false
         property int attemptCount: 0
+        property bool _failedCountedThisAttempt: false
         property bool windowActive: false
 
         readonly property var flow: agent.flow
@@ -60,11 +61,22 @@ Scope {
         extracting the command lets us render it in a dedicated terminal pill instead of an ugly text wrap!
         */
         readonly property string rawMessage: (flow?.message ?? "").trim()
+        readonly property var quotedCommandMatches: {
+            if (!rawMessage) return [];
+            let out = [];
+            let re = /`([^']+)'|'([^']+)'|"([^"]+)"/g;
+            let m;
+            while ((m = re.exec(rawMessage)) !== null) {
+                let val = (m[1] || m[2] || m[3] || "").trim();
+                if (val !== "") out.push({ full: m[0], val: val });
+            }
+            return out;
+        }
         readonly property string extractedCommand: {
-            if (!rawMessage) return "";
-            let m = rawMessage.match(/`([^']+)'/) || rawMessage.match(/'([^']+)'/) || rawMessage.match(/"([^"]+)"/);
-            if (m && m[1] && (m[1].startsWith("/") || m[1].includes(" "))) {
-                return m[1].trim();
+            if (quotedCommandMatches.length !== 1) return "";
+            let cmd = quotedCommandMatches[0].val;
+            if (cmd.startsWith("/") || cmd.includes(" ")) {
+                return cmd;
             }
             return "";
         }
@@ -73,48 +85,52 @@ Scope {
             // shorten "/run/current-system/sw/bin/echo hello" -> "echo hello" for the main readout
             return extractedCommand.replace(/^\/(?:run\/current-system\/sw\/bin|nix\/store\/[^/]+\/bin|usr\/local\/bin|usr\/bin|bin)\//, "");
         }
+        readonly property bool showCommandCard: extractedCommand !== "" && (Settings?.polkitShowCommand ?? true)
         readonly property string cleanPromptMessage: {
             if (!rawMessage) return "an application is requesting privileges to perform an administrative action.";
-            if (!extractedCommand) return rawMessage;
+            if (!showCommandCard || !extractedCommand || quotedCommandMatches.length !== 1) return rawMessage;
             let stripped = rawMessage
-                .replace("`" + extractedCommand + "'", "")
-                .replace("'" + extractedCommand + "'", "")
-                .replace("\"" + extractedCommand + "\"", "")
+                .replace(quotedCommandMatches[0].full, "")
                 .replace(/\s+/g, " ")
                 .trim();
             if (!stripped.endsWith(".") && !stripped.endsWith(":")) stripped += ":";
             return stripped.toLowerCase();
         }
 
-        onHasActiveFlowChanged: {
-            if (hasActiveFlow) {
+        function resetFlowState(active) {
+            passwordText = "";
+            isSubmitting = false;
+            revealPassword = false;
+            showSettings = false;
+            peekBehind = false;
+            attemptCount = 0;
+            _failedCountedThisAttempt = false;
+            if (active) {
                 polkitLingerTimer.stop();
                 windowActive = true;
-                passwordText = "";
                 feedbackMessage = (flow?.supplementaryMessage ?? "").trim().toLowerCase();
                 isError = Boolean(flow?.supplementaryIsError);
-                isSubmitting = false;
-                revealPassword = false;
                 showDetails = Settings?.polkitDefaultDetails ?? false;
-                showSettings = false;
-                peekBehind = false;
-                attemptCount = 0;
                 root.clearAllInputs();
                 root.pollCapsLock();
             } else {
                 polkitLingerTimer.restart();
-                passwordText = "";
                 feedbackMessage = "";
                 isError = false;
-                isSubmitting = false;
-                revealPassword = false;
                 showDetails = false;
-                showSettings = false;
-                peekBehind = false;
-                attemptCount = 0;
                 root.clearAllInputs();
             }
         }
+
+        function recordFailureAttempt() {
+            if (_failedCountedThisAttempt) return;
+            _failedCountedThisAttempt = true;
+            attemptCount += 1;
+            root.triggerShake();
+        }
+
+        onFlowChanged: resetFlowState(hasActiveFlow)
+        onHasActiveFlowChanged: resetFlowState(hasActiveFlow)
     }
 
     Timer {
@@ -168,6 +184,7 @@ Scope {
     function submitResponse(textVal: string) {
         if (!dialogState.flow || !dialogState.flow.isResponseRequired || dialogState.isSubmitting) return;
         dialogState.isSubmitting = true;
+        dialogState._failedCountedThisAttempt = false;
         dialogState.isError = false;
         dialogState.passwordText = "";
         root.clearAllInputs();
@@ -204,10 +221,9 @@ Scope {
             if (dialogState.flow?.failed) {
                 dialogState.isError = true;
                 dialogState.isSubmitting = false;
-                dialogState.attemptCount += 1;
+                dialogState.recordFailureAttempt();
                 dialogState.passwordText = "";
                 root.clearAllInputs();
-                root.triggerShake();
             }
         }
 
@@ -216,8 +232,7 @@ Scope {
             if (dialogState.flow.isResponseRequired) {
                 if (dialogState.isSubmitting && dialogState.flow.failed) {
                     dialogState.isError = true;
-                    dialogState.attemptCount += 1;
-                    root.triggerShake();
+                    dialogState.recordFailureAttempt();
                 }
                 dialogState.isSubmitting = false;
                 dialogState.passwordText = "";
@@ -259,9 +274,20 @@ Scope {
             property real dragOffsetY: 0
 
             readonly property bool isFocusedScreen: {
+                const screens = Quickshell.screens || [];
                 const focused = Hyprland?.focusedMonitor?.name;
-                if (focused && screen?.name) return screen.name === focused;
-                return !screen || (Quickshell.screens && Quickshell.screens.length > 0 && screen === Quickshell.screens[0]);
+                if (focused && screen?.name) {
+                    if (screen.name === focused) return true;
+                    let found = false;
+                    for (let i = 0; i < screens.length; i++) {
+                        if (screens[i]?.name === focused) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) return false;
+                }
+                return !screen || (screens.length > 0 && screen === screens[0]);
             }
 
             readonly property bool shouldShow: dialogState.hasActiveFlow && isFocusedScreen
@@ -417,6 +443,10 @@ Scope {
                             let curIdx = list.indexOf(dialogState.flow.selectedIdentity);
                             let nextIdx = (curIdx + 1) % list.length;
                             dialogState.flow.selectedIdentity = list[nextIdx];
+                            dialogState.passwordText = "";
+                            dialogState.revealPassword = false;
+                            dialogState.isError = false;
+                            root.clearAllInputs();
                             pwInput.forceActiveFocus();
                         }
                         onTogglePeekRequested: {
@@ -432,6 +462,7 @@ Scope {
                     // clean prompt sentence (with ugly nixos/store paths extracted into the terminal pill below)
                     Text {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: dialogState.cleanPromptMessage
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
@@ -443,7 +474,7 @@ Scope {
 
                     // dedicated terminal command box when pkexec/polkit includes a command path
                     PolkitCommandCard {
-                        visible: dialogState.extractedCommand !== "" && (Settings.polkitShowCommand ?? true)
+                        visible: dialogState.showCommandCard
                         Layout.fillWidth: true
                         shortCommand: dialogState.shortCommand
                         extractedCommand: dialogState.extractedCommand
@@ -490,6 +521,7 @@ Scope {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: dialogState.feedbackMessage !== ""
                                     ? dialogState.feedbackMessage.toLowerCase()
                                     : "waiting for fingerprint or security key..."
@@ -555,6 +587,7 @@ Scope {
                                 echoMode: (dialogState.revealPassword || (dialogState.flow && dialogState.flow.responseVisible))
                                     ? TextInput.Normal
                                     : TextInput.Password
+                                inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData
                                 passwordCharacter: "•"
                                 passwordMaskDelay: 0
                                 font.family: Theme.fontMono
@@ -571,9 +604,10 @@ Scope {
                                 Text {
                                     anchors.fill: parent
                                     verticalAlignment: Text.AlignVCenter
+                                    textFormat: Text.PlainText
                                     text: {
                                         if (dialogState.isSubmitting) return "verifying credentials...";
-                                        let customPrompt = (Settings.polkitPromptPlaceholder ?? "").trim();
+                                        let customPrompt = (Settings?.polkitPromptPlaceholder ?? "").trim();
                                         if (customPrompt !== "") return customPrompt;
                                         let prompt = (dialogState.flow?.inputPrompt ?? "").trim().replace(/[:\s]+$/, "").toLowerCase();
                                         return prompt !== "" ? (prompt + "...") : "enter password...";
@@ -662,11 +696,12 @@ Scope {
                     Text {
                         Layout.fillWidth: true
                         visible: !dialogState.waitingForBiometric && (dialogState.feedbackMessage !== "" || dialogState.isError)
+                        textFormat: Text.PlainText
                         text: {
                             let fb = dialogState.feedbackMessage.trim();
                             let showTries = Settings?.polkitShowAttempts ?? true;
                             let suffix = (showTries && dialogState.attemptCount > 1) ? (" (" + dialogState.attemptCount + " tries)") : "";
-                            let customWrong = (Settings.polkitWrongPasswordText ?? "").trim();
+                            let customWrong = (Settings?.polkitWrongPasswordText ?? "").trim();
                             if (dialogState.isError && customWrong !== "" && (fb === "" || /^(authentication fail(?:ed|ure)|incorrect password(?:, try again)?|sorry, try again)\.?$/i.test(fb))) {
                                 return customWrong + suffix;
                             }
@@ -777,9 +812,10 @@ Scope {
                                 }
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: dialogState.isSubmitting
                                         ? "verifying..."
-                                        : ((Settings.polkitButtonText ?? "").trim() !== ""
+                                        : ((Settings?.polkitButtonText ?? "").trim() !== ""
                                             ? Settings.polkitButtonText.trim()
                                             : "authenticate")
                                     font.family: Theme.fontDisplay

@@ -5,6 +5,7 @@ for Quickshell's BatteryPopup widget.
 """
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -24,12 +25,13 @@ def _one_line(msg: object) -> str:
     return " ".join(str(msg or "").replace("\r", " ").replace("\n", " ").split())
 
 
-def _run_root_argv(argv: list[str], timeout: int = 8) -> tuple[bool, str]:
+def _run_root_argv(argv: list[str], timeout: int = 8, input_text: str | None = None) -> tuple[bool, str]:
     """Run a root command directly without a shell using sudo -n first, then pkexec."""
     if shutil.which("sudo"):
         try:
             res = subprocess.run(
                 ["sudo", "-n", *argv],
+                input=input_text,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -47,6 +49,7 @@ def _run_root_argv(argv: list[str], timeout: int = 8) -> tuple[bool, str]:
         try:
             res = subprocess.run(
                 ["pkexec", *argv],
+                input=input_text,
                 capture_output=True,
                 text=True,
                 timeout=20,
@@ -61,9 +64,11 @@ def _run_root_argv(argv: list[str], timeout: int = 8) -> tuple[bool, str]:
     return False, err or "permission denied"
 
 
-def _run_root(shell_cmd: str, timeout: int = 8) -> tuple[bool, str]:
-    """Run a root shell command using passwordless sudo (-n) first, then pkexec fallback."""
-    return _run_root_argv(["sh", "-c", shell_cmd], timeout=timeout)
+def _write_root_sysfs(paths: list[str], value: str, timeout: int = 8) -> tuple[bool, str]:
+    targets = [p for p in paths if os.path.exists(p)]
+    if not targets:
+        return False, "sysfs target unavailable"
+    return _run_root_argv(["tee", *targets], timeout=timeout, input_text=f"{value}\n")
 
 
 def _discover_battery() -> str | None:
@@ -368,14 +373,15 @@ def set_profile(target: str) -> None:
 
     acpi_val = acpi_map[norm]
     epp_val = epp_map[norm]
-    cmd_parts = []
+    ok = True
+    err = ""
     if os.path.exists("/sys/firmware/acpi/platform_profile"):
-        cmd_parts.append(f"printf '%s\\n' '{acpi_val}' > /sys/firmware/acpi/platform_profile")
-    cmd_parts.append(
-        f"for p in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do "
-        f"[ -w \"$p\" ] && printf '%s\\n' '{epp_val}' > \"$p\" || true; done"
-    )
-    ok, err = _run_root(" && ".join(cmd_parts))
+        ok, err = _write_root_sysfs(["/sys/firmware/acpi/platform_profile"], acpi_val)
+    epp_paths = sorted(glob.glob("/sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference"))
+    if ok and epp_paths:
+        ok, err = _write_root_sysfs(epp_paths, epp_val)
+    elif ok and not os.path.exists("/sys/firmware/acpi/platform_profile"):
+        ok, err = False, "no platform_profile or epp sysfs targets found"
     if ok:
         print(f"ok=true\nprofile={norm}\nepp={epp_val}")
     else:
@@ -388,11 +394,8 @@ def set_epp(epp: str) -> None:
     if val not in allowed:
         print(f"ok=false\nerror=invalid epp {_one_line(epp)}")
         return
-    cmd = (
-        f"wrote=0; for p in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do "
-        f"[ -w \"$p\" ] && printf '%s\\n' '{val}' > \"$p\" && wrote=1; done; [ \"$wrote\" -eq 1 ]"
-    )
-    ok, err = _run_root(cmd)
+    epp_paths = sorted(glob.glob("/sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference"))
+    ok, err = _write_root_sysfs(epp_paths, val)
     print(f"ok={'true' if ok else 'false'}")
     if ok:
         print(f"epp={val}")
@@ -414,7 +417,7 @@ def set_turbo(state: str) -> None:
     if not os.path.exists(path):
         print("ok=false\nerror=intel_pstate no_turbo unavailable")
         return
-    ok, err = _run_root(f"printf '%s\\n' '{no_turbo}' > {path}")
+    ok, err = _write_root_sysfs([path], no_turbo)
     print(f"ok={'true' if ok else 'false'}")
     if ok:
         print(f"turbo={'1' if enable else '0'}")
@@ -443,11 +446,12 @@ def set_thresholds(start_s: str, stop_s: str) -> None:
     elif bat:
         s_path = f"/sys/class/power_supply/{bat_name}/charge_control_start_threshold"
         e_path = f"/sys/class/power_supply/{bat_name}/charge_control_end_threshold"
-        cmds = [
-            f"[ -w '{s_path}' ] && printf '%s\\n' '{start_v}' > '{s_path}' || true",
-            f"[ -w '{e_path}' ] && printf '%s\\n' '{stop_v}' > '{e_path}'",
-        ]
-        ok, err = _run_root(" && ".join(cmds), timeout=10)
+        ok = True
+        err = ""
+        if os.path.exists(s_path):
+            ok, err = _write_root_sysfs([s_path], str(start_v), timeout=10)
+        if ok:
+            ok, err = _write_root_sysfs([e_path], str(stop_v), timeout=10)
     else:
         print("ok=false\nerror=charge threshold sysfs not found")
         return
@@ -464,10 +468,11 @@ def run_fan_action(sub: str, arg: str = "") -> None:
         print("ok=false\nerror=fanctl not installed")
         return
 
+    allowed_levels = {"0", "1", "2", "3", "4", "5", "6", "7", "auto", "full-speed", "disengaged", "curve"}
     if sub == "curve" and arg in ("quiet", "balanced", "aggressive"):
-        cmd = ["fanctl", "curve", arg]
-    elif sub == "level" and arg:
-        cmd = ["fanctl", "set", arg]
+        cmd = ["fanctl", "curve", "--", arg]
+    elif sub == "level" and arg in allowed_levels:
+        cmd = ["fanctl", "set", "--", arg]
     elif sub == "unstick":
         cmd = ["fanctl", "unstick"]
     elif sub == "watchdog" and arg in ("on", "off"):
@@ -509,11 +514,10 @@ def run_dgpu_action(mode: str = "status", as_json: bool = False) -> None:
         sys.exit(1)
 
     if ctrl:
-        cmds = [f"printf '%s\\n' '{ctrl}' > '{os.path.join(dev, 'power/control')}'"]
+        ok, err = _write_root_sysfs([os.path.join(dev, "power/control")], ctrl, timeout=8)
         delay_path = os.path.join(dev, "power/autosuspend_delay_ms")
-        if ctrl == "auto" and os.path.exists(delay_path):
-            cmds.append(f"printf '1500\\n' > '{delay_path}'")
-        ok, err = _run_root(" && ".join(cmds), timeout=8)
+        if ok and ctrl == "auto" and os.path.exists(delay_path):
+            ok, err = _write_root_sysfs([delay_path], "1500", timeout=8)
         _, info = _detect_dgpu_info()
         if as_json:
             print(json.dumps({"ok": ok, **info, "error": err if not ok else ""}, indent=2))
@@ -670,7 +674,14 @@ def main() -> None:
     elif cmd == "dgpu":
         run_dgpu_action(clean_args[1] if len(clean_args) > 1 else "status", as_json=as_json)
     elif cmd == "watch":
-        interval = float(clean_args[1]) if len(clean_args) > 1 else 1.5
+        raw_interval = clean_args[1] if len(clean_args) > 1 else "1.5"
+        try:
+            interval = float(raw_interval)
+        except ValueError:
+            interval = 1.5
+        if not math.isfinite(interval):
+            interval = 1.5
+        interval = max(0.2, interval)
         try:
             while True:
                 sys.stdout.write("\033[H\033[J")

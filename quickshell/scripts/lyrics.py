@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
+import stat
 import struct
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 
@@ -181,24 +187,86 @@ def find_custom_lyrics(artist: str, title: str) -> Path | None:
     return None
 
 
+def _allowed_local_roots() -> list[Path]:
+    roots: list[Path] = []
+    for cand in (LYRICS_DIR, Path.home() / "Music"):
+        try:
+            roots.append(cand.resolve())
+        except OSError:
+            continue
+    return roots
+
+
+def _is_within_allowed_roots(path: Path) -> bool:
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return False
+    return any(resolved.is_relative_to(root) for root in _allowed_local_roots())
+
+
+def _is_public_hostname(hostname: str) -> bool:
+    host = (hostname or "").strip().rstrip(".").lower()
+    if not host or host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            return False
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified or ip.is_multicast:
+            return False
+    return True
+
+
+def _validate_https_url(url: str) -> None:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme.lower() != "https":
+        raise ValueError(f"disallowed url scheme '{parsed.scheme or 'none'}'")
+    if not parsed.hostname or not _is_public_hostname(parsed.hostname):
+        raise ValueError(f"refusing non-public or unresolvable host '{parsed.hostname or ''}'")
+
+
+def _build_https_opener(max_redirects: int = 5):
+    class _BoundedHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def __init__(self):
+            self._count = 0
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            self._count += 1
+            if self._count > max_redirects:
+                raise ValueError("too many redirects")
+            resolved = urllib.parse.urljoin(req.full_url, newurl)
+            _validate_https_url(resolved)
+            return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+    return urllib.request.build_opener(_BoundedHttpsRedirectHandler())
+
+
 def _file_url_candidates(track_url: str) -> list[Path]:
     if not track_url or not track_url.lower().startswith("file://"):
         return []
 
-    out: list[Path] = []
+    raw_cands: list[Path] = []
     # direct unquote rescues sloppy players that leave "#" unencoded in file:// urls
     raw_tail = track_url[7:]
     if raw_tail.lower().startswith("localhost/"):
         raw_tail = raw_tail[9:]
     if raw_tail.startswith("/"):
-        out.append(Path(urllib.parse.unquote(raw_tail)))
+        raw_cands.append(Path(urllib.parse.unquote(raw_tail)))
 
     parsed = urllib.parse.urlsplit(track_url)
     if parsed.netloc in ("", "localhost") and parsed.path:
         p = Path(urllib.parse.unquote(parsed.path))
-        if p not in out:
-            out.append(p)
-    return out
+        if p not in raw_cands:
+            raw_cands.append(p)
+    return [p for p in raw_cands if _is_within_allowed_roots(p)]
 
 
 def find_sidecar_lyrics(track_url: str) -> Path | None:
@@ -458,15 +526,20 @@ def score_candidate(item: dict, variants: list[tuple[str, str]], duration_sec: f
     return max(0.1, score) if score > 0 else -1.0
 
 
-def _http_json(url: str, timeout_sec: float) -> tuple[object, str]:
-    import urllib.error
-    import urllib.request
+MAX_API_BYTES = 2 * 1024 * 1024
 
+
+def _http_json(url: str, timeout_sec: float) -> tuple[object, str]:
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
-    req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=max(1.0, timeout_sec)) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+        _validate_https_url(url)
+        opener = _build_https_opener(max_redirects=5)
+        req = urllib.request.Request(url, headers=headers)
+        with opener.open(req, timeout=max(1.0, timeout_sec)) as resp:
+            raw_bytes = resp.read(MAX_API_BYTES + 1)
+            if len(raw_bytes) > MAX_API_BYTES:
+                return None, "http_err"
+            raw = raw_bytes.decode("utf-8", errors="replace")
             return json.loads(raw), "ok"
     except urllib.error.HTTPError as e:
         if e.code in (400, 404):
@@ -784,15 +857,56 @@ def cmd_browse(dir_arg: str) -> None:
 
 
 def cmd_read(file_arg: str) -> None:
-    p = Path(os.path.abspath(os.path.expanduser(file_arg)))
+    raw_p = Path(os.path.abspath(os.path.expanduser(file_arg)))
+    if raw_p.suffix.lower() not in (".lrc", ".txt") or raw_p.is_symlink() or not _is_within_allowed_roots(raw_p):
+        emit_kv({"source": "none", "path": "", "content": ""})
+        return
     try:
-        if not p.is_file():
-            emit_kv({"source": "none", "path": "", "content": ""})
-            return
+        fd = os.open(str(raw_p), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except OSError:
         emit_kv({"source": "none", "path": "", "content": ""})
         return
-    emit_kv({"source": "file", "path": safe_str(p), "content": read_text_safe(p)})
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            emit_kv({"source": "none", "path": "", "content": ""})
+            return
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            raw = fh.read(MAX_LYRICS_BYTES + 1)
+    except OSError:
+        if fd >= 0:
+            os.close(fd)
+        emit_kv({"source": "none", "path": "", "content": ""})
+        return
+
+    truncated = len(raw) > MAX_LYRICS_BYTES
+    if truncated:
+        raw = raw[:MAX_LYRICS_BYTES]
+    text = ""
+    decoded = False
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        text = raw.decode("utf-32", errors="replace")
+        decoded = True
+    elif raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+        decoded = True
+    elif raw.startswith(b"\xef\xbb\xbf"):
+        text = raw.decode("utf-8-sig", errors="replace")
+        decoded = True
+    if not decoded:
+        for enc in ("utf-8", "cp1252", "latin-1"):
+            try:
+                text = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+    text = normalize_newlines(text)
+    if truncated:
+        nl = text.rfind("\n")
+        if nl > 0:
+            text = text[:nl]
+    emit_kv({"source": "file", "path": safe_str(raw_p), "content": text})
 
 
 def main() -> int:

@@ -676,32 +676,6 @@ def replace_sync_block(css_text: str, block: str) -> str:
     sep = "" if css_text.endswith("\n\n") else ("\n" if css_text.endswith("\n") else "\n\n")
     return css_text + sep + block
 
-qs = read_quickshell_conf(settings_conf)
-solid_color_active = bool(qs.get("currentColor", "").strip())
-
-wp_path: pathlib.Path | None = None
-if not solid_color_active:
-    if curr_static.exists():
-        resolved = curr_static.resolve()
-        if resolved.is_file():
-            wp_path = resolved
-    if wp_path is None and saved_wp.is_file():
-        for line in saved_wp.read_text(encoding="utf-8", errors="ignore").splitlines():
-            if line.startswith("current="):
-                cand = pathlib.Path(line.split("=", 1)[1].strip())
-                if cand.is_file():
-                    wp_path = cand.resolve()
-                    break
-
-css_text = shell_css.read_text(encoding="utf-8", errors="ignore") if shell_css.is_file() else ""
-tokens = load_tokens(css_text)
-is_light = detect_is_light(css_text, qs)
-
-valid_styles = {"solid", "glass", "frosted", "translucent", "tinted", "outlined", "oled", "monochrome", "islands"}
-bar_style = qs.get("barStyle", "solid").strip().lower()
-if bar_style not in valid_styles:
-    bar_style = "solid"
-
 lock_fd = open_lock()
 if lock_fd is None:
     print("gnome-theme-reload: unable to open lock file safely", file=sys.stderr)
@@ -710,6 +684,32 @@ if lock_fd is None:
 try:
     fcntl.flock(lock_fd, fcntl.LOCK_EX)
     try:
+        qs = read_quickshell_conf(settings_conf)
+        solid_color_active = bool(qs.get("currentColor", "").strip())
+
+        wp_path: pathlib.Path | None = None
+        if not solid_color_active:
+            if curr_static.exists():
+                resolved = curr_static.resolve()
+                if resolved.is_file():
+                    wp_path = resolved
+            if wp_path is None and saved_wp.is_file():
+                for line in saved_wp.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if line.startswith("current="):
+                        cand = pathlib.Path(line.split("=", 1)[1].strip())
+                        if cand.is_file():
+                            wp_path = cand.resolve()
+                            break
+
+        css_text = shell_css.read_text(encoding="utf-8", errors="ignore") if shell_css.is_file() else ""
+        tokens = load_tokens(css_text)
+        is_light = detect_is_light(css_text, qs)
+
+        valid_styles = {"solid", "glass", "frosted", "translucent", "tinted", "outlined", "oled", "monochrome", "islands"}
+        bar_style = qs.get("barStyle", "solid").strip().lower()
+        if bar_style not in valid_styles:
+            bar_style = "solid"
+
         if wp_path is not None:
             wp_uri_gv = gv_str(wp_path.as_uri())
             dconf_write_if_changed("/org/gnome/desktop/background/picture-uri", wp_uri_gv)

@@ -12,6 +12,7 @@ ColumnLayout {
     property var stage: null
 
     property alias pwInput: pwInput
+    property bool revealPassword: false
 
     readonly property bool isSharp: (root?.shapePreset === "sharp") || ((root?.shapePreset ?? "theme") === "theme" && Theme.widgetRadius === 0)
 
@@ -77,6 +78,7 @@ ColumnLayout {
                                     }
                                     function onClearAllInputs() {
                                         if (pwInput.text !== "") pwInput.text = "";
+                                        passwordBlock.revealPassword = false;
                                     }
                                     function onSharedPasswordChanged() {
                                         if (pwInput.text !== root.sharedPassword) {
@@ -117,7 +119,7 @@ ColumnLayout {
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
                                         verticalAlignment: TextInput.AlignVCenter
-                                        echoMode: root.revealPassword
+                                        echoMode: passwordBlock.revealPassword
                                             ? TextInput.Normal
                                             : (root.pwMaskChar === "none" ? TextInput.NoEcho : TextInput.Password)
                                         font.family: Theme.fontMono
@@ -136,11 +138,12 @@ ColumnLayout {
                                         Text {
                                             anchors.fill: parent
                                             verticalAlignment: Text.AlignVCenter
+                                            textFormat: Text.PlainText
                                             text: root.fmtText(
                                                 root.isChecking
                                                     ? "verifying..."
                                                     : (root.pwMaskChar === "none" && root.sharedPassword.length > 0
-                                                        ? (root.sharedPassword.length + " chars typed (stealth)...")
+                                                        ? "typing (stealth)..."
                                                         : (root.passwordPlaceholder.trim() !== "" ? root.passwordPlaceholder : "enter password to unlock..."))
                                             )
                                             font.family: Theme.fontFamily
@@ -150,7 +153,7 @@ ColumnLayout {
                                             color: root.pwMaskChar === "none" && root.sharedPassword.length > 0
                                                 ? root.uiAccent
                                                 : root.uiTextDisabled
-                                            visible: pwInput.text.length === 0 || (root.pwMaskChar === "none" && !root.revealPassword)
+                                            visible: pwInput.text.length === 0 || (root.pwMaskChar === "none" && !passwordBlock.revealPassword)
                                         }
 
                                         onTextEdited: {
@@ -209,7 +212,7 @@ ColumnLayout {
                                                 if (root.cancelAuth) root.cancelAuth();
                                             } else {
                                                 root.sharedPassword = "";
-                                                root.revealPassword = false;
+                                                passwordBlock.revealPassword = false;
                                                 root.authFailed = false;
                                                 pwInput.text = "";
                                             }
@@ -219,6 +222,7 @@ ColumnLayout {
                                             if (root.isChecking) return;
                                             const p = pwInput.text !== "" ? pwInput.text : root.sharedPassword;
                                             root.sharedPassword = "";
+                                            passwordBlock.revealPassword = false;
                                             pwInput.text = "";
                                             root.tryUnlock(p);
                                         }
@@ -272,7 +276,7 @@ ColumnLayout {
                                         visible: root.sharedPassword.length > 0 && !root.isChecking
                                         onClicked: {
                                             root.sharedPassword = "";
-                                            root.revealPassword = false;
+                                            passwordBlock.revealPassword = false;
                                             root.authFailed = false;
                                             pwInput.text = "";
                                             pwInput.forceActiveFocus();
@@ -280,13 +284,13 @@ ColumnLayout {
                                     }
 
                                     IconButton {
-                                        icon: root.revealPassword ? Theme.iconEyeOff : Theme.iconEye
-                                        tooltip: root.revealPassword ? "hide password" : "show password"
+                                        icon: passwordBlock.revealPassword ? Theme.iconEyeOff : Theme.iconEye
+                                        tooltip: passwordBlock.revealPassword ? "hide password" : "show password"
                                         iconSize: Theme.fontSizeSm
                                         iconColor: root.uiTextPrimary
                                         visible: root.sharedPassword.length > 0 && !root.isChecking
                                         onClicked: {
-                                            root.revealPassword = !root.revealPassword;
+                                            passwordBlock.revealPassword = !passwordBlock.revealPassword;
                                             pwInput.forceActiveFocus();
                                         }
                                     }
@@ -340,6 +344,7 @@ ColumnLayout {
                                                 if (root.isChecking) return;
                                                 const p = pwInput.text !== "" ? pwInput.text : root.sharedPassword;
                                                 root.sharedPassword = "";
+                                                passwordBlock.revealPassword = false;
                                                 pwInput.text = "";
                                                 root.tryUnlock(p);
                                             }
@@ -364,6 +369,7 @@ ColumnLayout {
                                     wrapMode: Text.WordWrap
                                     maximumLineCount: 2
                                     elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: root.fmtText(
                                         root.unlocking
                                             ? (root.unlockedText.trim() !== "" ? root.unlockedText : "welcome back...")

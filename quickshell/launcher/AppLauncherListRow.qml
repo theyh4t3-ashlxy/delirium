@@ -111,6 +111,7 @@ Rectangle {
 
                 Text {
                     text: LHelpers.fmtText(appDelegate.app?.name ?? "", appDelegate.textCase)
+                    textFormat: Text.PlainText
                     font.family: Theme.fontDisplay
                     font.variableAxes: Theme.displayAxes
                     font.pixelSize: appDelegate.isSelected ? Math.round(Theme.fontSizeSm + 0.5) : Theme.fontSizeSm
@@ -176,6 +177,7 @@ Rectangle {
                                     id: tagText
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.name
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.weight: Theme.monoWeightRegular
@@ -196,6 +198,7 @@ Rectangle {
                     }
                     return LHelpers.fmtText(appDelegate.app?.genericName || appDelegate.app?.comment || "", appDelegate.textCase);
                 }
+                textFormat: Text.PlainText
                 font.family: appDelegate.subtitleMode === "exec" ? Theme.fontMono : Theme.fontFamily
                 font.pixelSize: Theme.fontSizeXs
                 color: Theme.textSecondary

@@ -137,8 +137,8 @@ BarPill {
         for (let i = 0; i < candidates.length; i++) {
             let img = candidates[i];
             if (!img || typeof img !== "string") continue;
-            if (img.startsWith("image://") || img.startsWith("file://")) return img;
-            if (img.startsWith("/")) return "file://" + img;
+            if (img.startsWith("image://icon/") || img.startsWith("file:///")) return img;
+            if (img.startsWith("/")) return "file://" + img.split("/").map(encodeURIComponent).join("/");
             if (Quickshell?.hasThemeIcon && Quickshell.hasThemeIcon(img)) {
                 return Quickshell.iconPath(img) || "";
             }
@@ -637,6 +637,7 @@ BarPill {
                                     id: appTxt
                                     anchors.centerIn: parent
                                     text: modelData === "" ? ("all · " + root.rawNotifs.length) : modelData
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 10
@@ -701,6 +702,7 @@ BarPill {
 
                                     Text {
                                         text: notifGroup.modelData.app
+                                        textFormat: Text.PlainText
                                         font.family: Theme.fontDisplay
                                         font.variableAxes: Theme.displayAxes
                                         font.pixelSize: Theme.fontSizeXs
@@ -781,8 +783,8 @@ BarPill {
                                             readonly property string previewImageUri: {
                                                 let img = modelData?.image;
                                                 if (!img || typeof img !== "string") return "";
-                                                if (img.startsWith("image://") || img.startsWith("file://")) return img;
-                                                if (img.startsWith("/")) return "file://" + img;
+                                                if (img.startsWith("image://icon/") || img.startsWith("file:///")) return img;
+                                                if (img.startsWith("/")) return "file://" + img.split("/").map(encodeURIComponent).join("/");
                                                 return "";
                                             }
 
@@ -859,6 +861,7 @@ BarPill {
 
                                                     Text {
                                                         text: (notifCard.modelData?.summary ?? "").toLowerCase()
+                                                        textFormat: Text.PlainText
                                                         font.family: Theme.fontDisplay
                                                         font.variableAxes: Theme.displayAxes
                                                         font.pixelSize: Theme.fontSizeSm
@@ -898,7 +901,8 @@ BarPill {
                                                 }
 
                                                 Text {
-                                                    text: (notifCard.modelData?.body ?? "").replace(/<[^>]*>/g, "").toLowerCase()
+                                                    text: (notifCard.modelData?.body ?? "").toLowerCase()
+                                                    textFormat: Text.PlainText
                                                     font.family: Theme.fontFamily
                                                     font.variableAxes: Theme.sansAxes
                                                     font.weight: Theme.fontWeightRegular
@@ -973,6 +977,7 @@ BarPill {
                                                                 anchors.fill: parent
                                                                 anchors.margins: 4
                                                                 text: (modelData?.text ?? "action").toLowerCase()
+                                                                textFormat: Text.PlainText
                                                                 font.family: Theme.fontFamily
                                                                 font.variableAxes: Theme.sansAxes
                                                                 font.pixelSize: Theme.fontSizeXs

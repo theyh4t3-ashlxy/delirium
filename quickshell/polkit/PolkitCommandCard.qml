@@ -47,13 +47,14 @@ Rectangle {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: cmdRoot.shortCommand
                 font.family: Theme.fontMono
                 font.variableAxes: Theme.monoAxes
                 font.pixelSize: Theme.fontSizeSm
                 font.weight: Theme.monoWeightBold
                 color: Theme.textPrimary
-                elide: Text.ElideRight
+                wrapMode: Text.WrapAnywhere
                 Layout.fillWidth: true
             }
 
@@ -106,13 +107,14 @@ Rectangle {
 
         Text {
             visible: cmdRoot.extractedCommand !== cmdRoot.shortCommand
+            textFormat: Text.PlainText
             text: cmdRoot.extractedCommand
             font.family: Theme.fontMono
             font.variableAxes: Theme.monoAxes
             font.weight: Theme.monoWeightRegular
             font.pixelSize: Theme.fontSizeXs
             color: Theme.textSecondary
-            elide: Text.ElideMiddle
+            wrapMode: Text.WrapAnywhere
             Layout.fillWidth: true
             Layout.leftMargin: 38
         }

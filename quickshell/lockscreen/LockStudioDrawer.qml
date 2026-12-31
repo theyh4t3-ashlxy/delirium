@@ -22,6 +22,14 @@ Item {
     opacity: (lockSurface?.optionsOpen ?? false) ? 1.0 : 0.0
     Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
+    Keys.onEscapePressed: (event) => {
+        if (lockSurface?.optionsOpen) {
+            lockSurface.optionsOpen = false;
+            if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
+            event.accepted = true;
+        }
+    }
+
     function fmtIdleSecs(sec: int): string {
         let s = Math.max(0, Math.round(sec));
         if (s < 60) return s + "s";
@@ -574,12 +582,8 @@ Item {
                                         iconSize: Theme.fontSizeXs
                                         iconColor: root.uiTextPrimary
                                         highlighted: root.studioLocked
-                                        enabled: !root.locked || !root.studioLocked
-                                        tooltip: root.locked && root.studioLocked
-                                            ? "unlock screen to edit studio lock"
-                                            : (root.studioLocked ? "unlock studio controls" : "lock studio controls")
+                                        tooltip: root.studioLocked ? "unlock studio controls" : "lock studio controls"
                                         onClicked: {
-                                            if (root.locked && root.studioLocked) return;
                                             root.studioLocked = !root.studioLocked;
                                             root.flushStateToDisk();
                                             lockSurface.claimSurfaceFocus();
@@ -888,8 +892,9 @@ Item {
                                                         enabled: !root.studioLocked && stackBlockRow.index > 0
                                                         tooltip: "move up"
                                                         onClicked: {
+                                                            const surf = drawerOverlay.lockSurface;
                                                             root.moveStackBlock(stackBlockRow.modelData, -1);
-                                                            lockSurface.claimSurfaceFocus();
+                                                            surf?.claimSurfaceFocus();
                                                         }
                                                     }
 
@@ -900,8 +905,9 @@ Item {
                                                         enabled: !root.studioLocked && stackBlockRow.index < 2
                                                         tooltip: "move down"
                                                         onClicked: {
+                                                            const surf = drawerOverlay.lockSurface;
                                                             root.moveStackBlock(stackBlockRow.modelData, 1);
-                                                            lockSurface.claimSurfaceFocus();
+                                                            surf?.claimSurfaceFocus();
                                                         }
                                                     }
                                                 }
@@ -1533,100 +1539,111 @@ Item {
                                         color: root.uiTextSecondary
                                     }
 
-                                    RowLayout {
+                                    ColumnLayout {
+                                        enabled: !root.locked
+                                        opacity: root.locked ? 0.55 : 1.0
                                         Layout.fillWidth: true
-                                        spacing: 5
+                                        spacing: 6
 
-                                        OptChip {
-                                            label: "sync desktop"
-                                            icon: Theme.iconWallpaper
-                                            selected: root.wallpaperSync
-                                            onClicked: {
-                                                root.wallpaperSync = true;
-                                                root.saveSandbox();
-                                            }
-                                        }
-                                        OptChip {
-                                            label: "custom pick"
-                                            icon: Theme.iconPalette
-                                            selected: !root.wallpaperSync
-                                            onClicked: {
-                                                root.wallpaperSync = false;
-                                                if (root.localWallpaperOverride === "") {
-                                                    let wp = root.pickRandomWallpaperInMemory();
-                                                    if (wp) root.localWallpaperOverride = wp;
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 5
+
+                                            OptChip {
+                                                label: "sync desktop"
+                                                icon: Theme.iconWallpaper
+                                                selected: root.wallpaperSync
+                                                onClicked: {
+                                                    if (root.locked) return;
+                                                    root.wallpaperSync = true;
+                                                    root.saveSandbox();
                                                 }
-                                                if (!root.syncPaletteWithDesktop && !root.isValidHex(root.lockPalPrimary) && root.localWallpaperOverride !== "") {
-                                                    root.extractLockPalette(root.localWallpaperOverride);
-                                                }
-                                                root.saveSandbox();
                                             }
-                                        }
-                                    }
-
-                                    LockStudioField {
-                                        id: customWallpaperField
-                                        lockRoot: drawerOverlay.root
-                                        lockSurface: drawerOverlay.lockSurface
-                                        visible: !root.wallpaperSync
-                                        text: root.localWallpaperOverride
-                                        placeholder: "/path/to/custom/wallpaper.png..."
-                                        onEdited: newText => {
-                                            root.localWallpaperOverride = newText.trim();
-                                            root.saveSandbox();
-                                        }
-                                    }
-
-                                    Flickable {
-                                        visible: !root.wallpaperSync && (WallpaperService?.wallpaperList?.length ?? 0) > 0
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: 62
-                                        contentWidth: thumbStrip.implicitWidth
-                                        clip: true
-                                        boundsBehavior: Flickable.StopAtBounds
-
-                                        Row {
-                                            id: thumbStrip
-                                            spacing: 6
-                                            height: 60
-
-                                            Repeater {
-                                                model: (WallpaperService?.wallpaperList ?? []).slice(0, 24)
-                                                delegate: Rectangle {
-                                                    required property var modelData
-                                                    readonly property string wpPath: modelData?.path ?? ""
-                                                    readonly property string wpThumb: modelData?.thumb || modelData?.path || ""
-                                                    readonly property bool isCur: root.localWallpaperOverride === wpPath
-                                                    width: 92
-                                                    height: 58
-                                                    radius: drawerOverlay.isSharp ? 0 : Math.min(16, root.uiRadiusSm)
-                                                    color: root.uiWidgetBg
-                                                    border.color: isCur ? root.uiAccent : (wpItemMa.containsMouse ? Theme.alpha(root.uiAccent, 0.55) : root.uiWidgetBorder)
-                                                    border.width: isCur ? 2 : (wpItemMa.containsMouse ? 1 : drawerOverlay.restingBorderW)
-                                                    clip: true
-
-                                                    Image {
-                                                        anchors.fill: parent
-                                                        source: parent.wpThumb !== "" ? ("file://" + parent.wpThumb) : ""
-                                                        sourceSize: Qt.size(140, 90)
-                                                        fillMode: Image.PreserveAspectCrop
-                                                        asynchronous: true
+                                            OptChip {
+                                                label: "custom pick"
+                                                icon: Theme.iconPalette
+                                                selected: !root.wallpaperSync
+                                                onClicked: {
+                                                    if (root.locked) return;
+                                                    root.wallpaperSync = false;
+                                                    if (root.localWallpaperOverride === "") {
+                                                        let wp = root.pickRandomWallpaperInMemory();
+                                                        if (wp) root.localWallpaperOverride = wp;
                                                     }
+                                                    if (!root.syncPaletteWithDesktop && !root.isValidHex(root.lockPalPrimary) && root.localWallpaperOverride !== "") {
+                                                        root.extractLockPalette(root.localWallpaperOverride);
+                                                    }
+                                                    root.saveSandbox();
+                                                }
+                                            }
+                                        }
 
-                                                    MouseArea {
-                                                        id: wpItemMa
-                                                        anchors.fill: parent
-                                                        hoverEnabled: true
-                                                        enabled: !root.studioLocked
-                                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
-                                                        onClicked: {
-                                                            root.wallpaperSync = false;
-                                                            root.localWallpaperOverride = parent.wpPath;
-                                                            if (!root.syncPaletteWithDesktop) {
-                                                                root.extractLockPalette(parent.wpPath);
+                                        LockStudioField {
+                                            id: customWallpaperField
+                                            lockRoot: drawerOverlay.root
+                                            lockSurface: drawerOverlay.lockSurface
+                                            visible: !root.wallpaperSync
+                                            text: root.localWallpaperOverride
+                                            placeholder: "/path/to/custom/wallpaper.png..."
+                                            onEdited: newText => {
+                                                if (root.locked) return;
+                                                root.localWallpaperOverride = newText.trim();
+                                                root.saveSandbox();
+                                            }
+                                        }
+
+                                        Flickable {
+                                            visible: !root.wallpaperSync && (WallpaperService?.wallpaperList?.length ?? 0) > 0
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 62
+                                            contentWidth: thumbStrip.implicitWidth
+                                            clip: true
+                                            boundsBehavior: Flickable.StopAtBounds
+
+                                            Row {
+                                                id: thumbStrip
+                                                spacing: 6
+                                                height: 60
+
+                                                Repeater {
+                                                    model: (WallpaperService?.wallpaperList ?? []).slice(0, 24)
+                                                    delegate: Rectangle {
+                                                        required property var modelData
+                                                        readonly property string wpPath: modelData?.path ?? ""
+                                                        readonly property string wpThumb: modelData?.thumb || modelData?.path || ""
+                                                        readonly property bool isCur: root.localWallpaperOverride === wpPath
+                                                        width: 92
+                                                        height: 58
+                                                        radius: drawerOverlay.isSharp ? 0 : Math.min(16, root.uiRadiusSm)
+                                                        color: root.uiWidgetBg
+                                                        border.color: isCur ? root.uiAccent : (wpItemMa.containsMouse ? Theme.alpha(root.uiAccent, 0.55) : root.uiWidgetBorder)
+                                                        border.width: isCur ? 2 : (wpItemMa.containsMouse ? 1 : drawerOverlay.restingBorderW)
+                                                        clip: true
+
+                                                        Image {
+                                                            anchors.fill: parent
+                                                            source: parent.wpThumb !== "" ? ("file://" + parent.wpThumb) : ""
+                                                            sourceSize: Qt.size(140, 90)
+                                                            fillMode: Image.PreserveAspectCrop
+                                                            asynchronous: true
+                                                        }
+
+                                                        MouseArea {
+                                                            id: wpItemMa
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            enabled: !root.studioLocked && !root.locked
+                                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
+                                                            onClicked: {
+                                                                if (root.locked) return;
+                                                                root.wallpaperSync = false;
+                                                                root.localWallpaperOverride = parent.wpPath;
+                                                                if (!root.syncPaletteWithDesktop) {
+                                                                    root.extractLockPalette(parent.wpPath);
+                                                                }
+                                                                root.saveSandbox();
+                                                                lockSurface.claimSurfaceFocus();
                                                             }
-                                                            root.saveSandbox();
-                                                            lockSurface.claimSurfaceFocus();
                                                         }
                                                     }
                                                 }
@@ -2000,8 +2017,7 @@ Item {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: Theme.popupActionHeight + 2
                                         radius: drawerOverlay.isSharp ? 0 : Math.min(17, root.uiRadiusMd)
-                                        opacity: root.studioLocked ? 0.5 : 1.0
-                                        color: shuffleMouse.pressed
+                                        opacity: (root.studioLocked || root.locked) ? 0.5 : 1.0
                                             ? root.uiWidgetActive
                                             : (shuffleMouse.containsMouse ? root.uiWidgetHover : root.uiWidgetBg)
                                         border.color: shuffleMouse.containsMouse ? Theme.alpha(root.uiAccent, 0.55) : root.uiWidgetBorder
@@ -2035,9 +2051,10 @@ Item {
                                             id: shuffleMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            enabled: !root.studioLocked
+                                            enabled: !root.studioLocked && !root.locked
                                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
                                             onClicked: {
+                                                if (root.locked) return;
                                                 let nextWp = root.pickRandomWallpaperInMemory();
                                                 if (nextWp && nextWp !== "") {
                                                     root.wallpaperSync = false;
@@ -2109,7 +2126,9 @@ Item {
                                         icon: Theme.iconPower
                                         label: "show bottom power dock"
                                         checked: root.showPowerDock
-                                        onToggled: { root.showPowerDock = !root.showPowerDock; root.saveSandbox(); }
+                                        enabled: !root.locked
+                                        opacity: (root.studioLocked || root.locked) ? 0.55 : 1.0
+                                        onToggled: { if (root.locked) return; root.showPowerDock = !root.showPowerDock; root.saveSandbox(); }
                                     }
 
                                     SandboxToggleRow {
@@ -2117,6 +2136,7 @@ Item {
                                         label: "2-step confirmation on power buttons"
                                         checked: root.confirmPowerActions
                                         enabled: !root.locked
+                                        opacity: (root.studioLocked || root.locked) ? 0.55 : 1.0
                                         onToggled: { if (root.locked) return; root.confirmPowerActions = !root.confirmPowerActions; root.saveSandbox(); }
                                     }
 
@@ -2125,6 +2145,7 @@ Item {
                                         label: "include logout button in power dock"
                                         checked: root.allowLogoutOnLock
                                         enabled: !root.locked
+                                        opacity: (root.studioLocked || root.locked) ? 0.55 : 1.0
                                         onToggled: { if (root.locked) return; root.allowLogoutOnLock = !root.allowLogoutOnLock; root.saveSandbox(); }
                                     }
 
@@ -2146,7 +2167,10 @@ Item {
                                         icon: Theme.iconWallpaper
                                         label: "sync wallpaper with desktop"
                                         checked: root.wallpaperSync
+                                        enabled: !root.locked
+                                        opacity: (root.studioLocked || root.locked) ? 0.55 : 1.0
                                         onToggled: {
+                                            if (root.locked) return;
                                             root.wallpaperSync = !root.wallpaperSync;
                                             if (root.wallpaperSync) root.localWallpaperOverride = "";
                                             root.saveSandbox();
@@ -2373,31 +2397,6 @@ Item {
                                         }
                                     }
 
-                                    SandboxToggleRow {
-                                        icon: Theme.iconArrow
-                                        label: "auto-submit at target length"
-                                        checked: root.autoSubmitLength
-                                        onToggled: {
-                                            root.autoSubmitLength = !root.autoSubmitLength;
-                                            root.saveSandbox();
-                                        }
-                                    }
-
-                                    SandboxSlider {
-                                        visible: root.autoSubmitLength
-                                        label: "auto-submit password length"
-                                        icon: Theme.iconKeyboard
-                                        from: 4
-                                        to: 32
-                                        stepSize: 1
-                                        value: root.autoSubmitTargetLen
-                                        displayText: Math.round(root.autoSubmitTargetLen) + " chars"
-                                        onMoved: (v) => {
-                                            root.autoSubmitTargetLen = Math.round(v);
-                                            root.saveSandbox();
-                                        }
-                                    }
-
                                     ColumnLayout {
                                         enabled: !root.locked
                                         opacity: root.locked ? 0.55 : 1.0
@@ -2417,13 +2416,40 @@ Item {
                                                 id: lockHintTxt
                                                 anchors.centerIn: parent
                                                 width: parent.width - 16
-                                                text: root.fmtText("unlock screen to edit polkit, idle & pam settings")
+                                                text: root.fmtText("unlock screen to edit auto-submit, polkit, idle & pam settings")
                                                 font.family: Theme.fontMono
                                                 font.variableAxes: Theme.monoAxes
                                                 font.pixelSize: Math.max(10, Theme.fontSizeXs)
                                                 color: root.uiWarn
                                                 horizontalAlignment: Text.AlignHCenter
                                                 wrapMode: Text.WordWrap
+                                            }
+                                        }
+
+                                        SandboxToggleRow {
+                                            icon: Theme.iconArrow
+                                            label: "auto-submit at target length"
+                                            checked: root.autoSubmitLength
+                                            onToggled: {
+                                                if (root.locked) return;
+                                                root.autoSubmitLength = !root.autoSubmitLength;
+                                                root.saveSandbox();
+                                            }
+                                        }
+
+                                        SandboxSlider {
+                                            visible: root.autoSubmitLength
+                                            label: "auto-submit password length"
+                                            icon: Theme.iconKeyboard
+                                            from: 4
+                                            to: 32
+                                            stepSize: 1
+                                            value: root.autoSubmitTargetLen
+                                            displayText: Math.round(root.autoSubmitTargetLen) + " chars"
+                                            onMoved: (v) => {
+                                                if (root.locked) return;
+                                                root.autoSubmitTargetLen = Math.round(v);
+                                                root.saveSandbox();
                                             }
                                         }
 
@@ -2708,8 +2734,11 @@ Item {
                                                 label: modelData
                                                 selected: root.pamService === modelData
                                                 onClicked: {
-                                                    root.pamService = modelData;
-                                                    root.saveSandbox();
+                                                    if (root.locked) return;
+                                                    if (root.isAllowedPamService(modelData)) {
+                                                        root.pamService = modelData;
+                                                        root.saveSandbox();
+                                                    }
                                                 }
                                             }
                                         }
@@ -2720,10 +2749,12 @@ Item {
                                         lockRoot: drawerOverlay.root
                                         lockSurface: drawerOverlay.lockSurface
                                         text: root.pamService
-                                        placeholder: "custom pam service (e.g. login, system-auth)..."
+                                        placeholder: "allowed pam service: swaylock or login"
                                         onEdited: newText => {
-                                            if (newText.trim() !== "") {
-                                                root.pamService = newText.trim();
+                                            if (root.locked) return;
+                                            let svc = newText.trim();
+                                            if (root.isAllowedPamService(svc)) {
+                                                root.pamService = svc;
                                                 root.saveSandbox();
                                             }
                                         }
@@ -2768,6 +2799,35 @@ Item {
                                     }
 
                                     Rectangle {
+                                        visible: root.locked
+                                        Layout.fillWidth: true
+                                        implicitHeight: sddmLockHintTxt.implicitHeight + 12
+                                        radius: drawerOverlay.isSharp ? 0 : Math.min(14, root.uiRadiusSm)
+                                        color: root.uiWarnOverlay
+                                        border.color: Theme.alpha(root.uiWarn, 0.45)
+                                        border.width: Theme.isOutlined ? 1 : 0
+
+                                        Text {
+                                            id: sddmLockHintTxt
+                                            anchors.centerIn: parent
+                                            width: parent.width - 16
+                                            text: root.fmtText("unlock screen to edit or sync sddm settings")
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: Math.max(10, Theme.fontSizeXs)
+                                            color: root.uiWarn
+                                            horizontalAlignment: Text.AlignHCenter
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        enabled: !root.locked
+                                        opacity: root.locked ? 0.55 : 1.0
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                    Rectangle {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: Theme.popupActionHeight + 2
                                         radius: drawerOverlay.isSharp ? 0 : Math.min(17, root.uiRadiusMd)
@@ -2807,9 +2867,10 @@ Item {
                                             id: syncSddmMa
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            enabled: !root.studioLocked
+                                            enabled: !root.studioLocked && !root.locked
                                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
                                             onClicked: {
+                                                if (root.locked) return;
                                                 root.flushStateToDisk();
                                                 sddmTabCol.sddmJustSynced = true;
                                                 sddmSyncedResetTimer.restart();
@@ -2834,6 +2895,7 @@ Item {
                                         text: root.sddmIdentityLabel
                                         placeholder: "custom user label (leave blank for username)..."
                                         onEdited: newText => {
+                                            if (root.locked) return;
                                             root.sddmIdentityLabel = newText;
                                             root.saveSandbox();
                                         }
@@ -2855,6 +2917,7 @@ Item {
                                         text: root.sddmGreetingOverride
                                         placeholder: "custom greeter quote/subtitle (blank = sync lock quote)..."
                                         onEdited: newText => {
+                                            if (root.locked) return;
                                             root.sddmGreetingOverride = newText;
                                             root.saveSandbox();
                                         }
@@ -2865,6 +2928,7 @@ Item {
                                         label: "show date badge in greeter"
                                         checked: root.sddmShowDateBadge
                                         onToggled: {
+                                            if (root.locked) return;
                                             root.sddmShowDateBadge = !root.sddmShowDateBadge;
                                             root.saveSandbox();
                                         }
@@ -2883,28 +2947,29 @@ Item {
                                         icon: Theme.iconUser
                                         label: "show top-left user badge"
                                         checked: root.showUserPill
-                                        onToggled: { root.showUserPill = !root.showUserPill; root.saveSandbox(); }
+                                        onToggled: { if (root.locked) return; root.showUserPill = !root.showUserPill; root.saveSandbox(); }
                                     }
 
                                     SandboxToggleRow {
                                         icon: Theme.iconSliders
                                         label: "show top-right session & status bar"
                                         checked: root.showStatusBar
-                                        onToggled: { root.showStatusBar = !root.showStatusBar; root.saveSandbox(); }
+                                        onToggled: { if (root.locked) return; root.showStatusBar = !root.showStatusBar; root.saveSandbox(); }
                                     }
 
                                     SandboxToggleRow {
                                         icon: Theme.iconPower
                                         label: "show bottom power dock"
                                         checked: root.showPowerDock
-                                        onToggled: { root.showPowerDock = !root.showPowerDock; root.saveSandbox(); }
+                                        onToggled: { if (root.locked) return; root.showPowerDock = !root.showPowerDock; root.saveSandbox(); }
                                     }
 
                                     SandboxToggleRow {
                                         icon: Theme.iconSparkles
                                         label: "ambient audio/theme glow orbs"
                                         checked: root.ambientOrbs
-                                        onToggled: { root.ambientOrbs = !root.ambientOrbs; root.saveSandbox(); }
+                                        onToggled: { if (root.locked) return; root.ambientOrbs = !root.ambientOrbs; root.saveSandbox(); }
+                                    }
                                     }
                                 }
                             }

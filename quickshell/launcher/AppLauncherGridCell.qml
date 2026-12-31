@@ -88,6 +88,7 @@ Item {
 
             Text {
                 text: LHelpers.fmtText(gridCell.app?.name ?? "", gridCell.textCase)
+                textFormat: Text.PlainText
                 font.family: Theme.fontFamily
                 font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs

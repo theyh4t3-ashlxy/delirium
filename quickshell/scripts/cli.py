@@ -229,6 +229,9 @@ def main():
         return
 
     if cmd in ("sddm-sync", "sync-sddm"):
+        if in_flatpak():
+            print(f"{S.red}󰅚 {flatpak_block_message('sddm-sync')}{S.reset}", file=sys.stderr)
+            sys.exit(1)
         import sddm_sync
 
         res = sddm_sync.sync_sddm()

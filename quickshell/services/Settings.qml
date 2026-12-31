@@ -979,6 +979,28 @@ QtObject {
         queueSave();
     }
 
+    property bool _retrySaveAfterEnsure: false
+    property bool _retriedSave: false
+
+    property Process ensureStateDirProc: Process {
+        command: [
+            "sh", "-c",
+            'mkdir -m 0700 -p -- "$1" && chmod 0700 -- "$1" && ' +
+            'if [ -L "$2" ]; then case "$(readlink -- "$2")" in /nix/store/*) rm -f -- "$2" ;; esac; fi && ' +
+            'if [ ! -e "$2" ] && [ ! -L "$2" ]; then (umask 077 && : > "$2"); elif [ -f "$2" ] && [ ! -L "$2" ]; then chmod 0600 -- "$2"; fi',
+            "--", root.stateDir, root.confPath
+        ]
+        onExited: (code) => {
+            if (code === 0 && root._retrySaveAfterEnsure) {
+                root._retrySaveAfterEnsure = false;
+                root.confFile.setText(root.toConf());
+            } else {
+                root._retrySaveAfterEnsure = false;
+                resetSavingTimer.restart();
+            }
+        }
+    }
+
     property FileView confFile: FileView {
         path: root.confPath
         blockLoading: true
@@ -994,13 +1016,19 @@ QtObject {
             root.save();
         }
         onSaved: {
+            root._retriedSave = false;
             Quickshell.execDetached(["chmod", "0600", "--", root.confPath]);
             resetSavingTimer.restart();
         }
         onSaveFailed: (error) => {
-            // fallback to writeScript if stateDir wasn't created yet when FileView tried to write
-            Quickshell.execDetached([root.writeScript, root.confPath, root.toConf()]);
-            resetSavingTimer.restart();
+            // ensure 0700 dir and 0600 file and retry via FileView so secrets never hit argv
+            if (!root._retriedSave) {
+                root._retriedSave = true;
+                root._retrySaveAfterEnsure = true;
+                if (!ensureStateDirProc.running) ensureStateDirProc.running = true;
+            } else {
+                resetSavingTimer.restart();
+            }
         }
         onFileChanged: {
             if (!root._isSaving) {
@@ -1028,8 +1056,7 @@ QtObject {
             }
         }
 
-        Quickshell.execDetached(["mkdir", "-m", "0700", "-p", "--", root.stateDir]);
-        Quickshell.execDetached(["chmod", "0700", "--", root.stateDir]);
+        if (!ensureStateDirProc.running) ensureStateDirProc.running = true;
         let str = confFile.text();
         let hadExistingState = (str && str.trim() !== "");
         if (hadExistingState) {

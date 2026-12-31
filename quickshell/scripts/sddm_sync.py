@@ -15,6 +15,7 @@ import os
 import random
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -24,7 +25,9 @@ from typing import Any, Optional
 
 DEFAULT_SDDM_DIR = Path(os.environ.get("DELIRIUM_SDDM_DIR", "/var/lib/delirium-sddm"))
 MAX_WALLPAPER_BYTES = 25 * 1024 * 1024
+MAX_FONT_BYTES = 32 * 1024 * 1024
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
+FONT_EXTS = {".ttf", ".otf", ".ttc"}
 
 
 def _xdg(env_key: str, default: Path) -> Path:
@@ -32,8 +35,41 @@ def _xdg(env_key: str, default: Path) -> Path:
     return Path(raw).expanduser() if raw else default
 
 
+def _unescape_field(raw: str) -> str:
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = raw[i + 1]
+            i += 2
+            if nxt == "0":
+                out.append("\0")
+            elif nxt == "n":
+                out.append("\n")
+            elif nxt == "r":
+                out.append("\r")
+            elif nxt == "e":
+                out.append("=")
+            elif nxt == "c":
+                out.append(",")
+            elif nxt == "s":
+                out.append(";")
+            elif nxt == "p":
+                out.append("|")
+            else:
+                out.append(nxt)
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def _parse_kv_file(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}
+    if path.is_symlink():
+        return out
     try:
         raw = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -47,15 +83,7 @@ def _parse_kv_file(path: Path) -> dict[str, str]:
         v = v.strip()
         if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
             v = v[1:-1]
-        v = (
-            v.replace("\\c", ",")
-            .replace("\\s", ";")
-            .replace("\\p", "|")
-            .replace("\\e", "=")
-            .replace("\\n", "\n")
-            .replace("\\\\", "\\")
-        )
-        out[k] = v
+        out[k] = _unescape_field(v)
     return out
 
 
@@ -71,14 +99,25 @@ def _parse_palette_css(path: Path) -> dict[str, str]:
 
 
 def _detect_image_magic(path: Path) -> Optional[str]:
+    if path.is_symlink():
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        st = path.stat()
-        if not path.is_file() or st.st_size <= 0 or st.st_size > MAX_WALLPAPER_BYTES:
+        fd = os.open(str(path), flags)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size <= 0 or st.st_size > MAX_WALLPAPER_BYTES:
             return None
-        with open(path, "rb") as f:
+        with os.fdopen(fd, "rb") as f:
+            fd = -1
             head = f.read(64)
     except OSError:
         return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return ".png"
     if head.startswith(b"\xff\xd8\xff"):
@@ -94,49 +133,82 @@ def _detect_image_magic(path: Path) -> Optional[str]:
     return None
 
 
-def _atomic_copy_if_changed(src: Path, dest: Path, mode: int = 0o644) -> bool:
+def _atomic_copy_if_changed(src: Path, dest: Path, mode: int = 0o644, max_bytes: Optional[int] = None) -> bool:
+    if src.is_symlink() or dest.is_symlink() or dest.parent.is_symlink():
+        return False
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        st = src.stat()
+        rfd = os.open(str(src), flags)
     except OSError:
         return False
-    if dest.exists():
-        try:
-            dst_st = dest.stat()
-            if dst_st.st_size == st.st_size and int(dst_st.st_mtime_ns) == int(st.st_mtime_ns):
-                try:
-                    os.chmod(dest, mode)
-                except OSError:
-                    pass
-                return True
-        except OSError:
-            pass
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", dir=str(dest.parent))
     try:
-        with open(src, "rb") as rf, os.fdopen(fd, "wb") as wf:
-            while True:
-                chunk = rf.read(262144)
-                if not chunk:
-                    break
-                wf.write(chunk)
-        os.chmod(tmp_name, mode)
-        os.utime(tmp_name, ns=(st.st_atime_ns, st.st_mtime_ns))
-        os.replace(tmp_name, dest)
-        return True
-    except OSError:
+        st = os.fstat(rfd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+            return False
+        if max_bytes is not None and st.st_size > max_bytes:
+            return False
+        if dest.is_symlink():
+            return False
+        if dest.exists():
+            try:
+                dst_st = os.lstat(dest)
+                if not stat.S_ISREG(dst_st.st_mode):
+                    return False
+                if dst_st.st_size == st.st_size and int(dst_st.st_mtime_ns) == int(st.st_mtime_ns):
+                    try:
+                        os.chmod(dest, mode)
+                    except OSError:
+                        pass
+                    return True
+            except OSError:
+                pass
+        if dest.parent.is_symlink():
+            return False
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.parent.is_symlink() or dest.is_symlink():
+            return False
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", dir=str(dest.parent))
+        copied = 0
         try:
-            os.unlink(tmp_name)
+            with os.fdopen(rfd, "rb") as rf, os.fdopen(fd, "wb") as wf:
+                rfd = -1
+                while True:
+                    chunk = rf.read(262144)
+                    if not chunk:
+                        break
+                    copied += len(chunk)
+                    if max_bytes is not None and copied > max_bytes:
+                        raise OSError("source file exceeded size limit")
+                    wf.write(chunk)
+            os.chmod(tmp_name, mode)
+            os.utime(tmp_name, ns=(st.st_atime_ns, st.st_mtime_ns))
+            if dest.is_symlink():
+                raise OSError("refusing to overwrite symlink destination")
+            os.replace(tmp_name, dest)
+            return True
         except OSError:
-            pass
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            return False
+    except OSError:
         return False
+    finally:
+        if rfd >= 0:
+            os.close(rfd)
 
 
 def _atomic_write_text(dest: Path, text: str, mode: int = 0o644) -> None:
+    if dest.is_symlink() or dest.parent.is_symlink():
+        raise OSError(f"refusing to write through symlink: {dest}")
     fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", dir=str(dest.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as wf:
             wf.write(text)
         os.chmod(tmp_name, mode)
+        if dest.is_symlink():
+            raise OSError(f"refusing to overwrite symlink: {dest}")
         os.replace(tmp_name, dest)
     except OSError:
         try:
@@ -160,9 +232,12 @@ def _as_float(raw: Optional[str], default: float, lo: float, hi: float) -> float
     if raw is None or raw == "":
         return default
     try:
-        return max(lo, min(hi, float(raw)))
+        val = float(raw)
     except ValueError:
         return default
+    if not math.isfinite(val):
+        return default
+    return max(lo, min(hi, val))
 
 
 def _parse_hex_rgb(hex_color: str) -> tuple[float, float, float]:
@@ -227,7 +302,36 @@ def _darken_for_light(hex_color: str, target_lum: float = 0.14) -> str:
     return _rgb_to_hex(r * scale, g * scale, b * scale)
 
 
+def _allowed_wallpaper_dirs(home: Path) -> list[Path]:
+    raw_dirs = [
+        home / ".wallpapers",
+        home / "Pictures" / "Wallpapers",
+        home / "Pictures" / "wallpapers",
+        home / "wallpapers",
+        Path("/run/current-system/sw/share/hypr"),
+    ]
+    resolved: list[Path] = []
+    for d in raw_dirs:
+        try:
+            rd = d.resolve()
+        except OSError:
+            continue
+        if rd.is_dir():
+            resolved.append(rd)
+    return resolved
+
+
+def _is_under_any(path: Path, roots: list[Path]) -> bool:
+    for root in roots:
+        if path.is_relative_to(root):
+            return True
+    return False
+
+
 def _resolve_static_wallpaper(home: Path, settings: dict[str, str], lock_state: dict[str, str]) -> Optional[Path]:
+    allowed_dirs = _allowed_wallpaper_dirs(home)
+    if not allowed_dirs:
+        return None
     cands: list[str] = []
     if lock_state.get("wallpaperSync", "1") == "0" and lock_state.get("customWallpaper"):
         cands.append(lock_state["customWallpaper"])
@@ -237,40 +341,55 @@ def _resolve_static_wallpaper(home: Path, settings: dict[str, str], lock_state: 
     cands.append(str(home / ".curr_wall"))
 
     for raw in cands:
+        if not raw or "\x00" in raw:
+            continue
         p = Path(raw).expanduser()
         try:
             rp = p.resolve()
-        except OSError:
+        except (OSError, ValueError):
+            continue
+        if not _is_under_any(rp, allowed_dirs):
             continue
         if rp.suffix.lower() in IMAGE_EXTS and _detect_image_magic(rp):
             return rp
     static_fb = home / ".curr_wall_static.jpg"
     try:
         rp = static_fb.resolve()
-        if _detect_image_magic(rp):
+        if _is_under_any(rp, allowed_dirs) and rp.suffix.lower() in IMAGE_EXTS and _detect_image_magic(rp):
             return rp
-    except OSError:
+    except (OSError, ValueError):
         pass
     return None
 
 
+def _is_valid_font_source(p: Path) -> bool:
+    if p.is_symlink() or p.suffix.lower() not in FONT_EXTS:
+        return False
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and 0 < st.st_size <= MAX_FONT_BYTES
+
+
 def _resolve_font_path(family: str, fallbacks: list[Path]) -> Optional[Path]:
     fc = shutil.which("fc-match")
-    if fc and family.strip():
+    fam = family.strip()
+    if fc and fam and "\x00" not in fam:
         try:
             res = subprocess.run(
-                [fc, "-f", "%{file}", family.strip()],
+                [fc, "-f", "%{file}", "--", fam],
                 capture_output=True, text=True, timeout=2.0
             )
             p_str = res.stdout.strip()
-            if p_str:
+            if p_str and "\x00" not in p_str:
                 p = Path(p_str)
-                if p.is_file() and p.suffix.lower() in {".ttf", ".otf", ".ttc"}:
+                if _is_valid_font_source(p):
                     return p
         except Exception:
             pass
     for fb in fallbacks:
-        if fb.is_file():
+        if _is_valid_font_source(fb):
             return fb
     return None
 
@@ -392,118 +511,10 @@ def _load_quotes_pool(quote_mode: str, custom_quote: str) -> list[str]:
     return cleaned
 
 
-def _render_theme_override_qml(payload: dict[str, Any]) -> str:
-    pal = payload["palette"]
-    clk = payload["clock"]
-    ui = payload["ui"]
-    fonts = payload["fonts"]
-
-    def _qstr(v: Any) -> str:
-        return json.dumps(str(v if v is not None else ""))
-
-    def _qbool(v: Any) -> str:
-        return "true" if bool(v) else "false"
-
-    def _qnum(v: Any) -> str:
-        return str(float(v))
-
-    def _qlist(v: Any) -> str:
-        return json.dumps(list(v or []))
-
-    lines = [
-        "import QtQuick",
-        "",
-        "QtObject {",
-        f"    readonly property string wallpaperPath: {_qstr(payload.get('wallpaper', ''))}",
-        f"    readonly property string uiFontPath: {_qstr(fonts.get('ui', ''))}",
-        f"    readonly property string displayFontPath: {_qstr(fonts.get('display', ''))}",
-        f"    readonly property string monoFontPath: {_qstr(fonts.get('mono', ''))}",
-        f"    readonly property string serifFontPath: {_qstr(fonts.get('serif', ''))}",
-        f"    readonly property string customClockFontPath: {_qstr(fonts.get('customClock', ''))}",
-        f"    readonly property string iconFontPath: {_qstr(fonts.get('icons', ''))}",
-        f"    readonly property string fontFamily: {_qstr(payload.get('fontFamily', 'Noto Sans'))}",
-        f"    readonly property string displayFamily: {_qstr(payload.get('displayFamily', 'Noto Sans'))}",
-        f"    readonly property string monoFamily: {_qstr(payload.get('monoFamily', 'JetBrainsMono Nerd Font'))}",
-        f"    readonly property string serifFamily: {_qstr(payload.get('serifFamily', 'Georgia'))}",
-        f"    readonly property string customClockFontFamily: {_qstr(payload.get('customClockFontFamily', ''))}",
-        f"    readonly property real fontScale: {_qnum(payload.get('fontScale', 1.0))}",
-        f"    readonly property string primary: {_qstr(pal['primary'])}",
-        f"    readonly property string fgPrimary: {_qstr(pal['onPrimary'])}",
-        f"    readonly property string tertiary: {_qstr(pal['tertiary'])}",
-        f"    readonly property string surface: {_qstr(pal['surface'])}",
-        f"    readonly property string surfaceContainer: {_qstr(pal['surfaceContainer'])}",
-        f"    readonly property string surfaceContainerHigh: {_qstr(pal['surfaceContainerHigh'])}",
-        f"    readonly property string fgSurface: {_qstr(pal['onSurface'])}",
-        f"    readonly property string fgSurfaceVariant: {_qstr(pal['onSurfaceVariant'])}",
-        f"    readonly property string outlineVariant: {_qstr(pal['outlineVariant'])}",
-        f"    readonly property string errorColor: {_qstr(pal['error'])}",
-        f"    readonly property string fgError: {_qstr(pal['onError'])}",
-        f"    readonly property string scrimColor: {_qstr(pal['scrim'])}",
-        f"    readonly property string warnColor: {_qstr(pal['warn'])}",
-        f"    readonly property string clockColorOverride: {_qstr(pal.get('clockColorOverride', ''))}",
-        f"    readonly property string dateColorOverride: {_qstr(pal.get('dateColorOverride', ''))}",
-        f"    readonly property string quoteColorOverride: {_qstr(pal.get('quoteColorOverride', ''))}",
-        f"    readonly property bool isLight: {_qbool(pal['isLight'])}",
-        f"    readonly property bool showClock: {_qbool(clk['showClock'])}",
-        f"    readonly property bool showDate: {_qbool(clk['showDate'])}",
-        f"    readonly property bool clock24h: {_qbool(clk['clock24h'])}",
-        f"    readonly property bool showSeconds: {_qbool(clk['showSeconds'])}",
-        f"    readonly property string dateFormat: {_qstr(clk['dateFormat'])}",
-        f"    readonly property bool dateAboveClock: {_qbool(clk['dateAboveClock'])}",
-        f"    readonly property string clockStyle: {_qstr(clk['clockStyle'])}",
-        f"    readonly property string secondsStyle: {_qstr(clk['secondsStyle'])}",
-        f"    readonly property string clockFont: {_qstr(clk['clockFont'])}",
-        f"    readonly property string clockWeight: {_qstr(clk['clockWeight'])}",
-        f"    readonly property int clockWeightValue: {int(clk.get('clockWeightValue', 0))}",
-        f"    readonly property real clockLetterSpacing: {_qnum(clk.get('clockLetterSpacing', 0.0))}",
-        f"    readonly property real clockScale: {_qnum(clk['clockScale'])}",
-        f"    readonly property real dateScale: {_qnum(clk.get('dateScale', 1.0))}",
-        f"    readonly property real quoteScale: {_qnum(clk.get('quoteScale', 1.0))}",
-        f"    readonly property string textCase: {_qstr(ui['textCase'])}",
-        f"    readonly property string layoutPosition: {_qstr(ui['layoutPosition'])}",
-        f"    readonly property real customNormX: {_qnum(ui.get('customNormX', 0.5))}",
-        f"    readonly property real customNormY: {_qnum(ui.get('customNormY', 0.48))}",
-        f"    readonly property int stageWidth: {int(ui['stageWidth'])}",
-        f"    readonly property int stageBlockGap: {int(ui.get('stageBlockGap', 20))}",
-        f"    readonly property string stageAlign: {_qstr(ui.get('stageAlign', 'center'))}",
-        f"    readonly property string shapePreset: {_qstr(ui['shapePreset'])}",
-        f"    readonly property int customCornerRadius: {int(ui.get('customCornerRadius', 18))}",
-        f"    readonly property int cardBorderWidth: {int(ui.get('cardBorderWidth', 1))}",
-        f"    readonly property string backdropTexture: {_qstr(ui['backdropTexture'])}",
-        f"    readonly property real backdropTexOpacity: {_qnum(ui.get('backdropTexOpacity', 0.09))}",
-        f"    readonly property int backdropTexSpacing: {int(ui.get('backdropTexSpacing', 28))}",
-        f"    readonly property bool ambientOrbs: {_qbool(ui.get('ambientOrbs', True))}",
-        f"    readonly property real orbOpacity: {_qnum(ui.get('orbOpacity', 0.85))}",
-        f"    readonly property real orbScale: {_qnum(ui.get('orbScale', 1.0))}",
-        f"    readonly property real scrimDim: {_qnum(ui['scrimDim'])}",
-        f"    readonly property real vignetteStrength: {_qnum(ui['vignetteStrength'])}",
-        f"    readonly property real cardOpacity: {_qnum(ui['cardOpacity'])}",
-        f"    readonly property real cardOpacityBoost: {_qnum(ui['cardOpacityBoost'])}",
-        f"    readonly property int popupRadius: {int(ui['popupRadius'])}",
-        f"    readonly property bool showUser: {_qbool(ui['showUser'])}",
-        f"    readonly property bool showStatusBar: {_qbool(ui['showStatusBar'])}",
-        f"    readonly property bool showPowerDock: {_qbool(ui['showPowerDock'])}",
-        f"    readonly property bool confirmPowerActions: {_qbool(ui['confirmPowerActions'])}",
-        f"    readonly property bool showAttemptBadge: {_qbool(ui['showAttemptBadge'])}",
-        f"    readonly property bool autoSubmitLength: {_qbool(ui.get('autoSubmitLength', False))}",
-        f"    readonly property int autoSubmitTargetLen: {int(ui.get('autoSubmitTargetLen', 8))}",
-        f"    readonly property string greeting: {_qstr(ui['greeting'])}",
-        f"    readonly property var quotesPool: {_qlist(ui['quotesPool'])}",
-        f"    readonly property string passwordPlaceholder: {_qstr(ui['passwordPlaceholder'])}",
-        f"    readonly property string wrongPasswordText: {_qstr(ui['wrongPasswordText'])}",
-        f"    readonly property string checkingText: {_qstr(ui['checkingText'])}",
-        f"    readonly property string unlockedText: {_qstr(ui['unlockedText'])}",
-        f"    readonly property string pwMaskChar: {_qstr(ui['pwMaskChar'])}",
-        f"    readonly property string sddmIdentityLabel: {_qstr(ui.get('sddmIdentityLabel', ''))}",
-        f"    readonly property bool sddmShowDateBadge: {_qbool(ui.get('sddmShowDateBadge', True))}",
-        f"    readonly property string sddmGreetingOverride: {_qstr(ui.get('sddmGreetingOverride', ''))}",
-        "}",
-    ]
-    return "\n".join(lines) + "\n"
-
-
 def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> dict[str, Any]:
     out_dir = target_dir or DEFAULT_SDDM_DIR
+    if out_dir.is_symlink():
+        return {"ok": False, "synced": False, "reason": f"refusing symlink target {out_dir}"}
     if not out_dir.exists():
         if create_dir:
             try:
@@ -618,12 +629,12 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         ext = _detect_image_magic(wp_src) or wp_src.suffix.lower() or ".jpg"
         wp_dest = out_dir / f"wallpaper{ext}"
         for old in out_dir.glob("wallpaper.*"):
-            if old != wp_dest:
+            if old != wp_dest and not old.is_symlink():
                 try:
                     old.unlink()
                 except OSError:
                     pass
-        if _atomic_copy_if_changed(wp_src, wp_dest):
+        if _atomic_copy_if_changed(wp_src, wp_dest, max_bytes=MAX_WALLPAPER_BYTES):
             wp_file = str(wp_dest)
 
     font_family = settings.get("fontFamily") or "Noto Sans"
@@ -658,16 +669,17 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         font_candidates["customClock"] = _resolve_font_path(custom_clock_font_family, [])
 
     copied_names: set[str] = set()
-    for key, fsrc in font_candidates.items():
-        if fsrc is not None and fsrc.is_file():
-            fdest = fonts_dir / fsrc.name
-            if _atomic_copy_if_changed(fsrc, fdest):
-                font_files[key] = str(fdest)
-                copied_names.add(fsrc.name)
+    if not fonts_dir.is_symlink():
+        for key, fsrc in font_candidates.items():
+            if fsrc is not None and _is_valid_font_source(fsrc):
+                fdest = fonts_dir / fsrc.name
+                if _atomic_copy_if_changed(fsrc, fdest, max_bytes=MAX_FONT_BYTES):
+                    font_files[key] = str(fdest)
+                    copied_names.add(fsrc.name)
 
-    if fonts_dir.is_dir():
+    if fonts_dir.is_dir() and not fonts_dir.is_symlink():
         for existing in fonts_dir.iterdir():
-            if existing.is_file() and existing.name not in copied_names:
+            if not existing.is_symlink() and existing.is_file() and existing.name not in copied_names:
                 try:
                     existing.unlink()
                 except OSError:
@@ -804,12 +816,10 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
             "showPowerDock": _as_bool(lock_state.get("showPowerDock"), True),
             "confirmPowerActions": _as_bool(lock_state.get("confirmPowerActions"), True),
             "showAttemptBadge": _as_bool(lock_state.get("showAttemptBadge"), False),
-            "autoSubmitLength": _as_bool(lock_state.get("autoSubmitLength"), False),
-            "autoSubmitTargetLen": int(_as_float(lock_state.get("autoSubmitTargetLen"), 8, 4, 32)),
             "greeting": greeting,
             "quotesPool": quotes_pool,
-            "passwordPlaceholder": lock_state.get("passwordPlaceholder") or settings.get("polkitPromptPlaceholder") or "password...",
-            "wrongPasswordText": lock_state.get("wrongPasswordText") or settings.get("polkitWrongPasswordText") or "incorrect password",
+            "passwordPlaceholder": lock_state.get("passwordPlaceholder") or "password...",
+            "wrongPasswordText": lock_state.get("wrongPasswordText") or "incorrect password",
             "checkingText": lock_state.get("checkingText") or "authenticating...",
             "unlockedText": lock_state.get("unlockedText") or "unlocked",
             "pwMaskChar": lock_state.get("pwMaskChar") or "•",
@@ -819,8 +829,13 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         },
     }
 
+    legacy_qml = out_dir / "ThemeOverride.qml"
+    if not legacy_qml.is_symlink() and legacy_qml.is_file():
+        try:
+            legacy_qml.unlink()
+        except OSError:
+            pass
     _atomic_write_json(out_dir / "theme.json", payload)
-    _atomic_write_text(out_dir / "ThemeOverride.qml", _render_theme_override_qml(payload))
     return {"ok": True, "synced": True, "dir": str(out_dir), "wallpaper": wp_file}
 
 

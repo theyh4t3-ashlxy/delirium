@@ -351,10 +351,47 @@ Singleton {
         open("eyedropper");
     }
 
+    function validateImagePath(filePath: string): string {
+        let raw = String(filePath || "").trim();
+        if (!raw) return "";
+        let clean = raw;
+        if (clean.startsWith("file://")) {
+            if (!clean.startsWith("file:///")) return "";
+            try {
+                clean = decodeURIComponent(clean.slice(7));
+            } catch (e) {
+                return "";
+            }
+        }
+        if (/[\x00-\x1f\x7f]/.test(clean) || !clean.startsWith("/")) return "";
+        clean = clean.replace(/\/{2,}/g, "/");
+        const parts = clean.split("/");
+        if (parts.indexOf("..") !== -1) return "";
+        if (!/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(clean)) return "";
+
+        const home = (Quickshell.env("HOME") || "").trim();
+        const xdgRuntime = (Quickshell.env("XDG_RUNTIME_DIR") || "").trim();
+        const xdgCache = (Quickshell.env("XDG_CACHE_HOME") || "").trim();
+        const xdgState = (Quickshell.env("XDG_STATE_HOME") || "").trim();
+        const rawRoots = [
+            expandHome(Settings?.screenshotDir || "~/Pictures/Screenshots"),
+            home ? (home + "/Pictures") : "",
+            xdgState ? (xdgState + "/quickshell") : (home ? (home + "/.local/state/quickshell") : ""),
+            xdgRuntime,
+            xdgCache ? xdgCache : (home ? (home + "/.cache") : "")
+        ];
+        for (let i = 0; i < rawRoots.length; i++) {
+            let dir = String(rawRoots[i] || "").trim().replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+            if (!dir || !dir.startsWith("/")) continue;
+            if (clean.startsWith(dir + "/")) return clean;
+        }
+        return "";
+    }
+
     function editFile(filePath: string): void {
-        let clean = String(filePath || "").replace(/^file:\/\//, "").trim();
+        let clean = validateImagePath(filePath);
         if (!clean) {
-            showMessageHud("no screenshot file to edit");
+            showMessageHud("invalid or disallowed screenshot path");
             return;
         }
         delayTimer.stop();
@@ -508,7 +545,7 @@ Singleton {
     }
 
     function pinFile(filePath: string, w: int, h: int, screenName: string): void {
-        let clean = String(filePath || "").replace(/^file:\/\//, "").trim();
+        let clean = validateImagePath(filePath);
         if (!clean) return;
         let scr = screenName || (getFocusedScreen()?.name ?? "");
         let next = pinnedShots.slice();

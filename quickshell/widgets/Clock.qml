@@ -584,6 +584,7 @@ BarPill {
                                     text: clockRoot.weatherOk
                                         ? (Math.round(useF ? clockRoot.weatherTempF : clockRoot.weatherTempC) + "°" + (useF ? "f" : "c") + "  •  " + clockRoot.weatherCond.toLowerCase())
                                         : (clockRoot.weatherLoading ? "fetching weather..." : (clockRoot.weatherError || "weather offline"))
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontFamily
                                     font.variableAxes: Theme.sansAxes
                                     font.features: ({ "tnum": 1 })
@@ -603,6 +604,7 @@ BarPill {
                                         let lo = Math.round(useF ? clockRoot.weatherLowF : clockRoot.weatherLowC);
                                         return clockRoot.weatherCity.toLowerCase() + " • feels " + fl + "° • h " + hi + "° / l " + lo + "° • " + clockRoot.weatherHumidity + "% rh";
                                     }
+                                    textFormat: Text.PlainText
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.features: ({ "tnum": 1 })

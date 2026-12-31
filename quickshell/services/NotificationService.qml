@@ -210,8 +210,8 @@ QtObject {
 
     function normalizeImageUri(img: string): string {
         if (!img || typeof img !== "string") return "";
-        if (img.startsWith("image://") || img.startsWith("file://")) return img;
-        if (img.startsWith("/")) return "file://" + img;
+        if (img.startsWith("image://icon/") || img.startsWith("file:///")) return img;
+        if (img.startsWith("/")) return "file://" + img.split("/").map(encodeURIComponent).join("/");
         return "";
     }
 

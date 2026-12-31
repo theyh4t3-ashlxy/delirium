@@ -174,6 +174,7 @@ ColumnLayout {
 
                 Text {
                     text: cardsRoot.expandedPath
+                    textFormat: Text.PlainText
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeSm
@@ -329,6 +330,7 @@ ColumnLayout {
 
                 Text {
                     text: cardsRoot.isWebSearch ? cardsRoot.cleanWebQuery : (cardsRoot.isCommand ? cardsRoot.cleanCommand : cardsRoot.cleanQuery)
+                    textFormat: Text.PlainText
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeSm

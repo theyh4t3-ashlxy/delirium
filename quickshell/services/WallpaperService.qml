@@ -41,7 +41,6 @@ QtObject {
         onLoaded: service.parseSavedWp()
         onFileChanged: {
             reload();
-            service.parseSavedWp();
         }
     }
 
@@ -102,7 +101,7 @@ QtObject {
     }
 
     property Process mpvCheckProc: Process {
-        command: ["pgrep", "-x", "^\\.?mpvpaper(-wrapp.*)?$"]
+        command: ["pgrep", "-x", "\\.?mpvpaper(-wrapp)?"]
         running: false
         onExited: (exitCode) => {
             service.mpvActive = (exitCode === 0);

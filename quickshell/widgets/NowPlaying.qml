@@ -112,18 +112,18 @@ BarPill {
   readonly property string _runtimeArtDir: {
     let xdg = (Quickshell.env("XDG_RUNTIME_DIR") || "").trim();
     if (xdg !== "") return xdg;
-    let home = Quickshell.env("HOME") || "";
-    return home !== "" ? (home + "/.local/state/quickshell/runtime") : "/tmp";
+    let home = (Quickshell.env("HOME") || "").trim();
+    return home !== "" ? (home + "/.local/state/quickshell/runtime") : "";
   }
   readonly property string _currentUser: Quickshell.env("USER") || Quickshell.env("LOGNAME") || "user"
-  readonly property string remoteArtCachePath: _runtimeArtDir + "/qs_np_art_" + _currentUser + ".img"
+  readonly property string remoteArtCachePath: _runtimeArtDir !== "" ? (_runtimeArtDir + "/qs_np_art_" + _currentUser + ".img") : ""
   property string lastFetchedRemoteArtUrl: ""
   property string localQuantizerArtUrl: ""
   property string pendingCurlUrl: ""
 
   Process {
     id: artFetchProc
-    command: ["curl", "-fsSL", "--proto", "=https", "--max-redirs", "0", "--max-filesize", "5242880", "--max-time", "4", "-o", root.remoteArtCachePath, "--", root.pendingCurlUrl]
+    command: ["sh", "-c", 'mkdir -m 0700 -p -- "$1" && exec curl -fsSL --proto =https --max-redirs 0 --max-filesize 5242880 --max-time 4 -o "$2" -- "$3"', "--", root._runtimeArtDir, root.remoteArtCachePath, root.pendingCurlUrl]
     onExited: (code) => {
       if (code === 0 && root.coverArtUrl === root.pendingCurlUrl) {
         root.lastFetchedRemoteArtUrl = root.pendingCurlUrl;
@@ -148,6 +148,10 @@ BarPill {
     }
     if (coverArtUrl.startsWith("https://")
         && (typeof Theme !== "undefined" && Theme?.isSafeRemoteArtUrl && Theme.isSafeRemoteArtUrl(coverArtUrl))) {
+      if (root.remoteArtCachePath === "") {
+        localQuantizerArtUrl = "";
+        return;
+      }
       if (coverArtUrl === lastFetchedRemoteArtUrl) {
         localQuantizerArtUrl = "file://" + remoteArtCachePath;
       } else {
@@ -361,7 +365,7 @@ BarPill {
     if (!target) return;
 
     if (target.endsWith(".desktop")) {
-      Quickshell.execDetached(["gtk-launch", target]);
+      Quickshell.execDetached(["gtk-launch", "--", target]);
       return;
     }
     if (!target.includes(".")) {
@@ -1166,7 +1170,7 @@ BarPill {
               Image {
                 id: coverImage
                 anchors.fill: parent
-                source: root.coverArtUrl
+                source: root.localQuantizerArtUrl
                 // players like mpd/amberol overwrite a fixed /tmp/cover.jpg, so skip cache on file://
                 cache: !String(source).startsWith("file:")
                 fillMode: Image.PreserveAspectCrop

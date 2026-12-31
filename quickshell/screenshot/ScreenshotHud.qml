@@ -275,7 +275,7 @@ PanelWindow {
                         onExited: hudRoot.btnAreaGuard = false
                         onClicked: {
                             let target = hudCard.cap?.destPath || hudCard.cap?.previewPath;
-                            if (target) Quickshell.execDetached(["xdg-open", target]);
+                            if (target) Quickshell.execDetached(["xdg-open", "--", target]);
                             ScreenshotService.dismissHud();
                         }
                     }
@@ -574,6 +574,7 @@ PanelWindow {
                         anchors.fill: parent
                         anchors.margins: 7
                         text: ScreenshotService.hudScanText
+                        textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: 10
@@ -601,6 +602,7 @@ PanelWindow {
 
                 Text {
                     text: ScreenshotService.hudMessage
+                    textFormat: Text.PlainText
                     font.family: Theme.fontFamily
                     font.variableAxes: Theme.sansAxes
                     font.pixelSize: Theme.fontSizeXs

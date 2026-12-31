@@ -590,6 +590,7 @@ BarPill {
 
                         Text {
                             text: ((volRoot.sink?.description || volRoot.sink?.nickname || volRoot.sink?.name || "default output")).toLowerCase()
+                            textFormat: Text.PlainText
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular
@@ -708,6 +709,7 @@ BarPill {
 
                         Text {
                             text: ((volRoot.source?.description || volRoot.source?.nickname || volRoot.source?.name || "default mic")).toLowerCase()
+                            textFormat: Text.PlainText
                             font.family: Theme.fontFamily
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular
@@ -910,6 +912,7 @@ BarPill {
 
                                         Text {
                                             text: streamCard.appName
+                                            textFormat: Text.PlainText
                                             font.family: Theme.fontFamily
                                             font.variableAxes: Theme.sansAxes
                                             font.pixelSize: Theme.fontSizeXs
@@ -1029,6 +1032,7 @@ BarPill {
 
                                     Text {
                                         text: capCard.appName
+                                        textFormat: Text.PlainText
                                         font.family: Theme.fontFamily
                                         font.variableAxes: Theme.sansAxes
                                         font.pixelSize: Theme.fontSizeXs
