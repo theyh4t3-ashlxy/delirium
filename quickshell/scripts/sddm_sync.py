@@ -556,9 +556,13 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
     raw_on_surface_variant = (_valid_hex_or_empty(lock_state.get("lockPalSubtext", "")) if use_custom_lock_pal else "") or palette.get("on-surface-variant") or "#cac4d0"
 
     if use_custom_lock_pal:
+        raw_surface_low = _blend_hex(raw_surface, raw_container, 0.45)
+        raw_surface_lowest = raw_surface
         raw_surface_high = _blend_hex(raw_container, raw_on_surface, 0.08)
         raw_outline_variant = _blend_hex(raw_container, raw_on_surface_variant, 0.32)
     else:
+        raw_surface_low = palette.get("surface-container-low") or _blend_hex(raw_surface, raw_container, 0.45)
+        raw_surface_lowest = palette.get("surface-container-lowest") or raw_surface
         raw_surface_high = palette.get("surface-container-high") or _blend_hex(raw_container, raw_on_surface, 0.08)
         raw_outline_variant = palette.get("outline-variant") or "#49454f"
 
@@ -584,6 +588,8 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         on_primary = "#ffffff"
         tertiary = _darken_for_light(raw_tertiary, 0.16)
         surface = _blend_hex("#f7f4fb", primary, 0.05)
+        surface_lowest = "#ffffff"
+        surface_low = _blend_hex("#faf8fd", primary, 0.04)
         surface_container = _blend_hex("#faf8fd", primary, 0.05)
         surface_high = _blend_hex("#eeeaf5", primary, 0.09)
         on_surface = _blend_hex("#1c1a22", primary, 0.08)
@@ -598,6 +604,8 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         on_primary = palette.get("on-primary-container") or "#381e72"
         tertiary = raw_tertiary
         surface = "#141218"
+        surface_lowest = "#0f0d13"
+        surface_low = "#1d1b20"
         surface_container = "#211f26"
         surface_high = "#2b2930"
         on_surface = palette.get("inverse-on-surface") or "#e6e0e9"
@@ -611,6 +619,8 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
         on_primary = raw_on_primary
         tertiary = raw_tertiary
         surface = raw_surface
+        surface_lowest = raw_surface_lowest
+        surface_low = raw_surface_low
         surface_container = raw_container
         surface_high = raw_surface_high
         on_surface = raw_on_surface
@@ -730,13 +740,23 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
     orb_opacity = _as_float(lock_state.get("orbOpacity"), 0.85, 0.0, 1.0)
     orb_scale = _as_float(lock_state.get("orbScale"), 1.0, 0.50, 1.80)
 
+    bar_style = settings.get("barStyle", "solid").strip().lower()
+    if bar_style not in ("solid", "glass", "frosted", "outlined", "tinted", "oled", "islands", "monochrome"):
+        bar_style = "solid"
+    widget_radius = int(_as_float(settings.get("widgetRadius"), 8, 0, 9999))
+    connected_inner_radius = 0 if widget_radius <= 0 else max(2, min(8, round(widget_radius * 0.5)))
+    focus_zoom = _as_float(lock_state.get("focusZoom"), 1.05, 1.0, 1.25)
+
     quote_mode = lock_state.get("quoteMode", "delirium").strip().lower()
     custom_quote = lock_state.get("customQuoteText", "").strip()
     quotes_pool = _load_quotes_pool(quote_mode, custom_quote)
+    pw_placeholder = (lock_state.get("passwordPlaceholder") or "").strip()
+    if not pw_placeholder or pw_placeholder.lower() == "enter password to unlock...":
+        pw_placeholder = "enter password..."
     greeting = quotes_pool[0] if quotes_pool else ""
 
     sddm_identity_label = lock_state.get("sddmIdentityLabel", "").strip()
-    sddm_show_date_badge = _as_bool(lock_state.get("sddmShowDateBadge"), True)
+    sddm_show_date_badge = _as_bool(lock_state.get("sddmShowDateBadge"), False)
     sddm_greeting_override = lock_state.get("sddmGreetingOverride", "").strip()
     if sddm_greeting_override:
         greeting = sddm_greeting_override
@@ -758,6 +778,8 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
             "onPrimary": on_primary,
             "tertiary": tertiary,
             "surface": surface,
+            "surfaceContainerLowest": surface_lowest,
+            "surfaceContainerLow": surface_low,
             "surfaceContainer": surface_container,
             "surfaceContainerHigh": surface_high,
             "onSurface": on_surface,
@@ -810,6 +832,12 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
             "vignetteStrength": _as_float(lock_state.get("vignetteStrength"), 0.35, 0.0, 0.95),
             "cardOpacity": _as_float(settings.get("cardOpacity"), 0.95, 0.35, 1.0),
             "cardOpacityBoost": _as_float(lock_state.get("cardOpacityBoost"), 0.0, -0.35, 0.35),
+            "barStyle": bar_style,
+            "widgetRadius": widget_radius,
+            "connectedGap": 2,
+            "connectedInnerRadius": connected_inner_radius,
+            "focusZoom": focus_zoom,
+            "quoteMode": quote_mode,
             "popupRadius": int(_as_float(settings.get("popupRadius"), 16, 6, 32)),
             "showUser": _as_bool(lock_state.get("showUser"), True),
             "showStatusBar": _as_bool(lock_state.get("showStatusBar"), True),
@@ -818,7 +846,7 @@ def sync_sddm(target_dir: Optional[Path] = None, create_dir: bool = False) -> di
             "showAttemptBadge": _as_bool(lock_state.get("showAttemptBadge"), False),
             "greeting": greeting,
             "quotesPool": quotes_pool,
-            "passwordPlaceholder": lock_state.get("passwordPlaceholder") or "password...",
+            "passwordPlaceholder": pw_placeholder,
             "wrongPasswordText": lock_state.get("wrongPasswordText") or "incorrect password",
             "checkingText": lock_state.get("checkingText") or "authenticating...",
             "unlockedText": lock_state.get("unlockedText") or "unlocked",

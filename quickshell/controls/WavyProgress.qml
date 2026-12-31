@@ -23,7 +23,7 @@ Item {
     signal moved(real position)
 
     implicitWidth: 200
-    implicitHeight: Math.max(24, Math.round(lineWidth + (waveAmplitude * 2) + 10))
+    implicitHeight: Math.max(28, Math.round(lineWidth + (waveAmplitude * 2) + 14))
 
     readonly property bool isSharp: Theme.widgetRadius <= 0
 
@@ -32,12 +32,13 @@ Item {
         return Math.max(0.0, Math.min(1.0, (value - from) / (to - from)));
     }
     property real progress: targetProgress
+    readonly property real clampedProgress: Math.max(0.0, Math.min(1.0, progress))
     Behavior on progress {
         enabled: !mouseArea.pressed
         NumberAnimation {
-            duration: Theme.spatialFastDuration
+            duration: Theme.effectsDefaultDuration
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.motionSpatialFast
+            easing.bezierCurve: Theme.motionEffectsDefault
         }
     }
 
@@ -72,7 +73,7 @@ Item {
     readonly property real playedX: {
         let startX = lineWidth / 2;
         let endX = width - (lineWidth / 2);
-        return startX + (Math.max(0, endX - startX) * progress);
+        return startX + (Math.max(0, endX - startX) * clampedProgress);
     }
 
     readonly property real playedY: {
@@ -102,11 +103,11 @@ Item {
             let startX = root.lineWidth / 2;
             let endX = root.width - (root.lineWidth / 2);
             let effectiveTrackWidth = Math.max(1, endX - startX);
-            let curPlayedX = startX + (effectiveTrackWidth * root.progress);
+            let curPlayedX = startX + (effectiveTrackWidth * root.clampedProgress);
 
             let amp = Math.max(0.0, root.currentAmplitude);
             let gap = root.interactive ? 6 : 4;
-            let activeEndX = root.interactive ? Math.max(startX, curPlayedX - gap) : curPlayedX;
+            let activeEndX = root.interactive ? Math.max(startX, Math.min(endX, curPlayedX - gap)) : Math.min(endX, curPlayedX);
 
             // 1. Draw played section (wavy or straight depending on clamped amplitude)
             ctx.strokeStyle = root.primaryColor;
@@ -114,7 +115,7 @@ Item {
             ctx.lineCap = root.isSharp ? "butt" : "round";
             ctx.lineJoin = "round";
 
-            if (amp > 0.1 && activeEndX > startX) {
+            if (root.clampedProgress > 0.001 && amp > 0.1 && activeEndX > startX) {
                 ctx.beginPath();
                 let step = 2;
                 for (let x = startX; x <= activeEndX; x += step) {
@@ -130,7 +131,7 @@ Item {
                 let finalY = centerY + amp * Math.sin((root.waveFrequency * 2 * Math.PI * finalNorm) + root.phase);
                 ctx.lineTo(activeEndX, finalY);
                 ctx.stroke();
-            } else if (activeEndX > startX) {
+            } else if (root.clampedProgress > 0.001 && activeEndX > startX) {
                 ctx.beginPath();
                 ctx.moveTo(startX, centerY);
                 ctx.lineTo(activeEndX, centerY);
@@ -138,7 +139,7 @@ Item {
             }
 
             // 2. Draw unplayed remainder section (flat track line with clean gap)
-            let unplayedStart = Math.min(endX, curPlayedX + gap);
+            let unplayedStart = Math.max(startX, Math.min(endX, curPlayedX + gap));
             if (unplayedStart < endX) {
                 ctx.strokeStyle = root.trackColor;
                 ctx.lineWidth = Math.max(2, root.lineWidth - 1);
@@ -157,7 +158,7 @@ Item {
         x: Math.round(root.playedX - width / 2)
         y: Math.round((root.height / 2) - height / 2)
         width: 24
-        height: 28
+        height: Math.min(28, root.height)
         z: 2
         visible: root.interactive && root.to > root.from
 
@@ -165,7 +166,7 @@ Item {
             id: thumbGlow
             anchors.centerIn: parent
             width: mouseArea.pressed ? 16 : (mouseArea.containsMouse ? 12 : 0)
-            height: mouseArea.pressed ? 26 : (mouseArea.containsMouse ? 22 : 0)
+            height: mouseArea.pressed ? Math.min(26, root.height) : (mouseArea.containsMouse ? Math.min(22, root.height) : 0)
             radius: root.isSharp ? 0 : Math.round(Math.min(width, height) / 2)
             color: Theme.alpha(root.primaryColor, 0.20)
             opacity: (mouseArea.pressed || mouseArea.containsMouse) ? 1.0 : 0.0

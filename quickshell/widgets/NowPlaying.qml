@@ -1942,7 +1942,7 @@ BarPill {
         }
 
         // synced / plain lyrics reader (virtualized listview so giant files don't freeze quickshell)
-        Rectangle {
+        ClippingRectangle {
           id: lyricsReaderBox
           visible: !root.showLyricsPicker && !root.isEditingLyrics
           Layout.fillWidth: true; Layout.fillHeight: true
@@ -1950,7 +1950,6 @@ BarPill {
           color: root.surfaceTier(1)
           border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
           border.width: Theme.isOutlined ? 1 : 0
-          clip: true
 
           function scrollToActive(animate, force) {
             if (!force && (root.lyricsManualHold || lyricsScroller.moving || lyricsScroller.dragging)) return;

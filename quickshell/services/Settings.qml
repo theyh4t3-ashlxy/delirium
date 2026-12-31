@@ -70,6 +70,7 @@ QtObject {
     signal requestLauncherToggle()
     signal requestLauncherOpen()
     signal requestLauncherClose()
+    signal requestLauncherStudioOpen()
 
     signal requestQuickSettingsToggle()
     signal requestQuickSettingsOpen()
@@ -110,6 +111,7 @@ QtObject {
     signal requestWallpaperToggle()
     signal requestWallpaperOpen()
     signal requestWallpaperClose()
+    signal requestWallpaperTab(string tabName)
 
     signal requestQuickNotesToggle()
     signal requestQuickNotesOpen()
@@ -280,6 +282,18 @@ QtObject {
     property bool polkitShowAttempts: true
     property bool polkitCompactMode: false
 
+    property bool lockAutoSubmitLength: false
+    property int lockAutoSubmitTargetLen: 8
+    property string lockPamService: "swaylock"
+    property bool lockShowPowerDock: true
+    property bool lockConfirmPowerActions: true
+    property bool lockAllowLogoutOnLock: true
+    property bool lockWallpaperSync: true
+    property string lockCustomWallpaper: ""
+    property string sddmIdentityLabel: ""
+    property string sddmGreetingOverride: ""
+    property bool sddmShowDateBadge: false
+
     property string paddingScale: "cozy"
     property int widgetPaddingV: 4
     property string animCurve: "cubic"
@@ -404,6 +418,23 @@ QtObject {
             const clamped = Math.max(100, Math.min(200, Math.round(volumeMax)));
             if (clamped !== volumeMax) {
                 volumeMax = clamped;
+                return;
+            }
+        }
+        queueSave();
+    }
+    onLockPamServiceChanged: {
+        if (!root._loading && lockPamService !== "swaylock" && lockPamService !== "login") {
+            lockPamService = "swaylock";
+            return;
+        }
+        queueSave();
+    }
+    onLockAutoSubmitTargetLenChanged: {
+        if (!root._loading) {
+            const clamped = Math.max(4, Math.min(32, Math.round(lockAutoSubmitTargetLen)));
+            if (clamped !== lockAutoSubmitTargetLen) {
+                lockAutoSubmitTargetLen = clamped;
                 return;
             }
         }
@@ -570,6 +601,17 @@ QtObject {
         { sec: "lockscreen & polkit", key: "polkitShowCommand", type: "bool", def: true },
         { sec: "lockscreen & polkit", key: "polkitShowAttempts", type: "bool", def: true },
         { sec: "lockscreen & polkit", key: "polkitCompactMode", type: "bool", def: false },
+        { sec: "lockscreen & polkit", key: "lockAutoSubmitLength", type: "bool", def: false },
+        { sec: "lockscreen & polkit", key: "lockAutoSubmitTargetLen", type: "int", def: 8 },
+        { sec: "lockscreen & polkit", key: "lockPamService", type: "string", def: "swaylock" },
+        { sec: "lockscreen & polkit", key: "lockShowPowerDock", type: "bool", def: true },
+        { sec: "lockscreen & polkit", key: "lockConfirmPowerActions", type: "bool", def: true },
+        { sec: "lockscreen & polkit", key: "lockAllowLogoutOnLock", type: "bool", def: true },
+        { sec: "lockscreen & polkit", key: "lockWallpaperSync", type: "bool", def: true },
+        { sec: "lockscreen & polkit", key: "lockCustomWallpaper", type: "string", def: "" },
+        { sec: "lockscreen & polkit", key: "sddmIdentityLabel", type: "string", def: "" },
+        { sec: "lockscreen & polkit", key: "sddmGreetingOverride", type: "string", def: "" },
+        { sec: "lockscreen & polkit", key: "sddmShowDateBadge", type: "bool", def: false },
 
         // idle & notifications
         { sec: "idle & notifications", key: "idleDimEnabled", type: "bool", def: true },
@@ -668,6 +710,13 @@ QtObject {
             }
             if (item.key === "barPosition") {
                 if (v !== "top" && v !== "bottom" && v !== "left" && v !== "right") v = "top";
+            }
+            if (item.key === "lockPamService") {
+                if (v !== "swaylock" && v !== "login") v = "swaylock";
+            }
+            if (item.key === "lockAutoSubmitTargetLen") {
+                let n = parseInt(v);
+                v = isNaN(n) ? 8 : Math.max(4, Math.min(32, n));
             }
 
             if (item.type === "string") {
@@ -857,7 +906,15 @@ QtObject {
         dnd: true,
         trayCollapsed: true,
         showBarStudio: true,
-        hasCompletedWelcome: true
+        hasCompletedWelcome: true,
+        lockAutoSubmitLength: true,
+        lockAutoSubmitTargetLen: true,
+        lockPamService: true,
+        lockConfirmPowerActions: true,
+        lockAllowLogoutOnLock: true,
+        lockCustomWallpaper: true,
+        sddmIdentityLabel: true,
+        sddmGreetingOverride: true
     })
 
     function _escapeConfStr(s) {
@@ -1045,7 +1102,9 @@ QtObject {
             dnd: true,
             volumeMax: true,
             clockShowSeconds: true,
-            clockMilitary: true
+            clockMilitary: true,
+            lockPamService: true,
+            lockAutoSubmitTargetLen: true
         };
         for (let i = 0; i < _schema.length; i++) {
             const k = _schema[i].key;

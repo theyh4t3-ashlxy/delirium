@@ -8,15 +8,16 @@ Rectangle {
     id: studioRoot
 
     property bool open: false
-    readonly property bool heightAnimating: settingsHeightAnim.running
+    property bool embedded: false
+    readonly property bool heightAnimating: !embedded && settingsHeightAnim.running
     readonly property bool isSharp: Theme.widgetRadius <= 0
 
     signal closeRequested()
     signal defaultDetailsChanged(bool value)
 
-    implicitHeight: studioRoot.open ? (settingsCol.implicitHeight + 22) : 0
-    opacity: studioRoot.open ? 1.0 : 0.0
-    visible: implicitHeight > 0.5
+    implicitHeight: (studioRoot.embedded || studioRoot.open) ? (settingsCol.implicitHeight + 22) : 0
+    opacity: (studioRoot.embedded || studioRoot.open) ? 1.0 : 0.0
+    visible: studioRoot.embedded || implicitHeight > 0.5
     clip: true
     radius: studioRoot.isSharp ? 0 : Theme.radiusLg
     color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(1)
@@ -24,6 +25,7 @@ Rectangle {
     border.width: Theme.isOutlined ? 1 : 0
 
     Behavior on implicitHeight {
+        enabled: !studioRoot.embedded
         NumberAnimation {
             id: settingsHeightAnim
             duration: studioRoot.open ? Theme.spatialFastDuration : Theme.effectsDefaultDuration
@@ -32,6 +34,7 @@ Rectangle {
         }
     }
     Behavior on opacity {
+        enabled: !studioRoot.embedded
         NumberAnimation {
             duration: Theme.effectsFastDuration
             easing.type: Easing.BezierSpline
@@ -49,36 +52,62 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: 8
 
-            Text {
-                text: Theme.iconSettings
-                font.family: Theme.fontIcon
-                font.variableAxes: Theme.iconAxes
-                font.pixelSize: Theme.fontSizeSm
-                color: Theme.primary
+            Rectangle {
+                Layout.preferredWidth: 26
+                Layout.preferredHeight: 26
+                radius: studioRoot.isSharp ? 0 : Math.min(13, Math.max(Theme.radiusSm, Theme.innerRadius(Theme.radiusLg, 11)))
+                color: Theme.primary_overlay
+
+                Text {
+                    anchors.centerIn: parent
+                    text: Theme.iconShield
+                    font.family: Theme.fontIcon
+                    font.variableAxes: Theme.iconAxes
+                    font.pixelSize: Theme.fontSizeSm
+                    color: Theme.primary
+                }
             }
 
-            Text {
-                text: "polkit settings"
-                font.family: Theme.fontDisplay
-                font.variableAxes: Theme.displayAxes
-                font.pixelSize: Theme.fontSizeXs
-                font.weight: Theme.fontWeightBold
-                color: Theme.textPrimary
+            ColumnLayout {
                 Layout.fillWidth: true
+                spacing: 0
+
+                Text {
+                    text: studioRoot.embedded ? "polkit auth dialog" : "polkit settings"
+                    font.family: Theme.fontDisplay
+                    font.variableAxes: Theme.displayAxes
+                    font.pixelSize: Theme.fontSizeXs
+                    font.weight: Theme.fontWeightBold
+                    color: Theme.textPrimary
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    text: "live prompt copy, presets & card layout"
+                    font.family: Theme.fontFamily
+                    font.variableAxes: Theme.sansAxes
+                    font.pixelSize: Math.max(10, Theme.fontSizeXs - 1)
+                    color: Theme.textSecondary
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                }
             }
 
             Rectangle {
-                height: 24
+                height: 26
                 implicitWidth: resetRow.implicitWidth + 14
-                radius: studioRoot.isSharp ? 0 : 12
+                radius: studioRoot.isSharp ? 0 : Math.min(13, height / 2)
+                scale: resetMouse.pressed ? 0.95 : 1.0
                 color: resetMouse.pressed
                     ? Theme.widgetActive
                     : (resetMouse.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2)))
                 border.color: resetMouse.containsMouse ? Theme.alpha(Theme.primary, 0.4) : (Theme.isOutlined ? Theme.pillBorder : "transparent")
                 border.width: (resetMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                 Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
@@ -108,6 +137,7 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
+                        if (!Settings) return;
                         Settings.polkitTitleText = "";
                         Settings.polkitWrongPasswordText = "";
                         Settings.polkitPromptPlaceholder = "";
@@ -116,27 +146,43 @@ Rectangle {
                         Settings.polkitShowCommand = true;
                         Settings.polkitShowAttempts = true;
                         Settings.polkitCompactMode = false;
-                        if (Settings?.save) Settings.save();
+                        studioRoot.defaultDetailsChanged(false);
+                        if (Settings.save) Settings.save();
                     }
                 }
             }
         }
 
-        // connected wrong-password quick presets
-        ConnectedButtonGroup {
-            fillWidth: true
-            buttonHeight: 26
-            currentValue: Settings?.polkitWrongPasswordText ?? ""
-            model: [
-                { value: "", label: "default" },
-                { value: "???", label: "???" },
-                { value: "nice try", label: "nice try" },
-                { value: "access denied", label: "access denied" },
-                { value: "nope", label: "nope" }
-            ]
-            onSelected: (val) => {
-                Settings.polkitWrongPasswordText = String(val);
-                if (Settings?.save) Settings.save();
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 5
+
+            Text {
+                text: "wrong password preset"
+                font.family: Theme.fontFamily
+                font.variableAxes: Theme.sansAxes
+                font.pixelSize: Theme.fontSizeXs
+                font.weight: Theme.fontWeightDemiBold
+                color: Theme.textSecondary
+            }
+
+            // connected wrong-password quick presets
+            ConnectedButtonGroup {
+                fillWidth: true
+                buttonHeight: 28
+                currentValue: Settings?.polkitWrongPasswordText ?? ""
+                model: [
+                    { value: "", label: "default" },
+                    { value: "???", label: "???" },
+                    { value: "nice try", label: "nice try" },
+                    { value: "access denied", label: "access denied" },
+                    { value: "nope", label: "nope" }
+                ]
+                onSelected: (val) => {
+                    if (!Settings) return;
+                    Settings.polkitWrongPasswordText = String(val);
+                    if (Settings.save) Settings.save();
+                }
             }
         }
 
@@ -154,30 +200,33 @@ Rectangle {
                     { key: "polkitPromptPlaceholder", label: "password placeholder", placeholder: "enter password..." },
                     { key: "polkitButtonText", label: "button label", placeholder: "authenticate" }
                 ]
-                delegate: Column {
+                delegate: ColumnLayout {
                     id: fieldDelegate
                     required property var modelData
+                    readonly property string fieldVal: Settings ? String(Settings[fieldDelegate.modelData.key] ?? "") : ""
                     Layout.fillWidth: true
-                    spacing: 3
+                    Layout.preferredWidth: 1
+                    spacing: 4
 
                     Text {
-                        width: parent.width
+                        Layout.fillWidth: true
                         text: fieldDelegate.modelData.label
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.pixelSize: Theme.fontSizeXs
                         color: Theme.textSecondary
+                        elide: Text.ElideRight
                     }
 
                     Rectangle {
-                        width: parent.width
-                        height: 30
-                        radius: studioRoot.isSharp ? 0 : Theme.radiusSm
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 32
+                        radius: studioRoot.isSharp ? 0 : Math.min(16, Theme.innerRadius(Theme.radiusLg, 6))
                         color: fieldEditInput.activeFocus
                             ? Theme.tonalSurface(3)
                             : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
                         border.color: fieldEditInput.activeFocus ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
-                        border.width: (fieldEditInput.activeFocus || Theme.isOutlined) ? 1 : 0
+                        border.width: fieldEditInput.activeFocus ? 2 : (Theme.isOutlined ? 1 : 0)
 
                         Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
                         Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
@@ -185,10 +234,10 @@ Rectangle {
                         TextInput {
                             id: fieldEditInput
                             anchors.fill: parent
-                            anchors.leftMargin: 9
-                            anchors.rightMargin: 9
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: clearFieldBtn.visible ? 26 : 10
                             verticalAlignment: TextInput.AlignVCenter
-                            text: Settings[fieldDelegate.modelData.key] ?? ""
+                            text: fieldDelegate.fieldVal
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: Theme.fontSizeXs
@@ -196,8 +245,9 @@ Rectangle {
                             selectByMouse: true
                             clip: true
                             onTextEdited: {
+                                if (!Settings) return;
                                 Settings[fieldDelegate.modelData.key] = text;
-                                if (Settings?.save) Settings.save();
+                                if (Settings.save) Settings.save();
                             }
                             onAccepted: studioRoot.closeRequested()
                             Keys.onEscapePressed: studioRoot.closeRequested()
@@ -214,12 +264,45 @@ Rectangle {
                                 elide: Text.ElideRight
                             }
                         }
+
+                        Rectangle {
+                            id: clearFieldBtn
+                            visible: fieldDelegate.fieldVal !== ""
+                            width: 18
+                            height: 18
+                            anchors.right: parent.right
+                            anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            radius: studioRoot.isSharp ? 0 : 9
+                            color: clearFieldMa.containsMouse ? Theme.tonalSurface(4) : "transparent"
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: Theme.iconClose
+                                font.family: Theme.fontIcon
+                                font.variableAxes: Theme.iconAxes
+                                font.pixelSize: 10
+                                color: clearFieldMa.containsMouse ? Theme.primary : Theme.textSecondary
+                            }
+
+                            MouseArea {
+                                id: clearFieldMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (!Settings) return;
+                                    Settings[fieldDelegate.modelData.key] = "";
+                                    if (Settings.save) Settings.save();
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // behavior toggles (2x2 grid)
+        // behavior toggles (2x2 grid with expressive switches)
         GridLayout {
             Layout.fillWidth: true
             columns: 2
@@ -228,40 +311,35 @@ Rectangle {
 
             Repeater {
                 model: [
-                    { key: "polkitShowCommand", label: "command preview box", def: true },
+                    { key: "polkitShowCommand", label: "command preview", def: true },
                     { key: "polkitShowAttempts", label: "attempt counter", def: true },
-                    { key: "polkitDefaultDetails", label: "expand action id on open", def: false },
-                    { key: "polkitCompactMode", label: "compact card padding", def: false }
+                    { key: "polkitDefaultDetails", label: "auto-expand action id", def: false },
+                    { key: "polkitCompactMode", label: "compact padding", def: false }
                 ]
                 delegate: Rectangle {
                     id: togPill
                     required property var modelData
-                    readonly property bool active: Settings ? (Settings[togPill.modelData.key] ?? togPill.modelData.def) : togPill.modelData.def
+                    readonly property bool active: Settings ? Boolean(Settings[togPill.modelData.key] ?? togPill.modelData.def) : togPill.modelData.def
                     Layout.fillWidth: true
-                    height: 30
-                    radius: studioRoot.isSharp ? 0 : (togPill.active ? Math.min(15, Theme.radiusSm + 3) : 15)
-                    color: togPill.active
-                        ? Theme.primary_overlay
-                        : (togMouse.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2)))
-                    border.color: togPill.active ? Theme.alpha(Theme.primary, 0.55) : (Theme.isOutlined ? Theme.pillBorder : "transparent")
-                    border.width: (togPill.active || Theme.isOutlined) ? 1 : 0
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 36
+                    radius: studioRoot.isSharp ? 0 : Math.min(18, Theme.innerRadius(Theme.radiusLg, 6))
+                    color: togMouse.containsMouse
+                        ? Theme.tonalSurface(3)
+                        : (Theme.isGlass ? Theme.pillBg : Theme.tonalSurface(2))
+                    border.color: togPill.active
+                        ? Theme.alpha(Theme.primary, Theme.isOutlined ? 0.55 : 0.24)
+                        : (Theme.isOutlined ? Theme.pillBorder : "transparent")
+                    border.width: (Theme.isOutlined || togPill.active) ? 1 : 0
 
-                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                     Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 6
-
-                        Text {
-                            text: togPill.active ? Theme.iconCheck : Theme.iconCircle
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            color: togPill.active ? Theme.primary : Theme.on_surface_disabled
-                        }
+                        anchors.rightMargin: 8
+                        spacing: 8
 
                         Text {
                             text: togPill.modelData.label
@@ -272,6 +350,13 @@ Rectangle {
                             color: togPill.active ? Theme.textPrimary : Theme.textSecondary
                             Layout.fillWidth: true
                             elide: Text.ElideRight
+                        }
+
+                        ToggleSwitch {
+                            enabled: false
+                            checked: togPill.active
+                            hoveredHint: togMouse.containsMouse
+                            pressedHint: togMouse.pressed
                         }
                     }
 

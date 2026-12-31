@@ -340,6 +340,8 @@ PanelWindow {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
+                anchors.leftMargin: parent.radius
+                anchors.rightMargin: parent.radius
                 height: 1
                 color: Theme.glassHighlight
                 z: 5
@@ -613,6 +615,8 @@ PanelWindow {
                                     anchors.top: parent.top
                                     anchors.left: parent.left
                                     anchors.right: parent.right
+                                    anchors.leftMargin: parent.radius
+                                    anchors.rightMargin: parent.radius
                                     height: 1
                                     color: Theme.glassHighlight
                                 }

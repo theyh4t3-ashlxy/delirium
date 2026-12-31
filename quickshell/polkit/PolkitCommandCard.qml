@@ -63,6 +63,7 @@ Rectangle {
                 height: 24
                 implicitWidth: copyCmdRow.implicitWidth + 14
                 radius: cmdRoot.isSharp ? 0 : 12
+                scale: copyCmdMouse.pressed ? 0.94 : 1.0
                 color: cmdRoot.copied
                     ? Theme.primary_overlay
                     : (copyCmdMouse.containsMouse ? Theme.tonalSurface(4) : Theme.tonalSurface(3))
@@ -71,6 +72,7 @@ Rectangle {
                     : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
                 border.width: (cmdRoot.copied || copyCmdMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                 Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {

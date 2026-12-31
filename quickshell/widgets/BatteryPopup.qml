@@ -904,7 +904,7 @@ PopupPanel {
                             text: root.actionError
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
-                            font.pixelSize: 9
+                            font.pixelSize: Theme.fontSizeXs
                             color: Theme.error
                             wrapMode: Text.WordWrap
                         }
@@ -1049,7 +1049,7 @@ PopupPanel {
                                     text: "dgpu: " + root.dgpuState + (root.dgpuControl !== "" ? (" (" + root.dgpuControl + ")") : "")
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: 9
+                                    font.pixelSize: Theme.fontSizeXs
                                     font.weight: Theme.monoWeightBold
                                     color: root.dgpuState === "active" ? Theme.warn : Theme.primary
                                 }
@@ -1064,50 +1064,45 @@ PopupPanel {
                             }
                         }
 
+                        ConnectedButtonGroup {
+                            visible: root.fanAvailable
+                            Layout.fillWidth: true
+                            fillWidth: true
+                            buttonHeight: 28
+                            accentSelected: true
+                            model: [
+                                { label: "auto", value: "auto" },
+                                { label: "quiet", value: "quiet" },
+                                { label: "balanced", value: "balanced" },
+                                { label: "aggr", value: "aggressive" },
+                                { label: "max", value: "full-speed" }
+                            ]
+                            currentValue: {
+                                if (root.fanMode === "auto") return "auto";
+                                if (root.fanMode === "full-speed") return "full-speed";
+                                if (root.fanMode === "curve") return root.curveProfile;
+                                return "";
+                            }
+                            onSelected: (val) => {
+                                if (val === "auto" || val === "full-speed") root.runBatteryAction(["fan-level", String(val)]);
+                                else root.runBatteryAction(["fan-curve", String(val)]);
+                            }
+                        }
+
                         RowLayout {
                             visible: root.fanAvailable
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: 6
 
                             MiniActionChip {
-                                label: "auto"
-                                selected: root.fanMode === "auto"
-                                onClicked: root.runBatteryAction(["fan-level", "auto"])
-                            }
-
-                            MiniActionChip {
-                                label: "quiet"
-                                selected: root.fanMode === "curve" && root.curveProfile === "quiet"
-                                onClicked: root.runBatteryAction(["fan-curve", "quiet"])
-                            }
-
-                            MiniActionChip {
-                                label: "balanced"
-                                selected: root.fanMode === "curve" && root.curveProfile === "balanced"
-                                onClicked: root.runBatteryAction(["fan-curve", "balanced"])
-                            }
-
-                            MiniActionChip {
-                                label: "aggr"
-                                selected: root.fanMode === "curve" && root.curveProfile === "aggressive"
-                                onClicked: root.runBatteryAction(["fan-curve", "aggressive"])
-                            }
-
-                            MiniActionChip {
-                                label: "max"
-                                selected: root.fanMode === "full-speed"
-                                onClicked: root.runBatteryAction(["fan-level", "full-speed"])
-                            }
-
-                            MiniActionChip {
-                                label: root.isShocking ? "shock..." : "unstick"
+                                label: root.isShocking ? "shocking..." : "unstick clock"
                                 danger: root.isCpuLocked
                                 selected: root.isCpuLocked || root.isShocking
                                 onClicked: root.runBatteryAction(["fan-unstick"])
                             }
 
                             MiniActionChip {
-                                label: root.autoPowerPolicy ? "ac/bat" : "manual"
+                                label: root.autoPowerPolicy ? "policy: ac/bat auto" : "policy: manual"
                                 selected: root.autoPowerPolicy
                                 onClicked: root.runBatteryAction(["fan-policy", root.autoPowerPolicy ? "off" : "on"])
                             }

@@ -207,6 +207,7 @@ ColumnLayout {
                             font.pixelSize: Theme.fontSizeXs
                             color: Theme.textPrimary
                             selectByMouse: true
+                            clip: true
 
                             Text {
                                 text: LHelpers.fmtText("new category name (e.g. work,rice,music)...", mgrRoot.textCase)
@@ -281,7 +282,7 @@ ColumnLayout {
                                 readonly property bool isCurrent: mgrRoot.newCategoryIcon === modelData.key
                                 width: 30
                                 height: 26
-                                radius: mgrRoot.isSharp ? 0 : (isCurrent ? Math.min(13, Theme.radiusSm + 2) : 13)
+                                radius: mgrRoot.isSharp ? 0 : (isCurrent ? 13 : Math.min(13, Theme.connectedInnerRadius + 3))
                                 color: isCurrent
                                     ? Theme.primary_overlay
                                     : (iconHover.containsMouse ? Theme.tonalSurface(3) : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
@@ -320,14 +321,18 @@ ColumnLayout {
             }
         }
 
-        ListView {
-            id: catManageList
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            spacing: 6
-            boundsBehavior: Flickable.StopAtBounds
-            model: Settings?.launcherCustomCategories ?? []
+
+            ListView {
+                id: catManageList
+                anchors.fill: parent
+                anchors.rightMargin: contentHeight > height ? 8 : 0
+                clip: true
+                spacing: 6
+                boundsBehavior: Flickable.StopAtBounds
+                model: Settings?.launcherCustomCategories ?? []
 
             delegate: Rectangle {
                 id: catRowCard
@@ -408,6 +413,7 @@ ColumnLayout {
                                     font.family: Theme.fontDisplay
                                     font.pixelSize: Theme.fontSizeXs
                                     color: Theme.textPrimary
+                                    clip: true
                                     text: mgrRoot.editCatName
                                     onTextEdited: mgrRoot.editCatName = text
                                     onAccepted: {
@@ -539,7 +545,7 @@ ColumnLayout {
                                     readonly property bool isCur: mgrRoot.editCatIcon === modelData.key
                                     width: 26
                                     height: 24
-                                    radius: mgrRoot.isSharp ? 0 : (isCur ? 7 : 12)
+                                    radius: mgrRoot.isSharp ? 0 : (isCur ? 12 : Math.min(12, Theme.connectedInnerRadius + 3))
                                     color: isCur ? Theme.primary_overlay : Theme.tonalSurface(3)
                                     border.color: isCur ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
                                     border.width: (isCur || Theme.isOutlined) ? 1 : 0
@@ -572,6 +578,14 @@ ColumnLayout {
                         onColorPicked: (c) => mgrRoot.editCatColor = c
                     }
                 }
+            }
+            }
+
+            TabScrollTrack {
+                target: catManageList
+                anchors.right: parent.right
+                rightInset: 0
+                verticalInset: 2
             }
         }
     }
@@ -620,6 +634,7 @@ ColumnLayout {
                     font.pixelSize: Theme.fontSizeXs
                     color: Theme.textPrimary
                     selectByMouse: true
+                    clip: true
 
                     Text {
                         text: LHelpers.fmtText("filter apps to assign...", mgrRoot.textCase)
@@ -637,14 +652,18 @@ ColumnLayout {
             }
         }
 
-        ListView {
-            id: catAppPickList
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            spacing: 4
-            boundsBehavior: Flickable.StopAtBounds
-            model: LHelpers.filterAssignApps(DesktopEntries?.applications?.values ?? [], mgrRoot.categoryAppFilter)
+
+            ListView {
+                id: catAppPickList
+                anchors.fill: parent
+                anchors.rightMargin: contentHeight > height ? 8 : 0
+                clip: true
+                spacing: 4
+                boundsBehavior: Flickable.StopAtBounds
+                model: LHelpers.filterAssignApps(DesktopEntries?.applications?.values ?? [], mgrRoot.categoryAppFilter)
 
             delegate: Rectangle {
                 id: pickRow
@@ -698,7 +717,7 @@ ColumnLayout {
                     Rectangle {
                         Layout.preferredWidth: 22
                         Layout.preferredHeight: 22
-                        radius: mgrRoot.isSharp ? 0 : (isChecked ? 7 : 11)
+                        radius: mgrRoot.isSharp ? 0 : (isChecked ? 11 : 6)
                         color: isChecked ? Theme.primary : Theme.tonalSurface(3)
                         border.color: isChecked ? Theme.primary : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
                         border.width: (isChecked || Theme.isOutlined) ? 1 : 0
@@ -730,6 +749,14 @@ ColumnLayout {
                         }
                     }
                 }
+            }
+            }
+
+            TabScrollTrack {
+                target: catAppPickList
+                anchors.right: parent.right
+                rightInset: 0
+                verticalInset: 2
             }
         }
     }

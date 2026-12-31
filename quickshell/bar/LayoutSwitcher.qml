@@ -479,7 +479,7 @@ BarPill {
                             readonly property real botCap: (isCurrent || isLast) ? outerR : innerR
 
                             Layout.fillWidth: true
-                            implicitHeight: cardCol.implicitHeight + 16
+                            implicitHeight: cardCol.implicitHeight + ((Theme?.popupCardPadding ?? 10) * 2)
                             topLeftRadius: topCap
                             topRightRadius: topCap
                             bottomLeftRadius: botCap
@@ -506,10 +506,12 @@ BarPill {
                             Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
                             Rectangle {
-                                visible: Theme.isGlass
+                                visible: Theme.isGlass && (layoutCard.width > layoutCard.topCap * 2)
                                 anchors.top: parent.top
                                 anchors.left: parent.left
                                 anchors.right: parent.right
+                                anchors.leftMargin: Math.round(layoutCard.topCap)
+                                anchors.rightMargin: Math.round(layoutCard.topCap)
                                 height: 1
                                 color: Theme.glassHighlight
                             }
@@ -611,7 +613,7 @@ BarPill {
                         id: customCard
                         Layout.fillWidth: true
                         Layout.topMargin: 8
-                        implicitHeight: customCol.implicitHeight + 16
+                        implicitHeight: customCol.implicitHeight + ((Theme?.popupCardPadding ?? 10) * 2)
                         radius: popup.popupInnerR
 
                         readonly property bool isCustomActive: !root.layoutDefinitions.some(d => d.id === root.currentLayout)

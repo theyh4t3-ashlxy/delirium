@@ -119,6 +119,7 @@ BarPill {
             verticalAlignment: Text.AlignVCenter
             visible: btnRoot.resolvedIconSource === ""
             text: (btnRoot.modelData?.title || btnRoot.modelData?.id || "?").slice(0, 1).toLowerCase()
+            textFormat: Text.PlainText
             font.family: Theme.fontMono
             font.variableAxes: Theme.monoAxes
             font.pixelSize: 10

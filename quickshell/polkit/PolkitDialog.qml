@@ -518,6 +518,13 @@ Scope {
                                 font.variableAxes: Theme.iconAxes
                                 font.pixelSize: Theme.fontSizeMd
                                 color: Theme.primary
+
+                                SequentialAnimation on opacity {
+                                    running: dialogState.waitingForBiometric
+                                    loops: Animation.Infinite
+                                    NumberAnimation { from: 1.0; to: 0.45; duration: 900; easing.type: Easing.InOutSine }
+                                    NumberAnimation { from: 0.45; to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+                                }
                             }
 
                             Text {
@@ -651,8 +658,8 @@ Scope {
                                 implicitWidth: capsTxt.implicitWidth + 12
                                 radius: card.isSharp ? 0 : 11
                                 color: Theme.warn_overlay
-                                border.color: Theme.alpha(Theme.warn, 0.55)
-                                border.width: 1
+                                border.color: Theme.isOutlined ? Theme.alpha(Theme.warn, 0.55) : "transparent"
+                                border.width: Theme.isOutlined ? 1 : 0
 
                                 Text {
                                     id: capsTxt
@@ -750,8 +757,9 @@ Scope {
 
                         Rectangle {
                             implicitWidth: cancelLbl.implicitWidth + 28
-                            height: 36
-                            radius: card.isSharp ? 0 : (cancelMouse.pressed ? Math.min(18, Theme.radiusSm + 2) : 18)
+                            height: 38
+                            scale: cancelMouse.pressed ? 0.96 : 1.0
+                            radius: card.isSharp ? 0 : (cancelMouse.pressed ? Math.min(19, Theme.radiusSm + 2) : 19)
                             color: cancelMouse.pressed
                                 ? Theme.widgetActive
                                 : (cancelMouse.containsMouse
@@ -761,6 +769,7 @@ Scope {
                             border.width: (cancelMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
                             Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                             Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             Text {
@@ -786,9 +795,10 @@ Scope {
                         Rectangle {
                             readonly property bool canAuth: dialogState.waitingForInput && !dialogState.isSubmitting
                             implicitWidth: authBtnRow.implicitWidth + 30
-                            height: 36
+                            height: 38
                             opacity: canAuth ? 1.0 : 0.55
-                            radius: card.isSharp ? 0 : (authMouse.pressed ? Math.min(18, Theme.radiusSm + 2) : 18)
+                            scale: authMouse.pressed ? 0.96 : 1.0
+                            radius: card.isSharp ? 0 : (authMouse.pressed ? Math.min(19, Theme.radiusSm + 2) : 19)
                             color: authMouse.pressed
                                 ? Theme.statePress(Theme.primary, Theme.on_primary)
                                 : (authMouse.containsMouse
@@ -796,6 +806,7 @@ Scope {
                                     : Theme.primary)
 
                             Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                             Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                             RowLayout {
@@ -809,6 +820,14 @@ Scope {
                                     font.variableAxes: Theme.iconAxes
                                     font.pixelSize: Theme.fontSizeSm
                                     color: Theme.on_primary
+
+                                    RotationAnimator on rotation {
+                                        running: dialogState.isSubmitting
+                                        loops: Animation.Infinite
+                                        from: 0
+                                        to: 360
+                                        duration: 900
+                                    }
                                 }
 
                                 Text {

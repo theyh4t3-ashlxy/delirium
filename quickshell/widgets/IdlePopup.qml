@@ -589,7 +589,7 @@ PopupPanel {
                             }
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
-                            font.pixelSize: 9
+                            font.pixelSize: Theme.fontSizeXs
                             font.weight: Theme.monoWeightMedium
                             color: (Settings?.idleBatteryAware ?? true) ? Theme.primary : Theme.on_surface_variant
                             Layout.fillWidth: true
@@ -600,7 +600,7 @@ PopupPanel {
                             text: (Settings?.idleBatteryAware ?? true) ? "on" : "off"
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
-                            font.pixelSize: 9
+                            font.pixelSize: Theme.fontSizeXs
                             font.weight: Theme.monoWeightBold
                             color: (Settings?.idleBatteryAware ?? true) ? Theme.primary : Theme.on_surface_variant
                         }
@@ -616,6 +616,22 @@ PopupPanel {
                             Settings.idleBatteryAware = !Settings.idleBatteryAware;
                             if (Settings.save) Settings.save();
                         }
+                    }
+                }
+
+                // battery scale selector when editing schedule
+                SliderRow {
+                    visible: root.showTimeouts && (Settings?.idleBatteryAware ?? true)
+                    Layout.fillWidth: true
+                    title: "battery timer scale"
+                    from: 0.25
+                    to: 1.0
+                    stepSize: 0.05
+                    value: Settings?.idleBatteryScale ?? 0.5
+                    formatter: (v) => Math.round(v * 100) + "%"
+                    onMoved: (val) => {
+                        if (!Settings) return;
+                        Settings.idleBatteryScale = val;
                     }
                 }
 
@@ -644,30 +660,9 @@ PopupPanel {
                             anchors.rightMargin: 6
                             spacing: 6
 
-                            Rectangle {
-                                height: 22
-                                width: 38
-                                radius: root.isSharp ? 0 : (idleRuleRow.isOn ? Math.min(Math.round(height / 2), 7) : Math.round(height / 2))
-                                color: idleRuleRow.isOn ? Theme.primary : root.tonalCard(0)
-
-                                Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
-                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: idleRuleRow.isOn ? "on" : "off"
-                                    font.family: Theme.fontMono
-                                    font.variableAxes: Theme.monoAxes
-                                    font.pixelSize: 9
-                                    font.weight: Theme.monoWeightBold
-                                    color: idleRuleRow.isOn ? Theme.on_primary : Theme.on_surface_variant
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.toggleIdleSetting(idleRuleRow.modelData.enKey)
-                                }
+                            ToggleSwitch {
+                                checked: idleRuleRow.isOn
+                                onToggled: root.toggleIdleSetting(idleRuleRow.modelData.enKey)
                             }
 
                             Text {

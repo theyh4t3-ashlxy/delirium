@@ -25,6 +25,7 @@ PopupPanel {
     property bool gridViewMode: false
     property bool showCategoryManager: false
     property bool showLauncherStudio: false
+    property bool _openWithStudio: false
     property string activeManagingCatId: ""
     property var categoryAssignApp: null
 
@@ -226,7 +227,7 @@ PopupPanel {
     // built-in quick system & rice actions when typing ":"
     readonly property var quickActions: [
         { id: "lock",   name: "Lock Screen",        desc: "Engage Wayland session lock",      icon: Theme.iconLock,     cmd: ["qs", "ipc", "call", "lock", "lock"] },
-        { id: "reload", name: "Reload Quickshell",  desc: "Hot-reload shell configuration",   icon: Theme.iconRefresh,  cmd: ["hyprctl", "reload"] },
+        { id: "reload", name: "Reload Hyprland",    desc: "Reload compositor configuration",  icon: Theme.iconRefresh,  cmd: ["hyprctl", "reload"] },
         { id: "sleep",  name: "Suspend System",     desc: "Put machine to sleep",             icon: Theme.iconSuspend,  cmd: ["systemctl", "suspend"] },
         { id: "reboot", name: "Reboot System",      desc: "Restart computer",                 icon: Theme.iconReboot,   cmd: ["systemctl", "reboot"] },
         { id: "power",  name: "Power Off",          desc: "Shut down computer",               icon: Theme.iconPower,    cmd: ["systemctl", "poweroff"] },
@@ -392,7 +393,8 @@ PopupPanel {
             query = "";
             if (activeCategory === "windows") activeCategory = "all";
             showCategoryManager = false;
-            showLauncherStudio = false;
+            showLauncherStudio = root._openWithStudio;
+            root._openWithStudio = false;
             activeManagingCatId = "";
             categoryAssignApp = null;
             searchInput.text = "";
@@ -403,7 +405,8 @@ PopupPanel {
         } else {
             query = "";
             showCategoryManager = false;
-            showLauncherStudio = false;
+            showLauncherStudio = root._openWithStudio;
+            root._openWithStudio = false;
             activeManagingCatId = "";
             categoryAssignApp = null;
             searchInput.text = "";
@@ -470,7 +473,7 @@ PopupPanel {
                                                 ? Theme.iconFolder
                                                 : (root.isWebSearch ? Theme.iconGlobe : Theme.iconSearch)))))
                             font.family: root.calcResult !== null ? Theme.fontMono : Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
+                            font.variableAxes: root.calcResult !== null ? Theme.monoAxes : Theme.iconAxes
                             font.pixelSize: Theme.fontSizeMd
                             font.weight: Theme.fontWeightBold
                             color: root.isCommand
@@ -691,12 +694,29 @@ PopupPanel {
                             Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                             Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
+                            Column {
+                                anchors.centerIn: parent
+                                visible: root.gridViewMode && !Theme.isTextIconSet
+                                spacing: 2.5
+
+                                Repeater {
+                                    model: 3
+                                    Rectangle {
+                                        width: 12
+                                        height: 1.5
+                                        radius: root.isSharp ? 0 : 1
+                                        color: root.gridViewMode || viewModeMouse.containsMouse ? Theme.primary : Theme.textSecondary
+                                    }
+                                }
+                            }
+
                             Text {
                                 anchors.centerIn: parent
-                                text: root.gridViewMode ? Theme.iconClipboard : Theme.iconGrid
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeSm
+                                visible: !root.gridViewMode || Theme.isTextIconSet
+                                text: root.gridViewMode ? "list" : Theme.iconGrid
+                                font.family: Theme.isTextIconSet ? Theme.fontMono : Theme.fontIcon
+                                font.variableAxes: Theme.isTextIconSet ? Theme.monoAxes : Theme.iconAxes
+                                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
                                 color: root.gridViewMode || viewModeMouse.containsMouse ? Theme.primary : Theme.textSecondary
                             }
 
@@ -771,6 +791,8 @@ PopupPanel {
                 gridColumns: root.gridColumns
                 autoDesktopCats: root.autoDesktopCats
                 launcherWide: root.launcherWide
+                calcEnabled: Settings?.launcherCalcEnabled ?? true
+                commandEnabled: Settings?.launcherCommandEnabled ?? true
                 onSortModeSelected: (mode) => {
                     root.sortMode = mode;
                     root.saveLauncherState();
@@ -802,6 +824,20 @@ PopupPanel {
                 onLauncherWideToggled: {
                     root.launcherWide = !root.launcherWide;
                     root.saveLauncherState();
+                    searchInput.forceActiveFocus();
+                }
+                onCalcEnabledToggled: {
+                    if (Settings) {
+                        Settings.launcherCalcEnabled = !(Settings.launcherCalcEnabled ?? true);
+                        if (Settings.save) Settings.save();
+                    }
+                    searchInput.forceActiveFocus();
+                }
+                onCommandEnabledToggled: {
+                    if (Settings) {
+                        Settings.launcherCommandEnabled = !(Settings.launcherCommandEnabled ?? true);
+                        if (Settings.save) Settings.save();
+                    }
                     searchInput.forceActiveFocus();
                 }
                 onResetStatsRequested: {
@@ -1328,6 +1364,8 @@ PopupPanel {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
+                    anchors.topMargin: 4
+                    anchors.bottomMargin: 4
                     width: 3
                     radius: root.isSharp ? 0 : 2
                     color: "transparent"

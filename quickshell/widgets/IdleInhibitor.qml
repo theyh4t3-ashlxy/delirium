@@ -118,5 +118,16 @@ BarPill {
                 cafPopup.open = !cafPopup.open;
             }
         }
+        function onRequestIdleOpen() {
+            if (!cafRoot.barScreen || Quickshell.screens.length <= 1 || (cafRoot.barMonitor && Hyprland.focusedMonitor && cafRoot.barMonitor.id === Hyprland.focusedMonitor.id)) {
+                cafRoot.syncAnchor();
+                cafPopup.pinned = true;
+                cafPopup.open = true;
+            }
+        }
+        function onRequestIdleClose() {
+            cafPopup.pinned = false;
+            cafPopup.open = false;
+        }
     }
 }

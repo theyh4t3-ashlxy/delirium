@@ -35,10 +35,12 @@ Rectangle {
     }
 
     Rectangle {
-        visible: Theme.isGlass
+        visible: Theme.isGlass && (root.width > root.cardRadius * 2)
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.leftMargin: root.cardRadius
+        anchors.rightMargin: root.cardRadius
         height: 1
         color: Theme.glassHighlight
     }

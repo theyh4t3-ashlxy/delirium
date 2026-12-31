@@ -8,6 +8,7 @@ import "../theme/confFormat.mjs" as ConfFmt
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Widgets
 
 BarPill {
     id: root
@@ -25,6 +26,17 @@ BarPill {
     readonly property bool isSharp: Theme.widgetRadius <= 0
     readonly property int cardR: isSharp ? 0 : Theme.radiusLg
     readonly property int tileR: isSharp ? 0 : Math.max(Theme.radiusSm, Theme.innerRadius(cardR, 10))
+
+    function safeFileUrl(rawPath) {
+        let p = String(rawPath || "").trim();
+        if (!p) return "";
+        if (typeof ScreenshotService !== "undefined" && ScreenshotService?.validateImagePath) {
+            let valid = ScreenshotService.validateImagePath(p);
+            if (!valid) return "";
+            p = valid;
+        }
+        return "file://" + p.split("/").map(encodeURIComponent).join("/");
+    }
 
     Timer {
         id: copiedCaptureTimer
@@ -244,6 +256,8 @@ BarPill {
         Layout.fillWidth: fillWidth
         Layout.preferredHeight: 26
         Layout.preferredWidth: fillWidth ? -1 : (chipRow.implicitWidth + 16)
+        implicitWidth: chipRow.implicitWidth + 16
+        implicitHeight: 26
         radius: root.isSharp ? 0 : (chipRoot.selected ? Math.min(13, Theme.radiusSm + 2) : 13)
         color: selected
             ? Theme.primary_overlay
@@ -272,6 +286,7 @@ BarPill {
 
             Text {
                 text: chipRoot.label
+                textFormat: Text.PlainText
                 font.family: Theme.fontFamily
                 font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs
@@ -887,13 +902,13 @@ BarPill {
                 color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
                 border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
                 border.width: Theme.isOutlined ? 1 : 0
-                clip: true
 
                 Rectangle {
                     visible: Theme.isGlass
                     anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
+                    anchors.topMargin: Math.max(1, parent.border.width)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(0, parent.width - (Math.min(parent.radius, parent.height / 2) * 1.4))
                     height: 1
                     color: Theme.glassHighlight
                 }
@@ -980,7 +995,7 @@ BarPill {
                         }
                     }
 
-                    RowLayout {
+                    Flow {
                         Layout.fillWidth: true
                         spacing: 5
 
@@ -1011,7 +1026,6 @@ BarPill {
                         MiniChip {
                             icon: Theme.iconClipboard
                             label: "edit clip"
-                            fillWidth: true
                             onClicked: root.triggerScreenshot("clip")
                         }
 
@@ -1099,13 +1113,13 @@ BarPill {
                 color: Theme.isGlass ? Theme.cardBg : Theme.tonalSurface(1)
                 border.color: root.isRecording ? Theme.error : (Theme.isOutlined ? Theme.cardBorder : "transparent")
                 border.width: (root.isRecording || Theme.isOutlined) ? 1 : 0
-                clip: true
 
                 Rectangle {
                     visible: Theme.isGlass
                     anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
+                    anchors.topMargin: Math.max(1, parent.border.width)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(0, parent.width - (Math.min(parent.radius, parent.height / 2) * 1.4))
                     height: 1
                     color: Theme.glassHighlight
                 }
@@ -1300,7 +1314,7 @@ BarPill {
                             buttonHeight: 26
                             currentValue: root.activeAudio
                             model: [
-                                { value: "both", label: "desktop + mic", icon: Theme.isTextIconSet ? "" : Theme.iconMic },
+                                { value: "both", label: "both", icon: Theme.isTextIconSet ? "" : Theme.iconMic },
                                 { value: "desktop", label: "desktop", icon: Theme.isTextIconSet ? "" : Theme.iconVolHigh },
                                 { value: "mic", label: "mic", icon: Theme.isTextIconSet ? "" : Theme.iconMic },
                                 { value: "none", label: "muted", icon: Theme.isTextIconSet ? "" : Theme.iconVolMute }
@@ -1391,12 +1405,12 @@ BarPill {
                             Repeater {
                                 model: root.recentCaptures
 
-                                delegate: Rectangle {
+                                delegate: ClippingRectangle {
                                     id: capTile
                                     required property var modelData
                                     readonly property bool isImg: modelData.kind === "image"
                                     readonly property bool justCopied: root.copiedCapturePath === modelData.path
-                                    readonly property bool hoverAny: tileMouse.containsMouse || editBtnMouse.containsMouse || pinBtnMouse.containsMouse || prettyBtnMouse.containsMouse || openBtnMouse.containsMouse || rmBtnMouse.containsMouse
+                                    readonly property bool hoverAny: tileMouse.containsMouse || hoverToolbar.hovered
 
                                     width: 138
                                     height: 86
@@ -1406,12 +1420,11 @@ BarPill {
                                         ? Theme.primary
                                         : (tileMouse.containsMouse ? Theme.alpha(Theme.primary, 0.7) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
                                     border.width: (justCopied || tileMouse.containsMouse || Theme.isOutlined) ? 1 : 0
-                                    clip: true
 
                                     Image {
                                         anchors.fill: parent
                                         visible: capTile.isImg
-                                        source: capTile.isImg ? ("file://" + String(capTile.modelData.path).split("/").map(encodeURIComponent).join("/")) : ""
+                                        source: capTile.isImg ? root.safeFileUrl(capTile.modelData.path) : ""
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
                                         smooth: true
@@ -1465,17 +1478,17 @@ BarPill {
                                         }
                                     }
 
-                                    // bottom overlay label
+                                    // bottom overlay label (clipped cleanly to rounded tile corners)
                                     Rectangle {
                                         anchors.left: parent.left
                                         anchors.right: parent.right
                                         anchors.bottom: parent.bottom
-                                        height: 18
+                                        height: 19
                                         color: Theme.alpha(Theme.scrim, 0.72)
 
                                         Text {
                                             anchors.centerIn: parent
-                                            width: parent.width - 8
+                                            width: parent.width - 10
                                             text: capTile.justCopied
                                                 ? "copied!"
                                                 : (tileMouse.containsMouse ? (capTile.isImg ? "click: copy" : "click: open") : capTile.modelData.name)
@@ -1490,145 +1503,86 @@ BarPill {
                                         }
                                     }
 
-                                    // top-right studio edit, pin, prettify, open & delete buttons on hover
+                                    // connected hover toolbar matching ScreenshotPinLayer
                                     Row {
+                                        id: tileBtnRow
                                         anchors.top: parent.top
                                         anchors.right: parent.right
                                         anchors.margins: 4
-                                        spacing: 3
+                                        spacing: Theme.connectedGap
                                         visible: capTile.hoverAny
 
-                                        Rectangle {
-                                            visible: capTile.isImg
-                                            width: 19
-                                            height: 19
-                                            radius: root.isSharp ? 0 : Math.round(height / 2)
-                                            color: editBtnMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.scrim, 0.78)
+                                        HoverHandler { id: hoverToolbar }
 
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: Theme.iconEdit
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: 10
-                                                color: editBtnMouse.containsMouse ? Theme.on_primary : Theme.on_surface
-                                            }
+                                        Repeater {
+                                            model: capTile.isImg
+                                                ? [
+                                                    { act: "edit", icon: Theme.iconEdit, danger: false },
+                                                    { act: "pin", icon: Theme.iconPin, danger: false },
+                                                    { act: "pretty", icon: Theme.iconFrame, danger: false },
+                                                    { act: "open", icon: Theme.iconExternalLink, danger: false },
+                                                    { act: "del", icon: Theme.iconClose, danger: true }
+                                                ]
+                                                : [
+                                                    { act: "open", icon: Theme.iconExternalLink, danger: false },
+                                                    { act: "del", icon: Theme.iconClose, danger: true }
+                                                ]
 
-                                            MouseArea {
-                                                id: editBtnMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    popup.open = false;
-                                                    ScreenshotService.editFile(capTile.modelData.path);
+                                            delegate: Rectangle {
+                                                id: tAct
+                                                required property var modelData
+                                                required property int index
+                                                readonly property int totalCount: capTile.isImg ? 5 : 2
+                                                readonly property real outerR: root.isSharp ? 0 : 10
+                                                readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, 4)
+
+                                                width: 20
+                                                height: 20
+                                                topLeftRadius: index === 0 ? outerR : innerR
+                                                bottomLeftRadius: index === 0 ? outerR : innerR
+                                                topRightRadius: index === totalCount - 1 ? outerR : innerR
+                                                bottomRightRadius: index === totalCount - 1 ? outerR : innerR
+                                                color: tActMouse.containsMouse
+                                                    ? (modelData.danger ? Theme.error : Theme.primary)
+                                                    : Theme.alpha(Theme.scrim, 0.78)
+
+                                                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: tAct.modelData.icon
+                                                    font.family: Theme.fontIcon
+                                                    font.variableAxes: Theme.iconAxes
+                                                    font.pixelSize: 10
+                                                    color: tActMouse.containsMouse
+                                                        ? (tAct.modelData.danger ? Theme.on_error : Theme.on_primary)
+                                                        : Theme.on_surface
                                                 }
-                                            }
-                                        }
 
-                                        Rectangle {
-                                            visible: capTile.isImg
-                                            width: 19
-                                            height: 19
-                                            radius: root.isSharp ? 0 : Math.round(height / 2)
-                                            color: pinBtnMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.scrim, 0.78)
-
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: Theme.iconPin
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: 10
-                                                color: pinBtnMouse.containsMouse ? Theme.on_primary : Theme.on_surface
-                                            }
-
-                                            MouseArea {
-                                                id: pinBtnMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    popup.open = false;
-                                                    ScreenshotService.pinFile(capTile.modelData.path, 480, 300, root.targetScreen?.name || "");
-                                                }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            visible: capTile.isImg
-                                            width: 19
-                                            height: 19
-                                            radius: root.isSharp ? 0 : Math.round(height / 2)
-                                            color: prettyBtnMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.scrim, 0.78)
-
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: Theme.iconFrame
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: 10
-                                                color: prettyBtnMouse.containsMouse ? Theme.on_primary : Theme.on_surface
-                                            }
-
-                                            MouseArea {
-                                                id: prettyBtnMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    popup.open = false;
-                                                    ScreenshotService.runQuickPrettify(capTile.modelData.path);
-                                                }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            width: 19
-                                            height: 19
-                                            radius: root.isSharp ? 0 : Math.round(height / 2)
-                                            color: openBtnMouse.containsMouse ? Theme.primary : Theme.alpha(Theme.scrim, 0.78)
-
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: Theme.iconExternalLink
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: 10
-                                                color: openBtnMouse.containsMouse ? Theme.on_primary : Theme.on_surface
-                                            }
-
-                                            MouseArea {
-                                                id: openBtnMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: Quickshell.execDetached(["xdg-open", "--", capTile.modelData.path])
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            width: 19
-                                            height: 19
-                                            radius: root.isSharp ? 0 : Math.round(height / 2)
-                                            color: rmBtnMouse.containsMouse ? Theme.error : Theme.alpha(Theme.scrim, 0.78)
-
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: Theme.iconClose
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: 10
-                                                color: rmBtnMouse.containsMouse ? Theme.on_error : Theme.on_surface
-                                            }
-
-                                            MouseArea {
-                                                id: rmBtnMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    Quickshell.execDetached(["rm", "-f", "--", capTile.modelData.path]);
-                                                    refreshAfterDeleteTimer.restart();
+                                                MouseArea {
+                                                    id: tActMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        let act = tAct.modelData.act;
+                                                        let p = capTile.modelData.path;
+                                                        if (act === "edit") {
+                                                            popup.open = false;
+                                                            ScreenshotService.editFile(p);
+                                                        } else if (act === "pin") {
+                                                            popup.open = false;
+                                                            ScreenshotService.pinFile(p, 480, 300, root.targetScreen?.name || "");
+                                                        } else if (act === "pretty") {
+                                                            popup.open = false;
+                                                            ScreenshotService.runQuickPrettify(p);
+                                                        } else if (act === "open") {
+                                                            Quickshell.execDetached(["xdg-open", "--", p]);
+                                                        } else if (act === "del") {
+                                                            Quickshell.execDetached(["rm", "-f", "--", p]);
+                                                            refreshAfterDeleteTimer.restart();
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

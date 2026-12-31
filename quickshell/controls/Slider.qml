@@ -119,6 +119,9 @@ Item {
                         if (root.stepSize >= 1) {
                             return Math.round(v) + root.unit;
                         }
+                        if (root.stepSize > 0 && root.stepSize < 0.1) {
+                            return v.toFixed(2) + root.unit;
+                        }
                         return v.toFixed(1) + root.unit;
                     }
                     font.family: Theme.fontMono
@@ -156,7 +159,7 @@ Item {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 height: trackArea.trackH
-                width: Math.max(0, trackArea.handleCenter - (handle.width * 0.5) - trackArea.gap)
+                width: Math.max(0, Math.min(trackArea.width, trackArea.handleCenter - (handle.width * 0.5) - trackArea.gap))
                 visible: width > 0.5
                 topLeftRadius: trackArea.trackOuterR
                 bottomLeftRadius: trackArea.trackOuterR
@@ -190,7 +193,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 height: trackArea.trackH
-                width: Math.max(0, trackArea.width - (trackArea.handleCenter + (handle.width * 0.5) + trackArea.gap))
+                width: Math.max(0, Math.min(trackArea.width, trackArea.width - (trackArea.handleCenter + (handle.width * 0.5) + trackArea.gap)))
                 visible: width > 0.5
                 topLeftRadius: Math.min(width / 2, trackArea.trackInnerR)
                 bottomLeftRadius: Math.min(width / 2, trackArea.trackInnerR)
@@ -231,8 +234,8 @@ Item {
             // subtle pressed halo centered on the vertical handle bar
             Rectangle {
                 anchors.centerIn: handle
-                width: mouseArea.pressed ? 18 : 0
-                height: mouseArea.pressed ? 28 : 0
+                width: mouseArea.pressed ? 14 : 0
+                height: mouseArea.pressed ? Math.min(22, trackArea.height) : 0
                 radius: root.isSharp ? 0 : Math.round(Math.min(width, height) / 2)
                 color: Theme.alpha(root.accentColor, 0.16)
                 opacity: mouseArea.pressed ? 1.0 : 0.0
@@ -265,7 +268,7 @@ Item {
             Rectangle {
                 id: handle
                 width: mouseArea.pressed ? 3 : 4
-                height: mouseArea.pressed ? 24 : (mouseArea.containsMouse ? 22 : 18)
+                height: mouseArea.pressed ? 20 : (mouseArea.containsMouse ? 18 : 16)
                 radius: root.isSharp ? 0 : Math.round(width / 2)
                 x: Math.max(0, Math.min(trackArea.width - width, root.fraction * (trackArea.width - width)))
                 anchors.verticalCenter: parent.verticalCenter
@@ -295,9 +298,9 @@ Item {
                 Behavior on x {
                     enabled: !mouseArea.pressed
                     NumberAnimation {
-                        duration: Theme.spatialFastDuration
+                        duration: Theme.effectsDefaultDuration
                         easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Theme.motionSpatialFast
+                        easing.bezierCurve: Theme.motionEffectsDefault
                     }
                 }
             }

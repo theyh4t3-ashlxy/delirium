@@ -66,11 +66,31 @@ Rectangle {
         Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
     }
 
+    MouseArea {
+        id: mouseArea
+        anchors.fill: parent
+        z: 0
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        cursorShape: Qt.PointingHandCursor
+        onEntered: appDelegate.hoveredIndex(appDelegate.index)
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.LeftButton) {
+                appDelegate.launchRequested(appDelegate.index, appDelegate.app, Boolean(mouse.modifiers & Qt.ShiftModifier));
+            } else if (mouse.button === Qt.RightButton) {
+                appDelegate.actionsRequested(appDelegate.app);
+            } else if (mouse.button === Qt.MiddleButton) {
+                appDelegate.pinToggleRequested(appDelegate.app);
+            }
+        }
+    }
+
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: appDelegate.isSelected ? 15 : 10
         anchors.rightMargin: 10
         spacing: 12
+        z: 1
 
         Behavior on anchors.leftMargin { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
 
@@ -200,6 +220,7 @@ Rectangle {
                 }
                 textFormat: Text.PlainText
                 font.family: appDelegate.subtitleMode === "exec" ? Theme.fontMono : Theme.fontFamily
+                font.variableAxes: appDelegate.subtitleMode === "exec" ? Theme.monoAxes : Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs
                 color: Theme.textSecondary
                 elide: Text.ElideRight
@@ -259,11 +280,10 @@ Rectangle {
 
             Text {
                 anchors.centerIn: parent
-                text: "•••"
-                font.family: Theme.fontMono
-                font.variableAxes: Theme.monoAxes
-                font.pixelSize: 9
-                font.weight: Theme.monoWeightBold
+                text: Theme.iconMore
+                font.family: Theme.fontIcon
+                font.variableAxes: Theme.iconAxes
+                font.pixelSize: Theme.isTextIconSet ? 9 : Theme.fontSizeSm
                 color: actMenuMouse.containsMouse ? Theme.primary : Theme.textSecondary
             }
 
@@ -309,25 +329,6 @@ Rectangle {
                     font.weight: Theme.monoWeightBold
                     color: Theme.on_primary
                 }
-            }
-        }
-    }
-
-    MouseArea {
-        id: mouseArea
-        anchors.fill: parent
-        anchors.rightMargin: (appDelegate.isPinned || appDelegate.isHovered || appDelegate.isSelected) ? 72 : 0
-        hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        cursorShape: Qt.PointingHandCursor
-        onEntered: appDelegate.hoveredIndex(appDelegate.index)
-        onClicked: (mouse) => {
-            if (mouse.button === Qt.LeftButton) {
-                appDelegate.launchRequested(appDelegate.index, appDelegate.app, Boolean(mouse.modifiers & Qt.ShiftModifier));
-            } else if (mouse.button === Qt.RightButton) {
-                appDelegate.actionsRequested(appDelegate.app);
-            } else if (mouse.button === Qt.MiddleButton) {
-                appDelegate.pinToggleRequested(appDelegate.app);
             }
         }
     }

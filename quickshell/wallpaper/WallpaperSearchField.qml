@@ -12,6 +12,7 @@ Rectangle {
     property string icon: Theme.iconSearch
     property string badgeText: ""
     property bool monoFont: false
+    property int echoMode: TextInput.Normal
     signal submitted(string value)
     signal cleared()
 
@@ -66,17 +67,22 @@ Rectangle {
             selectedTextColor: Theme.on_surface
             selectByMouse: true
             activeFocusOnTab: true
+            echoMode: fieldRoot.echoMode
             clip: true
 
             Text {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 text: fieldRoot.placeholder
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
                 font.family: Theme.fontFamily
                 font.variableAxes: Theme.sansAxes
                 font.weight: Theme.fontWeightRegular
                 font.pixelSize: Theme.fontSizeSm
                 color: Theme.on_surface_disabled
                 visible: inputItem.text.length === 0 && !inputItem.activeFocus
-                anchors.verticalCenter: parent.verticalCenter
             }
 
             Keys.onPressed: (event) => {

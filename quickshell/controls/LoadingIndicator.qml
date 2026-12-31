@@ -10,7 +10,8 @@ Item {
     property real size: 32
     property color color: Theme.primary
     property color containerColor: Theme.primary_container
-    property color onContainerColor: Theme.on_primary_container
+    property color containedColor: Theme.on_primary_container
+    property color onContainerColor: containedColor
     property bool sharpRespect: true
 
     readonly property bool isSharp: root.sharpRespect && (Theme.widgetRadius <= 0)
@@ -27,7 +28,7 @@ Item {
     onMorphPhaseChanged: shapeCanvas.requestPaint()
     onSpinAngleChanged: shapeCanvas.requestPaint()
     onColorChanged: shapeCanvas.requestPaint()
-    onOnContainerColorChanged: shapeCanvas.requestPaint()
+    onContainedColorChanged: shapeCanvas.requestPaint()
     onContainedChanged: shapeCanvas.requestPaint()
     onWidthChanged: shapeCanvas.requestPaint()
     onHeightChanged: shapeCanvas.requestPaint()
@@ -45,9 +46,9 @@ Item {
                 property: "morphPhase"
                 from: 0.0
                 to: 1.0
-                duration: Math.max(260, Theme.spatialDefaultDuration)
+                duration: Math.max(280, Theme.spatialDefaultDuration)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.motionSpatialDefault
+                easing.bezierCurve: Theme.motionEffectsSlow
             }
             PauseAnimation { duration: Math.max(60, Math.round(Theme.effectsFastDuration * 0.6)) }
             NumberAnimation {
@@ -55,9 +56,9 @@ Item {
                 property: "morphPhase"
                 from: 1.0
                 to: 2.0
-                duration: Math.max(260, Theme.spatialDefaultDuration)
+                duration: Math.max(280, Theme.spatialDefaultDuration)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.motionSpatialDefault
+                easing.bezierCurve: Theme.motionEffectsSlow
             }
             PauseAnimation { duration: Math.max(60, Math.round(Theme.effectsFastDuration * 0.6)) }
             NumberAnimation {
@@ -65,9 +66,9 @@ Item {
                 property: "morphPhase"
                 from: 2.0
                 to: 3.0
-                duration: Math.max(260, Theme.spatialDefaultDuration)
+                duration: Math.max(280, Theme.spatialDefaultDuration)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.motionSpatialDefault
+                easing.bezierCurve: Theme.motionEffectsSlow
             }
             PauseAnimation { duration: Math.max(60, Math.round(Theme.effectsFastDuration * 0.6)) }
             NumberAnimation {
@@ -75,9 +76,9 @@ Item {
                 property: "morphPhase"
                 from: 3.0
                 to: 4.0
-                duration: Math.max(260, Theme.spatialDefaultDuration)
+                duration: Math.max(280, Theme.spatialDefaultDuration)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.motionSpatialDefault
+                easing.bezierCurve: Theme.motionEffectsSlow
             }
             PauseAnimation { duration: Math.max(60, Math.round(Theme.effectsFastDuration * 0.6)) }
         }
@@ -144,7 +145,10 @@ Item {
             const invT = 1.0 - t;
             const rot = root.spinAngle + (p * Math.PI * 0.25);
 
-            ctx.fillStyle = root.contained ? root.onContainerColor : root.color;
+            const fgCol = root.contained ? root.containedColor : root.color;
+            ctx.fillStyle = (fgCol && fgCol.a !== undefined)
+                ? ("rgba(" + Math.round(fgCol.r * 255) + "," + Math.round(fgCol.g * 255) + "," + Math.round(fgCol.b * 255) + "," + fgCol.a + ")")
+                : String(fgCol);
             ctx.beginPath();
             for (let i = 0; i <= steps; i++) {
                 const theta = (i / steps) * Math.PI * 2.0;

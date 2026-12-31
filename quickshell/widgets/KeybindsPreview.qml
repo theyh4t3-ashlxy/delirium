@@ -436,6 +436,8 @@ Item {
                                         anchors.top: parent.top
                                         anchors.left: parent.left
                                         anchors.right: parent.right
+                                        anchors.leftMargin: bindCard.topR
+                                        anchors.rightMargin: bindCard.topR
                                         height: 1
                                         color: Theme.glassHighlight
                                     }
@@ -556,10 +558,14 @@ Item {
                         }
 
                         Text {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             text: "no keybinds match \"" + root.searchQuery + "\""
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
                             font.family: Theme.fontSans
                             font.variableAxes: Theme.sansAxes
                             font.weight: Theme.fontWeightRegular

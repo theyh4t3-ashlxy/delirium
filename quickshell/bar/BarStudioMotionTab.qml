@@ -1026,6 +1026,8 @@ Item {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
+                anchors.leftMargin: parent.radius
+                anchors.rightMargin: parent.radius
                 height: 1
                 color: Theme.glassHighlight
             }

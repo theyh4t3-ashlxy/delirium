@@ -39,6 +39,7 @@ Rectangle {
     readonly property int actionInnerR: isSharp ? 0 : Theme.connectedInnerRadius
 
     anchors.fill: parent
+    anchors.margins: -Theme.popupPadding
     color: Theme.alpha(Theme.scrim, 0.65)
     visible: sheetRoot.targetApp !== null
     opacity: visible ? 1.0 : 0.0
@@ -149,9 +150,9 @@ Rectangle {
 
                 Repeater {
                     model: [
-                        { id: "term", lbl: "run in tty", icon: Theme.iconTerminal },
-                        { id: "dgpu", lbl: "dgpu",       icon: Theme.iconFlame },
-                        { id: "copy", lbl: "copy cmd",   icon: Theme.iconCopy },
+                        { id: "term", lbl: "tty",      icon: Theme.iconTerminal },
+                        { id: "dgpu", lbl: "dgpu",     icon: Theme.iconFlame },
+                        { id: "copy", lbl: "copy cmd", icon: Theme.iconCopy },
                         { id: "pin",  lbl: sheetRoot.isPinned ? "unpin" : "pin", icon: Theme.iconHeart }
                     ]
                     delegate: Rectangle {
@@ -229,202 +230,234 @@ Rectangle {
                 }
             }
 
-            // native .desktop quick actions (New Private Window, New Window, etc.)
-            ColumnLayout {
-                visible: (sheetRoot.targetApp?.actions?.length ?? 0) > 0
+            Item {
                 Layout.fillWidth: true
-                spacing: 4
+                Layout.fillHeight: true
 
-                Text {
-                    text: LHelpers.fmtText("app actions", sheetRoot.textCase)
-                    font.family: Theme.fontFamily
-                    font.variableAxes: Theme.sansAxes
-                    font.pixelSize: Theme.fontSizeXs
-                    font.weight: Theme.fontWeightBold
-                    color: Theme.textSecondary
-                }
+                Flickable {
+                    id: sheetBodyFlick
+                    anchors.fill: parent
+                    anchors.rightMargin: contentHeight > height ? 8 : 0
+                    contentWidth: width
+                    contentHeight: sheetBodyCol.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
 
-                Repeater {
-                    model: sheetRoot.targetApp?.actions ?? []
-                    delegate: Rectangle {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        height: 32
-                        radius: sheetRoot.isSharp ? 0 : Theme.radiusMd
-                        color: dActMouse.containsMouse
-                            ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
-                            : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
-                        border.color: dActMouse.containsMouse
-                            ? Theme.alpha(Theme.primary, 0.45)
-                            : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
-                        border.width: (dActMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                    ColumnLayout {
+                        id: sheetBodyCol
+                        width: sheetBodyFlick.width
+                        spacing: 10
 
-                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 8
+                        // native .desktop quick actions (New Private Window, New Window, etc.)
+                        ColumnLayout {
+                            visible: (sheetRoot.targetApp?.actions?.length ?? 0) > 0
+                            Layout.fillWidth: true
+                            spacing: 4
 
                             Text {
-                                text: Theme.iconChevronRight
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                color: Theme.primary
-                            }
-
-                            Text {
-                                text: LHelpers.fmtText(modelData.name || modelData.id || "action", sheetRoot.textCase)
-                                textFormat: Text.PlainText
+                                text: LHelpers.fmtText("app actions", sheetRoot.textCase)
                                 font.family: Theme.fontFamily
                                 font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.fontWeightMedium
-                                color: Theme.textPrimary
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
+                                font.weight: Theme.fontWeightBold
+                                color: Theme.textSecondary
+                            }
+
+                            Repeater {
+                                model: sheetRoot.targetApp?.actions ?? []
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    height: 32
+                                    radius: sheetRoot.isSharp ? 0 : Theme.radiusMd
+                                    color: dActMouse.containsMouse
+                                        ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                                        : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2))
+                                    border.color: dActMouse.containsMouse
+                                        ? Theme.alpha(Theme.primary, 0.45)
+                                        : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                    border.width: (dActMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+
+                                        Text {
+                                            text: Theme.iconChevronRight
+                                            font.family: Theme.fontIcon
+                                            font.variableAxes: Theme.iconAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.primary
+                                        }
+
+                                        Text {
+                                            text: LHelpers.fmtText(modelData.name || modelData.id || "action", sheetRoot.textCase)
+                                            textFormat: Text.PlainText
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: Theme.fontWeightMedium
+                                            color: Theme.textPrimary
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: dActMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (modelData.execute) modelData.execute();
+                                            sheetRoot.desktopActionExecuted();
+                                        }
+                                    }
+                                }
                             }
                         }
 
-                        MouseArea {
-                            id: dActMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (modelData.execute) modelData.execute();
-                                sheetRoot.desktopActionExecuted();
+                        Rectangle {
+                            visible: (sheetRoot.targetApp?.actions?.length ?? 0) > 0
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Theme.popupDividerHeight
+                            color: Theme.alpha(Theme.outline_variant, 0.22)
+                        }
+
+                        Text {
+                            text: LHelpers.fmtText("custom categories", sheetRoot.textCase)
+                            font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
+                            font.pixelSize: Theme.fontSizeXs
+                            font.weight: Theme.fontWeightBold
+                            color: Theme.textSecondary
+                        }
+
+                        Text {
+                            visible: (Settings?.launcherCustomCategories ?? []).length === 0
+                            text: LHelpers.fmtText("no custom categories created yet. click + on the category bar to create one.", sheetRoot.textCase)
+                            font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
+                            font.weight: Theme.fontWeightRegular
+                            font.pixelSize: Theme.fontSizeXs
+                            color: Theme.textSecondary
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        ColumnLayout {
+                            visible: (Settings?.launcherCustomCategories ?? []).length > 0
+                            Layout.fillWidth: true
+                            spacing: 5
+
+                            Repeater {
+                                model: Settings?.launcherCustomCategories ?? []
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    height: 38
+                                    radius: sheetRoot.isSharp ? 0 : (isAssigned ? Theme.radiusMd : Theme.radiusSm + 2)
+                                    readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
+                                    readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
+                                    readonly property color onTagCol: ((0.2126 * tagCol.r) + (0.7152 * tagCol.g) + (0.0722 * tagCol.b)) > 0.5 ? "#101214" : "#f5f5f7"
+                                    readonly property bool isAssigned: LHelpers.isAppInCategory(sheetRoot.targetApp, [modelData], modelData?.id)
+                                    color: isAssigned
+                                        ? Theme.alpha(tagCol, 0.16)
+                                        : (modalCatHover.containsMouse
+                                            ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
+                                            : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
+                                    border.color: isAssigned
+                                        ? Theme.alpha(tagCol, 0.55)
+                                        : (modalCatHover.containsMouse ? Theme.alpha(tagCol, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
+                                    border.width: (isAssigned || modalCatHover.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 8
+                                        spacing: 8
+
+                                        Rectangle {
+                                            visible: normCol !== ""
+                                            Layout.preferredWidth: 8
+                                            Layout.preferredHeight: 8
+                                            radius: sheetRoot.isSharp ? 0 : 4
+                                            color: tagCol
+                                        }
+
+                                        Text {
+                                            text: sheetRoot.resolveCategoryIcon(modelData.icon)
+                                            font.family: Theme.fontIcon
+                                            font.variableAxes: Theme.iconAxes
+                                            font.pixelSize: Theme.fontSizeSm
+                                            color: tagCol
+                                        }
+
+                                        Text {
+                                            text: LHelpers.fmtText(modelData.name || "", sheetRoot.textCase)
+                                            textFormat: Text.PlainText
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: isAssigned ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                            color: isAssigned ? tagCol : Theme.textPrimary
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 20
+                                            Layout.preferredHeight: 20
+                                            radius: sheetRoot.isSharp ? 0 : (isAssigned ? 10 : 6)
+                                            color: isAssigned ? tagCol : Theme.tonalSurface(3)
+                                            border.color: isAssigned ? tagCol : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                            border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
+
+                                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                visible: isAssigned
+                                                text: Theme.iconCheck
+                                                font.family: Theme.fontIcon
+                                                font.variableAxes: Theme.iconAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                font.weight: Theme.fontWeightBold
+                                                color: onTagCol
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: modalCatHover
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (sheetRoot.targetApp && Settings?.toggleAppInLauncherCategory) {
+                                                Settings.toggleAppInLauncherCategory(modelData.id, sheetRoot.targetApp.id || sheetRoot.targetApp.name);
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Theme.popupDividerHeight
-                color: Theme.alpha(Theme.outline_variant, 0.22)
-            }
-
-            Text {
-                text: LHelpers.fmtText("custom categories", sheetRoot.textCase)
-                font.family: Theme.fontFamily
-                font.variableAxes: Theme.sansAxes
-                font.pixelSize: Theme.fontSizeXs
-                font.weight: Theme.fontWeightBold
-                color: Theme.textSecondary
-            }
-
-            Text {
-                visible: (Settings?.launcherCustomCategories ?? []).length === 0
-                text: LHelpers.fmtText("no custom categories created yet. click + on the category bar to create one.", sheetRoot.textCase)
-                font.family: Theme.fontFamily
-                font.variableAxes: Theme.sansAxes
-                font.weight: Theme.fontWeightRegular
-                font.pixelSize: Theme.fontSizeXs
-                color: Theme.textSecondary
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            }
-
-            ListView {
-                visible: (Settings?.launcherCustomCategories ?? []).length > 0
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                spacing: 5
-                model: Settings?.launcherCustomCategories ?? []
-
-                delegate: Rectangle {
-                    required property var modelData
-                    width: ListView.view.width
-                    height: 38
-                    radius: sheetRoot.isSharp ? 0 : (isAssigned ? Theme.radiusMd : Theme.radiusSm + 2)
-                    readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
-                    readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
-                    readonly property bool isAssigned: LHelpers.isAppInCategory(sheetRoot.targetApp, [modelData], modelData?.id)
-                    color: isAssigned
-                        ? Theme.alpha(tagCol, 0.16)
-                        : (modalCatHover.containsMouse
-                            ? (Theme.isGlass ? Theme.widgetHover : Theme.tonalSurface(3))
-                            : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)))
-                    border.color: isAssigned
-                        ? Theme.alpha(tagCol, 0.55)
-                        : (modalCatHover.containsMouse ? Theme.alpha(tagCol, 0.35) : (Theme.isOutlined ? Theme.widgetBorder : "transparent"))
-                    border.width: (isAssigned || modalCatHover.containsMouse || Theme.isOutlined) ? 1 : 0
-
-                    Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
-                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 8
-
-                        Rectangle {
-                            visible: normCol !== ""
-                            Layout.preferredWidth: 8
-                            Layout.preferredHeight: 8
-                            radius: sheetRoot.isSharp ? 0 : 4
-                            color: tagCol
-                        }
-
-                        Text {
-                            text: sheetRoot.resolveCategoryIcon(modelData.icon)
-                            font.family: Theme.fontIcon
-                            font.variableAxes: Theme.iconAxes
-                            font.pixelSize: Theme.fontSizeSm
-                            color: tagCol
-                        }
-
-                        Text {
-                            text: LHelpers.fmtText(modelData.name || "", sheetRoot.textCase)
-                            textFormat: Text.PlainText
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            font.weight: isAssigned ? Theme.fontWeightBold : Theme.fontWeightMedium
-                            color: isAssigned ? tagCol : Theme.textPrimary
-                            Layout.fillWidth: true
-                        }
-
-                        Rectangle {
-                            Layout.preferredWidth: 20
-                            Layout.preferredHeight: 20
-                            radius: sheetRoot.isSharp ? 0 : (isAssigned ? 6 : 10)
-                            color: isAssigned ? tagCol : Theme.tonalSurface(3)
-                            border.color: isAssigned ? tagCol : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
-                            border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
-
-                            Behavior on radius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
-                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
-
-                            Text {
-                                anchors.centerIn: parent
-                                visible: isAssigned
-                                text: Theme.iconCheck
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: Theme.fontWeightBold
-                                color: Theme.on_primary
-                            }
-                        }
-                    }
-
-                    MouseArea {
-                        id: modalCatHover
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (sheetRoot.targetApp && Settings?.toggleAppInLauncherCategory) {
-                                Settings.toggleAppInLauncherCategory(modelData.id, sheetRoot.targetApp.id || sheetRoot.targetApp.name);
-                            }
-                        }
-                    }
+                TabScrollTrack {
+                    target: sheetBodyFlick
+                    anchors.right: parent.right
+                    rightInset: 0
+                    verticalInset: 2
                 }
             }
         }

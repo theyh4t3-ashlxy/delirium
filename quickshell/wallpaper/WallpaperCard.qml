@@ -1,6 +1,7 @@
 // WallpaperCard.qml — thumbnail tile used by local, online, and live WallpaperBrowser grids
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import ".."
 import "../controls"
 import "wallpaperHelpers.mjs" as WpHelpers
@@ -29,7 +30,7 @@ Rectangle {
 
     color: "transparent"
 
-    Rectangle {
+    ClippingRectangle {
         id: innerCard
         readonly property bool cardHovered: cardHover.hovered
         readonly property bool isSharp: Theme.widgetRadius === 0
@@ -39,7 +40,6 @@ Rectangle {
         anchors.margins: 5
         color: Theme.tonalSurface(2)
         radius: cardRadius
-        clip: true
         scale: cardMouse.pressed ? 0.975 : (cardHovered ? 1.015 : 1.0)
         border.color: cardRoot.isSelected ? Theme.primary : (cardHovered ? Theme.alpha(Theme.primary, 0.72) : (Theme.isOutlined ? Theme.cardBorder : "transparent"))
         border.width: cardRoot.isSelected ? 2 : ((cardHovered || Theme.isOutlined) ? 1 : 0)
@@ -115,6 +115,7 @@ Rectangle {
                 id: bText
                 anchors.centerIn: parent
                 text: cardRoot.badgeText.toLowerCase()
+                textFormat: Text.PlainText
                 font.family: Theme.fontFamily
                 font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs
@@ -143,6 +144,7 @@ Rectangle {
                     id: tText
                     anchors.centerIn: parent
                     text: cardRoot.tagText.toLowerCase()
+                    textFormat: Text.PlainText
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeXs
@@ -201,6 +203,7 @@ Rectangle {
                     required property var modelData
                     readonly property bool hasColor: Boolean(modelData?.color && modelData.color !== "")
                     readonly property color tCol: hasColor ? modelData.color : Theme.primary
+                    readonly property color onTCol: ((0.2126 * tCol.r) + (0.7152 * tCol.g) + (0.0722 * tCol.b)) > 0.5 ? "#101214" : "#f5f5f7"
                     height: 18
                     width: wpTagBadgeRow.implicitWidth + 10
                     radius: innerCard.isSharp ? 0 : 9
@@ -219,7 +222,7 @@ Rectangle {
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: 9
                             font.weight: Theme.monoWeightBold
-                            color: hasColor ? "#101214" : Theme.on_surface
+                            color: hasColor ? onTCol : Theme.on_surface
                         }
                     }
                 }
@@ -307,9 +310,11 @@ Rectangle {
                 Layout.preferredHeight: 24
                 radius: innerCard.isSharp ? 0 : 12
                 readonly property bool hasTags: Array.isArray(cardRoot.customTags) && cardRoot.customTags.length > 0
+                readonly property color firstTagCol: hasTags ? (cardRoot.customTags[0].color || Theme.primary) : Theme.primary
+                readonly property color onFirstTagCol: ((0.2126 * firstTagCol.r) + (0.7152 * firstTagCol.g) + (0.0722 * firstTagCol.b)) > 0.5 ? "#101214" : "#f5f5f7"
                 scale: wpTagBtnMouse.pressed ? 0.90 : (wpTagBtnMouse.containsMouse ? 1.08 : 1.0)
-                color: wpTagBtnMouse.containsMouse ? Theme.primary : (hasTags ? Theme.alpha(cardRoot.customTags[0].color || Theme.primary, 0.88) : Theme.alpha(Theme.surface_container_lowest, 0.82))
-                border.color: hasTags ? (cardRoot.customTags[0].color || Theme.primary) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                color: wpTagBtnMouse.containsMouse ? Theme.primary : (hasTags ? Theme.alpha(firstTagCol, 0.88) : Theme.alpha(Theme.surface_container_lowest, 0.82))
+                border.color: hasTags ? firstTagCol : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
                 border.width: (hasTags || Theme.isOutlined) ? 1 : 0
                 visible: cardRoot.allowTag && (innerCard.cardHovered || hasTags)
 
@@ -323,7 +328,7 @@ Rectangle {
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeXs
                     font.weight: Theme.monoWeightBold
-                    color: (wpTagBtnMouse.containsMouse || parent.hasTags) ? Theme.on_primary : Theme.on_surface
+                    color: wpTagBtnMouse.containsMouse ? Theme.on_primary : (parent.hasTags ? parent.onFirstTagCol : Theme.on_surface)
                 }
 
                 MouseArea {

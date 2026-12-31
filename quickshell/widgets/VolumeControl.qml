@@ -108,6 +108,7 @@ BarPill {
     readonly property real vol: (ready && sink?.audio) ? sink.audio.volume : 0
     readonly property bool muted: (ready && sink?.audio) ? sink.audio.muted : true
     property bool micBoost: (source?.audio?.volume ?? 0) > 1.01
+    property bool showAudioSettings: false
     readonly property real maxVolRatio: Math.max(1.0, (Settings?.volumeMax ?? 100) / 100.0)
     readonly property real micMaxRatio: (micBoost || ((source?.audio?.volume ?? 0) > 1.01)) ? 1.5 : 1.0
     readonly property bool isOverdriven: !muted && vol > 1.005
@@ -461,6 +462,9 @@ BarPill {
         screen: volRoot.barScreen
         cardWidth: 428
         cardHeight: Math.max(Theme.popupMinHeight, Math.min(Theme.popupMaxHeight, volContentLayout.implicitHeight + (Theme.popupPadding * 2)))
+        onOpenChanged: {
+            if (!open) volRoot.showAudioSettings = false;
+        }
 
         content: ColumnLayout {
             id: volContentLayout
@@ -544,6 +548,14 @@ BarPill {
                 }
 
                 IconButton {
+                    icon: Theme.iconSettings
+                    iconSize: Theme.fontSizeSm
+                    highlighted: volRoot.showAudioSettings
+                    tooltip: "audio step & ceiling"
+                    onClicked: volRoot.showAudioSettings = !volRoot.showAudioSettings
+                }
+
+                IconButton {
                     icon: Theme.iconSliders
                     iconSize: Theme.fontSizeSm
                     tooltip: "open external mixer"
@@ -555,6 +567,59 @@ BarPill {
                     iconSize: Theme.fontSizeXs
                     tooltip: "close panel"
                     onClicked: popup.open = false
+                }
+            }
+
+            // Collapsible audio preferences (moved out of QuickSettings)
+            Rectangle {
+                Layout.fillWidth: true
+                visible: volRoot.showAudioSettings
+                implicitHeight: audioPrefsCol.implicitHeight + 20
+                radius: volRoot.isSharp ? 0 : Theme.radiusLg
+                color: volRoot.tonalCard(1)
+                border.width: Theme.isOutlined ? 1 : 0
+                border.color: Theme.alpha(Theme.primary, 0.45)
+
+                ColumnLayout {
+                    id: audioPrefsCol
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 8
+
+                    Text {
+                        text: "audio limits & step"
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        font.weight: Theme.fontWeightBold
+                        color: Theme.primary
+                    }
+
+                    SliderRow {
+                        Layout.fillWidth: true
+                        title: "volume scroll step"
+                        from: 1
+                        to: 15
+                        stepSize: 1
+                        value: Settings?.volumeStep ?? 5
+                        formatter: (v) => Math.round(v) + "%"
+                        onMoved: (val) => {
+                            if (Settings) Settings.volumeStep = val;
+                        }
+                    }
+
+                    SliderRow {
+                        Layout.fillWidth: true
+                        title: "max volume ceiling"
+                        from: 100
+                        to: 200
+                        stepSize: 5
+                        value: Settings?.volumeMax ?? 100
+                        formatter: (v) => Math.round(v) + "%"
+                        onMoved: (val) => {
+                            if (Settings) Settings.volumeMax = val;
+                        }
+                    }
                 }
             }
 

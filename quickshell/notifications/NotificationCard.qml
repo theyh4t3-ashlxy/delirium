@@ -59,7 +59,7 @@ Rectangle {
         : (_useScoopStroke ? Math.max(1, Theme?.scoopBorderWidth ?? 1) : 0)
 
     width: 360
-    implicitHeight: col.implicitHeight + col.anchors.topMargin + (root.timeoutMs > 0 ? 18 : 14)
+    implicitHeight: col.implicitHeight + col.anchors.topMargin + (root.timeoutMs > 0 ? 20 : 14)
     height: implicitHeight
     Layout.preferredHeight: implicitHeight
 
@@ -142,7 +142,7 @@ Rectangle {
         let icon = root.notif.appIcon || "";
         if (icon) {
             if (icon.startsWith("image://") || icon.startsWith("file://")) return icon;
-            if (icon.startsWith("/")) return "file://" + icon;
+            if (icon.startsWith("/")) return "file://" + icon.split("/").map(encodeURIComponent).join("/");
             if (Quickshell?.hasThemeIcon && Quickshell.hasThemeIcon(icon)) {
                 return Quickshell.iconPath(icon);
             }
@@ -368,8 +368,8 @@ Rectangle {
 
             Rectangle {
                 visible: root.isCritical
-                height: 20
-                implicitWidth: urgentTxt.implicitWidth + 12
+                height: Math.max(20, urgentTxt.implicitHeight + 6)
+                implicitWidth: urgentTxt.implicitWidth + 14
                 radius: (root.isSharpCorner || Theme.widgetRadius === 0) ? 0 : Math.round(height / 2)
                 color: Theme.error_container
                 border.color: Theme.isOutlined ? Theme.error : "transparent"
@@ -459,7 +459,7 @@ Rectangle {
                     required property int index
                     readonly property int count: actRepeater.count
                     readonly property real outerR: (root.isSharpCorner || Theme.widgetRadius <= 0) ? 0 : Math.round(height / 2)
-                    readonly property real innerR: Math.min(outerR, Theme.connectedInnerRadius)
+                    readonly property real innerR: outerR <= 0 ? 0 : Math.min(outerR, Math.max(5, Theme.connectedInnerRadius))
                     readonly property bool popCorners: actMouse.pressed || actMouse.containsMouse
                     readonly property real leftCap: (popCorners || index === 0) ? outerR : innerR
                     readonly property real rightCap: (popCorners || index === count - 1) ? outerR : innerR
@@ -524,11 +524,11 @@ Rectangle {
 
     Rectangle {
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 5
+        anchors.bottomMargin: 6
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: (root.isConcave && root.isEdgeLeft) ? (root.scoopR + 6) : 14
-        anchors.rightMargin: (root.isConcave && root.isEdgeRight) ? (root.scoopR + 6) : 14
+        anchors.leftMargin: (root.isConcave && root.isEdgeLeft) ? (root.scoopR + 6) : Math.max(14, Math.ceil(root.hullR * 0.85))
+        anchors.rightMargin: (root.isConcave && root.isEdgeRight) ? (root.scoopR + 6) : Math.max(14, Math.ceil(root.hullR * 0.85))
         height: root.isHovered ? 4 : 3
         radius: (root.isSharpCorner || Theme.widgetRadius === 0) ? 0 : (height / 2)
         color: Theme.alpha(root.accentColor, 0.18)
@@ -538,6 +538,8 @@ Rectangle {
 
         Rectangle {
             id: progressBar
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
             height: parent.height
             radius: parent.radius
             color: root.accentColor

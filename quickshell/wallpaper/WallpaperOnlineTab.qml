@@ -29,6 +29,7 @@ ColumnLayout {
     property int onlineTotalPages: 1
     property bool onlineShowSavedOnly: false
     property bool showApiKeyRow: false
+    property bool revealApiKey: false
     property bool isOnlineLoading: false
     property string onlineErrorText: ""
     property var displayedOnlineWallpapers: []
@@ -77,7 +78,7 @@ ColumnLayout {
         WallpaperSearchField {
             id: resField
             Layout.fillWidth: false
-            Layout.preferredWidth: 132
+            Layout.preferredWidth: 158
             text: onlineTab.onlineResolution
             icon: Theme.iconWorkspaces
             placeholder: "any (" + onlineTab.nativeRes + ")"
@@ -98,6 +99,8 @@ ColumnLayout {
         }
 
         IconButton {
+            Layout.preferredWidth: 38
+            Layout.preferredHeight: 38
             icon: Theme.iconShield
             iconSize: Theme.fontSizeSm
             highlighted: onlineTab.showApiKeyRow || onlineTab.onlineApiKey.trim() !== ""
@@ -146,9 +149,19 @@ ColumnLayout {
                 Layout.preferredHeight: 30
                 icon: Theme.iconShield
                 text: onlineTab.onlineApiKey
+                echoMode: onlineTab.revealApiKey ? TextInput.Normal : TextInput.Password
                 placeholder: "paste personal wallhaven api key (wallhaven.cc/settings/account)..."
                 monoFont: true
                 onSubmitted: (val) => onlineTab.apiKeySaved(val.trim(), true)
+            }
+
+            IconButton {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                icon: onlineTab.revealApiKey ? Theme.iconEyeOff : Theme.iconEye
+                iconSize: Theme.fontSizeXs
+                tooltip: onlineTab.revealApiKey ? "hide api key" : "reveal api key"
+                onClicked: onlineTab.revealApiKey = !onlineTab.revealApiKey
             }
 
             WallpaperChip {
@@ -169,14 +182,15 @@ ColumnLayout {
         }
     }
 
-    // row 2: floating Dropdown filters (sorting, order, range, category, purity, ratio, min res, color) + pager
+    // row 2: floating Dropdown filters (sorting, order, range, category, purity, ratio, min res, color)
     RowLayout {
         Layout.fillWidth: true
         spacing: 5
 
         Dropdown {
             id: sortDropdown
-            Layout.preferredWidth: 102
+            Layout.fillWidth: true
+            Layout.minimumWidth: 88
             menuMinWidth: 165
             icon: Theme.iconFilter
             currentValue: onlineTab.onlineSorting
@@ -197,6 +211,8 @@ ColumnLayout {
         }
 
         IconButton {
+            Layout.preferredWidth: 34
+            Layout.preferredHeight: 34
             icon: onlineTab.onlineOrder === "asc" ? Theme.iconChevronUp : Theme.iconChevronDown
             iconSize: Theme.fontSizeSm
             tooltip: "order: " + (onlineTab.onlineOrder === "asc" ? "ascending" : "descending")
@@ -206,7 +222,8 @@ ColumnLayout {
         Dropdown {
             id: topRangeDropdown
             visible: onlineTab.onlineSorting === "toplist"
-            Layout.preferredWidth: 74
+            Layout.fillWidth: true
+            Layout.minimumWidth: 68
             menuMinWidth: 128
             currentValue: onlineTab.onlineTopRange
             model: [
@@ -223,7 +240,8 @@ ColumnLayout {
 
         Dropdown {
             id: catDropdown
-            Layout.preferredWidth: 88
+            Layout.fillWidth: true
+            Layout.minimumWidth: 78
             menuMinWidth: 155
             currentValue: onlineTab.onlineCategories
             model: [
@@ -238,7 +256,8 @@ ColumnLayout {
 
         Dropdown {
             id: purityDropdown
-            Layout.preferredWidth: 86
+            Layout.fillWidth: true
+            Layout.minimumWidth: 78
             menuMinWidth: 155
             accentColor: (onlineTab.onlinePurity === "111" || onlineTab.onlinePurity === "001") ? Theme.error : Theme.primary
             currentValue: onlineTab.onlinePurity
@@ -253,7 +272,8 @@ ColumnLayout {
 
         Dropdown {
             id: ratioDropdown
-            Layout.preferredWidth: 86
+            Layout.fillWidth: true
+            Layout.minimumWidth: 78
             menuMinWidth: 145
             currentValue: onlineTab.onlineRatios
             model: [
@@ -270,7 +290,8 @@ ColumnLayout {
 
         Dropdown {
             id: atleastDropdown
-            Layout.preferredWidth: 88
+            Layout.fillWidth: true
+            Layout.minimumWidth: 78
             menuMinWidth: 150
             currentValue: onlineTab.onlineAtleast
             model: [
@@ -288,7 +309,8 @@ ColumnLayout {
 
         Dropdown {
             id: colorDropdown
-            Layout.preferredWidth: 92
+            Layout.fillWidth: true
+            Layout.minimumWidth: 80
             menuMinWidth: 170
             currentValue: onlineTab.onlineColor
             model: [
@@ -308,18 +330,101 @@ ColumnLayout {
             ]
             onSelected: (val) => onlineTab.colorChangedByUser(val)
         }
+    }
+
+    Item {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: !onlineTab.isOnlineLoading && onlineTab.displayedOnlineWallpapers.length > 0
+
+        GridView {
+            id: onlineGrid
+            anchors.fill: parent
+            anchors.rightMargin: contentHeight > height ? 8 : 0
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: 360
+            cellWidth: width / 3
+            cellHeight: cellWidth * 0.65
+            model: onlineTab.displayedOnlineWallpapers
+
+            WheelHandler {
+                orientation: Qt.Vertical
+                target: parent
+            }
+
+            delegate: WallpaperCard {
+                required property var modelData
+                width: onlineGrid.cellWidth
+                height: onlineGrid.cellHeight
+                thumbUrl: modelData?.thumbUrl ?? ""
+                titleText: modelData?.id ?? ""
+                badgeText: modelData?.resolution ?? ""
+                tagText: modelData?.fileType ?? ""
+                tagAccent: modelData?.fileType === "png"
+                isSavedLocal: WpHelpers.hasLocalWallpaper(onlineTab.localFilenameSet, modelData?.fullUrl || modelData?.id)
+                allowDownload: true
+                allowDetails: true
+                allowFavorite: true
+                allowTag: true
+                isFavorite: WpHelpers.isFavWallhaven(onlineTab.wallhavenFavs, modelData?.id)
+                colorsPreview: Array.isArray(modelData?.colors) ? modelData.colors : []
+                customTags: WpHelpers.getWallpaperTags(WpHelpers.getWpKey(modelData), Settings?.wallpaperCustomTags ?? [], ConfFmt.normalizeTagColor)
+                onApplyRequested: if (WallpaperService?.setWallpaper) WallpaperService.setWallpaper(modelData.fullUrl)
+                onDownloadRequested: onlineTab.downloadRequested([modelData.fullUrl])
+                onDetailsRequested: onlineTab.detailsRequested(modelData)
+                onFavoriteRequested: onlineTab.favoriteToggled(modelData)
+                onTagRequested: onlineTab.tagAssignRequested(modelData)
+            }
+        }
+
+        TabScrollTrack {
+            target: onlineGrid
+            anchors.right: parent.right
+            rightInset: 0
+            verticalInset: 4
+        }
+    }
+
+    WallpaperEmptyState {
+        visible: onlineTab.isOnlineLoading || onlineTab.displayedOnlineWallpapers.length === 0
+        loading: onlineTab.isOnlineLoading
+        icon: onlineTab.onlineErrorText !== "" ? Theme.iconClose : (onlineTab.onlineShowSavedOnly ? Theme.iconHeart : Theme.iconGlobe)
+        message: {
+            if (onlineTab.isOnlineLoading) {
+                return "fetching " + (onlineTab.onlineSorting === "date_added" ? "latest" : onlineTab.onlineSorting)
+                    + (onlineTab.onlineResolution ? (" " + onlineTab.onlineResolution) : "") + " wallpapers...";
+            }
+            if (onlineTab.onlineErrorText !== "") return onlineTab.onlineErrorText;
+            if (onlineTab.onlineShowSavedOnly) return "no bookmarked wallhaven picks yet\nhover any card and click the heart icon to save it here";
+            return "no wallpapers found\ntry clearing exact resolution or adjusting filters";
+        }
+    }
+
+    // bottom pagination footer so Row 2 filters never overflow even on toplist / 3-digit pages
+    RowLayout {
+        Layout.fillWidth: true
+        visible: !onlineTab.onlineShowSavedOnly && onlineTab.onlineWallpapers.length > 0 && !onlineTab.isOnlineLoading
+        spacing: 8
+
+        Text {
+            text: onlineTab.onlineWallpapers.length + " results on page " + onlineTab.onlinePage + " of " + onlineTab.onlineTotalPages
+            font.family: Theme.fontMono
+            font.variableAxes: Theme.monoAxes
+            font.pixelSize: Theme.fontSizeXs
+            color: Theme.on_surface_variant
+        }
 
         Item { Layout.fillWidth: true }
 
         RowLayout {
-            visible: !onlineTab.onlineShowSavedOnly
             spacing: Theme.connectedGap
 
             readonly property real outerR: Theme.widgetRadius === 0 ? 0 : Math.min(Theme.connectedOuterRadius, 14)
             readonly property real innerR: Theme.widgetRadius === 0 ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
 
             Rectangle {
-                Layout.preferredWidth: 28
+                Layout.preferredWidth: 30
                 Layout.preferredHeight: 28
                 topLeftRadius: parent.outerR
                 bottomLeftRadius: parent.outerR
@@ -355,7 +460,7 @@ ColumnLayout {
 
             Rectangle {
                 Layout.preferredHeight: 28
-                Layout.preferredWidth: pageText.implicitWidth + 14
+                Layout.preferredWidth: Math.max(48, pageText.implicitWidth + 16)
                 radius: parent.innerR
                 color: Theme.tonalSurface(2)
                 border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
@@ -364,7 +469,7 @@ ColumnLayout {
                 Text {
                     id: pageText
                     anchors.centerIn: parent
-                    text: onlineTab.onlinePage + "/" + onlineTab.onlineTotalPages
+                    text: onlineTab.onlinePage + " / " + onlineTab.onlineTotalPages
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
                     font.pixelSize: Theme.fontSizeXs
@@ -375,7 +480,7 @@ ColumnLayout {
             }
 
             Rectangle {
-                Layout.preferredWidth: 28
+                Layout.preferredWidth: 30
                 Layout.preferredHeight: 28
                 topLeftRadius: parent.innerR
                 bottomLeftRadius: parent.innerR
@@ -408,63 +513,6 @@ ColumnLayout {
                     onClicked: onlineTab.fetchRequested(onlineSearchField.text, onlineTab.onlineSorting, onlineTab.onlinePage + 1, resField.text)
                 }
             }
-        }
-    }
-
-    GridView {
-        id: onlineGrid
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        cacheBuffer: 360
-        cellWidth: width / 3
-        cellHeight: cellWidth * 0.65
-        model: onlineTab.displayedOnlineWallpapers
-        visible: !onlineTab.isOnlineLoading && onlineTab.displayedOnlineWallpapers.length > 0
-
-        WheelHandler {
-            orientation: Qt.Vertical
-            target: parent
-        }
-
-        delegate: WallpaperCard {
-            required property var modelData
-            width: onlineGrid.cellWidth
-            height: onlineGrid.cellHeight
-            thumbUrl: modelData?.thumbUrl ?? ""
-            titleText: modelData?.id ?? ""
-            badgeText: modelData?.resolution ?? ""
-            tagText: modelData?.fileType ?? ""
-            tagAccent: modelData?.fileType === "png"
-            isSavedLocal: WpHelpers.hasLocalWallpaper(onlineTab.localFilenameSet, modelData?.fullUrl || modelData?.id)
-            allowDownload: true
-            allowDetails: true
-            allowFavorite: true
-            allowTag: true
-            isFavorite: WpHelpers.isFavWallhaven(onlineTab.wallhavenFavs, modelData?.id)
-            colorsPreview: Array.isArray(modelData?.colors) ? modelData.colors : []
-            customTags: WpHelpers.getWallpaperTags(WpHelpers.getWpKey(modelData), Settings?.wallpaperCustomTags ?? [], ConfFmt.normalizeTagColor)
-            onApplyRequested: if (WallpaperService?.setWallpaper) WallpaperService.setWallpaper(modelData.fullUrl)
-            onDownloadRequested: onlineTab.downloadRequested([modelData.fullUrl])
-            onDetailsRequested: onlineTab.detailsRequested(modelData)
-            onFavoriteRequested: onlineTab.favoriteToggled(modelData)
-            onTagRequested: onlineTab.tagAssignRequested(modelData)
-        }
-    }
-
-    WallpaperEmptyState {
-        visible: onlineTab.isOnlineLoading || onlineTab.displayedOnlineWallpapers.length === 0
-        loading: onlineTab.isOnlineLoading
-        icon: onlineTab.onlineErrorText !== "" ? Theme.iconClose : (onlineTab.onlineShowSavedOnly ? Theme.iconHeart : Theme.iconGlobe)
-        message: {
-            if (onlineTab.isOnlineLoading) {
-                return "fetching " + (onlineTab.onlineSorting === "date_added" ? "latest" : onlineTab.onlineSorting)
-                    + (onlineTab.onlineResolution ? (" " + onlineTab.onlineResolution) : "") + " wallpapers...";
-            }
-            if (onlineTab.onlineErrorText !== "") return onlineTab.onlineErrorText;
-            if (onlineTab.onlineShowSavedOnly) return "no bookmarked wallhaven picks yet\nhover any card and click the heart icon to save it here";
-            return "no wallpapers found\ntry clearing exact resolution or adjusting filters";
         }
     }
 }

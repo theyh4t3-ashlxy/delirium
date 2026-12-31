@@ -394,19 +394,36 @@ BarPill {
                             }
                         }
 
-                        // live 3s countdown bar along bottom when armed
-                        Rectangle {
+                        // live 3s countdown bar inset inside card corners so rounded radii never clip/poke
+                        Item {
                             visible: actionCard.isConfirming
                             anchors.left: parent.left
+                            anchors.right: parent.right
                             anchors.bottom: parent.bottom
+                            anchors.leftMargin: root.isSharp ? 4 : Math.max(10, Math.round(actionCard.radius * 0.65))
+                            anchors.rightMargin: root.isSharp ? 4 : Math.max(10, Math.round(actionCard.radius * 0.65))
+                            anchors.bottomMargin: 5
                             height: 3
-                            width: Math.max(0, parent.width * (popup.confirmCountdown / 3.0))
-                            color: actionCard.accentColor
 
-                            Behavior on width {
-                                NumberAnimation {
-                                    duration: 280
-                                    easing.type: Easing.OutCubic
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: root.isSharp ? 0 : 1.5
+                                color: Theme.alpha(actionCard.accentColor, 0.22)
+                            }
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: Math.max(0, parent.width * (popup.confirmCountdown / 3.0))
+                                radius: root.isSharp ? 0 : 1.5
+                                color: actionCard.accentColor
+
+                                Behavior on width {
+                                    NumberAnimation {
+                                        duration: 280
+                                        easing.type: Easing.OutCubic
+                                    }
                                 }
                             }
                         }

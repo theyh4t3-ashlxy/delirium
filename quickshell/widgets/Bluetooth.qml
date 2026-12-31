@@ -505,11 +505,15 @@ BarPill {
                 border.color: Theme.cardBorder
                 clip: true
 
-                // Subtle scanning progress bar along top edge
+                // Subtle scanning progress bar inset inside top corners
                 Item {
+                    id: scanBarWrap
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
+                    anchors.leftMargin: root.isSharp ? 0 : listCard.outerR
+                    anchors.rightMargin: root.isSharp ? 0 : listCard.outerR
+                    anchors.topMargin: 2
                     height: 3
                     visible: root.isDiscovering
                     z: 2
@@ -518,6 +522,7 @@ BarPill {
                     Rectangle {
                         id: scanBarTrack
                         anchors.fill: parent
+                        radius: root.isSharp ? 0 : Math.round(height / 2)
                         color: Theme.alpha(Theme.primary, 0.14)
                     }
 
@@ -534,7 +539,7 @@ BarPill {
                             loops: Animation.Infinite
                             NumberAnimation {
                                 from: -scanRunner.width
-                                to: listCard.width
+                                to: scanBarWrap.width
                                 duration: 1250
                                 easing.type: Easing.InOutCubic
                             }

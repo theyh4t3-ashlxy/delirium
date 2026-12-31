@@ -34,7 +34,7 @@ ColumnLayout {
     function commitRatio(r) {
         const t = Math.max(0.0, Math.min(1.0, r));
         let raw = slRoot.from + t * (slRoot.to - slRoot.from);
-        if (slRoot.stepSize > 0) raw = Math.round(raw / slRoot.stepSize) * slRoot.stepSize;
+        if (slRoot.stepSize > 0) raw = Math.round((raw - slRoot.from) / slRoot.stepSize) * slRoot.stepSize + slRoot.from;
         raw = Math.max(slRoot.from, Math.min(slRoot.to, raw));
         if (Math.abs(raw - slRoot.value) > 1e-6) {
             slRoot.moved(raw);
@@ -114,7 +114,7 @@ ColumnLayout {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             height: slTrackArea.trackH
-            width: Math.max(0, slTrackArea.handleCenter - (slHandle.width * 0.5) - slTrackArea.gap)
+            width: Math.max(0, Math.min(slTrackArea.width, slTrackArea.handleCenter - (slHandle.width * 0.5) - slTrackArea.gap))
             visible: width > 0.5
             topLeftRadius: slTrackArea.trackOuterR
             bottomLeftRadius: slTrackArea.trackOuterR
@@ -146,7 +146,7 @@ ColumnLayout {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             height: slTrackArea.trackH
-            width: Math.max(0, slTrackArea.width - (slTrackArea.handleCenter + (slHandle.width * 0.5) + slTrackArea.gap))
+            width: Math.max(0, Math.min(slTrackArea.width, slTrackArea.width - (slTrackArea.handleCenter + (slHandle.width * 0.5) + slTrackArea.gap)))
             visible: width > 0.5
             topLeftRadius: Math.min(width / 2, slTrackArea.trackInnerR)
             bottomLeftRadius: Math.min(width / 2, slTrackArea.trackInnerR)
@@ -185,8 +185,8 @@ ColumnLayout {
 
         Rectangle {
             anchors.centerIn: slHandle
-            width: dragArea.pressed ? 16 : 0
-            height: dragArea.pressed ? 24 : 0
+            width: dragArea.pressed ? 14 : 0
+            height: dragArea.pressed ? Math.min(22, slTrackArea.height) : 0
             radius: slRoot.isSharp ? 0 : Math.round(Math.min(width, height) / 2)
             color: Theme.alpha(Theme.primary, 0.16)
             opacity: dragArea.pressed ? 1.0 : 0.0
@@ -218,7 +218,7 @@ ColumnLayout {
         Rectangle {
             id: slHandle
             width: dragArea.pressed ? 3 : 4
-            height: dragArea.pressed ? 22 : (dragArea.containsMouse ? 20 : 16)
+            height: dragArea.pressed ? 19 : (dragArea.containsMouse ? 17 : 15)
             radius: slRoot.isSharp ? 0 : Math.round(width / 2)
             color: Theme.primary
             anchors.verticalCenter: parent.verticalCenter
@@ -241,9 +241,9 @@ ColumnLayout {
             Behavior on x {
                 enabled: !dragArea.pressed
                 NumberAnimation {
-                    duration: Theme.spatialFastDuration
+                    duration: Theme.effectsDefaultDuration
                     easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.motionSpatialFast
+                    easing.bezierCurve: Theme.motionEffectsDefault
                 }
             }
         }

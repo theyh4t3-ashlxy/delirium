@@ -74,7 +74,9 @@ Item {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.margins: 4
+            anchors.leftMargin: 4
+            anchors.topMargin: Math.max(4, Math.min(8, root.cardRadius))
+            anchors.bottomMargin: Math.max(4, Math.min(8, root.cardRadius))
             width: 3
             radius: root.isSharp ? 0 : 1.5
             color: root.blockColor
@@ -192,18 +194,22 @@ Item {
             // Shift Left
             Rectangle {
                 visible: root.zoneId === "center" || root.zoneId === "right"
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
                 radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
                 readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
                 color: shiftLMouse.pressed ? Theme.statePress(btnBase, Theme.on_surface) : (shiftLMouse.containsMouse ? Theme.stateHover(btnBase, Theme.on_surface) : btnBase)
                 border.width: (shiftLMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
                 border.color: Theme?.outline_variant ?? "#43483e"
 
+                Behavior on color { ColorAnimation { duration: Theme?.effectsFastDuration ?? 150; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0] } }
+
                 Text {
                     anchors.centerIn: parent
-                    text: "◀"
-                    font.pixelSize: 8
+                    text: Theme?.iconChevronLeft ?? "<"
+                    font.family: Theme?.fontIcon
+                    font.variableAxes: Theme?.iconAxes ?? ({})
+                    font.pixelSize: Theme?.isTextIconSet ? 9 : 12
                     color: Theme?.on_surface ?? "#ffffff"
                 }
 
@@ -219,18 +225,22 @@ Item {
             // Move Up
             Rectangle {
                 visible: root.index > 0
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
                 radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
                 readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
                 color: upMouse.pressed ? Theme.statePress(btnBase, Theme.on_surface) : (upMouse.containsMouse ? Theme.stateHover(btnBase, Theme.on_surface) : btnBase)
                 border.width: (upMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
                 border.color: Theme?.outline_variant ?? "#43483e"
 
+                Behavior on color { ColorAnimation { duration: Theme?.effectsFastDuration ?? 150; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0] } }
+
                 Text {
                     anchors.centerIn: parent
-                    text: "▲"
-                    font.pixelSize: 8
+                    text: Theme?.iconChevronUp ?? "^"
+                    font.family: Theme?.fontIcon
+                    font.variableAxes: Theme?.iconAxes ?? ({})
+                    font.pixelSize: Theme?.isTextIconSet ? 9 : 12
                     color: Theme?.on_surface ?? "#ffffff"
                 }
 
@@ -245,18 +255,22 @@ Item {
 
             // Move Down
             Rectangle {
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
                 radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
                 readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
                 color: downMouse.pressed ? Theme.statePress(btnBase, Theme.on_surface) : (downMouse.containsMouse ? Theme.stateHover(btnBase, Theme.on_surface) : btnBase)
                 border.width: (downMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
                 border.color: Theme?.outline_variant ?? "#43483e"
 
+                Behavior on color { ColorAnimation { duration: Theme?.effectsFastDuration ?? 150; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0] } }
+
                 Text {
                     anchors.centerIn: parent
-                    text: "▼"
-                    font.pixelSize: 8
+                    text: Theme?.iconChevronDown ?? "v"
+                    font.family: Theme?.fontIcon
+                    font.variableAxes: Theme?.iconAxes ?? ({})
+                    font.pixelSize: Theme?.isTextIconSet ? 9 : 12
                     color: Theme?.on_surface ?? "#ffffff"
                 }
 
@@ -272,18 +286,22 @@ Item {
             // Shift Right
             Rectangle {
                 visible: root.zoneId === "left" || root.zoneId === "center"
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
                 radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
                 readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
                 color: shiftRMouse.pressed ? Theme.statePress(btnBase, Theme.on_surface) : (shiftRMouse.containsMouse ? Theme.stateHover(btnBase, Theme.on_surface) : btnBase)
                 border.width: (shiftRMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
                 border.color: Theme?.outline_variant ?? "#43483e"
 
+                Behavior on color { ColorAnimation { duration: Theme?.effectsFastDuration ?? 150; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0] } }
+
                 Text {
                     anchors.centerIn: parent
-                    text: "▶"
-                    font.pixelSize: 8
+                    text: Theme?.iconChevronRight ?? ">"
+                    font.family: Theme?.fontIcon
+                    font.variableAxes: Theme?.iconAxes ?? ({})
+                    font.pixelSize: Theme?.isTextIconSet ? 9 : 12
                     color: Theme?.on_surface ?? "#ffffff"
                 }
 
@@ -298,7 +316,7 @@ Item {
 
             // Eye visibility toggle
             Rectangle {
-                Layout.preferredWidth: 24
+                Layout.preferredWidth: Theme?.isTextIconSet ? Math.max(24, eyeTxt.implicitWidth + 12) : 24
                 Layout.preferredHeight: 24
                 radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
                 readonly property color btnBase: root.isVisibleInBar
@@ -310,12 +328,15 @@ Item {
                 border.width: (!root.isVisibleInBar || eyeMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
                 border.color: root.isVisibleInBar ? (Theme?.outline_variant ?? "#43483e") : (Theme?.error ?? "#ffb4ab")
 
+                Behavior on color { ColorAnimation { duration: Theme?.effectsFastDuration ?? 150; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0] } }
+
                 Text {
+                    id: eyeTxt
                     anchors.centerIn: parent
                     text: root.isVisibleInBar ? (Theme?.iconEye ?? "\uE8F4") : (Theme?.iconEyeOff ?? "\uE8F5")
                     font.family: Theme?.fontIcon
                     font.variableAxes: Theme?.iconAxes ?? ({})
-                    font.pixelSize: 12
+                    font.pixelSize: Theme?.isTextIconSet ? 9 : 12
                     color: root.isVisibleInBar ? (Theme?.on_surface ?? "#ffffff") : (Theme?.error ?? "#ffb4ab")
                 }
 
@@ -330,19 +351,22 @@ Item {
 
             // Remove / detach
             Rectangle {
-                Layout.preferredWidth: 22
-                Layout.preferredHeight: 22
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
                 radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), root.chipRadius)
                 readonly property color btnBase: (Theme?.isGlass || Theme?.isOled) ? (Theme?.surface_container_low ?? "#191d17") : Theme.tonalSurface(3)
                 color: rmMouse.containsMouse ? (Theme?.error_container ?? "#93000a") : btnBase
                 border.width: (rmMouse.containsMouse || Theme?.isOutlined) ? 1 : 0
                 border.color: rmMouse.containsMouse ? (Theme?.error ?? "#ffb4ab") : (Theme?.outline_variant ?? "#43483e")
 
+                Behavior on color { ColorAnimation { duration: Theme?.effectsFastDuration ?? 150; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme?.motionEffectsFast ?? [0.31, 0.94, 0.34, 1.0, 1.0, 1.0] } }
+
                 Text {
                     anchors.centerIn: parent
-                    text: "✕"
-                    font.pixelSize: 9
-                    font.weight: Font.Bold
+                    text: Theme?.iconClose ?? "x"
+                    font.family: Theme?.fontIcon
+                    font.variableAxes: Theme?.iconAxes ?? ({})
+                    font.pixelSize: Theme?.isTextIconSet ? 9 : 11
                     color: rmMouse.containsMouse ? (Theme?.on_error_container ?? "#ffffff") : (Theme?.on_surface_variant ?? "#888888")
                 }
 

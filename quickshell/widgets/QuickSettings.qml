@@ -139,21 +139,24 @@ BarPill {
     readonly property string activeTabTitle: ({
         style: "appearance",
         behavior: "behavior",
+        security: "security & auth",
         keybinds: "keybinds",
         advanced: "system"
     })[root.activeTab] || "settings"
 
     readonly property string activeTabSubtitle: ({
-        style: "popups, screen frame, motion, and typography",
-        behavior: "flyouts, audio & alerts, idle, clipboard, and flavor",
+        style: "presets, popups, typography, and studio links",
+        behavior: "flyout hover, flavor, and owning widget links",
+        security: "lockscreen, pam, sddm greeter, and polkit dialog",
         keybinds: "view and manage your shell shortcuts",
-        advanced: "shell profiles, hyprland integration, and recovery"
+        advanced: "shell profiles, welcome guide, and recovery"
     })[root.activeTab] || ""
 
     onActiveTabChanged: {
         if (root.activeTab === "style") root.ensureFontsLoaded();
         if (root.activeTab === "style" && flickStyle) flickStyle.contentY = 0;
         else if (root.activeTab === "behavior" && flickBehavior) flickBehavior.contentY = 0;
+        else if (root.activeTab === "security" && flickSecurity) flickSecurity.contentY = 0;
         else if (root.activeTab === "advanced" && flickAdvanced) flickAdvanced.contentY = 0;
     }
 
@@ -324,12 +327,50 @@ BarPill {
         }
     }
 
+    function runJumpAction(id) {
+        if (id === "barStudio") {
+            if (!Settings) return;
+            popup.open = false;
+            Settings.barStudioTab = "style";
+            Settings.showBarStudio = true;
+        } else if (id === "wallpaperTheme") {
+            popup.open = false;
+            Settings?.requestWallpaperTab("theme");
+        } else if (id === "launcherStudio") {
+            popup.open = false;
+            Settings?.requestLauncherStudioOpen();
+        } else if (id === "audio") {
+            popup.open = false;
+            Settings?.requestVolumeOpen();
+        } else if (id === "toasts") {
+            popup.open = false;
+            NotificationService?.open();
+        } else if (id === "idle") {
+            popup.open = false;
+            Settings?.requestIdleOpen();
+        } else if (id === "clipboard") {
+            popup.open = false;
+            Settings?.requestClipboardOpen();
+        } else if (id === "network") {
+            popup.open = false;
+            Settings?.requestNetworkOpen();
+        } else if (id === "lockNow") {
+            popup.open = false;
+            Quickshell.execDetached(["qs", "ipc", "call", "lock", "lock"]);
+        } else if (id === "syncSddm") {
+            Quickshell.execDetached(["qs", "ipc", "call", "lock", "syncSddm"]);
+        } else if (id === "welcome") {
+            popup.open = false;
+            Settings.requestWelcomeOpen();
+        }
+    }
+
     PopupPanel {
         id: popup
         screen: root.barScreen
         wantsFocus: true
         keyboardFocusMode: WlrKeyboardFocus.OnDemand
-        cardWidth: Theme.popupWidth
+        cardWidth: Math.max(Theme.popupWidth, 504)
         cardHeight: Theme.popupHeight
         onOpenChanged: {
             if (open && root.activeTab === "style") {
@@ -454,16 +495,17 @@ BarPill {
                 }
             }
 
-            // connected expressive tab bar (bar settings live in Bar Layout Studio)
+            // connected expressive tab bar (bar/widget/lock/polkit/wallpaper/launcher own their controls)
             ConnectedButtonGroup {
                 fillWidth: true
                 buttonHeight: 34
                 accentSelected: true
                 model: [
-                    { value: "style",    label: "appearance", icon: Theme.isTextIconSet ? "" : Theme.iconSparkles },
-                    { value: "behavior", label: "behavior",   icon: Theme.isTextIconSet ? "" : Theme.iconFlame },
-                    { value: "keybinds", label: "keybinds",   icon: Theme.isTextIconSet ? "" : Theme.iconKeyboard },
-                    { value: "advanced", label: "system",     icon: Theme.isTextIconSet ? "" : Theme.iconSliders }
+                    { value: "style",    label: "style",    icon: Theme.isTextIconSet ? "" : Theme.iconSparkles },
+                    { value: "behavior", label: "behavior", icon: Theme.isTextIconSet ? "" : Theme.iconFlame },
+                    { value: "security", label: "security", icon: Theme.isTextIconSet ? "" : Theme.iconLock },
+                    { value: "keybinds", label: "keybinds", icon: Theme.isTextIconSet ? "" : Theme.iconKeyboard },
+                    { value: "advanced", label: "system",   icon: Theme.isTextIconSet ? "" : Theme.iconSliders }
                 ]
                 currentValue: root.activeTab
                 onSelected: (val) => root.activeTab = String(val)
@@ -494,8 +536,8 @@ BarPill {
                         spacing: Theme.popupSpacing
 
                         CategoryHeader {
-                            title: "shell & lockscreen presets"
-                            subtitle: "save and apply bar, theme, fonts, motion & lockscreen snapshots"
+                            title: "full shell presets"
+                            subtitle: "save and apply bar, theme, fonts, and motion snapshots"
                             icon: Theme.iconPalette
                         }
 
@@ -511,21 +553,6 @@ BarPill {
                                 onApplyRequested: (pid) => PresetService?.applyShellPresetById(pid)
                                 onSaveRequested: (name) => PresetService?.saveShellPreset(name, "")
                                 onDeleteRequested: (pid) => PresetService?.deleteShellPreset(pid)
-                            }
-
-                            RowDivider {}
-
-                            PresetStrip {
-                                width: parent ? parent.width : implicitWidth
-                                Layout.fillWidth: true
-                                title: "lockscreen presets"
-                                placeholder: "lock preset name..."
-                                saveLabel: "save lock"
-                                presets: (typeof PresetService !== "undefined" ? PresetService?.lockPresets : null) ?? []
-                                activeId: (typeof PresetService !== "undefined" ? PresetService?.activeLockPresetName : "custom") ?? "custom"
-                                onApplyRequested: (pid) => PresetService?.applyLockPresetById(pid)
-                                onSaveRequested: (name) => PresetService?.saveLockPreset(name, "")
-                                onDeleteRequested: (pid) => PresetService?.deleteLockPreset(pid)
                             }
                         }
 
@@ -623,119 +650,125 @@ BarPill {
                             }
                         }
 
+                        CategoryHeader {
+                            title: "dedicated studios"
+                            subtitle: "settings that live with the feature they control"
+                            icon: Theme.iconGrid
+                        }
+
                         SettingCard {
-                            Layout.fillWidth: true
+                            Repeater {
+                                model: [
+                                    { id: "barStudio", icon: Theme.iconGrid, title: "bar studio", subtitle: "bar layout, material, concave screen corners, widgets & motion lab", actionLabel: "open studio", accent: true, divider: false },
+                                    { id: "wallpaperTheme", icon: Theme.iconWallpaper, title: "wallpaper & matugen theme", subtitle: "color scheme, light/dark mode, awww transitions & mpvpaper", actionLabel: "theme tab", accent: false, divider: true },
+                                    { id: "launcherStudio", icon: Theme.iconSearch, title: "app launcher studio", subtitle: "grid/list layout, inline calculator, > shell commands & categories", actionLabel: "launcher", accent: false, divider: true }
+                                ]
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 10
+                                delegate: Column {
+                                    id: dsItem
+                                    required property var modelData
+                                    width: parent ? parent.width : undefined
+                                    spacing: 8
 
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
+                                    RowDivider { visible: dsItem.modelData.divider }
 
-                                    Text {
-                                        text: "bar, concave corners & motion"
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeSm
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: Theme.on_surface
-                                    }
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: 10
 
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "screen corner fillets, frame border thickness, scoops, and motion curves live in bar studio"
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        color: Theme.textSecondary
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
+                                        Rectangle {
+                                            Layout.preferredWidth: 32
+                                            Layout.preferredHeight: 32
+                                            radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.radiusMd)
+                                            color: dsItem.modelData.accent ? Theme.primary_overlay : root.tonalCard(2)
 
-                                RowLayout {
-                                    spacing: Theme.connectedGap
-
-                                    Rectangle {
-                                        height: 30
-                                        implicitWidth: cornersJumpText.implicitWidth + 16
-                                        readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
-                                        readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
-                                        topLeftRadius: outerR
-                                        bottomLeftRadius: outerR
-                                        topRightRadius: cornersJumpMouse.containsMouse ? outerR : innerR
-                                        bottomRightRadius: cornersJumpMouse.containsMouse ? outerR : innerR
-                                        color: cornersJumpMouse.containsMouse ? Theme.primary_overlay : root.tonalCard(2)
-                                        border.width: (cornersJumpMouse.containsMouse || Theme.isOutlined) ? 1 : 0
-                                        border.color: cornersJumpMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-
-                                        Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
-                                        Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
-                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
-
-                                        Text {
-                                            id: cornersJumpText
-                                            anchors.centerIn: parent
-                                            text: "style & corners"
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.fontWeightDemiBold
-                                            color: cornersJumpMouse.containsMouse ? Theme.primary : Theme.on_surface
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: dsItem.modelData.icon
+                                                font.family: Theme.fontIcon
+                                                font.variableAxes: Theme.iconAxes
+                                                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                                                color: dsItem.modelData.accent ? Theme.primary : Theme.textSecondary
+                                            }
                                         }
 
-                                        MouseArea {
-                                            id: cornersJumpMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (!Settings) return;
-                                                Settings.barStudioTab = "style";
-                                                Settings.showBarStudio = true;
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+
+                                            Text {
+                                                text: dsItem.modelData.title
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeSm
+                                                font.weight: Theme.fontWeightDemiBold
+                                                color: Theme.textPrimary
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Text {
+                                                text: dsItem.modelData.subtitle
+                                                textFormat: Text.PlainText
+                                                font.family: Theme.fontMono
+                                                font.variableAxes: Theme.monoAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: Theme.textSecondary
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 28
+                                            implicitWidth: dsBtnTxt.implicitWidth + 16
+                                            radius: root.isSharp ? 0 : Math.round(height / 2)
+                                            color: dsMouse.containsMouse ? Theme.primary : (dsItem.modelData.accent ? Theme.primary_overlay : root.tonalCard(2))
+                                            border.width: (dsMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                            border.color: dsMouse.containsMouse ? Theme.primary : Theme.widgetBorder
+                                            scale: dsMouse.pressed ? 0.95 : 1.0
+
+                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+
+                                            Text {
+                                                id: dsBtnTxt
+                                                anchors.centerIn: parent
+                                                text: dsItem.modelData.actionLabel
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                font.weight: Theme.fontWeightBold
+                                                color: dsMouse.containsMouse ? Theme.on_primary : (dsItem.modelData.accent ? Theme.primary : Theme.textPrimary)
+                                            }
+
+                                            MouseArea {
+                                                id: dsMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.runJumpAction(dsItem.modelData.id)
                                             }
                                         }
                                     }
 
-                                    Rectangle {
-                                        height: 30
-                                        implicitWidth: motionJumpText.implicitWidth + 16
-                                        readonly property real outerR: root.isSharp ? 0 : Math.round(height / 2)
-                                        readonly property real innerR: root.isSharp ? 0 : Math.min(outerR, Theme.connectedInnerRadius)
-                                        topLeftRadius: motionJumpMouse.containsMouse ? outerR : innerR
-                                        bottomLeftRadius: motionJumpMouse.containsMouse ? outerR : innerR
-                                        topRightRadius: outerR
-                                        bottomRightRadius: outerR
-                                        color: motionJumpMouse.containsMouse ? Theme.primary_overlay : root.tonalCard(2)
-                                        border.width: (motionJumpMouse.containsMouse || Theme.isOutlined) ? 1 : 0
-                                        border.color: motionJumpMouse.containsMouse ? Theme.primary : Theme.widgetBorder
-
-                                        Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
-                                        Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
-                                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
-
-                                        Text {
-                                            id: motionJumpText
-                                            anchors.centerIn: parent
-                                            text: "motion lab"
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.fontWeightDemiBold
-                                            color: motionJumpMouse.containsMouse ? Theme.primary : Theme.on_surface
-                                        }
-
-                                        MouseArea {
-                                            id: motionJumpMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (!Settings) return;
-                                                Settings.barStudioTab = "motion";
-                                                Settings.showBarStudio = true;
-                                            }
+                                    ConnectedButtonGroup {
+                                        visible: dsItem.modelData.id === "barStudio"
+                                        width: parent.width
+                                        fillWidth: true
+                                        buttonHeight: 28
+                                        model: [
+                                            { value: "layout",  label: "layout" },
+                                            { value: "style",   label: "style & corners" },
+                                            { value: "widgets", label: "widgets" },
+                                            { value: "motion",  label: "motion lab" }
+                                        ]
+                                        currentValue: ""
+                                        onSelected: (val) => {
+                                            if (!Settings) return;
+                                            popup.open = false;
+                                            Settings.barStudioTab = String(val);
+                                            Settings.showBarStudio = true;
                                         }
                                     }
                                 }
@@ -1247,7 +1280,7 @@ BarPill {
                                                     anchors.centerIn: parent
                                                     text: "vf · " + (fMeta?.tags ?? "")
                                                     font.family: Theme.fontMono
-                                                    font.pixelSize: 8
+                                                    font.pixelSize: Theme.fontSizeXs
                                                     font.weight: Theme.monoWeightBold
                                                     color: Theme.primary
                                                 }
@@ -1292,7 +1325,7 @@ BarPill {
                 }
                 TabScrollTrack { target: flickStyle }
 
-                // 2. behavior tab (hover flyouts, launcher utilities, audio & alerts, idle timers, clipboard & polkit, flavor)
+                // 2. behavior tab (global flyouts, flavor, and jump links to owning widgets)
                 Flickable {
                     id: flickBehavior
                     anchors.fill: parent
@@ -1313,8 +1346,8 @@ BarPill {
                         spacing: Theme.popupSpacing
 
                         CategoryHeader {
-                            title: "flyout hover & launcher"
-                            subtitle: "hover behavior for bar popups and app launcher utilities"
+                            title: "flyout hover"
+                            subtitle: "hover behavior for bar pill popups"
                             icon: Theme.iconEye
                         }
 
@@ -1351,389 +1384,11 @@ BarPill {
                                 value: Settings.hoverDelay
                                 onMoved: (val) => Settings.hoverDelay = val
                             }
-
-                            RowDivider {}
-
-                            ToggleRow {
-                                icon: Theme.iconSearch
-                                title: "launcher inline calculator"
-                                subtitle: "evaluate math expressions directly inside app search"
-                                checked: Settings.launcherCalcEnabled
-                                onToggled: {
-                                    Settings.launcherCalcEnabled = !Settings.launcherCalcEnabled;
-                                    root.saveSettings();
-                                }
-                            }
-
-                            ToggleRow {
-                                icon: Theme.iconTerminal
-                                title: "launcher shell commands"
-                                subtitle: "allow prefixing queries with > to run quick commands"
-                                checked: Settings.launcherCommandEnabled
-                                onToggled: {
-                                    Settings.launcherCommandEnabled = !Settings.launcherCommandEnabled;
-                                    root.saveSettings();
-                                }
-                            }
                         }
-
-                        CategoryHeader {
-                            title: "audio & notifications"
-                            subtitle: "volume limits and toast popup layout"
-                            icon: Theme.iconBell
-                        }
-
-                        SettingCard {
-                            SliderRow {
-                                title: "volume scroll step"
-                                from: 1
-                                to: 15
-                                stepSize: 1
-                                value: Settings.volumeStep
-                                formatter: (v) => Math.round(v) + "%"
-                                onMoved: (val) => Settings.volumeStep = val
-                            }
-
-                            SliderRow {
-                                title: "max volume ceiling"
-                                from: 100
-                                to: 200
-                                stepSize: 5
-                                value: Settings.volumeMax
-                                formatter: (v) => Math.round(v) + "%"
-                                onMoved: (val) => Settings.volumeMax = val
-                            }
-
-                            RowDivider {}
-
-                            ChoiceRow {
-                                title: "toast auto-dismiss timeout"
-                                model: [
-                                    { label: "3s", value: 3000 },
-                                    { label: "5s", value: 5000 },
-                                    { label: "8s", value: 8000 },
-                                    { label: "12s", value: 12000 },
-                                    { label: "sticky", value: 0 }
-                                ]
-                                currentValue: Settings.notificationTimeout
-                                onSelected: (value) => Settings.notificationTimeout = value
-                            }
-
-                            ChoiceRow {
-                                title: "notification anchor edge"
-                                model: [
-                                    { label: "right", value: "right" },
-                                    { label: "left", value: "left" },
-                                    { label: "top", value: "top" },
-                                    { label: "bottom", value: "bottom" }
-                                ]
-                                currentValue: Settings.notificationEdge || "right"
-                                onSelected: (value) => Settings.notificationEdge = value
-                            }
-
-                            ChoiceRow {
-                                title: "toast corner style"
-                                model: [
-                                    { label: "concave scoop", value: "concave" },
-                                    { label: "rounded card", value: "rounded" }
-                                ]
-                                currentValue: Settings.notificationCornerStyle || "concave"
-                                onSelected: (value) => Settings.notificationCornerStyle = value
-                            }
-
-                            ToggleRow {
-                                icon: Theme.iconBellOff
-                                title: "do not disturb"
-                                subtitle: "suppress on-screen notification popups"
-                                checked: Settings.dnd
-                                onToggled: {
-                                    Settings.dnd = !Settings.dnd;
-                                    root.saveSettings();
-                                }
-                            }
-                        }
-
-                        CategoryHeader {
-                            title: "idle & power timers"
-                            subtitle: "screen dimming, automatic lock, display sleep, and suspend"
-                            icon: Theme.iconCoffee
-                        }
-
-                        SettingCard {
-                            ToggleRow {
-                                icon: Theme.iconBrightness
-                                title: "dim screen after inactivity"
-                                checked: Settings.idleDimEnabled
-                                onToggled: {
-                                    Settings.idleDimEnabled = !Settings.idleDimEnabled;
-                                    root.saveSettings();
-                                }
-                            }
-
-                            SliderRow {
-                                visible: Settings.idleDimEnabled
-                                title: "dim delay"
-                                from: 30
-                                to: 600
-                                stepSize: 30
-                                value: Settings.idleDimSeconds
-                                formatter: (v) => root.fmtIdleSecs(v)
-                                onMoved: (val) => Settings.idleDimSeconds = val
-                            }
-
-                            RowDivider {}
-
-                            ToggleRow {
-                                icon: Theme.iconLock
-                                title: "auto-lock session"
-                                checked: Settings.idleLockEnabled
-                                onToggled: {
-                                    Settings.idleLockEnabled = !Settings.idleLockEnabled;
-                                    root.saveSettings();
-                                }
-                            }
-
-                            SliderRow {
-                                visible: Settings.idleLockEnabled
-                                title: "lock delay"
-                                from: 60
-                                to: 1800
-                                stepSize: 30
-                                value: Settings.idleLockSeconds
-                                formatter: (v) => root.fmtIdleSecs(v)
-                                onMoved: (val) => Settings.idleLockSeconds = val
-                            }
-
-                            RowDivider {}
-
-                            ToggleRow {
-                                icon: Theme.iconMoon
-                                title: "turn display off (dpms)"
-                                checked: Settings.idleDpmsEnabled
-                                onToggled: {
-                                    Settings.idleDpmsEnabled = !Settings.idleDpmsEnabled;
-                                    root.saveSettings();
-                                }
-                            }
-
-                            SliderRow {
-                                visible: Settings.idleDpmsEnabled
-                                title: "dpms delay"
-                                from: 60
-                                to: 1800
-                                stepSize: 30
-                                value: Settings.idleDpmsSeconds
-                                formatter: (v) => root.fmtIdleSecs(v)
-                                onMoved: (val) => Settings.idleDpmsSeconds = val
-                            }
-
-                            RowDivider {}
-
-                            ToggleRow {
-                                icon: Theme.iconSuspend
-                                title: "suspend system"
-                                checked: Settings.idleSuspendEnabled
-                                onToggled: {
-                                    Settings.idleSuspendEnabled = !Settings.idleSuspendEnabled;
-                                    root.saveSettings();
-                                }
-                            }
-
-                            SliderRow {
-                                visible: Settings.idleSuspendEnabled
-                                title: "suspend delay"
-                                from: 120
-                                to: 3600
-                                stepSize: 60
-                                value: Settings.idleSuspendSeconds
-                                formatter: (v) => root.fmtIdleSecs(v)
-                                onMoved: (val) => Settings.idleSuspendSeconds = val
-                            }
-
-                            RowDivider {}
-
-                            ToggleRow {
-                                icon: Theme.iconCoffee
-                                title: "battery-aware idle timers"
-                                subtitle: "shorten dim, lock, and sleep delays when running on battery"
-                                checked: Settings.idleBatteryAware
-                                onToggled: {
-                                    Settings.idleBatteryAware = !Settings.idleBatteryAware;
-                                    root.saveSettings();
-                                }
-                            }
-
-                            SliderRow {
-                                visible: Settings.idleBatteryAware
-                                title: "battery timer scale"
-                                from: 0.25
-                                to: 1.0
-                                stepSize: 0.05
-                                value: Settings.idleBatteryScale
-                                formatter: (v) => Math.round(v * 100) + "%"
-                                onMoved: (val) => Settings.idleBatteryScale = val
-                            }
-                        }
-
-                        CollapsibleSection {
-    Layout.fillWidth: true
-    title: "clipboard & polkit auth"
-    subtitle: "clipboard retention, authentication dialog layout & custom labels"
-    icon: Theme.iconLock
-    badge: Settings.clipAutoExpireSeconds === 0 ? "keep" : root.fmtIdleSecs(Settings.clipAutoExpireSeconds)
-
-    SettingCard {
-        width: parent.width
-
-        ChoiceRow {
-            title: "clipboard auto-expire"
-            model: [
-                { label: "never", value: 0 },
-                { label: "5m", value: 300 },
-                { label: "15m", value: 900 },
-                { label: "1h", value: 3600 },
-                { label: "24h", value: 86400 }
-            ]
-            currentValue: Settings.clipAutoExpireSeconds
-            onSelected: (val) => Settings.clipAutoExpireSeconds = val
-        }
-
-        RowDivider {}
-
-        ToggleRow {
-            icon: Theme.iconSliders
-            title: "compact polkit dialog"
-            subtitle: "use a smaller authentication card layout"
-            checked: Settings.polkitCompactMode
-            onToggled: {
-                Settings.polkitCompactMode = !Settings.polkitCompactMode;
-                root.saveSettings();
-            }
-        }
-
-        ToggleRow {
-            icon: Theme.iconTerminal
-            title: "show polkit command"
-            subtitle: "display the target binary or action command in auth prompts"
-            checked: Settings.polkitShowCommand
-            onToggled: {
-                Settings.polkitShowCommand = !Settings.polkitShowCommand;
-                root.saveSettings();
-            }
-        }
-
-        ToggleRow {
-            icon: Theme.iconLock
-            title: "show failed attempts"
-            subtitle: "display retry counter after an incorrect password"
-            checked: Settings.polkitShowAttempts
-            onToggled: {
-                Settings.polkitShowAttempts = !Settings.polkitShowAttempts;
-                root.saveSettings();
-            }
-        }
-
-        ToggleRow {
-            icon: Theme.iconEye
-            title: "expand polkit details by default"
-            checked: Settings.polkitDefaultDetails
-            onToggled: {
-                Settings.polkitDefaultDetails = !Settings.polkitDefaultDetails;
-                root.saveSettings();
-            }
-        }
-
-        RowDivider {}
-
-        ChoiceRow {
-            title: "wrong password preset"
-            model: [
-                { label: "default", value: "" },
-                { label: "???", value: "???" },
-                { label: "nice try", value: "nice try" },
-                { label: "nope", value: "nope" }
-            ]
-            currentValue: Settings.polkitWrongPasswordText
-            onSelected: (value) => {
-                Settings.polkitWrongPasswordText = value;
-                root.saveSettings();
-            }
-        }
-
-        RowDivider {}
-
-        Repeater {
-            model: [
-                { key: "polkitWrongPasswordText", label: "custom wrong password error", placeholder: "authentication failed (leave blank for default)" },
-                { key: "polkitTitleText", label: "dialog title", placeholder: "authentication required" },
-                { key: "polkitPromptPlaceholder", label: "prompt placeholder", placeholder: "enter password..." },
-                { key: "polkitButtonText", label: "authenticate button text", placeholder: "authenticate" }
-            ]
-
-            delegate: Column {
-                id: pmDelegate
-                required property var modelData
-                width: parent.width
-                spacing: 4
-
-                Text {
-                    width: parent.width
-                    text: pmDelegate.modelData.label
-                    font.family: Theme.fontFamily
-                    font.variableAxes: Theme.sansAxes
-                    font.pixelSize: Theme.fontSizeXs
-                    color: Theme.textSecondary
-                }
-
-                Rectangle {
-                    width: parent.width
-                    height: 34
-                    radius: root.isSharp ? 0 : Theme.radiusSm
-                    color: root.tonalCard(0)
-                    border.width: (fieldInput.activeFocus || Theme.isOutlined) ? 1 : 0
-                    border.color: fieldInput.activeFocus ? Theme.primary : Theme.widgetBorder
-
-                    Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: Text.AlignVCenter
-                        text: pmDelegate.modelData.placeholder
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        color: Theme.textSecondary
-                        opacity: 0.55
-                        visible: fieldInput.text.length === 0
-                        elide: Text.ElideRight
-                    }
-
-                    TextInput {
-                        id: fieldInput
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        text: Settings[pmDelegate.modelData.key] ?? ""
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.pixelSize: Theme.fontSizeXs
-                        color: Theme.textPrimary
-                        selectByMouse: true
-                        clip: true
-                        onTextEdited: {
-                            Settings[pmDelegate.modelData.key] = text;
-                            root.saveSettings();
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
                         CategoryHeader {
                             title: "shell flavor"
+                            subtitle: "global status lines and prompt personality"
                             icon: Theme.iconSparkles
                         }
 
@@ -1754,9 +1409,637 @@ BarPill {
                                 }
                             }
                         }
+
+                        CategoryHeader {
+                            title: "widget preferences"
+                            subtitle: "jump directly to the popup that owns each setting"
+                            icon: Theme.iconSliders
+                        }
+
+                        SettingCard {
+                            ToggleRow {
+                                icon: Theme.iconBellOff
+                                title: "do not disturb"
+                                subtitle: "suppress on-screen notification popups"
+                                checked: Settings.dnd
+                                onToggled: {
+                                    Settings.dnd = !Settings.dnd;
+                                    root.saveSettings();
+                                }
+                            }
+
+                            Repeater {
+                                model: [
+                                    {
+                                        id: "launcherStudio",
+                                        icon: Theme.iconSearch,
+                                        title: "app launcher utilities",
+                                        subtitle: "calc: " + (Settings.launcherCalcEnabled ? "on" : "off") + " · > cmd: " + (Settings.launcherCommandEnabled ? "on" : "off"),
+                                        actionLabel: "launcher"
+                                    },
+                                    {
+                                        id: "audio",
+                                        icon: Theme.iconVolHigh,
+                                        title: "audio limits & scroll step",
+                                        subtitle: "step " + Math.round(Settings.volumeStep) + "% · max " + Math.round(Settings.volumeMax) + "%",
+                                        actionLabel: "audio"
+                                    },
+                                    {
+                                        id: "toasts",
+                                        icon: Theme.iconBell,
+                                        title: "notification toasts",
+                                        subtitle: (Settings.notificationTimeout === 0 ? "sticky" : Math.round(Settings.notificationTimeout / 1000) + "s") + " · " + (Settings.notificationEdge || "right") + " · " + (Settings.notificationCornerStyle || "concave"),
+                                        actionLabel: "toasts"
+                                    },
+                                    {
+                                        id: "idle",
+                                        icon: Theme.iconCoffee,
+                                        title: "idle & power schedule",
+                                        subtitle: "dim " + (Settings.idleDimEnabled ? root.fmtIdleSecs(Settings.idleDimSeconds) : "off") + " · lock " + (Settings.idleLockEnabled ? root.fmtIdleSecs(Settings.idleLockSeconds) : "off") + " · sleep " + (Settings.idleSuspendEnabled ? root.fmtIdleSecs(Settings.idleSuspendSeconds) : "off"),
+                                        actionLabel: "idle"
+                                    },
+                                    {
+                                        id: "clipboard",
+                                        icon: Theme.iconClipboard,
+                                        title: "clipboard retention",
+                                        subtitle: Settings.clipAutoExpireSeconds === 0 ? "ttl: keep forever" : ("ttl: expire after " + root.fmtIdleSecs(Settings.clipAutoExpireSeconds)),
+                                        actionLabel: "clipboard"
+                                    },
+                                    {
+                                        id: "network",
+                                        icon: Theme.iconWifi,
+                                        title: "saved networks & aliases",
+                                        subtitle: Object.keys(Settings.networkAliases || {}).length + " custom alias(es)",
+                                        actionLabel: "network"
+                                    }
+                                ]
+
+                                delegate: Column {
+                                    id: wpItem
+                                    required property var modelData
+                                    width: parent ? parent.width : undefined
+                                    spacing: 8
+
+                                    RowDivider {}
+
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: 10
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 32
+                                            Layout.preferredHeight: 32
+                                            radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.radiusMd)
+                                            color: root.tonalCard(2)
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: wpItem.modelData.icon
+                                                font.family: Theme.fontIcon
+                                                font.variableAxes: Theme.iconAxes
+                                                font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                                                color: Theme.textSecondary
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+
+                                            Text {
+                                                text: wpItem.modelData.title
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeSm
+                                                font.weight: Theme.fontWeightDemiBold
+                                                color: Theme.textPrimary
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Text {
+                                                text: wpItem.modelData.subtitle
+                                                textFormat: Text.PlainText
+                                                font.family: Theme.fontMono
+                                                font.variableAxes: Theme.monoAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                color: Theme.textSecondary
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 28
+                                            implicitWidth: wpBtnTxt.implicitWidth + 16
+                                            radius: root.isSharp ? 0 : Math.round(height / 2)
+                                            color: wpMouse.containsMouse ? Theme.primary : root.tonalCard(2)
+                                            border.width: (wpMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                            border.color: wpMouse.containsMouse ? Theme.primary : Theme.widgetBorder
+                                            scale: wpMouse.pressed ? 0.95 : 1.0
+
+                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+
+                                            Text {
+                                                id: wpBtnTxt
+                                                anchors.centerIn: parent
+                                                text: wpItem.modelData.actionLabel
+                                                font.family: Theme.fontFamily
+                                                font.variableAxes: Theme.sansAxes
+                                                font.pixelSize: Theme.fontSizeXs
+                                                font.weight: Theme.fontWeightBold
+                                                color: wpMouse.containsMouse ? Theme.on_primary : Theme.textPrimary
+                                            }
+
+                                            MouseArea {
+                                                id: wpMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.runJumpAction(wpItem.modelData.id)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 TabScrollTrack { target: flickBehavior }
+
+                // 3. security & auth tab (lockscreen presets, PAM/lock behavior, SDDM greeter, embedded PolkitStudioPanel)
+                Flickable {
+                    id: flickSecurity
+                    anchors.fill: parent
+                    visible: root.activeTab === "security"
+                    clip: true
+                    contentWidth: width
+                    contentHeight: securityCol.implicitHeight + 28
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    WheelHandler {
+                        orientation: Qt.Vertical
+                        target: parent
+                    }
+
+                    ColumnLayout {
+                        id: securityCol
+                        width: parent.width
+                        spacing: Theme.popupSpacing
+
+                        CategoryHeader {
+                            title: "lockscreen presets"
+                            subtitle: "saved lockscreen visual snapshots"
+                            icon: Theme.iconPalette
+                        }
+
+                        SettingCard {
+                            PresetStrip {
+                                width: parent ? parent.width : implicitWidth
+                                Layout.fillWidth: true
+                                title: "lockscreen presets"
+                                placeholder: "lock preset name..."
+                                saveLabel: "save lock"
+                                presets: (typeof PresetService !== "undefined" ? PresetService?.lockPresets : null) ?? []
+                                activeId: (typeof PresetService !== "undefined" ? PresetService?.activeLockPresetName : "custom") ?? "custom"
+                                onApplyRequested: (pid) => PresetService?.applyLockPresetById(pid)
+                                onSaveRequested: (name) => PresetService?.saveLockPreset(name, "")
+                                onDeleteRequested: (pid) => PresetService?.deleteLockPreset(pid)
+                            }
+                        }
+
+                        CategoryHeader {
+                            title: "lockscreen & pam"
+                            subtitle: "session authentication rules and power dock controls"
+                            icon: Theme.iconLock
+                        }
+
+                        SettingCard {
+                            ChoiceRow {
+                                title: "pam auth service"
+                                model: [
+                                    { label: "swaylock", value: "swaylock" },
+                                    { label: "login", value: "login" }
+                                ]
+                                currentValue: (Settings.lockPamService === "login") ? "login" : "swaylock"
+                                onSelected: (val) => {
+                                    Settings.lockPamService = String(val) === "login" ? "login" : "swaylock";
+                                    root.saveSettings();
+                                }
+                            }
+
+                            RowDivider {}
+
+                            ToggleRow {
+                                icon: Theme.iconKeyboard
+                                title: "auto-submit at target length"
+                                subtitle: "submit password automatically once target character count is reached"
+                                checked: Settings.lockAutoSubmitLength
+                                onToggled: {
+                                    Settings.lockAutoSubmitLength = !Settings.lockAutoSubmitLength;
+                                    root.saveSettings();
+                                }
+                            }
+
+                            SliderRow {
+                                visible: Settings.lockAutoSubmitLength
+                                title: "auto-submit password length"
+                                from: 4
+                                to: 32
+                                stepSize: 1
+                                value: Settings.lockAutoSubmitTargetLen
+                                formatter: (v) => Math.round(v) + " chars"
+                                onMoved: (val) => Settings.lockAutoSubmitTargetLen = Math.round(val)
+                            }
+
+                            RowDivider {}
+
+                            ToggleRow {
+                                icon: Theme.iconPower
+                                title: "show bottom power dock"
+                                subtitle: "display lockscreen session and power action buttons"
+                                checked: Settings.lockShowPowerDock
+                                onToggled: {
+                                    Settings.lockShowPowerDock = !Settings.lockShowPowerDock;
+                                    root.saveSettings();
+                                }
+                            }
+
+                            ToggleRow {
+                                icon: Theme.iconShield
+                                title: "2-step confirm on power actions"
+                                subtitle: "require a second click before suspend, reboot, or shutdown"
+                                checked: Settings.lockConfirmPowerActions
+                                onToggled: {
+                                    Settings.lockConfirmPowerActions = !Settings.lockConfirmPowerActions;
+                                    root.saveSettings();
+                                }
+                            }
+
+                            ToggleRow {
+                                icon: Theme.iconLogout
+                                title: "include logout on lockscreen"
+                                subtitle: "show logout action inside the lockscreen power dock"
+                                checked: Settings.lockAllowLogoutOnLock
+                                onToggled: {
+                                    Settings.lockAllowLogoutOnLock = !Settings.lockAllowLogoutOnLock;
+                                    root.saveSettings();
+                                }
+                            }
+
+                            RowDivider {}
+
+                            ToggleRow {
+                                icon: Theme.iconWallpaper
+                                title: "sync lock wallpaper with desktop"
+                                subtitle: "mirror current desktop wallpaper onto the lockscreen"
+                                checked: Settings.lockWallpaperSync
+                                onToggled: {
+                                    Settings.lockWallpaperSync = !Settings.lockWallpaperSync;
+                                    root.saveSettings();
+                                }
+                            }
+
+                            ColumnLayout {
+                                visible: !Settings.lockWallpaperSync
+                                width: parent ? parent.width : undefined
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                Text {
+                                    text: "custom lock wallpaper path"
+                                    font.family: Theme.fontFamily
+                                    font.variableAxes: Theme.sansAxes
+                                    font.pixelSize: Theme.fontSizeXs
+                                    font.weight: Theme.fontWeightMedium
+                                    color: Theme.textSecondary
+                                    Layout.fillWidth: true
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 34
+                                    radius: root.isSharp ? 0 : Theme.radiusSm
+                                    color: root.tonalCard(0)
+                                    border.width: (lockWpInput.activeFocus || Theme.isOutlined) ? 1 : 0
+                                    border.color: lockWpInput.activeFocus ? Theme.primary : Theme.widgetBorder
+
+                                    Text {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "/path/to/wallpaper.png"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.textSecondary
+                                        opacity: 0.55
+                                        visible: lockWpInput.text.length === 0
+                                        elide: Text.ElideRight
+                                    }
+
+                                    TextInput {
+                                        id: lockWpInput
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.textPrimary
+                                        selectByMouse: true
+                                        clip: true
+                                        Component.onCompleted: text = Settings.lockCustomWallpaper || ""
+                                        onTextEdited: {
+                                            Settings.lockCustomWallpaper = text;
+                                            root.saveSettings();
+                                        }
+                                        Connections {
+                                            target: Settings
+                                            function onLockCustomWallpaperChanged() {
+                                                if (!lockWpInput.activeFocus && lockWpInput.text !== (Settings.lockCustomWallpaper || "")) {
+                                                    lockWpInput.text = Settings.lockCustomWallpaper || "";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            RowDivider {}
+
+                            RowLayout {
+                                width: parent ? parent.width : undefined
+                                Layout.fillWidth: true
+                                spacing: 10
+
+                                Rectangle {
+                                    Layout.preferredWidth: 32
+                                    Layout.preferredHeight: 32
+                                    radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.radiusMd)
+                                    color: Theme.primary_overlay
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: Theme.iconLock
+                                        font.family: Theme.fontIcon
+                                        font.variableAxes: Theme.iconAxes
+                                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                                        color: Theme.primary
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+
+                                    Text {
+                                        text: "test lockscreen"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeSm
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: Theme.textPrimary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Text {
+                                        text: "lock the current session right now"
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.textSecondary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: 28
+                                    implicitWidth: lockNowTxt.implicitWidth + 16
+                                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                                    color: lockNowMouse.containsMouse ? Theme.primary : Theme.primary_overlay
+                                    border.width: (lockNowMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                    border.color: lockNowMouse.containsMouse ? Theme.primary : Theme.widgetBorder
+
+                                    Text {
+                                        id: lockNowTxt
+                                        anchors.centerIn: parent
+                                        text: "lock now"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightBold
+                                        color: lockNowMouse.containsMouse ? Theme.on_primary : Theme.primary
+                                    }
+
+                                    MouseArea {
+                                        id: lockNowMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.runJumpAction("lockNow")
+                                    }
+                                }
+                            }
+                        }
+
+                        CategoryHeader {
+                            title: "sddm login greeter"
+                            subtitle: "sync greeter labels and date badge to delirium-sddm"
+                            icon: Theme.iconSparkles
+                        }
+
+                        SettingCard {
+                            Repeater {
+                                model: [
+                                    { key: "sddmIdentityLabel", label: "greeter user pill label", placeholder: "leave blank to use username" },
+                                    { key: "sddmGreetingOverride", label: "greeter greeting / subtitle override", placeholder: "leave blank for default greeting" }
+                                ]
+
+                                delegate: ColumnLayout {
+                                    id: sddmField
+                                    required property var modelData
+                                    width: parent ? parent.width : undefined
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    Text {
+                                        text: sddmField.modelData.label
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightMedium
+                                        color: Theme.textSecondary
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 34
+                                        radius: root.isSharp ? 0 : Theme.radiusSm
+                                        color: root.tonalCard(0)
+                                        border.width: (sddmInput.activeFocus || Theme.isOutlined) ? 1 : 0
+                                        border.color: sddmInput.activeFocus ? Theme.primary : Theme.widgetBorder
+
+                                        Text {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: sddmField.modelData.placeholder
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.textSecondary
+                                            opacity: 0.55
+                                            visible: sddmInput.text.length === 0
+                                            elide: Text.ElideRight
+                                        }
+
+                                        TextInput {
+                                            id: sddmInput
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.textPrimary
+                                            selectByMouse: true
+                                            clip: true
+                                            Component.onCompleted: text = Settings[sddmField.modelData.key] || ""
+                                            onTextEdited: {
+                                                Settings[sddmField.modelData.key] = text;
+                                                root.saveSettings();
+                                            }
+                                            Connections {
+                                                target: Settings
+                                                function onSddmIdentityLabelChanged() {
+                                                    if (sddmField.modelData.key === "sddmIdentityLabel" && !sddmInput.activeFocus && sddmInput.text !== (Settings.sddmIdentityLabel || "")) {
+                                                        sddmInput.text = Settings.sddmIdentityLabel || "";
+                                                    }
+                                                }
+                                                function onSddmGreetingOverrideChanged() {
+                                                    if (sddmField.modelData.key === "sddmGreetingOverride" && !sddmInput.activeFocus && sddmInput.text !== (Settings.sddmGreetingOverride || "")) {
+                                                        sddmInput.text = Settings.sddmGreetingOverride || "";
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ToggleRow {
+                                icon: Theme.iconCalendar
+                                title: "show corner date badge"
+                                subtitle: "show corner date when clock date is hidden"
+                                checked: Settings.sddmShowDateBadge
+                                onToggled: {
+                                    Settings.sddmShowDateBadge = !Settings.sddmShowDateBadge;
+                                    root.saveSettings();
+                                }
+                            }
+
+                            RowDivider {}
+
+                            RowLayout {
+                                width: parent ? parent.width : undefined
+                                Layout.fillWidth: true
+                                spacing: 10
+
+                                Rectangle {
+                                    Layout.preferredWidth: 32
+                                    Layout.preferredHeight: 32
+                                    radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.radiusMd)
+                                    color: Theme.primary_overlay
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: Theme.iconRefresh
+                                        font.family: Theme.fontIcon
+                                        font.variableAxes: Theme.iconAxes
+                                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                                        color: Theme.primary
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+
+                                    Text {
+                                        text: "sync sddm theme now"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeSm
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: Theme.textPrimary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Text {
+                                        text: "flush lockscreen state and regenerate greeter theme.json"
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.textSecondary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: 28
+                                    implicitWidth: syncSddmTxt.implicitWidth + 16
+                                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                                    color: syncSddmMouse.containsMouse ? Theme.primary : Theme.primary_overlay
+                                    border.width: (syncSddmMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                    border.color: syncSddmMouse.containsMouse ? Theme.primary : Theme.widgetBorder
+
+                                    Text {
+                                        id: syncSddmTxt
+                                        anchors.centerIn: parent
+                                        text: "sync sddm"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightBold
+                                        color: syncSddmMouse.containsMouse ? Theme.on_primary : Theme.primary
+                                    }
+
+                                    MouseArea {
+                                        id: syncSddmMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.runJumpAction("syncSddm")
+                                    }
+                                }
+                            }
+                        }
+
+                        CategoryHeader {
+                            title: "polkit authentication"
+                            subtitle: "live studio panel shared with the native polkit dialog"
+                            icon: Theme.iconShield
+                        }
+
+                        PolkitStudioPanel {
+                            Layout.fillWidth: true
+                            open: true
+                            embedded: true
+                        }
+                    }
+                }
+                TabScrollTrack { target: flickSecurity }
 
                 // 3. keybinds tab (lazy-loaded when keybinds tab is active)
                 Item {
@@ -1792,8 +2075,6 @@ BarPill {
                         id: advancedCol
                         width: parent.width
                         spacing: Theme.popupSpacing
-
-                        readonly property var aliasKeys: Object.keys(Settings.networkAliases || {})
 
                         CategoryHeader {
                             title: "shell profiles & process"
@@ -1967,103 +2248,84 @@ BarPill {
                         }
 
                         CategoryHeader {
-                            title: "network aliases"
-                            icon: Theme.iconWifi
-                        }
-
-                        SettingCard {
-                            Rectangle {
-                                width: parent.width
-                                height: 34
-                                color: "transparent"
-                                visible: advancedCol.aliasKeys.length === 0
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "no custom network aliases saved yet (rename in wi-fi menu)"
-                                    font.family: Theme.fontFamily
-                                    font.variableAxes: Theme.sansAxes
-                                    font.weight: Theme.fontWeightRegular
-                                    font.pixelSize: Theme.fontSizeXs
-                                    color: Theme.textSecondary
-                                }
-                            }
-
-                            Repeater {
-                                model: advancedCol.aliasKeys
-
-                                delegate: Column {
-                                    required property string modelData
-                                    required property int index
-                                    width: parent.width
-
-                                    RowDivider { visible: index > 0 }
-
-                                    Rectangle {
-                                        width: parent.width
-                                        height: 38
-                                        color: "transparent"
-
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 8
-                                            anchors.rightMargin: 8
-                                            spacing: 8
-
-                                            Text {
-                                                text: Theme.iconWifi
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: Theme.fontSizeXs
-                                                color: Theme.primary
-                                            }
-
-                                            Text {
-                                                text: (Settings.networkAliases && Settings.networkAliases[modelData]) || ""
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
-                                                font.pixelSize: Theme.fontSizeSm
-                                                font.weight: Theme.fontWeightBold
-                                                color: Theme.textPrimary
-                                            }
-
-                                            Text {
-                                                text: "(" + modelData + ")"
-                                                font.family: Theme.fontMono
-                                                font.variableAxes: Theme.monoAxes
-                                                font.weight: Theme.monoWeightRegular
-                                                font.pixelSize: Theme.fontSizeXs
-                                                color: Theme.textSecondary
-                                                Layout.fillWidth: true
-                                                elide: Text.ElideRight
-                                            }
-
-                                            IconButton {
-                                                icon: Theme.iconTrash
-                                                iconSize: Theme.fontSizeXs
-                                                tooltip: "remove alias"
-                                                onClicked: Settings.setNetworkAlias(modelData, "")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        CategoryHeader {
                             title: "onboarding & recovery"
                             icon: Theme.iconSparkles
                         }
 
                         SettingCard {
-                            ToggleRow {
-                                icon: Theme.iconSparkles
-                                title: "reopen welcome guide"
-                                subtitle: "launch the onboarding & vibe calibration wizard"
-                                checked: false
-                                onToggled: {
-                                    popup.open = false;
-                                    Settings.requestWelcomeOpen();
+                            RowLayout {
+                                width: parent ? parent.width : undefined
+                                Layout.fillWidth: true
+                                spacing: 10
+
+                                Rectangle {
+                                    Layout.preferredWidth: 32
+                                    Layout.preferredHeight: 32
+                                    radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Theme.radiusMd)
+                                    color: root.tonalCard(2)
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: Theme.iconSparkles
+                                        font.family: Theme.fontIcon
+                                        font.variableAxes: Theme.iconAxes
+                                        font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
+                                        color: Theme.textSecondary
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+
+                                    Text {
+                                        text: "reopen welcome guide"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeSm
+                                        font.weight: Theme.fontWeightDemiBold
+                                        color: Theme.textPrimary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Text {
+                                        text: "launch the onboarding & vibe calibration wizard"
+                                        font.family: Theme.fontMono
+                                        font.variableAxes: Theme.monoAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        color: Theme.textSecondary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: 28
+                                    implicitWidth: welBtnTxt.implicitWidth + 16
+                                    radius: root.isSharp ? 0 : Math.round(height / 2)
+                                    color: welMouse.containsMouse ? Theme.primary : root.tonalCard(2)
+                                    border.width: (welMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+                                    border.color: welMouse.containsMouse ? Theme.primary : Theme.widgetBorder
+
+                                    Text {
+                                        id: welBtnTxt
+                                        anchors.centerIn: parent
+                                        text: "open"
+                                        font.family: Theme.fontFamily
+                                        font.variableAxes: Theme.sansAxes
+                                        font.pixelSize: Theme.fontSizeXs
+                                        font.weight: Theme.fontWeightBold
+                                        color: welMouse.containsMouse ? Theme.on_primary : Theme.textPrimary
+                                    }
+
+                                    MouseArea {
+                                        id: welMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.runJumpAction("welcome")
+                                    }
                                 }
                             }
 
@@ -2187,7 +2449,7 @@ BarPill {
                         text: "esc"
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
-                        font.pixelSize: 10
+                        font.pixelSize: Theme.fontSizeXs
                         font.weight: Theme.monoWeightBold
                         color: Theme.textSecondary
                     }
@@ -2196,7 +2458,7 @@ BarPill {
                 Text {
                     text: "close"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 10
+                    font.pixelSize: Theme.fontSizeXs
                     color: Theme.textSecondary
                     opacity: 0.8
                 }

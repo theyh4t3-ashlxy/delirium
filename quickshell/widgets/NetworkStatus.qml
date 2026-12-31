@@ -646,7 +646,7 @@ BarPill {
                         textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.fontSizeXs
                         color: Theme.error
                         wrapMode: Text.WordWrap
                     }
@@ -1153,11 +1153,15 @@ BarPill {
                     border.color: Theme.cardBorder
                     clip: true
 
-                    // Subtle scanning indicator bar along top edge while busy or searching empty AP list
+                    // Subtle scanning indicator bar inset inside top corners
                     Item {
+                        id: wifiScanWrap
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
+                        anchors.leftMargin: root.isSharp ? 0 : netListCard.outerR
+                        anchors.rightMargin: root.isSharp ? 0 : netListCard.outerR
+                        anchors.topMargin: 2
                         height: 3
                         visible: root.busyAction || (NetworkService.wifiEnabled && !root.showSavedManager && root.sortedNetworks.length === 0)
                         z: 2
@@ -1165,6 +1169,7 @@ BarPill {
 
                         Rectangle {
                             anchors.fill: parent
+                            radius: root.isSharp ? 0 : Math.round(height / 2)
                             color: Theme.alpha(Theme.primary, 0.14)
                         }
 
@@ -1181,7 +1186,7 @@ BarPill {
                                 loops: Animation.Infinite
                                 NumberAnimation {
                                     from: -wifiScanRunner.width
-                                    to: netListCard.width
+                                    to: wifiScanWrap.width
                                     duration: 1200
                                     easing.type: Easing.InOutCubic
                                 }
@@ -1239,7 +1244,7 @@ BarPill {
                             }
                         }
 
-                        // saved profiles manager list
+                        // saved profiles manager list (also shows & manages custom network aliases)
                         ListView {
                             id: savedList
                             visible: root.showSavedManager
@@ -1253,8 +1258,10 @@ BarPill {
                             delegate: Rectangle {
                                 required property var modelData
                                 readonly property bool isAct: modelData.active === "true"
+                                readonly property string rawName: modelData.name || ""
+                                readonly property string aliasVal: (Settings?.networkAliases && Settings.networkAliases[rawName]) ? Settings.networkAliases[rawName] : ""
                                 width: savedList.width
-                                height: 42
+                                height: aliasVal !== "" ? 48 : 42
                                 radius: root.isSharp ? 0 : Math.min(Theme.radiusMd, Theme.innerRadius(netListCard.outerR, 10))
                                 color: isAct ? Theme.primary_overlay : root.tonalCard(2)
                                 border.width: (isAct || Theme.isOutlined) ? 1 : 0
@@ -1266,16 +1273,41 @@ BarPill {
                                     anchors.rightMargin: 8
                                     spacing: 8
 
-                                    Text {
-                                        text: (modelData.name || "").toLowerCase()
-                                        textFormat: Text.PlainText
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: isAct ? Theme.fontWeightBold : Theme.fontWeightMedium
-                                        color: isAct ? Theme.primary : Theme.on_surface
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        elide: Text.ElideRight
+                                        spacing: 1
+
+                                        Text {
+                                            text: (aliasVal !== "" ? aliasVal : rawName).toLowerCase()
+                                            textFormat: Text.PlainText
+                                            font.family: Theme.fontFamily
+                                            font.variableAxes: Theme.sansAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            font.weight: isAct ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                            color: isAct ? Theme.primary : Theme.on_surface
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            visible: aliasVal !== ""
+                                            text: "ssid: " + rawName.toLowerCase()
+                                            textFormat: Text.PlainText
+                                            font.family: Theme.fontMono
+                                            font.variableAxes: Theme.monoAxes
+                                            font.pixelSize: Theme.fontSizeXs
+                                            color: Theme.on_surface_variant
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    IconButton {
+                                        visible: aliasVal !== ""
+                                        icon: Theme.iconEdit
+                                        iconSize: 11
+                                        tooltip: "clear custom alias"
+                                        onClicked: Settings?.setNetworkAlias(rawName, "")
                                     }
 
                                     IconButton {
@@ -1292,6 +1324,94 @@ BarPill {
                                         opacity: root.busyAction ? 0.5 : 1.0
                                         tooltip: "forget network"
                                         onClicked: root.runNetCmd(["forget", modelData.uuid || modelData.name])
+                                    }
+                                }
+                            }
+                        }
+
+                        // orphaned custom network aliases (saved for networks not currently in savedProfiles)
+                        ColumnLayout {
+                            id: aliasStripCol
+                            readonly property var orphanAliasKeys: {
+                                const aliases = Settings?.networkAliases || ({});
+                                const savedSet = {};
+                                for (let i = 0; i < root.savedProfiles.length; i++) {
+                                    const nm = root.savedProfiles[i]?.name;
+                                    if (nm) savedSet[nm] = true;
+                                }
+                                return Object.keys(aliases).filter(k => aliases[k] && !savedSet[k]);
+                            }
+                            visible: root.showSavedManager && orphanAliasKeys.length > 0
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 6
+                                Layout.rightMargin: 6
+                                Layout.preferredHeight: 1
+                                color: Theme.isOutlined
+                                    ? Theme.widgetBorder
+                                    : Theme.alpha(Theme.outline_variant, Theme.isLightMode ? 0.34 : 0.24)
+                            }
+
+                            Text {
+                                text: "other saved aliases (" + aliasStripCol.orphanAliasKeys.length + ")"
+                                font.family: Theme.fontMono
+                                font.variableAxes: Theme.monoAxes
+                                font.pixelSize: Theme.fontSizeXs
+                                color: Theme.on_surface_variant
+                            }
+
+                            Flickable {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Math.min(96, aliasRowsCol.implicitHeight)
+                                contentWidth: width
+                                contentHeight: aliasRowsCol.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+
+                                ColumnLayout {
+                                    id: aliasRowsCol
+                                    width: parent.width
+                                    spacing: 4
+
+                                    Repeater {
+                                        model: aliasStripCol.orphanAliasKeys
+                                        delegate: Rectangle {
+                                            required property string modelData
+                                            Layout.fillWidth: true
+                                            implicitHeight: 30
+                                            radius: root.isSharp ? 0 : Theme.radiusSm
+                                            color: root.tonalCard(2)
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 4
+                                                spacing: 6
+
+                                                Text {
+                                                    text: (Settings.networkAliases[modelData] || "") + " (" + modelData + ")"
+                                                    textFormat: Text.PlainText
+                                                    font.family: Theme.fontMono
+                                                    font.variableAxes: Theme.monoAxes
+                                                    font.pixelSize: Theme.fontSizeXs
+                                                    color: Theme.on_surface_variant
+                                                    elide: Text.ElideRight
+                                                    Layout.fillWidth: true
+                                                }
+
+                                                IconButton {
+                                                    icon: Theme.iconTrash
+                                                    iconSize: 10
+                                                    implicitWidth: 22
+                                                    implicitHeight: 22
+                                                    tooltip: "remove alias"
+                                                    onClicked: Settings?.setNetworkAlias(modelData, "")
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

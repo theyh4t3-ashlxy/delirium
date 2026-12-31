@@ -131,6 +131,7 @@ RowLayout {
                 color: Theme.textPrimary
                 selectByMouse: true
                 maximumLength: 7
+                clip: true
 
                 Text {
                     text: "#hex"

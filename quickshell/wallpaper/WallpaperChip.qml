@@ -56,6 +56,7 @@ Rectangle {
     RowLayout {
         id: chipRow
         anchors.centerIn: parent
+        width: Math.min(implicitWidth, Math.max(0, chipRoot.width - 12))
         spacing: 5
 
         Rectangle {
@@ -77,7 +78,11 @@ Rectangle {
 
         Text {
             visible: chipRoot.label !== ""
+            Layout.fillWidth: chipRoot.fillWidth
             text: chipRoot.label
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
             font.family: Theme.fontFamily
             font.variableAxes: Theme.sansAxes
             font.pixelSize: chipRoot.fontSize

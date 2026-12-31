@@ -1,6 +1,7 @@
 // WallpaperDetailDrawer.qml — local & Wallhaven wallpaper details, palette, tags, and similar overlay
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import ".."
 import "../controls"
 import "../services"
@@ -28,10 +29,11 @@ Rectangle {
     readonly property int cardRadius: isSharp ? 0 : Math.max(Theme.radiusLg, 20)
 
     anchors.fill: parent
+    anchors.margins: -Theme.popupPadding
     z: 60
     visible: opacity > 0.01
     opacity: isOpen ? 1.0 : 0.0
-    radius: isSharp ? 0 : Theme.radiusMd
+    radius: Theme.popupRadius <= 0 ? 0 : Theme.popupRadius
     color: Theme.alpha(Theme.scrim, Theme.isLightMode ? 0.36 : 0.68)
 
     Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
@@ -151,7 +153,7 @@ Rectangle {
             }
 
             // hero preview image + overlay stats
-            Rectangle {
+            ClippingRectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: drawerRoot.selectedDetailItem?.isLocal ?? false
                 Layout.preferredHeight: 205
@@ -159,7 +161,6 @@ Rectangle {
                 color: Theme.tonalSurface(2)
                 border.color: Theme.isOutlined ? Theme.cardBorder : "transparent"
                 border.width: Theme.isOutlined ? 1 : 0
-                clip: true
 
                 Image {
                     anchors.fill: parent
@@ -276,39 +277,53 @@ Rectangle {
             }
 
             // clickable tags (hidden for local details which show full path & quick actions)
-            Flickable {
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: !(drawerRoot.selectedDetailItem?.isLocal ?? false)
-                clip: true
-                contentHeight: tagsFlow.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
 
-                Flow {
-                    id: tagsFlow
-                    width: parent.width
-                    spacing: 6
+                Flickable {
+                    id: tagsFlick
+                    anchors.fill: parent
+                    anchors.rightMargin: contentHeight > height ? 8 : 0
+                    clip: true
+                    contentWidth: width
+                    contentHeight: tagsFlow.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
 
-                    Repeater {
-                        model: Array.isArray(drawerRoot.detailMeta?.tags) ? drawerRoot.detailMeta.tags : []
-                        delegate: WallpaperChip {
-                            required property string modelData
-                            label: "#" + modelData
-                            chipHeight: 26
-                            inactiveBg: Theme.widgetBg
-                            onClicked: drawerRoot.searchTagRequested(modelData)
+                    Flow {
+                        id: tagsFlow
+                        width: parent.width
+                        spacing: 6
+
+                        Repeater {
+                            model: Array.isArray(drawerRoot.detailMeta?.tags) ? drawerRoot.detailMeta.tags : []
+                            delegate: WallpaperChip {
+                                required property string modelData
+                                label: "#" + modelData
+                                chipHeight: 26
+                                inactiveBg: Theme.widgetBg
+                                onClicked: drawerRoot.searchTagRequested(modelData)
+                            }
+                        }
+
+                        Text {
+                            visible: !drawerRoot.detailMeta?.loading && (!drawerRoot.detailMeta?.tags || drawerRoot.detailMeta.tags.length === 0)
+                            text: "no public tags returned for this wallpaper"
+                            font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
+                            font.weight: Theme.fontWeightRegular
+                            font.pixelSize: Theme.fontSizeXs
+                            color: Theme.on_surface_variant
                         }
                     }
+                }
 
-                    Text {
-                        visible: !drawerRoot.detailMeta?.loading && (!drawerRoot.detailMeta?.tags || drawerRoot.detailMeta.tags.length === 0)
-                        text: "no public tags returned for this wallpaper"
-                        font.family: Theme.fontFamily
-                        font.variableAxes: Theme.sansAxes
-                        font.weight: Theme.fontWeightRegular
-                        font.pixelSize: Theme.fontSizeXs
-                        color: Theme.on_surface_variant
-                    }
+                TabScrollTrack {
+                    target: tagsFlick
+                    anchors.right: parent.right
+                    rightInset: 0
+                    verticalInset: 2
                 }
             }
 

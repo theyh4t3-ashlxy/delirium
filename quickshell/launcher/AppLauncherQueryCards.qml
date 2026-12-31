@@ -316,7 +316,7 @@ ColumnLayout {
                 Text {
                     text: cardsRoot.isWebSearch ? Theme.iconGlobe : ">_"
                     font.family: cardsRoot.isWebSearch ? Theme.fontIcon : Theme.fontMono
-                    font.variableAxes: Theme.iconAxes
+                    font.variableAxes: cardsRoot.isWebSearch ? Theme.iconAxes : Theme.monoAxes
                     font.pixelSize: Theme.fontSizeSm
                     font.weight: Theme.fontWeightBold
                     color: cmdCard.accentCol

@@ -17,6 +17,7 @@ BarPill {
     property string searchQuery: ""
     property string activeAppFilter: ""
     property bool showDndTimers: false
+    property bool showNotifSettings: false
 
     readonly property bool isSharp: Theme.widgetRadius <= 0
     readonly property real cardOuterR: isSharp ? 0 : Math.min(Theme.radiusLg, 16)
@@ -297,6 +298,7 @@ BarPill {
         onOpenChanged: {
             if (!open) {
                 root.showDndTimers = false;
+                root.showNotifSettings = false;
             }
         }
 
@@ -364,11 +366,25 @@ BarPill {
                 }
 
                 IconButton {
+                    icon: Theme.iconSettings
+                    iconSize: Theme.fontSizeSm
+                    highlighted: root.showNotifSettings
+                    tooltip: "toast preferences"
+                    onClicked: {
+                        root.showNotifSettings = !root.showNotifSettings;
+                        if (root.showNotifSettings) root.showDndTimers = false;
+                    }
+                }
+
+                IconButton {
                     icon: Theme.iconClock
                     iconSize: Theme.fontSizeSm
                     highlighted: root.showDndTimers || root.dndSec > 0
                     tooltip: "timed do not disturb"
-                    onClicked: root.showDndTimers = !root.showDndTimers
+                    onClicked: {
+                        root.showDndTimers = !root.showDndTimers;
+                        if (root.showDndTimers) root.showNotifSettings = false;
+                    }
                 }
 
                 // Morphing DND Pill -> Squircle
@@ -473,6 +489,71 @@ BarPill {
                             return -1;
                         }
                         onSelected: (val) => NotificationService?.setDndForMinutes(val)
+                    }
+                }
+            }
+
+            // Collapsible toast notification preferences (moved out of QuickSettings)
+            Rectangle {
+                Layout.fillWidth: true
+                visible: root.showNotifSettings
+                implicitHeight: notifPrefsCol.implicitHeight + 20
+                radius: root.cardOuterR
+                color: root.surfaceTier(1)
+                border.color: Theme.isOutlined ? Theme.alpha(Theme.primary, 0.45) : "transparent"
+                border.width: Theme.isOutlined ? 1 : 0
+
+                ColumnLayout {
+                    id: notifPrefsCol
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 8
+
+                    Text {
+                        text: "toast preferences"
+                        font.family: Theme.fontDisplay
+                        font.variableAxes: Theme.displayAxes
+                        font.pixelSize: Theme.fontSizeXs
+                        font.weight: Theme.fontWeightBold
+                        color: Theme.primary
+                    }
+
+                    ChoiceRow {
+                        Layout.fillWidth: true
+                        title: "auto-dismiss timeout"
+                        model: [
+                            { label: "3s", value: 3000 },
+                            { label: "5s", value: 5000 },
+                            { label: "8s", value: 8000 },
+                            { label: "12s", value: 12000 },
+                            { label: "sticky", value: 0 }
+                        ]
+                        currentValue: Settings?.notificationTimeout ?? 5000
+                        onSelected: (value) => { if (Settings) Settings.notificationTimeout = value; }
+                    }
+
+                    ChoiceRow {
+                        Layout.fillWidth: true
+                        title: "anchor edge"
+                        model: [
+                            { label: "right", value: "right" },
+                            { label: "left", value: "left" },
+                            { label: "top", value: "top" },
+                            { label: "bottom", value: "bottom" }
+                        ]
+                        currentValue: Settings?.notificationEdge || "right"
+                        onSelected: (value) => { if (Settings) Settings.notificationEdge = value; }
+                    }
+
+                    ChoiceRow {
+                        Layout.fillWidth: true
+                        title: "toast corner style"
+                        model: [
+                            { label: "concave scoop", value: "concave" },
+                            { label: "rounded card", value: "rounded" }
+                        ]
+                        currentValue: Settings?.notificationCornerStyle || "concave"
+                        onSelected: (value) => { if (Settings) Settings.notificationCornerStyle = value; }
                     }
                 }
             }
@@ -724,7 +805,7 @@ BarPill {
                                             text: String(notifGroup.modelData.items.length)
                                             font.family: Theme.fontMono
                                             font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: 9
+                                            font.pixelSize: Theme.fontSizeXs
                                             font.weight: Theme.monoWeightBold
                                             color: notifGroup.modelData.hasCritical ? Theme.error : Theme.on_surface_variant
                                         }
@@ -745,7 +826,7 @@ BarPill {
                                             text: "dismiss group"
                                             font.family: Theme.fontMono
                                             font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: 9
+                                            font.pixelSize: Theme.fontSizeXs
                                             color: clearGrpMouse.containsMouse ? Theme.error : Theme.on_surface_variant
                                         }
 
@@ -884,7 +965,7 @@ BarPill {
                                                             text: "urgent"
                                                             font.family: Theme.fontMono
                                                             font.variableAxes: Theme.monoAxes
-                                                            font.pixelSize: 9
+                                                            font.pixelSize: Theme.fontSizeXs
                                                             font.weight: Theme.monoWeightBold
                                                             color: Theme.on_error
                                                         }

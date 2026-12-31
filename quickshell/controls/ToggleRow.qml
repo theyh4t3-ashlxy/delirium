@@ -90,12 +90,6 @@ Rectangle {
         hoveredHint: trMouse.containsMouse
         pressedHint: trMouse.pressed
         checked: trRoot.checked
-
-        Binding {
-            target: trSwitch
-            property: "checked"
-            value: trRoot.checked
-        }
     }
 
     Column {

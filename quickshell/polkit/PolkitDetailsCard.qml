@@ -57,6 +57,7 @@ Rectangle {
                 height: 24
                 implicitWidth: copyIdRow.implicitWidth + 14
                 radius: detailsRoot.isSharp ? 0 : 12
+                scale: copyIdMouse.pressed ? 0.94 : 1.0
                 color: detailsRoot.copied
                     ? Theme.primary_overlay
                     : (copyIdMouse.containsMouse ? Theme.tonalSurface(4) : Theme.tonalSurface(3))
@@ -65,6 +66,7 @@ Rectangle {
                     : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
                 border.width: (detailsRoot.copied || copyIdMouse.containsMouse || Theme.isOutlined) ? 1 : 0
 
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
                 Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 RowLayout {
@@ -129,11 +131,15 @@ Rectangle {
                 height: 22
                 implicitWidth: cookieToggleTxt.implicitWidth + 12
                 radius: detailsRoot.isSharp ? 0 : 11
+                scale: cookieToggleMouse.pressed ? 0.94 : 1.0
                 color: cookieToggleMouse.containsMouse ? Theme.tonalSurface(4) : Theme.tonalSurface(3)
                 border.color: cookieToggleMouse.containsMouse
                     ? Theme.alpha(Theme.primary, 0.5)
                     : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
                 border.width: (cookieToggleMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+
+                Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                 Text {
                     id: cookieToggleTxt

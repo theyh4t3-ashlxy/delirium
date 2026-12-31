@@ -522,6 +522,20 @@ BarPill {
                 reloadLocalWallpapers();
             }
         }
+        function onRequestWallpaperTab(tabName) {
+            if (root.isTargetMonitorActive()) {
+                if (["local", "online", "live", "theme"].indexOf(tabName) !== -1) {
+                    root.activeTab = tabName;
+                }
+                root.syncAnchor();
+                popup.open = true;
+                if (root.activeTab === "local" || root.activeTab === "live") {
+                    reloadLocalWallpapers();
+                } else if (root.activeTab === "online" && root.onlineWallpapers.length === 0) {
+                    fetchWallhaven(root.onlineQuery, root.onlineSorting, root.onlinePage, root.onlineResolution);
+                }
+            }
+        }
         function onRequestWallpaperClose() {
             popup.open = false;
         }

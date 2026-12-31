@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Widgets
 import ".."
 import "../controls"
 
@@ -55,9 +56,20 @@ PanelWindow {
     readonly property int frameR: isSharp ? 0 : Theme.radiusMd
     readonly property int barR: isSharp ? 0 : 15
     readonly property int btnOuterR: isSharp ? 0 : Math.max(Theme.radiusSm, Theme.innerRadius(barR, 3))
-    readonly property int btnInnerR: isSharp ? 0 : Theme.connectedInnerRadius
+    readonly property int btnInnerR: isSharp ? 0 : Math.min(btnOuterR, Math.max(5, Theme.connectedInnerRadius))
     readonly property bool showControls: dragMouse.containsMouse || toolbarHover.containsMouse || ctrlFocusGuard > 0
     property int ctrlFocusGuard: 0
+
+    function safeFileUrl(rawPath) {
+        let p = String(rawPath || "").trim();
+        if (!p) return "";
+        if (typeof ScreenshotService !== "undefined" && ScreenshotService?.validateImagePath) {
+            let valid = ScreenshotService.validateImagePath(p);
+            if (!valid) return "";
+            p = valid;
+        }
+        return "file://" + p.split("/").map(encodeURIComponent).join("/");
+    }
 
     Timer {
         id: copyTimer
@@ -74,8 +86,8 @@ PanelWindow {
         property bool isLast: false
         signal clicked()
 
-        readonly property real leftCap: (isFirst || m.containsMouse || m.pressed) ? pinRoot.btnOuterR : pinRoot.btnInnerR
-        readonly property real rightCap: (isLast || m.containsMouse || m.pressed) ? pinRoot.btnOuterR : pinRoot.btnInnerR
+        readonly property real leftCap: isFirst ? pinRoot.btnOuterR : pinRoot.btnInnerR
+        readonly property real rightCap: isLast ? pinRoot.btnOuterR : pinRoot.btnInnerR
 
         height: 24
         implicitWidth: row.implicitWidth + (label !== "" ? 12 : 9)
@@ -133,7 +145,7 @@ PanelWindow {
         }
     }
 
-    Rectangle {
+    ClippingRectangle {
         id: pinCard
         x: Math.max(4, Math.min(pinRoot.width - width - 4, pinRoot.cardX))
         y: Math.max(4, Math.min(pinRoot.height - height - 4, pinRoot.cardY))
@@ -144,7 +156,6 @@ PanelWindow {
         border.width: (pinRoot.showControls || dragMouse.pressed || Theme.isOutlined) ? (dragMouse.pressed ? 2 : 1) : 0
         border.color: (pinRoot.showControls || dragMouse.pressed) ? Theme.primary : (Theme.isOutlined ? Theme.outline_variant : "transparent")
         opacity: Number(pinData.opacity ?? 1.0)
-        clip: true
 
         Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
         Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
@@ -152,7 +163,7 @@ PanelWindow {
         Image {
             anchors.fill: parent
             anchors.margins: pinCard.border.width
-            source: pinData.path ? ("file://" + String(pinData.path).split("/").map(encodeURIComponent).join("/")) : ""
+            source: pinRoot.safeFileUrl(pinData.path)
             fillMode: Image.PreserveAspectFit
             smooth: true
             cache: false

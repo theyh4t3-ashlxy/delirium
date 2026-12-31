@@ -45,19 +45,49 @@ Item {
         || lockPresetStrip.inputFocused
         || customClockFontField.inputActiveFocus
         || customDateFormatField.inputActiveFocus
-        || customWallpaperField.inputActiveFocus
         || wrongPwField.inputActiveFocus
         || placeholderField.inputActiveFocus
         || unlockedField.inputActiveFocus
         || checkingField.inputActiveFocus
         || pwMaskField.inputActiveFocus
-        || pamServiceField.inputActiveFocus
-        || polkitWrongField.inputActiveFocus
-        || polkitTitleField.inputActiveFocus
-        || polkitPromptField.inputActiveFocus
-        || polkitBtnField.inputActiveFocus
-        || sddmIdentityField.inputActiveFocus
-        || sddmGreetingField.inputActiveFocus
+
+                component SectionNote: Rectangle {
+                    id: noteRoot
+                    property string text: ""
+                    Layout.fillWidth: true
+                    implicitHeight: noteRow.implicitHeight + 14
+                    radius: drawerOverlay.isSharp ? 0 : Math.min(14, root.uiRadiusSm)
+                    color: root.uiWidgetBg
+                    border.color: root.uiWidgetBorder
+                    border.width: Theme.isOutlined ? 1 : 0
+
+                    RowLayout {
+                        id: noteRow
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 7
+
+                        Text {
+                            text: Theme.iconShield
+                            font.family: Theme.fontIcon
+                            font.variableAxes: Theme.iconAxes
+                            font.pixelSize: Theme.fontSizeXs
+                            color: root.uiTextSecondary
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.fmtText(noteRoot.text)
+                            font.family: Theme.fontFamily
+                            font.variableAxes: Theme.sansAxes
+                            font.pixelSize: Math.max(10, Theme.fontSizeXs - 1)
+                            color: root.uiTextSecondary
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
 
                 component OptChip: Rectangle {
                     id: cRoot
@@ -527,8 +557,8 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.topMargin: 1
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
+            anchors.leftMargin: drawerOverlay.isSharp ? 0 : Math.max(14, optionsCard.radius)
+            anchors.rightMargin: drawerOverlay.isSharp ? 0 : Math.max(14, optionsCard.radius)
             height: 1
             color: Theme.alpha("#ffffff", root.isLight ? 0.45 : 0.16)
             z: 5
@@ -559,12 +589,20 @@ Item {
                                     Layout.fillWidth: true
                                     spacing: 8
 
-                                    Text {
-                                        text: Theme.iconSliders
-                                        font.family: Theme.fontIcon
-                                        font.variableAxes: Theme.iconAxes
-                                        font.pixelSize: Theme.fontSizeMd
-                                        color: root.uiAccent
+                                    Rectangle {
+                                        Layout.preferredWidth: 28
+                                        Layout.preferredHeight: 28
+                                        radius: drawerOverlay.isSharp ? 0 : Math.min(14, Math.max(Theme.radiusSm, Theme.innerRadius(optionsCard.radius, Theme.popupPadding)))
+                                        color: root.uiAccentOverlay
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: Theme.iconSliders
+                                            font.family: Theme.fontIcon
+                                            font.variableAxes: Theme.iconAxes
+                                            font.pixelSize: Theme.fontSizeSm
+                                            color: root.uiAccent
+                                        }
                                     }
 
                                     Text {
@@ -668,11 +706,10 @@ Item {
                                     }
                                 }
 
-                                GridLayout {
+                                // connected 5-tab expressive pill strip
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    columns: 3
-                                    columnSpacing: 4
-                                    rowSpacing: 4
+                                    spacing: Theme.connectedGap
 
                                     Repeater {
                                         model: [
@@ -680,15 +717,72 @@ Item {
                                             { id: "clock",   label: "clock",   icon: Theme.iconClock },
                                             { id: "vibe",    label: "vibe",    icon: Theme.iconPalette },
                                             { id: "widgets", label: "cards",   icon: Theme.iconSettings },
-                                            { id: "idle",    label: "auth",    icon: Theme.iconShield },
-                                            { id: "sddm",    label: "sddm",    icon: Theme.iconDistro }
+                                            { id: "idle",    label: "auth",    icon: Theme.iconShield }
                                         ]
-                                        delegate: OptChip {
+                                        delegate: Rectangle {
+                                            id: tabSeg
                                             required property var modelData
-                                            label: modelData.label
-                                            icon: modelData.icon
-                                            selected: root.studioTab === modelData.id
-                                            onClicked: root.studioTab = modelData.id
+                                            required property int index
+                                            readonly property bool selected: root.studioTab === tabSeg.modelData.id
+                                            readonly property real outerR: drawerOverlay.isSharp ? 0 : 15
+                                            readonly property real innerR: drawerOverlay.isSharp ? 0 : Math.min(outerR, Math.max(4, Theme.connectedInnerRadius))
+                                            readonly property real leftR: (tabSeg.selected || tabSeg.index === 0) ? tabSeg.outerR : tabSeg.innerR
+                                            readonly property real rightR: (tabSeg.selected || tabSeg.index === 4) ? tabSeg.outerR : tabSeg.innerR
+
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 30
+                                            topLeftRadius: tabSeg.leftR
+                                            bottomLeftRadius: tabSeg.leftR
+                                            topRightRadius: tabSeg.rightR
+                                            bottomRightRadius: tabSeg.rightR
+                                            scale: tabMa.pressed ? 0.96 : 1.0
+                                            color: tabSeg.selected
+                                                ? root.uiAccentOverlay
+                                                : (tabMa.pressed ? root.uiWidgetActive : (tabMa.containsMouse ? root.uiWidgetHover : root.uiWidgetBg))
+                                            border.color: tabSeg.selected
+                                                ? Theme.alpha(root.uiAccent, 0.55)
+                                                : (Theme.isOutlined ? root.uiWidgetBorder : "transparent")
+                                            border.width: (tabSeg.selected || Theme.isOutlined) ? 1 : 0
+
+                                            Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on bottomLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on topRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on bottomRightRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on scale { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+                                            Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+
+                                            RowLayout {
+                                                anchors.centerIn: parent
+                                                spacing: 4
+
+                                                Text {
+                                                    text: tabSeg.modelData.icon
+                                                    font.family: Theme.fontIcon
+                                                    font.variableAxes: Theme.iconAxes
+                                                    font.pixelSize: Theme.fontSizeXs
+                                                    color: tabSeg.selected ? root.uiAccent : root.uiTextSecondary
+                                                }
+
+                                                Text {
+                                                    text: root.fmtText(tabSeg.modelData.label)
+                                                    font.family: Theme.fontFamily
+                                                    font.variableAxes: Theme.sansAxes
+                                                    font.pixelSize: Theme.fontSizeXs
+                                                    font.weight: tabSeg.selected ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                                    color: tabSeg.selected ? root.uiAccent : root.uiTextSecondary
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: tabMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    root.studioTab = tabSeg.modelData.id;
+                                                    lockSurface.claimSurfaceFocus();
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1066,23 +1160,13 @@ Item {
                                     }
 
                                     OptChip {
-                                        label: "match hyprland curves (anims.lua)"
+                                        label: "match hyprland curves"
                                         icon: Theme.iconSparkles
                                         selected: root.lockTransition === "hyprland" && root.lockAnimSpeed === "hyprland"
                                         onClicked: {
                                             root.lockTransition = "hyprland";
                                             root.lockAnimSpeed = "hyprland";
                                             root.saveSandbox();
-                                            if (!root.locked && Settings) {
-                                                Settings.animSpeed = "hyprland";
-                                                Settings.animCurve = "hyprland";
-                                                Settings.animEasingType = "out";
-                                                Settings.animDurationFast = 190;
-                                                Settings.animDurationNormal = 260;
-                                                Settings.animDurationSlow = 300;
-                                                Settings.workspaceTrailDuration = 290;
-                                                if (Settings.save) Settings.save();
-                                            }
                                         }
                                     }
                                 }
@@ -1529,128 +1613,6 @@ Item {
                                         }
                                     }
 
-                                    // built-in lockscreen wallpaper picker + custom hex palette engine
-                                    Text {
-                                        text: root.fmtText("lock wallpaper source")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: root.uiTextSecondary
-                                    }
-
-                                    ColumnLayout {
-                                        enabled: !root.locked
-                                        opacity: root.locked ? 0.55 : 1.0
-                                        Layout.fillWidth: true
-                                        spacing: 6
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 5
-
-                                            OptChip {
-                                                label: "sync desktop"
-                                                icon: Theme.iconWallpaper
-                                                selected: root.wallpaperSync
-                                                onClicked: {
-                                                    if (root.locked) return;
-                                                    root.wallpaperSync = true;
-                                                    root.saveSandbox();
-                                                }
-                                            }
-                                            OptChip {
-                                                label: "custom pick"
-                                                icon: Theme.iconPalette
-                                                selected: !root.wallpaperSync
-                                                onClicked: {
-                                                    if (root.locked) return;
-                                                    root.wallpaperSync = false;
-                                                    if (root.localWallpaperOverride === "") {
-                                                        let wp = root.pickRandomWallpaperInMemory();
-                                                        if (wp) root.localWallpaperOverride = wp;
-                                                    }
-                                                    if (!root.syncPaletteWithDesktop && !root.isValidHex(root.lockPalPrimary) && root.localWallpaperOverride !== "") {
-                                                        root.extractLockPalette(root.localWallpaperOverride);
-                                                    }
-                                                    root.saveSandbox();
-                                                }
-                                            }
-                                        }
-
-                                        LockStudioField {
-                                            id: customWallpaperField
-                                            lockRoot: drawerOverlay.root
-                                            lockSurface: drawerOverlay.lockSurface
-                                            visible: !root.wallpaperSync
-                                            text: root.localWallpaperOverride
-                                            placeholder: "/path/to/custom/wallpaper.png..."
-                                            onEdited: newText => {
-                                                if (root.locked) return;
-                                                root.localWallpaperOverride = newText.trim();
-                                                root.saveSandbox();
-                                            }
-                                        }
-
-                                        Flickable {
-                                            visible: !root.wallpaperSync && (WallpaperService?.wallpaperList?.length ?? 0) > 0
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 62
-                                            contentWidth: thumbStrip.implicitWidth
-                                            clip: true
-                                            boundsBehavior: Flickable.StopAtBounds
-
-                                            Row {
-                                                id: thumbStrip
-                                                spacing: 6
-                                                height: 60
-
-                                                Repeater {
-                                                    model: (WallpaperService?.wallpaperList ?? []).slice(0, 24)
-                                                    delegate: Rectangle {
-                                                        required property var modelData
-                                                        readonly property string wpPath: modelData?.path ?? ""
-                                                        readonly property string wpThumb: modelData?.thumb || modelData?.path || ""
-                                                        readonly property bool isCur: root.localWallpaperOverride === wpPath
-                                                        width: 92
-                                                        height: 58
-                                                        radius: drawerOverlay.isSharp ? 0 : Math.min(16, root.uiRadiusSm)
-                                                        color: root.uiWidgetBg
-                                                        border.color: isCur ? root.uiAccent : (wpItemMa.containsMouse ? Theme.alpha(root.uiAccent, 0.55) : root.uiWidgetBorder)
-                                                        border.width: isCur ? 2 : (wpItemMa.containsMouse ? 1 : drawerOverlay.restingBorderW)
-                                                        clip: true
-
-                                                        Image {
-                                                            anchors.fill: parent
-                                                            source: parent.wpThumb !== "" ? ("file://" + parent.wpThumb) : ""
-                                                            sourceSize: Qt.size(140, 90)
-                                                            fillMode: Image.PreserveAspectCrop
-                                                            asynchronous: true
-                                                        }
-
-                                                        MouseArea {
-                                                            id: wpItemMa
-                                                            anchors.fill: parent
-                                                            hoverEnabled: true
-                                                            enabled: !root.studioLocked && !root.locked
-                                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
-                                                            onClicked: {
-                                                                if (root.locked) return;
-                                                                root.wallpaperSync = false;
-                                                                root.localWallpaperOverride = parent.wpPath;
-                                                                if (!root.syncPaletteWithDesktop) {
-                                                                    root.extractLockPalette(parent.wpPath);
-                                                                }
-                                                                root.saveSandbox();
-                                                                lockSurface.claimSurfaceFocus();
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
                                     Text {
                                         text: root.fmtText(root.isExtractingPalette ? "color palette (extracting matugen...)" : "color palette mode")
                                         font.family: Theme.fontFamily
@@ -2013,57 +1975,9 @@ Item {
                                         }
                                     }
 
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: Theme.popupActionHeight + 2
-                                        radius: drawerOverlay.isSharp ? 0 : Math.min(17, root.uiRadiusMd)
-                                        opacity: (root.studioLocked || root.locked) ? 0.5 : 1.0
-                                            ? root.uiWidgetActive
-                                            : (shuffleMouse.containsMouse ? root.uiWidgetHover : root.uiWidgetBg)
-                                        border.color: shuffleMouse.containsMouse ? Theme.alpha(root.uiAccent, 0.55) : root.uiWidgetBorder
-                                        border.width: shuffleMouse.containsMouse ? 1 : drawerOverlay.restingBorderW
-
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 12
-                                            spacing: 8
-
-                                            Text {
-                                                text: Theme.iconShuffle
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: Theme.fontSizeMd
-                                                color: root.uiAccent
-                                            }
-                                            Text {
-                                                text: root.fmtText("shuffle lock wallpaper")
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
-                                                font.pixelSize: Theme.fontSizeXs
-                                                font.weight: Theme.fontWeightDemiBold
-                                                color: root.uiTextPrimary
-                                                Layout.fillWidth: true
-                                            }
-                                        }
-
-                                        MouseArea {
-                                            id: shuffleMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            enabled: !root.studioLocked && !root.locked
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
-                                            onClicked: {
-                                                if (root.locked) return;
-                                                let nextWp = root.pickRandomWallpaperInMemory();
-                                                if (nextWp && nextWp !== "") {
-                                                    root.wallpaperSync = false;
-                                                    root.localWallpaperOverride = nextWp;
-                                                    root.saveSandbox();
-                                                }
-                                                lockSurface.claimSurfaceFocus();
-                                            }
-                                        }
+                                    SectionNote {
+                                        Layout.topMargin: 4
+                                        text: "lock wallpaper source lives in quick settings -> security"
                                     }
                                 }
 
@@ -2123,33 +2037,6 @@ Item {
                                     }
 
                                     SandboxToggleRow {
-                                        icon: Theme.iconPower
-                                        label: "show bottom power dock"
-                                        checked: root.showPowerDock
-                                        enabled: !root.locked
-                                        opacity: (root.studioLocked || root.locked) ? 0.55 : 1.0
-                                        onToggled: { if (root.locked) return; root.showPowerDock = !root.showPowerDock; root.saveSandbox(); }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconShield
-                                        label: "2-step confirmation on power buttons"
-                                        checked: root.confirmPowerActions
-                                        enabled: !root.locked
-                                        opacity: (root.studioLocked || root.locked) ? 0.55 : 1.0
-                                        onToggled: { if (root.locked) return; root.confirmPowerActions = !root.confirmPowerActions; root.saveSandbox(); }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconLogout
-                                        label: "include logout button in power dock"
-                                        checked: root.allowLogoutOnLock
-                                        enabled: !root.locked
-                                        opacity: (root.studioLocked || root.locked) ? 0.55 : 1.0
-                                        onToggled: { if (root.locked) return; root.allowLogoutOnLock = !root.allowLogoutOnLock; root.saveSandbox(); }
-                                    }
-
-                                    SandboxToggleRow {
                                         icon: Theme.iconSparkles
                                         label: "ambient audio-reactive glow orbs"
                                         checked: root.ambientOrbs
@@ -2161,20 +2048,6 @@ Item {
                                         label: "album art backdrop when playing"
                                         checked: root.albumArtBackdrop
                                         onToggled: { root.albumArtBackdrop = !root.albumArtBackdrop; root.saveSandbox(); }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconWallpaper
-                                        label: "sync wallpaper with desktop"
-                                        checked: root.wallpaperSync
-                                        enabled: !root.locked
-                                        opacity: (root.studioLocked || root.locked) ? 0.55 : 1.0
-                                        onToggled: {
-                                            if (root.locked) return;
-                                            root.wallpaperSync = !root.wallpaperSync;
-                                            if (root.wallpaperSync) root.localWallpaperOverride = "";
-                                            root.saveSandbox();
-                                        }
                                     }
 
                                     SandboxToggleRow {
@@ -2205,9 +2078,14 @@ Item {
                                             root.saveSandbox();
                                         }
                                     }
+
+                                    SectionNote {
+                                        Layout.topMargin: 6
+                                        text: "power dock, logout, wallpaper & sddm live in quick settings"
+                                    }
                                 }
 
-                                // tab 5: auth messages, polkit feedback, idle timers & pam service
+                                // tab 5: auth messages & password mask
                                 ColumnLayout {
                                     visible: root.studioTab === "idle"
                                     Layout.fillWidth: true
@@ -2397,579 +2275,9 @@ Item {
                                         }
                                     }
 
-                                    ColumnLayout {
-                                        enabled: !root.locked
-                                        opacity: root.locked ? 0.55 : 1.0
-                                        Layout.fillWidth: true
-                                        spacing: 8
-
-                                        Rectangle {
-                                            visible: root.locked
-                                            Layout.fillWidth: true
-                                            implicitHeight: lockHintTxt.implicitHeight + 12
-                                            radius: drawerOverlay.isSharp ? 0 : Math.min(14, root.uiRadiusSm)
-                                            color: root.uiWarnOverlay
-                                            border.color: Theme.alpha(root.uiWarn, 0.45)
-                                            border.width: Theme.isOutlined ? 1 : 0
-
-                                            Text {
-                                                id: lockHintTxt
-                                                anchors.centerIn: parent
-                                                width: parent.width - 16
-                                                text: root.fmtText("unlock screen to edit auto-submit, polkit, idle & pam settings")
-                                                font.family: Theme.fontMono
-                                                font.variableAxes: Theme.monoAxes
-                                                font.pixelSize: Math.max(10, Theme.fontSizeXs)
-                                                color: root.uiWarn
-                                                horizontalAlignment: Text.AlignHCenter
-                                                wrapMode: Text.WordWrap
-                                            }
-                                        }
-
-                                        SandboxToggleRow {
-                                            icon: Theme.iconArrow
-                                            label: "auto-submit at target length"
-                                            checked: root.autoSubmitLength
-                                            onToggled: {
-                                                if (root.locked) return;
-                                                root.autoSubmitLength = !root.autoSubmitLength;
-                                                root.saveSandbox();
-                                            }
-                                        }
-
-                                        SandboxSlider {
-                                            visible: root.autoSubmitLength
-                                            label: "auto-submit password length"
-                                            icon: Theme.iconKeyboard
-                                            from: 4
-                                            to: 32
-                                            stepSize: 1
-                                            value: root.autoSubmitTargetLen
-                                            displayText: Math.round(root.autoSubmitTargetLen) + " chars"
-                                            onMoved: (v) => {
-                                                if (root.locked) return;
-                                                root.autoSubmitTargetLen = Math.round(v);
-                                                root.saveSandbox();
-                                            }
-                                        }
-
-                                        Text {
-                                            text: root.fmtText("polkit dialog messages")
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            font.weight: Theme.fontWeightDemiBold
-                                            color: root.uiTextSecondary
-                                        }
-
-                                        Text {
-                                            text: root.fmtText("polkit wrong password text")
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: root.uiTextSecondary
-                                        }
-
-                                        GridLayout {
-                                            Layout.fillWidth: true
-                                            columns: 3
-                                            columnSpacing: 4
-                                            rowSpacing: 4
-
-                                            Repeater {
-                                                model: [
-                                                    { lbl: "default",       val: "" },
-                                                    { lbl: "???",           val: "???" },
-                                                    { lbl: "nice try",      val: "nice try" },
-                                                    { lbl: "access denied", val: "access denied" },
-                                                    { lbl: "nope",          val: "nope" }
-                                                ]
-                                                delegate: OptChip {
-                                                    required property var modelData
-                                                    label: modelData.lbl
-                                                    selected: (Settings?.polkitWrongPasswordText ?? "") === modelData.val
-                                                    onClicked: {
-                                                        if (Settings) {
-                                                            Settings.polkitWrongPasswordText = modelData.val;
-                                                            if (Settings.save) Settings.save();
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        LockStudioField {
-                                            id: polkitWrongField
-                                            lockRoot: drawerOverlay.root
-                                            lockSurface: drawerOverlay.lockSurface
-                                            text: Settings?.polkitWrongPasswordText ?? ""
-                                            placeholder: "authentication failed (leave blank for default)"
-                                            onEdited: newText => {
-                                                if (Settings) {
-                                                    Settings.polkitWrongPasswordText = newText;
-                                                    if (Settings.save) Settings.save();
-                                                }
-                                            }
-                                        }
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 6
-
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 4
-                                                Text {
-                                                    text: root.fmtText("polkit title")
-                                                    font.family: Theme.fontFamily
-                                                    font.variableAxes: Theme.sansAxes
-                                                    font.pixelSize: Theme.fontSizeXs
-                                                    color: root.uiTextSecondary
-                                                }
-                                                LockStudioField {
-                                                    id: polkitTitleField
-                                                    lockRoot: drawerOverlay.root
-                                                    lockSurface: drawerOverlay.lockSurface
-                                                    text: Settings?.polkitTitleText ?? ""
-                                                    placeholder: "authentication required"
-                                                    onEdited: newText => {
-                                                        if (Settings) {
-                                                            Settings.polkitTitleText = newText;
-                                                            if (Settings.save) Settings.save();
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 4
-                                                Text {
-                                                    text: root.fmtText("polkit button")
-                                                    font.family: Theme.fontFamily
-                                                    font.variableAxes: Theme.sansAxes
-                                                    font.pixelSize: Theme.fontSizeXs
-                                                    color: root.uiTextSecondary
-                                                }
-                                                LockStudioField {
-                                                    id: polkitBtnField
-                                                    lockRoot: drawerOverlay.root
-                                                    lockSurface: drawerOverlay.lockSurface
-                                                    text: Settings?.polkitButtonText ?? ""
-                                                    placeholder: "authenticate"
-                                                    onEdited: newText => {
-                                                        if (Settings) {
-                                                            Settings.polkitButtonText = newText;
-                                                            if (Settings.save) Settings.save();
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        Text {
-                                            text: root.fmtText("polkit prompt placeholder")
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Theme.fontSizeXs
-                                            color: root.uiTextSecondary
-                                        }
-
-                                        LockStudioField {
-                                            id: polkitPromptField
-                                            lockRoot: drawerOverlay.root
-                                            lockSurface: drawerOverlay.lockSurface
-                                            text: Settings?.polkitPromptPlaceholder ?? ""
-                                            placeholder: "enter password... (leave blank for polkit prompt)"
-                                            onEdited: newText => {
-                                                if (Settings) {
-                                                    Settings.polkitPromptPlaceholder = newText;
-                                                    if (Settings.save) Settings.save();
-                                                }
-                                            }
-                                        }
-
-                                        Text {
-                                            text: root.fmtText("automatic idle timeouts")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: root.uiTextSecondary
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconSun
-                                        label: "auto dim display when idle"
-                                        checked: Settings?.idleDimEnabled ?? true
-                                        onToggled: {
-                                            if (Settings) {
-                                                Settings.idleDimEnabled = !Settings.idleDimEnabled;
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-
-                                    SandboxSlider {
-                                        visible: Settings?.idleDimEnabled ?? true
-                                        label: "dim delay"
-                                        icon: Theme.iconClock
-                                        from: 30
-                                        to: 600
-                                        stepSize: 30
-                                        value: Settings?.idleDimSeconds ?? 150
-                                        displayText: drawerOverlay.fmtIdleSecs(Settings?.idleDimSeconds ?? 150)
-                                        onMoved: (v) => {
-                                            if (Settings) {
-                                                Settings.idleDimSeconds = Math.round(v);
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconLock
-                                        label: "auto lock screen on idle"
-                                        checked: Settings?.idleLockEnabled ?? true
-                                        onToggled: {
-                                            if (Settings) {
-                                                Settings.idleLockEnabled = !Settings.idleLockEnabled;
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-
-                                    SandboxSlider {
-                                        visible: Settings?.idleLockEnabled ?? true
-                                        label: "lock delay"
-                                        icon: Theme.iconClock
-                                        from: 30
-                                        to: 1800
-                                        stepSize: 30
-                                        value: Settings?.idleLockSeconds ?? 300
-                                        displayText: drawerOverlay.fmtIdleSecs(Settings?.idleLockSeconds ?? 300)
-                                        onMoved: (v) => {
-                                            if (Settings) {
-                                                Settings.idleLockSeconds = Math.round(v);
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconEyeOff
-                                        label: "turn display off (dpms)"
-                                        checked: Settings?.idleDpmsEnabled ?? true
-                                        onToggled: {
-                                            if (Settings) {
-                                                Settings.idleDpmsEnabled = !Settings.idleDpmsEnabled;
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-
-                                    SandboxSlider {
-                                        visible: Settings?.idleDpmsEnabled ?? true
-                                        label: "screen off delay"
-                                        icon: Theme.iconClock
-                                        from: 30
-                                        to: 2400
-                                        stepSize: 30
-                                        value: Settings?.idleDpmsSeconds ?? 330
-                                        displayText: drawerOverlay.fmtIdleSecs(Settings?.idleDpmsSeconds ?? 330)
-                                        onMoved: (v) => {
-                                            if (Settings) {
-                                                Settings.idleDpmsSeconds = Math.round(v);
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconSuspend
-                                        label: "auto suspend when idle"
-                                        checked: Settings?.idleSuspendEnabled ?? true
-                                        onToggled: {
-                                            if (Settings) {
-                                                Settings.idleSuspendEnabled = !Settings.idleSuspendEnabled;
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-
-                                    SandboxSlider {
-                                        visible: Settings?.idleSuspendEnabled ?? true
-                                        label: "suspend delay"
-                                        icon: Theme.iconClock
-                                        from: 60
-                                        to: 3600
-                                        stepSize: 60
-                                        value: Settings?.idleSuspendSeconds ?? 600
-                                        displayText: drawerOverlay.fmtIdleSecs(Settings?.idleSuspendSeconds ?? 600)
-                                        onMoved: (v) => {
-                                            if (Settings) {
-                                                Settings.idleSuspendSeconds = Math.round(v);
-                                                if (Settings.save) Settings.save();
-                                            }
-                                        }
-                                    }
-
-                                    Text {
-                                        text: root.fmtText("pam authentication service")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: root.uiTextSecondary
-                                    }
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 4
-
-                                        Repeater {
-                                            model: ["login", "swaylock"]
-                                            delegate: OptChip {
-                                                required property string modelData
-                                                label: modelData
-                                                selected: root.pamService === modelData
-                                                onClicked: {
-                                                    if (root.locked) return;
-                                                    if (root.isAllowedPamService(modelData)) {
-                                                        root.pamService = modelData;
-                                                        root.saveSandbox();
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    LockStudioField {
-                                        id: pamServiceField
-                                        lockRoot: drawerOverlay.root
-                                        lockSurface: drawerOverlay.lockSurface
-                                        text: root.pamService
-                                        placeholder: "allowed pam service: swaylock or login"
-                                        onEdited: newText => {
-                                            if (root.locked) return;
-                                            let svc = newText.trim();
-                                            if (root.isAllowedPamService(svc)) {
-                                                root.pamService = svc;
-                                                root.saveSandbox();
-                                            }
-                                        }
-                                    }
-                                    }
-                                }
-
-                                // tab 6: sddm greeter sync & theme overrides
-                                ColumnLayout {
-                                    id: sddmTabCol
-                                    visible: root.studioTab === "sddm"
-                                    Layout.fillWidth: true
-                                    spacing: 8
-
-                                    property bool sddmJustSynced: false
-
-                                    Timer {
-                                        id: sddmSyncedResetTimer
-                                        interval: 2400
-                                        onTriggered: sddmTabCol.sddmJustSynced = false
-                                    }
-
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        implicitHeight: sddmInfoTxt.implicitHeight + 14
-                                        radius: drawerOverlay.isSharp ? 0 : Math.min(14, root.uiRadiusSm)
-                                        color: root.uiWidgetBg
-                                        border.color: root.uiWidgetBorder
-                                        border.width: drawerOverlay.restingBorderW
-
-                                        Text {
-                                            id: sddmInfoTxt
-                                            anchors.centerIn: parent
-                                            width: parent.width - 18
-                                            text: root.fmtText("delirium-sddm inherits your clock style, custom fonts, colors, layout alignment, and wallpaper automatically whenever lockscreen changes save.")
-                                            font.family: Theme.fontFamily
-                                            font.variableAxes: Theme.sansAxes
-                                            font.pixelSize: Math.max(10, Theme.fontSizeXs)
-                                            color: root.uiTextSecondary
-                                            wrapMode: Text.WordWrap
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        visible: root.locked
-                                        Layout.fillWidth: true
-                                        implicitHeight: sddmLockHintTxt.implicitHeight + 12
-                                        radius: drawerOverlay.isSharp ? 0 : Math.min(14, root.uiRadiusSm)
-                                        color: root.uiWarnOverlay
-                                        border.color: Theme.alpha(root.uiWarn, 0.45)
-                                        border.width: Theme.isOutlined ? 1 : 0
-
-                                        Text {
-                                            id: sddmLockHintTxt
-                                            anchors.centerIn: parent
-                                            width: parent.width - 16
-                                            text: root.fmtText("unlock screen to edit or sync sddm settings")
-                                            font.family: Theme.fontMono
-                                            font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: Math.max(10, Theme.fontSizeXs)
-                                            color: root.uiWarn
-                                            horizontalAlignment: Text.AlignHCenter
-                                            wrapMode: Text.WordWrap
-                                        }
-                                    }
-
-                                    ColumnLayout {
-                                        enabled: !root.locked
-                                        opacity: root.locked ? 0.55 : 1.0
-                                        Layout.fillWidth: true
-                                        spacing: 8
-
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: Theme.popupActionHeight + 2
-                                        radius: drawerOverlay.isSharp ? 0 : Math.min(17, root.uiRadiusMd)
-                                        opacity: root.studioLocked ? 0.5 : 1.0
-                                        color: syncSddmMa.pressed
-                                            ? root.uiAccent
-                                            : (syncSddmMa.containsMouse ? root.uiAccentOverlay : root.uiWidgetBg)
-                                        border.color: Theme.alpha(root.uiAccent, 0.55)
-                                        border.width: (syncSddmMa.containsMouse || Theme.isOutlined) ? 1 : drawerOverlay.restingBorderW
-
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 12
-                                            spacing: 8
-
-                                            Text {
-                                                text: sddmTabCol.sddmJustSynced ? Theme.iconCheck : Theme.iconRefresh
-                                                font.family: Theme.fontIcon
-                                                font.variableAxes: Theme.iconAxes
-                                                font.pixelSize: Theme.fontSizeMd
-                                                color: syncSddmMa.pressed ? root.uiOnAccent : root.uiAccent
-                                            }
-
-                                            Text {
-                                                text: root.fmtText(sddmTabCol.sddmJustSynced ? "synced to /var/lib/delirium-sddm" : "sync lockscreen settings to sddm now")
-                                                font.family: Theme.fontFamily
-                                                font.variableAxes: Theme.sansAxes
-                                                font.pixelSize: Theme.fontSizeXs
-                                                font.weight: Theme.fontWeightDemiBold
-                                                color: syncSddmMa.pressed ? root.uiOnAccent : root.uiTextPrimary
-                                                Layout.fillWidth: true
-                                            }
-                                        }
-
-                                        MouseArea {
-                                            id: syncSddmMa
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            enabled: !root.studioLocked && !root.locked
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
-                                            onClicked: {
-                                                if (root.locked) return;
-                                                root.flushStateToDisk();
-                                                sddmTabCol.sddmJustSynced = true;
-                                                sddmSyncedResetTimer.restart();
-                                                if (lockSurface?.claimSurfaceFocus) lockSurface.claimSurfaceFocus();
-                                            }
-                                        }
-                                    }
-
-                                    Text {
-                                        text: root.fmtText("greeter user pill label")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: root.uiTextSecondary
-                                    }
-
-                                    LockStudioField {
-                                        id: sddmIdentityField
-                                        lockRoot: drawerOverlay.root
-                                        lockSurface: drawerOverlay.lockSurface
-                                        text: root.sddmIdentityLabel
-                                        placeholder: "custom user label (leave blank for username)..."
-                                        onEdited: newText => {
-                                            if (root.locked) return;
-                                            root.sddmIdentityLabel = newText;
-                                            root.saveSandbox();
-                                        }
-                                    }
-
-                                    Text {
-                                        text: root.fmtText("greeter greeting / subtitle override")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: root.uiTextSecondary
-                                    }
-
-                                    LockStudioField {
-                                        id: sddmGreetingField
-                                        lockRoot: drawerOverlay.root
-                                        lockSurface: drawerOverlay.lockSurface
-                                        text: root.sddmGreetingOverride
-                                        placeholder: "custom greeter quote/subtitle (blank = sync lock quote)..."
-                                        onEdited: newText => {
-                                            if (root.locked) return;
-                                            root.sddmGreetingOverride = newText;
-                                            root.saveSandbox();
-                                        }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconCalendar
-                                        label: "show date badge in greeter"
-                                        checked: root.sddmShowDateBadge
-                                        onToggled: {
-                                            if (root.locked) return;
-                                            root.sddmShowDateBadge = !root.sddmShowDateBadge;
-                                            root.saveSandbox();
-                                        }
-                                    }
-
-                                    Text {
-                                        text: root.fmtText("shared lock + sddm surface widgets")
-                                        font.family: Theme.fontFamily
-                                        font.variableAxes: Theme.sansAxes
-                                        font.pixelSize: Theme.fontSizeXs
-                                        font.weight: Theme.fontWeightDemiBold
-                                        color: root.uiTextSecondary
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconUser
-                                        label: "show top-left user badge"
-                                        checked: root.showUserPill
-                                        onToggled: { if (root.locked) return; root.showUserPill = !root.showUserPill; root.saveSandbox(); }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconSliders
-                                        label: "show top-right session & status bar"
-                                        checked: root.showStatusBar
-                                        onToggled: { if (root.locked) return; root.showStatusBar = !root.showStatusBar; root.saveSandbox(); }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconPower
-                                        label: "show bottom power dock"
-                                        checked: root.showPowerDock
-                                        onToggled: { if (root.locked) return; root.showPowerDock = !root.showPowerDock; root.saveSandbox(); }
-                                    }
-
-                                    SandboxToggleRow {
-                                        icon: Theme.iconSparkles
-                                        label: "ambient audio/theme glow orbs"
-                                        checked: root.ambientOrbs
-                                        onToggled: { if (root.locked) return; root.ambientOrbs = !root.ambientOrbs; root.saveSandbox(); }
-                                    }
+                                    SectionNote {
+                                        Layout.topMargin: 4
+                                        text: "auto-submit, pam & sddm: quick settings  •  polkit: polkit panel  •  idle: idle popup"
                                     }
                                 }
                             }

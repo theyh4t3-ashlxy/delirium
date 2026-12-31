@@ -10,6 +10,7 @@ RowLayout {
     property int buttonHeight: 28
     property bool fillWidth: false
     property bool accentSelected: false
+    property bool popSelected: false
     property bool iconOnly: false
     property real maxRadius: Theme.connectedOuterRadius
     property real innerRadius: Theme.connectedInnerRadius
@@ -17,8 +18,9 @@ RowLayout {
 
     signal selected(var value)
 
+    readonly property int itemCount: Array.isArray(root.model) ? root.model.length : 0
     readonly property real outerR: Math.min(root.maxRadius, Math.round(root.buttonHeight / 2))
-    readonly property real innerR: Math.min(outerR, root.innerRadius)
+    readonly property real innerR: root.innerRadius <= 0 ? 0 : Math.min(outerR, Math.max(5, root.innerRadius))
 
     spacing: root.gap
     Layout.fillWidth: root.fillWidth
@@ -44,18 +46,18 @@ RowLayout {
                 ? Math.abs(root.currentValue - itemVal) < 0.04
                 : root.currentValue === itemVal
             readonly property bool isFirst: index === 0
-            readonly property bool isLast: index === root.model.length - 1
-            readonly property real leftCap: (isSelected || isFirst) ? root.outerR : root.innerR
-            readonly property real rightCap: (isSelected || isLast) ? root.outerR : root.innerR
+            readonly property bool isLast: index === root.itemCount - 1
+            readonly property real leftCap: ((root.popSelected && isSelected) || isFirst) ? root.outerR : root.innerR
+            readonly property real rightCap: ((root.popSelected && isSelected) || isLast) ? root.outerR : root.innerR
 
             readonly property color baseBg: {
-                if (isSelected) return root.accentSelected ? Theme.primary : Theme.primary_overlay;
+                if (isSelected) return root.accentSelected ? Theme.primary : Theme.primary_container;
                 return Theme.widgetBg;
             }
             readonly property color fgColor: {
                 if (itemDisabled) return Theme.on_surface_disabled;
-                if (segMouse.pressed && root.accentSelected) return Theme.on_primary;
-                if (isSelected) return root.accentSelected ? Theme.on_primary : Theme.primary;
+                if (segMouse.pressed) return Theme.on_primary;
+                if (isSelected) return root.accentSelected ? Theme.on_primary : Theme.on_primary_container;
                 if (segMouse.containsMouse) return Theme.primary;
                 return Theme.textSecondary;
             }
@@ -64,7 +66,7 @@ RowLayout {
             Layout.fillWidth: root.fillWidth
             Layout.preferredHeight: root.buttonHeight
             implicitHeight: root.buttonHeight
-            implicitWidth: segRow.implicitWidth + (itemLabel !== "" ? 14 : 10)
+            implicitWidth: segRow.implicitWidth + (itemLabel !== "" ? 16 : 12)
 
             topLeftRadius: leftCap
             bottomLeftRadius: leftCap
@@ -76,7 +78,7 @@ RowLayout {
                 if (segMouse.pressed) {
                     return root.accentSelected
                         ? Theme.statePress(baseBg, fgColor)
-                        : Theme.alpha(Theme.primary, isSelected ? 0.28 : 0.22);
+                        : Theme.primary;
                 }
                 if (segMouse.containsMouse) {
                     return isSelected
@@ -85,11 +87,11 @@ RowLayout {
                 }
                 return baseBg;
             }
-            border.width: (isSelected || segMouse.containsMouse || Theme.isOutlined) ? 1 : 0
+            border.width: (segMouse.containsMouse || Theme.isOutlined) ? 1 : 0
             border.color: {
-                if (isSelected) return root.accentSelected ? Theme.primary : Theme.alpha(Theme.primary, 0.72);
-                if (segMouse.containsMouse) return Theme.alpha(Theme.primary, 0.35);
-                return Theme.isOutlined ? Theme.widgetBorder : "transparent";
+                if (segMouse.containsMouse) return isSelected ? Theme.primary : Theme.alpha(Theme.primary, 0.55);
+                if (Theme.isOutlined) return isSelected ? Theme.primary : Theme.widgetBorder;
+                return "transparent";
             }
 
             Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
@@ -116,6 +118,7 @@ RowLayout {
                 Text {
                     visible: seg.itemLabel !== ""
                     text: seg.itemLabel
+                    textFormat: Text.PlainText
                     font.family: Theme.fontFamily
                     font.variableAxes: Theme.sansAxes
                     font.pixelSize: Theme.fontSizeXs

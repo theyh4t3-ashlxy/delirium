@@ -1,6 +1,7 @@
 // WallpaperLocalTab.qml — local wallpaper gallery tab with filters, tags, and grid
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import ".."
 import "../controls"
 import "../services"
@@ -69,12 +70,11 @@ ColumnLayout {
             anchors.rightMargin: 9
             spacing: 10
 
-            Rectangle {
+            ClippingRectangle {
                 Layout.preferredWidth: 50
                 Layout.preferredHeight: 32
                 radius: parent.parent.isSharp ? 0 : Math.max(3, Theme.innerRadius(parent.parent.outerR, 7))
                 color: Theme.tonalSurface(3)
-                clip: true
                 border.color: Theme.isOutlined ? Theme.widgetBorder : "transparent"
                 border.width: Theme.isOutlined ? 1 : 0
 
@@ -97,6 +97,7 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     text: WpHelpers.getBasename(WallpaperService?.currentWallpaperPath ?? "")
+                    textFormat: Text.PlainText
                     font.family: Theme.fontFamily
                     font.variableAxes: Theme.sansAxes
                     font.pixelSize: Theme.fontSizeXs
@@ -185,14 +186,19 @@ ColumnLayout {
         }
     }
 
-    Flickable {
-        id: catFlick
+    Item {
         Layout.fillWidth: true
+        Layout.fillHeight: false
         Layout.preferredHeight: 28
-        contentWidth: unifiedCatRow.implicitWidth
-        flickableDirection: Flickable.HorizontalFlick
-        boundsBehavior: Flickable.StopAtBounds
         clip: true
+
+        Flickable {
+            id: catFlick
+            anchors.fill: parent
+            contentWidth: unifiedCatRow.implicitWidth
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
 
         WheelHandler {
             onWheel: (wheel) => {
@@ -275,19 +281,50 @@ ColumnLayout {
                 onClicked: localTab.openTagStudioRequested()
             }
         }
+        }
+
+        Rectangle {
+            visible: !Theme.isGlass && catFlick.contentX > 2
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 24
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: Theme.alpha(Theme.popupBg, 0.98) }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+        }
+
+        Rectangle {
+            visible: !Theme.isGlass && catFlick.contentWidth > catFlick.width + 2 && catFlick.contentX < (catFlick.contentWidth - catFlick.width - 2)
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 28
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 1.0; color: Theme.alpha(Theme.popupBg, 0.98) }
+            }
+        }
     }
 
-    GridView {
-        id: localGrid
+    Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        cacheBuffer: 360
-        cellWidth: width / 3
-        cellHeight: cellWidth * 0.65
-        model: localTab.filteredLocalWps
         visible: localTab.filteredLocalWps.length > 0
+
+        GridView {
+            id: localGrid
+            anchors.fill: parent
+            anchors.rightMargin: contentHeight > height ? 8 : 0
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: 360
+            cellWidth: width / 3
+            cellHeight: cellWidth * 0.65
+            model: localTab.filteredLocalWps
 
         WheelHandler {
             orientation: Qt.Vertical
@@ -310,6 +347,14 @@ ColumnLayout {
             onApplyRequested: if (WallpaperService?.applyLocalWallpaper) WallpaperService.applyLocalWallpaper(modelData?.path)
             onDetailsRequested: localTab.detailsRequested(modelData)
             onTagRequested: localTab.tagAssignRequested(modelData)
+        }
+        }
+
+        TabScrollTrack {
+            target: localGrid
+            anchors.right: parent.right
+            rightInset: 0
+            verticalInset: 4
         }
     }
 

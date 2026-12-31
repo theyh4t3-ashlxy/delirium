@@ -596,10 +596,12 @@ BarPill {
                 clip: true
 
                 Rectangle {
-                    visible: Theme.isGlass
+                    visible: Theme.isGlass && (wsGridShell.width > wsContainer.popupInnerR * 2)
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.right: parent.right
+                    anchors.leftMargin: wsContainer.popupInnerR
+                    anchors.rightMargin: wsContainer.popupInnerR
                     height: 1
                     color: Theme.glassHighlight
                 }
@@ -608,6 +610,7 @@ BarPill {
                     id: workspaceScroller
                     anchors.fill: parent
                     anchors.margins: 10
+                    anchors.rightMargin: contentHeight > height ? 14 : 10
                     clip: true
                     contentWidth: width
                     contentHeight: workspaceGrid.implicitHeight
@@ -781,6 +784,13 @@ BarPill {
                             }
                         }
                     }
+                }
+
+                TabScrollTrack {
+                    target: workspaceScroller
+                    anchors.right: parent.right
+                    rightInset: 4
+                    verticalInset: 2
                 }
             }
 

@@ -295,23 +295,32 @@ PanelWindow {
     property real _pendingLauncherX: 0
     property real _pendingLauncherY: 0
     property bool _pendingLauncherOpen: false
+    property bool _pendingLauncherStudio: false
     readonly property var launcherPopup: launcherLoader.item
     readonly property bool launcherOpen: Boolean(launcherLoader.item?.open)
 
-    function setLauncherOpen(nextOpen, rx, ry) {
+    function setLauncherOpen(nextOpen, rx, ry, openStudio) {
         let tx = (rx !== undefined) ? rx : 0;
         let ty = (ry !== undefined) ? ry : 0;
+        let wantStudio = Boolean(openStudio);
         if (!launcherLoader.item) {
             if (!nextOpen) return;
             root._pendingLauncherX = tx;
             root._pendingLauncherY = ty;
+            root._pendingLauncherStudio = wantStudio;
             root._pendingLauncherOpen = true;
             launcherLoader.active = true;
             return;
         }
         launcherLoader.item.targetRelativeX = tx;
         launcherLoader.item.targetRelativeY = ty;
+        if (nextOpen && wantStudio) {
+            launcherLoader.item._openWithStudio = true;
+        }
         launcherLoader.item.open = Boolean(nextOpen);
+        if (nextOpen && wantStudio) {
+            launcherLoader.item.showLauncherStudio = true;
+        }
     }
 
     function toggleLauncher(rx, ry) {
@@ -332,8 +341,15 @@ PanelWindow {
             if (root._pendingLauncherOpen) {
                 item.targetRelativeX = root._pendingLauncherX;
                 item.targetRelativeY = root._pendingLauncherY;
+                if (root._pendingLauncherStudio) {
+                    item._openWithStudio = true;
+                }
                 item.open = true;
+                if (root._pendingLauncherStudio) {
+                    item.showLauncherStudio = true;
+                }
                 root._pendingLauncherOpen = false;
+                root._pendingLauncherStudio = false;
             }
         }
     }
@@ -364,7 +380,12 @@ PanelWindow {
         }
         function onRequestLauncherOpen() {
             if (!root.screen || Quickshell.screens.length <= 1 || (root.hyprMonitor && Hyprland.focusedMonitor && root.hyprMonitor.id === Hyprland.focusedMonitor.id)) {
-                root.setLauncherOpen(true, 0, 0);
+                root.setLauncherOpen(true, 0, 0, false);
+            }
+        }
+        function onRequestLauncherStudioOpen() {
+            if (!root.screen || Quickshell.screens.length <= 1 || (root.hyprMonitor && Hyprland.focusedMonitor && root.hyprMonitor.id === Hyprland.focusedMonitor.id)) {
+                root.setLauncherOpen(true, 0, 0, true);
             }
         }
         function onRequestLauncherClose() {

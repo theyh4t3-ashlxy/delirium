@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import ".."
+import "../controls"
 import "../services"
 import "../theme/confFormat.mjs" as ConfFmt
 
@@ -18,10 +19,11 @@ Rectangle {
     readonly property int cardRadius: isSharp ? 0 : Math.max(Theme.radiusLg, 20)
 
     anchors.fill: parent
+    anchors.margins: -Theme.popupPadding
     z: 70
     visible: opacity > 0.01
     opacity: isOpen ? 1.0 : 0.0
-    radius: isSharp ? 0 : Theme.radiusMd
+    radius: Theme.popupRadius <= 0 ? 0 : Theme.popupRadius
     color: Theme.alpha(Theme.scrim, Theme.isLightMode ? 0.36 : 0.68)
 
     Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
@@ -72,6 +74,7 @@ Rectangle {
                     }
                     Text {
                         text: String(assignRoot.target?.label || "").toLowerCase()
+                        textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.pixelSize: Theme.fontSizeXs
                         color: Theme.on_surface_variant
@@ -105,83 +108,100 @@ Rectangle {
                 Layout.fillWidth: true
             }
 
-            ListView {
+            Item {
                 visible: (Settings?.wallpaperCustomTags ?? []).length > 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-                spacing: 6
-                model: Settings?.wallpaperCustomTags ?? []
 
-                delegate: Rectangle {
-                    required property var modelData
-                    readonly property string wpKey: assignRoot.target?.key || ""
-                    readonly property bool isAssigned: wpKey !== "" && Array.isArray(modelData?.wallpapers) && modelData.wallpapers.indexOf(wpKey) !== -1
-                    readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
-                    readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
-                    width: parent ? parent.width : 360
-                    height: 38
-                    radius: assignRoot.isSharp ? 0 : Math.min(19, Math.max(6, Theme.innerRadius(assignRoot.cardRadius, 12)))
-                    color: isAssigned ? Theme.alpha(tagCol, 0.16) : (rowMa.containsMouse ? Theme.tonalSurface(3) : Theme.tonalSurface(2))
-                    border.color: isAssigned ? Theme.alpha(tagCol, 0.65) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
-                    border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
+                ListView {
+                    id: assignTagList
+                    anchors.fill: parent
+                    anchors.rightMargin: contentHeight > height ? 8 : 0
+                    clip: true
+                    spacing: 6
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: Settings?.wallpaperCustomTags ?? []
 
-                    Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
-                    Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property string wpKey: assignRoot.target?.key || ""
+                        readonly property bool isAssigned: wpKey !== "" && Array.isArray(modelData?.wallpapers) && modelData.wallpapers.indexOf(wpKey) !== -1
+                        readonly property string normCol: ConfFmt.normalizeTagColor(modelData?.color)
+                        readonly property color tagCol: normCol !== "" ? normCol : Theme.primary
+                        readonly property color onTagCol: ((0.2126 * tagCol.r) + (0.7152 * tagCol.g) + (0.0722 * tagCol.b)) > 0.5 ? "#101214" : "#f5f5f7"
+                        width: assignTagList.width
+                        height: 38
+                        radius: assignRoot.isSharp ? 0 : Math.min(19, Math.max(6, Theme.innerRadius(assignRoot.cardRadius, 12)))
+                        color: isAssigned ? Theme.alpha(tagCol, 0.16) : (rowMa.containsMouse ? Theme.tonalSurface(3) : Theme.tonalSurface(2))
+                        border.color: isAssigned ? Theme.alpha(tagCol, 0.65) : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                        border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 8
+                        Behavior on color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
+                        Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
-                        Rectangle {
-                            Layout.preferredWidth: 10
-                            Layout.preferredHeight: 10
-                            radius: assignRoot.isSharp ? 0 : 5
-                            color: tagCol
-                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 8
 
-                        Text {
-                            text: "#" + String(modelData?.name || "").toLowerCase()
-                            font.family: Theme.fontFamily
-                            font.variableAxes: Theme.sansAxes
-                            font.pixelSize: Theme.fontSizeXs
-                            font.weight: isAssigned ? Theme.fontWeightBold : Theme.fontWeightMedium
-                            color: isAssigned ? tagCol : Theme.on_surface
-                            Layout.fillWidth: true
-                        }
-
-                        Rectangle {
-                            Layout.preferredWidth: 18
-                            Layout.preferredHeight: 18
-                            radius: assignRoot.isSharp ? 0 : Math.min(9, Theme.radiusSm)
-                            color: isAssigned ? tagCol : Theme.tonalSurface(4)
-                            border.color: isAssigned ? tagCol : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
-                            border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
+                            Rectangle {
+                                Layout.preferredWidth: 10
+                                Layout.preferredHeight: 10
+                                radius: assignRoot.isSharp ? 0 : 5
+                                color: tagCol
+                            }
 
                             Text {
-                                anchors.centerIn: parent
-                                visible: isAssigned
-                                text: Theme.iconCheck
-                                font.family: Theme.fontIcon
-                                font.variableAxes: Theme.iconAxes
+                                text: "#" + String(modelData?.name || "").toLowerCase()
+                                textFormat: Text.PlainText
+                                font.family: Theme.fontFamily
+                                font.variableAxes: Theme.sansAxes
                                 font.pixelSize: Theme.fontSizeXs
-                                color: Theme.on_primary
+                                font.weight: isAssigned ? Theme.fontWeightBold : Theme.fontWeightMedium
+                                color: isAssigned ? tagCol : Theme.on_surface
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
-                        }
-                    }
 
-                    MouseArea {
-                        id: rowMa
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (Settings?.toggleWallpaperInTag && wpKey !== "") {
-                                Settings.toggleWallpaperInTag(modelData.id, wpKey);
+                            Rectangle {
+                                Layout.preferredWidth: 18
+                                Layout.preferredHeight: 18
+                                radius: assignRoot.isSharp ? 0 : (isAssigned ? 9 : 5)
+                                color: isAssigned ? tagCol : Theme.tonalSurface(4)
+                                border.color: isAssigned ? tagCol : (Theme.isOutlined ? Theme.widgetBorder : "transparent")
+                                border.width: (isAssigned || Theme.isOutlined) ? 1 : 0
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: isAssigned
+                                    text: Theme.iconCheck
+                                    font.family: Theme.fontIcon
+                                    font.variableAxes: Theme.iconAxes
+                                    font.pixelSize: Theme.fontSizeXs
+                                    color: onTagCol
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: rowMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (Settings?.toggleWallpaperInTag && wpKey !== "") {
+                                    Settings.toggleWallpaperInTag(modelData.id, wpKey);
+                                }
                             }
                         }
                     }
+                }
+
+                TabScrollTrack {
+                    target: assignTagList
+                    anchors.right: parent.right
+                    rightInset: 0
+                    verticalInset: 2
                 }
             }
         }

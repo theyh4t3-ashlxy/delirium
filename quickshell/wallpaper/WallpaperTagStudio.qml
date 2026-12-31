@@ -22,10 +22,11 @@ Rectangle {
     readonly property int cardRadius: isSharp ? 0 : Math.max(Theme.radiusLg, 20)
 
     anchors.fill: parent
+    anchors.margins: -Theme.popupPadding
     z: 65
     visible: opacity > 0.01
     opacity: studioRoot.showOverlay ? 1.0 : 0.0
-    radius: isSharp ? 0 : Theme.radiusMd
+    radius: Theme.popupRadius <= 0 ? 0 : Theme.popupRadius
     color: Theme.alpha(Theme.scrim, Theme.isLightMode ? 0.36 : 0.68)
 
     Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
@@ -122,6 +123,7 @@ Rectangle {
                                 font.pixelSize: Theme.fontSizeXs
                                 color: Theme.textPrimary
                                 selectByMouse: true
+                                clip: true
 
                                 Text {
                                     text: "new wallpaper tag (e.g. night, minimal, dual)..."
@@ -162,21 +164,26 @@ Rectangle {
                 }
             }
 
-            ListView {
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-                spacing: 6
-                boundsBehavior: Flickable.StopAtBounds
-                model: Settings?.wallpaperCustomTags ?? []
 
-                delegate: Rectangle {
-                    id: wpTagRowCard
-                    required property var modelData
-                    readonly property bool isEditing: studioRoot.editingWpTagId === modelData.id
-                    readonly property string normCol: ConfFmt.normalizeTagColor(modelData.color)
-                    readonly property color tagAccent: normCol !== "" ? normCol : Theme.primary
-                    width: parent ? parent.width : 440
+                ListView {
+                    id: wpTagList
+                    anchors.fill: parent
+                    anchors.rightMargin: contentHeight > height ? 8 : 0
+                    clip: true
+                    spacing: 6
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: Settings?.wallpaperCustomTags ?? []
+
+                    delegate: Rectangle {
+                        id: wpTagRowCard
+                        required property var modelData
+                        readonly property bool isEditing: studioRoot.editingWpTagId === modelData.id
+                        readonly property string normCol: ConfFmt.normalizeTagColor(modelData.color)
+                        readonly property color tagAccent: normCol !== "" ? normCol : Theme.primary
+                        width: wpTagList.width
                     implicitHeight: isEditing ? (wpEditCol.implicitHeight + 18) : 46
                     radius: studioRoot.isSharp ? 0 : Math.max(6, Theme.innerRadius(studioRoot.cardRadius, 10))
                     color: isEditing ? Theme.tonalSurface(3) : Theme.tonalSurface(2)
@@ -206,11 +213,13 @@ Rectangle {
                             Text {
                                 visible: !wpTagRowCard.isEditing
                                 text: "#" + String(modelData.name || "").toLowerCase()
+                                textFormat: Text.PlainText
                                 font.family: Theme.fontDisplay
                                 font.variableAxes: Theme.displayAxes
                                 font.pixelSize: Theme.fontSizeSm
                                 font.weight: Theme.fontWeightBold
                                 color: wpTagRowCard.normCol !== "" ? wpTagRowCard.tagAccent : Theme.textPrimary
+                                elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
 
@@ -232,6 +241,7 @@ Rectangle {
                                     font.variableAxes: Theme.displayAxes
                                     font.pixelSize: Theme.fontSizeXs
                                     color: Theme.textPrimary
+                                    clip: true
                                     text: studioRoot.editWpTagName
                                     onTextEdited: studioRoot.editWpTagName = text
                                     onAccepted: {
@@ -284,6 +294,14 @@ Rectangle {
                             onColorPicked: (c) => studioRoot.editWpTagColor = c
                         }
                     }
+                }
+                }
+
+                TabScrollTrack {
+                    target: wpTagList
+                    anchors.right: parent.right
+                    rightInset: 0
+                    verticalInset: 2
                 }
             }
         }

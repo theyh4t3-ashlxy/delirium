@@ -115,8 +115,9 @@ Scope {
     }
 
     property bool stateLoaded: false
+    property bool _hydratingSettings: false
     property bool studioLocked: false
-    property string studioTab: "layout"        // "layout" | "clock" | "vibe" | "widgets" | "idle" | "sddm"
+    property string studioTab: "layout"        // "layout" | "clock" | "vibe" | "widgets" | "idle"
 
     // user-controlled layout & geometry
     property string layoutPosition: "center"   // "center" | "top" | "bottom" | "left" | "right" | "custom"
@@ -215,7 +216,7 @@ Scope {
 
     // SDDM overrides synced via sddm_sync.py
     property string sddmIdentityLabel: ""
-    property bool sddmShowDateBadge: true
+    property bool sddmShowDateBadge: false
     property string sddmGreetingOverride: ""
 
     readonly property string spectrumScriptPath: decodeURIComponent(Qt.resolvedUrl("../scripts/spectrum.py").toString().replace(/^file:\/\//, ""))
@@ -888,10 +889,124 @@ Scope {
         }
     }
 
+    function hydrateSettingsIfUnlocked() {
+        if (lockRoot.locked || typeof Settings === "undefined" || !Settings) return;
+        lockRoot._hydratingSettings = true;
+        if ("lockAutoSubmitLength" in Settings) Settings.lockAutoSubmitLength = lockRoot.autoSubmitLength;
+        if ("lockAutoSubmitTargetLen" in Settings) Settings.lockAutoSubmitTargetLen = lockRoot.autoSubmitTargetLen;
+        if ("lockPamService" in Settings) Settings.lockPamService = lockRoot.safePamService;
+        if ("lockShowPowerDock" in Settings) Settings.lockShowPowerDock = lockRoot.showPowerDock;
+        if ("lockConfirmPowerActions" in Settings) Settings.lockConfirmPowerActions = lockRoot.confirmPowerActions;
+        if ("lockAllowLogoutOnLock" in Settings) Settings.lockAllowLogoutOnLock = lockRoot.allowLogoutOnLock;
+        if ("lockWallpaperSync" in Settings) Settings.lockWallpaperSync = lockRoot.wallpaperSync;
+        if ("lockCustomWallpaper" in Settings) Settings.lockCustomWallpaper = lockRoot.localWallpaperOverride;
+        if ("sddmIdentityLabel" in Settings) Settings.sddmIdentityLabel = lockRoot.sddmIdentityLabel;
+        if ("sddmGreetingOverride" in Settings) Settings.sddmGreetingOverride = lockRoot.sddmGreetingOverride;
+        if ("sddmShowDateBadge" in Settings) Settings.sddmShowDateBadge = lockRoot.sddmShowDateBadge;
+        lockRoot._hydratingSettings = false;
+    }
+
+    function applyUnlockedSecuritySetting(key: string, value: var) {
+        if (lockRoot.locked || lockRoot._hydratingSettings || !lockRoot.stateLoaded) return;
+        switch (key) {
+            case "lockAutoSubmitLength": {
+                let next = Boolean(value);
+                if (lockRoot.autoSubmitLength === next) return;
+                lockRoot.autoSubmitLength = next;
+                break;
+            }
+            case "lockAutoSubmitTargetLen": {
+                let next = Math.max(4, Math.min(32, Math.round(Number(value) || 8)));
+                if (lockRoot.autoSubmitTargetLen === next) return;
+                lockRoot.autoSubmitTargetLen = next;
+                break;
+            }
+            case "lockPamService": {
+                let svc = String(value || "").trim();
+                if (!lockRoot.isAllowedPamService(svc)) {
+                    lockRoot.hydrateSettingsIfUnlocked();
+                    return;
+                }
+                if (lockRoot.pamService === svc) return;
+                lockRoot.pamService = svc;
+                break;
+            }
+            case "lockShowPowerDock": {
+                let next = Boolean(value);
+                if (lockRoot.showPowerDock === next) return;
+                lockRoot.showPowerDock = next;
+                break;
+            }
+            case "lockConfirmPowerActions": {
+                let next = Boolean(value);
+                if (lockRoot.confirmPowerActions === next) return;
+                lockRoot.confirmPowerActions = next;
+                break;
+            }
+            case "lockAllowLogoutOnLock": {
+                let next = Boolean(value);
+                if (lockRoot.allowLogoutOnLock === next) return;
+                lockRoot.allowLogoutOnLock = next;
+                break;
+            }
+            case "lockWallpaperSync": {
+                let next = Boolean(value);
+                if (lockRoot.wallpaperSync === next) return;
+                lockRoot.wallpaperSync = next;
+                if (next) lockRoot.localWallpaperOverride = "";
+                break;
+            }
+            case "lockCustomWallpaper": {
+                let next = String(value || "").trim();
+                if (lockRoot.localWallpaperOverride === next) return;
+                lockRoot.localWallpaperOverride = next;
+                break;
+            }
+            case "sddmIdentityLabel": {
+                let next = String(value || "");
+                if (lockRoot.sddmIdentityLabel === next) return;
+                lockRoot.sddmIdentityLabel = next;
+                break;
+            }
+            case "sddmGreetingOverride": {
+                let next = String(value || "");
+                if (lockRoot.sddmGreetingOverride === next) return;
+                lockRoot.sddmGreetingOverride = next;
+                break;
+            }
+            case "sddmShowDateBadge": {
+                let next = Boolean(value);
+                if (lockRoot.sddmShowDateBadge === next) return;
+                lockRoot.sddmShowDateBadge = next;
+                break;
+            }
+            default:
+                return;
+        }
+        lockRoot.flushStateToDisk();
+    }
+
+    Connections {
+        target: (typeof Settings !== "undefined" && Settings) ? Settings : null
+        ignoreUnknownSignals: true
+        function onLockAutoSubmitLengthChanged() { lockRoot.applyUnlockedSecuritySetting("lockAutoSubmitLength", Settings.lockAutoSubmitLength); }
+        function onLockAutoSubmitTargetLenChanged() { lockRoot.applyUnlockedSecuritySetting("lockAutoSubmitTargetLen", Settings.lockAutoSubmitTargetLen); }
+        function onLockPamServiceChanged() { lockRoot.applyUnlockedSecuritySetting("lockPamService", Settings.lockPamService); }
+        function onLockShowPowerDockChanged() { lockRoot.applyUnlockedSecuritySetting("lockShowPowerDock", Settings.lockShowPowerDock); }
+        function onLockConfirmPowerActionsChanged() { lockRoot.applyUnlockedSecuritySetting("lockConfirmPowerActions", Settings.lockConfirmPowerActions); }
+        function onLockAllowLogoutOnLockChanged() { lockRoot.applyUnlockedSecuritySetting("lockAllowLogoutOnLock", Settings.lockAllowLogoutOnLock); }
+        function onLockWallpaperSyncChanged() { lockRoot.applyUnlockedSecuritySetting("lockWallpaperSync", Settings.lockWallpaperSync); }
+        function onLockCustomWallpaperChanged() { lockRoot.applyUnlockedSecuritySetting("lockCustomWallpaper", Settings.lockCustomWallpaper); }
+        function onSddmIdentityLabelChanged() { lockRoot.applyUnlockedSecuritySetting("sddmIdentityLabel", Settings.sddmIdentityLabel); }
+        function onSddmGreetingOverrideChanged() { lockRoot.applyUnlockedSecuritySetting("sddmGreetingOverride", Settings.sddmGreetingOverride); }
+        function onSddmShowDateBadgeChanged() { lockRoot.applyUnlockedSecuritySetting("sddmShowDateBadge", Settings.sddmShowDateBadge); }
+    }
+
     function loadState() {
         let raw = lockStateFile.text();
         if (!raw || raw.trim() === "") {
             lockRoot.stateLoaded = true;
+            lockRoot.hydrateSettingsIfUnlocked();
             return;
         }
 
@@ -903,6 +1018,7 @@ Scope {
         }
 
         lockRoot.stateLoaded = true;
+        lockRoot.hydrateSettingsIfUnlocked();
     }
 
     function applyCustomLockMap(parsed, presetName) {
@@ -1094,10 +1210,11 @@ Scope {
         lockRoot.quoteColorOverride = "";
         if (!lockRoot.locked) {
             lockRoot.sddmIdentityLabel = "";
-            lockRoot.sddmShowDateBadge = true;
+            lockRoot.sddmShowDateBadge = false;
             lockRoot.sddmGreetingOverride = "";
         }
         lockRoot.saveSandbox();
+        lockRoot.hydrateSettingsIfUnlocked();
     }
 
     function surpriseMe() {
@@ -1496,6 +1613,9 @@ Scope {
         if (!lockRoot.isAllowedPamService(lockRoot.pamService)) {
             lockRoot.pamService = lockRoot.defaultPamService;
         }
+        if (lockRoot.stateLoaded) {
+            lockRoot.hydrateSettingsIfUnlocked();
+        }
         let t = lockRoot.lockTokenPath !== "" ? (lockTokenFile.text() || "").trim() : "";
         if (lockRoot.noNewPrivsActive) {
             lockRoot.locked = false;
@@ -1605,6 +1725,7 @@ Scope {
             zenMode = false;
             clearAllInputs();
             syncToGlobalSettings();
+            hydrateSettingsIfUnlocked();
             clearLockToken();
         }
     }
@@ -1689,6 +1810,11 @@ Scope {
         }
         function isLocked(): bool {
             return lockRoot.locked;
+        }
+        function syncSddm(): bool {
+            if (lockRoot.locked) return false;
+            lockRoot.flushStateToDisk();
+            return true;
         }
     }
 

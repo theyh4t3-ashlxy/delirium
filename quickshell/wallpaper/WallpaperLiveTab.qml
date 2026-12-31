@@ -41,6 +41,8 @@ ColumnLayout {
         }
 
         IconButton {
+            Layout.preferredWidth: 38
+            Layout.preferredHeight: 38
             icon: Theme.iconClipboard
             iconSize: Theme.fontSizeSm
             tooltip: "paste from clipboard"
@@ -95,17 +97,21 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
     }
 
-    GridView {
-        id: liveGrid
+    Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        cacheBuffer: 360
-        cellWidth: width / 3
-        cellHeight: cellWidth * 0.65
-        model: liveTab.localLiveWallpapers
         visible: liveTab.localLiveWallpapers.length > 0
+
+        GridView {
+            id: liveGrid
+            anchors.fill: parent
+            anchors.rightMargin: contentHeight > height ? 8 : 0
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: 360
+            cellWidth: width / 3
+            cellHeight: cellWidth * 0.65
+            model: liveTab.localLiveWallpapers
 
         WheelHandler {
             orientation: Qt.Vertical
@@ -133,6 +139,14 @@ ColumnLayout {
             }
             onDetailsRequested: liveTab.detailsRequested(modelData)
             onTagRequested: liveTab.tagAssignRequested(modelData)
+        }
+        }
+
+        TabScrollTrack {
+            target: liveGrid
+            anchors.right: parent.right
+            rightInset: 0
+            verticalInset: 4
         }
     }
 

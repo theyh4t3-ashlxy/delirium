@@ -5,8 +5,11 @@ import ".."
 import "../controls"
 import "../services"
 
-Flickable {
+Item {
     id: themeTab
+
+    Layout.fillWidth: true
+    Layout.fillHeight: true
 
     signal copyColorHexRequested(string hexStr)
     signal saveAwwSettingRequested(var fn)
@@ -40,10 +43,12 @@ Flickable {
         clip: true
 
         Rectangle {
-            visible: Theme.isGlass
+            visible: Theme.isGlass && (sCard.width > sCard.cardRadius * 2)
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
+            anchors.leftMargin: sCard.cardRadius
+            anchors.rightMargin: sCard.cardRadius
             height: 1
             color: Theme.glassHighlight
         }
@@ -158,22 +163,24 @@ Flickable {
         }
     }
 
-    Layout.fillWidth: true
-    Layout.fillHeight: true
-    clip: true
-    contentWidth: width
-    contentHeight: themeCol.implicitHeight
-    boundsBehavior: Flickable.StopAtBounds
+    Flickable {
+        id: themeFlick
+        anchors.fill: parent
+        anchors.rightMargin: contentHeight > height ? 8 : 0
+        clip: true
+        contentWidth: width
+        contentHeight: themeCol.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
 
-    WheelHandler {
-        orientation: Qt.Vertical
-        target: parent
-    }
+        WheelHandler {
+            orientation: Qt.Vertical
+            target: parent
+        }
 
-    ColumnLayout {
-        id: themeCol
-        width: parent.width - 4
-        spacing: Theme.popupSpacing
+        ColumnLayout {
+            id: themeCol
+            width: themeFlick.width
+            spacing: Theme.popupSpacing
 
         WpSettingCard {
             title: "matugen color palette"
@@ -416,56 +423,51 @@ Flickable {
             actionIcon: Theme.iconPlay
             onActionClicked: if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme()
 
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: 6
 
-                ColumnLayout {
+                GroupLabel { text: "resize mode" }
+
+                ConnectedButtonGroup {
                     Layout.fillWidth: true
-                    spacing: 6
-
-                    GroupLabel { text: "resize mode" }
-
-                    ConnectedButtonGroup {
-                        Layout.fillWidth: true
-                        buttonHeight: 28
-                        fillWidth: true
-                        accentSelected: false
-                        currentValue: Settings?.awwwResize ?? "crop"
-                        model: [
-                            { label: "crop", value: "crop" },
-                            { label: "fit", value: "fit" },
-                            { label: "stretch", value: "stretch" },
-                            { label: "center", value: "no" }
-                        ]
-                        onSelected: (val) => {
-                            themeTab.saveAwwSettingRequested(() => Settings.awwwResize = val);
-                            if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
-                        }
+                    buttonHeight: 28
+                    fillWidth: true
+                    accentSelected: false
+                    currentValue: Settings?.awwwResize ?? "crop"
+                    model: [
+                        { label: "crop", value: "crop" },
+                        { label: "fit", value: "fit" },
+                        { label: "stretch", value: "stretch" },
+                        { label: "center", value: "no" }
+                    ]
+                    onSelected: (val) => {
+                        themeTab.saveAwwSettingRequested(() => Settings.awwwResize = val);
+                        if (WallpaperService?.reapplyTheme) WallpaperService.reapplyTheme();
                     }
                 }
+            }
 
-                ColumnLayout {
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                GroupLabel { text: "scaling filter" }
+
+                RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
 
-                    GroupLabel { text: "scaling filter" }
+                    Repeater {
+                        model: ["Lanczos3", "Mitchell", "CatmullRom", "Bilinear", "Nearest"]
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: ["Lanczos3", "Mitchell", "CatmullRom", "Bilinear", "Nearest"]
-
-                            delegate: WallpaperChip {
-                                required property string modelData
-                                label: modelData.toLowerCase()
-                                selected: (Settings?.awwwFilter ?? "Lanczos3") === modelData
-                                fillWidth: true
-                                chipHeight: 26
-                                onClicked: themeTab.saveAwwSettingRequested(() => Settings.awwwFilter = modelData)
-                            }
+                        delegate: WallpaperChip {
+                            required property string modelData
+                            label: modelData.toLowerCase()
+                            selected: (Settings?.awwwFilter ?? "Lanczos3") === modelData
+                            fillWidth: true
+                            chipHeight: 26
+                            onClicked: themeTab.saveAwwSettingRequested(() => Settings.awwwFilter = modelData)
                         }
                     }
                 }
@@ -585,74 +587,69 @@ Flickable {
                 }
             }
 
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: 6
+                visible: {
+                    let t = Settings?.awwwTransitionType ?? "wipe";
+                    return t !== "simple" && t !== "none";
+                }
 
-                ColumnLayout {
+                GroupLabel { text: "duration (seconds)" }
+
+                RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
-                    visible: {
-                        let t = Settings?.awwwTransitionType ?? "wipe";
-                        return t !== "simple" && t !== "none";
-                    }
 
-                    GroupLabel { text: "duration (seconds)" }
+                    Repeater {
+                        model: [
+                            { label: "0.4s", val: 0.4 },
+                            { label: "0.8s", val: 0.8 },
+                            { label: "1.2s", val: 1.2 },
+                            { label: "2s", val: 2.0 },
+                            { label: "3s", val: 3.0 },
+                            { label: "5s", val: 5.0 }
+                        ]
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 5
-
-                        Repeater {
-                            model: [
-                                { label: "0.4s", val: 0.4 },
-                                { label: "0.8s", val: 0.8 },
-                                { label: "1.2s", val: 1.2 },
-                                { label: "2s", val: 2.0 },
-                                { label: "3s", val: 3.0 },
-                                { label: "5s", val: 5.0 }
-                            ]
-
-                            delegate: WallpaperChip {
-                                required property var modelData
-                                label: modelData.label
-                                selected: Math.abs((Settings?.awwwTransitionDuration ?? 3) - modelData.val) < 0.05
-                                fillWidth: true
-                                chipHeight: 26
-                                onClicked: themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionDuration = modelData.val)
-                            }
+                        delegate: WallpaperChip {
+                            required property var modelData
+                            label: modelData.label
+                            selected: Math.abs((Settings?.awwwTransitionDuration ?? 3) - modelData.val) < 0.05
+                            fillWidth: true
+                            chipHeight: 26
+                            onClicked: themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionDuration = modelData.val)
                         }
                     }
                 }
+            }
 
-                ColumnLayout {
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                visible: (Settings?.awwwTransitionType ?? "wipe") !== "none"
+
+                GroupLabel { text: "blend step" }
+
+                RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
-                    visible: (Settings?.awwwTransitionType ?? "wipe") !== "none"
 
-                    GroupLabel { text: "blend step" }
+                    Repeater {
+                        model: [
+                            { label: "silk", val: 25 },
+                            { label: "smooth", val: 60 },
+                            { label: "90", val: 90 },
+                            { label: "fast", val: 150 },
+                            { label: "instant", val: 255 }
+                        ]
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 5
-
-                        Repeater {
-                            model: [
-                                { label: "silk", val: 25 },
-                                { label: "smooth", val: 60 },
-                                { label: "90", val: 90 },
-                                { label: "fast", val: 150 },
-                                { label: "instant", val: 255 }
-                            ]
-
-                            delegate: WallpaperChip {
-                                required property var modelData
-                                label: modelData.label
-                                selected: (Settings?.awwwTransitionStep ?? 90) === modelData.val
-                                fillWidth: true
-                                chipHeight: 26
-                                onClicked: themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionStep = modelData.val)
-                            }
+                        delegate: WallpaperChip {
+                            required property var modelData
+                            label: modelData.label
+                            selected: (Settings?.awwwTransitionStep ?? 90) === modelData.val
+                            fillWidth: true
+                            chipHeight: 26
+                            onClicked: themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionStep = modelData.val)
                         }
                     }
                 }
@@ -667,7 +664,27 @@ Flickable {
                     return t !== "simple" && t !== "none";
                 }
 
-                GroupLabel { text: "easing bezier curve" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    GroupLabel { text: "easing bezier curve" }
+                    Item { Layout.fillWidth: true }
+                    WallpaperSearchField {
+                        id: bezierField
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 150
+                        Layout.preferredHeight: 26
+                        icon: Theme.iconSliders
+                        text: Settings?.awwwTransitionBezier ?? ".54,0,.34,.99"
+                        placeholder: "x1,y1,x2,y2"
+                        monoFont: true
+                        onSubmitted: (val) => {
+                            let v = val.trim().replace(/\s+/g, "");
+                            if (v !== "") themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionBezier = v);
+                        }
+                    }
+                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -690,21 +707,6 @@ Flickable {
                             fillWidth: true
                             chipHeight: 26
                             onClicked: themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionBezier = modelData.val)
-                        }
-                    }
-
-                    WallpaperSearchField {
-                        id: bezierField
-                        Layout.fillWidth: false
-                        Layout.preferredWidth: 132
-                        Layout.preferredHeight: 26
-                        icon: Theme.iconSliders
-                        text: Settings?.awwwTransitionBezier ?? ".54,0,.34,.99"
-                        placeholder: "x1,y1,x2,y2"
-                        monoFont: true
-                        onSubmitted: (val) => {
-                            let v = val.trim().replace(/\s+/g, "");
-                            if (v !== "") themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionBezier = v);
                         }
                     }
                 }
@@ -751,7 +753,27 @@ Flickable {
                 spacing: 6
                 visible: (Settings?.awwwTransitionType ?? "wipe") === "wave"
 
-                GroupLabel { text: "wave geometry (width, height)" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    GroupLabel { text: "wave geometry (width, height)" }
+                    Item { Layout.fillWidth: true }
+                    WallpaperSearchField {
+                        id: waveField
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 100
+                        Layout.preferredHeight: 26
+                        icon: Theme.iconSliders
+                        text: Settings?.awwwTransitionWave ?? "20,20"
+                        placeholder: "20,20"
+                        monoFont: true
+                        onSubmitted: (val) => {
+                            let v = val.trim().replace(/\s+/g, "");
+                            if (/^\d+,\d+$/.test(v)) themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionWave = v);
+                        }
+                    }
+                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -773,21 +795,6 @@ Flickable {
                             fillWidth: true
                             chipHeight: 26
                             onClicked: themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionWave = modelData.val)
-                        }
-                    }
-
-                    WallpaperSearchField {
-                        id: waveField
-                        Layout.fillWidth: false
-                        Layout.preferredWidth: 88
-                        Layout.preferredHeight: 26
-                        icon: Theme.iconSliders
-                        text: Settings?.awwwTransitionWave ?? "20,20"
-                        placeholder: "20,20"
-                        monoFont: true
-                        onSubmitted: (val) => {
-                            let v = val.trim().replace(/\s+/g, "");
-                            if (/^\d+,\d+$/.test(v)) themeTab.saveAwwSettingRequested(() => Settings.awwwTransitionWave = v);
                         }
                     }
                 }
@@ -932,5 +939,13 @@ Flickable {
                 }
             }
         }
+    }
+    }
+
+    TabScrollTrack {
+        target: themeFlick
+        anchors.right: parent.right
+        rightInset: 0
+        verticalInset: 4
     }
 }

@@ -593,7 +593,7 @@ BarPill {
                         text: root.formatTtlChip(Settings?.clipAutoExpireSeconds ?? 0)
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.fontSizeXs
                         font.weight: Theme.monoWeightBold
                         color: parent.ttlOn ? Theme.primary : Theme.on_surface_variant
                     }
@@ -628,7 +628,7 @@ BarPill {
                         text: root.showSnippetEditor ? "back" : "+ snippet"
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.fontSizeXs
                         font.weight: Theme.monoWeightBold
                         color: root.showSnippetEditor ? Theme.on_primary : (newSnipMouse.containsMouse ? Theme.primary : Theme.on_surface)
                     }
@@ -705,7 +705,7 @@ BarPill {
                         textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.fontSizeXs
                         color: Theme.error
                         wrapMode: Text.WordWrap
                     }
@@ -751,7 +751,7 @@ BarPill {
                         textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.fontSizeXs
                         color: Theme.on_surface
                         wrapMode: Text.WrapAnywhere
                         maximumLineCount: 3
@@ -777,7 +777,7 @@ BarPill {
                                 text: "cancel"
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
+                                font.pixelSize: Theme.fontSizeXs
                                 color: Theme.on_surface_variant
                             }
 
@@ -804,7 +804,7 @@ BarPill {
                                     : (root.confirmKind === "open" ? "open link" : "copy anyway")
                                 font.family: Theme.fontMono
                                 font.variableAxes: Theme.monoAxes
-                                font.pixelSize: 9
+                                font.pixelSize: Theme.fontSizeXs
                                 font.weight: Theme.monoWeightBold
                                 color: root.confirmKind === "wipe" ? Theme.on_error : Theme.on_primary
                             }
@@ -1220,7 +1220,7 @@ BarPill {
                                             textFormat: Text.PlainText
                                             font.family: Theme.fontMono
                                             font.variableAxes: Theme.monoAxes
-                                            font.pixelSize: 9
+                                            font.pixelSize: Theme.fontSizeXs
                                             font.weight: Theme.monoWeightBold
                                             color: clipDelegate.modelData.pinned
                                                 ? Theme.on_primary
@@ -1462,7 +1462,7 @@ BarPill {
                     text: "enter: copy · shift+enter: keep"
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
-                    font.pixelSize: 9
+                    font.pixelSize: Theme.fontSizeXs
                     color: Theme.on_surface_variant
                     opacity: 0.78
                     Layout.fillWidth: true
@@ -1473,7 +1473,7 @@ BarPill {
                     text: "mid: pin · right: del"
                     font.family: Theme.fontMono
                     font.variableAxes: Theme.monoAxes
-                    font.pixelSize: 9
+                    font.pixelSize: Theme.fontSizeXs
                     color: Theme.on_surface_variant
                     opacity: 0.78
                 }

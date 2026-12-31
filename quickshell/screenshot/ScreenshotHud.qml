@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Widgets
 import ".."
 import "../controls"
 
@@ -100,9 +101,20 @@ PanelWindow {
 
     readonly property bool isSharp: Theme.widgetRadius <= 0
     readonly property int hudR: Theme.popupRadius <= 0 ? 0 : Theme.radiusLg
-    readonly property int innerFrameR: isSharp ? 0 : Math.max(Theme.radiusSm, Theme.innerRadius(hudR, 10))
-    readonly property int chipOuterR: isSharp ? 0 : 14
-    readonly property int chipInnerR: isSharp ? 0 : Theme.connectedInnerRadius
+    readonly property int innerFrameR: isSharp ? 0 : Math.max(Theme.radiusSm, Theme.innerRadius(hudR, 12))
+    readonly property int chipOuterR: isSharp ? 0 : 15
+    readonly property int chipInnerR: isSharp ? 0 : Math.min(chipOuterR, Math.max(5, Theme.connectedInnerRadius))
+
+    function safeFileUrl(rawPath) {
+        let p = String(rawPath || "").trim();
+        if (!p) return "";
+        if (typeof ScreenshotService !== "undefined" && ScreenshotService?.validateImagePath) {
+            let valid = ScreenshotService.validateImagePath(p);
+            if (!valid) return "";
+            p = valid;
+        }
+        return "file://" + p.split("/").map(encodeURIComponent).join("/");
+    }
 
     component HudActionChip: Rectangle {
         id: chip
@@ -111,29 +123,46 @@ PanelWindow {
         property bool accent: false
         property bool danger: false
         property bool connected: false
+        property bool fillWidth: false
         property bool isFirst: true
         property bool isLast: true
         signal clicked()
 
-        readonly property real leftCap: (!connected || isFirst || accent || chipMouse.containsMouse || chipMouse.pressed) ? hudRoot.chipOuterR : hudRoot.chipInnerR
-        readonly property real rightCap: (!connected || isLast || accent || chipMouse.containsMouse || chipMouse.pressed) ? hudRoot.chipOuterR : hudRoot.chipInnerR
+        readonly property real leftCap: (!connected || isFirst) ? hudRoot.chipOuterR : hudRoot.chipInnerR
+        readonly property real rightCap: (!connected || isLast) ? hudRoot.chipOuterR : hudRoot.chipInnerR
+        readonly property color baseBg: {
+            if (accent) return Theme.primary_container;
+            return Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(3);
+        }
+        readonly property color fgColor: {
+            if (chipMouse.pressed) return danger ? Theme.on_error : Theme.on_primary;
+            if (danger) return Theme.error;
+            if (accent) return Theme.on_primary_container;
+            return chipMouse.containsMouse ? Theme.primary : Theme.on_surface;
+        }
 
-        height: 28
-        implicitWidth: chipRow.implicitWidth + (label !== "" ? 14 : 10)
+        Layout.fillWidth: fillWidth
+        Layout.preferredHeight: 30
+        height: 30
+        implicitWidth: chipRow.implicitWidth + (label !== "" ? 16 : 12)
         topLeftRadius: leftCap
         bottomLeftRadius: leftCap
         topRightRadius: rightCap
         bottomRightRadius: rightCap
         color: {
             if (chipMouse.pressed) return danger ? Theme.error : Theme.primary;
-            if (chipMouse.containsMouse) return danger ? Theme.error_overlay : (accent ? Theme.stateHover(Theme.primary_overlay, Theme.primary) : Theme.tonalSurface(4));
-            return accent ? Theme.primary_overlay : (Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(3));
+            if (chipMouse.containsMouse) {
+                if (danger) return Theme.error_overlay;
+                if (accent) return Theme.stateHover(baseBg, fgColor);
+                return Theme.tonalSurface(4);
+            }
+            return baseBg;
         }
-        border.width: (chipMouse.containsMouse || accent || Theme.isOutlined) ? 1 : 0
+        border.width: (chipMouse.containsMouse || Theme.isOutlined) ? 1 : 0
         border.color: {
             if (chipMouse.containsMouse) return danger ? Theme.error : Theme.primary;
-            if (accent) return Theme.alpha(Theme.primary, 0.55);
-            return Theme.isOutlined ? Theme.widgetBorder : "transparent";
+            if (Theme.isOutlined) return accent ? Theme.primary : Theme.widgetBorder;
+            return "transparent";
         }
 
         Behavior on topLeftRadius { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
@@ -154,21 +183,18 @@ PanelWindow {
                 font.family: Theme.fontIcon
                 font.variableAxes: Theme.iconAxes
                 font.pixelSize: Theme.isTextIconSet ? Theme.fontSizeXs : Theme.fontSizeSm
-                color: chipMouse.pressed
-                    ? (chip.danger ? Theme.on_error : Theme.on_primary)
-                    : (chip.danger ? Theme.error : (chip.accent || chipMouse.containsMouse ? Theme.primary : Theme.on_surface))
+                color: chip.fgColor
             }
 
             Text {
                 visible: chip.label !== ""
                 text: chip.label
+                textFormat: Text.PlainText
                 font.family: Theme.fontFamily
                 font.variableAxes: Theme.sansAxes
                 font.pixelSize: Theme.fontSizeXs
                 font.weight: chip.accent ? Theme.fontWeightBold : Theme.fontWeightMedium
-                color: chipMouse.pressed
-                    ? (chip.danger ? Theme.on_error : Theme.on_primary)
-                    : (chip.danger ? Theme.error : (chip.accent || chipMouse.containsMouse ? Theme.primary : Theme.on_surface))
+                color: chip.fgColor
             }
         }
 
@@ -190,13 +216,24 @@ PanelWindow {
         readonly property bool isColorMode: ScreenshotService.hudMode === "color"
         readonly property bool isScanMode: ScreenshotService.hudMode === "scan"
 
-        width: (isCaptureMode || isScanMode) ? 436 : 296
-        height: contentCol.implicitHeight + 22
+        width: (isCaptureMode || isScanMode) ? 444 : 300
+        height: contentCol.implicitHeight + 34
         radius: hudRoot.hudR
         color: Theme.popupBg
-        border.color: Theme.isOutlined ? Theme.popupBorderColor : (Theme.isGlass ? Theme.glassBorder : "transparent")
-        border.width: (Theme.isOutlined || Theme.isGlass) ? Theme.popupBorderWidth : 0
-        clip: true
+        border.color: Theme.isOutlined ? Theme.popupBorderColor : (Theme.isGlass ? Theme.glassBorder : (Theme.popupBorderWidth > 0 ? Theme.popupBorderColor : "transparent"))
+        border.width: (Theme.isOutlined || Theme.isGlass) ? Math.max(1, Theme.popupBorderWidth) : Theme.popupBorderWidth
+        clip: false
+
+        Rectangle {
+            visible: Theme.isGlass && (Theme?.popupGlassHighlight ?? true)
+            anchors.top: parent.top
+            anchors.topMargin: Math.max(1, parent.border.width)
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.max(0, parent.width - (Math.min(parent.radius, parent.height / 2) * 1.4))
+            height: 1
+            color: Theme.glassHighlight
+            z: 2
+        }
 
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -232,8 +269,10 @@ PanelWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 10
-            spacing: 9
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            anchors.topMargin: 12
+            spacing: 10
 
             // capture mode body
             RowLayout {
@@ -241,21 +280,20 @@ PanelWindow {
                 Layout.fillWidth: true
                 spacing: 10
 
-                Rectangle {
+                ClippingRectangle {
                     Layout.preferredWidth: 88
                     Layout.preferredHeight: 60
                     radius: hudRoot.innerFrameR
                     color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)
                     border.color: thumbMouse.containsMouse ? Theme.primary : (Theme.isOutlined ? Theme.outline_variant : "transparent")
                     border.width: (thumbMouse.containsMouse || Theme.isOutlined) ? 1 : 0
-                    clip: true
 
                     Behavior on border.color { ColorAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
 
                     Image {
                         anchors.fill: parent
                         source: hudCard.cap && (hudCard.cap.previewPath || hudCard.cap.destPath)
-                            ? ("file://" + (hudCard.cap.previewPath || hudCard.cap.destPath))
+                            ? hudRoot.safeFileUrl(hudCard.cap.previewPath || hudCard.cap.destPath)
                             : ""
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
@@ -312,15 +350,15 @@ PanelWindow {
                     }
 
                     Rectangle {
-                        height: 18
-                        implicitWidth: Math.min(metaCol.width, metaTxt.implicitWidth + 10)
-                        radius: hudRoot.isSharp ? 0 : 9
+                        height: 22
+                        implicitWidth: Math.min(Math.max(40, metaCol.width), metaTxt.implicitWidth + 14)
+                        radius: hudRoot.isSharp ? 0 : 11
                         color: Theme.isGlass ? Theme.widgetBg : Theme.tonalSurface(2)
 
                         Text {
                             id: metaTxt
                             anchors.centerIn: parent
-                            width: Math.min(implicitWidth, metaCol.width - 10)
+                            width: Math.max(0, Math.min(implicitWidth, metaCol.width - 14))
                             text: {
                                 if (!hudCard.cap) return "";
                                 let dims = hudCard.cap.width + " × " + hudCard.cap.height;
@@ -329,6 +367,7 @@ PanelWindow {
                                 let clipState = hudCard.cap.saved ? "saved + clip" : "clipboard only";
                                 return dims + " • " + fmt + sz + " • " + clipState;
                             }
+                            textFormat: Text.PlainText
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
                             font.pixelSize: 10
@@ -339,13 +378,14 @@ PanelWindow {
                 }
             }
 
-            // connected action strip matching ScreenshotActions aesthetic
+            // unified expressive connected action strip matching LockPowerDock geometry
             RowLayout {
                 visible: hudCard.isCaptureMode
                 Layout.fillWidth: true
                 spacing: 6
 
                 RowLayout {
+                    Layout.fillWidth: true
                     spacing: Theme.connectedGap
 
                     HudActionChip {
@@ -353,6 +393,7 @@ PanelWindow {
                         label: "annotate"
                         accent: true
                         connected: true
+                        fillWidth: true
                         isFirst: true
                         isLast: false
                         onClicked: {
@@ -366,6 +407,7 @@ PanelWindow {
                         icon: Theme.iconFrame
                         label: "prettify"
                         connected: true
+                        fillWidth: true
                         isFirst: false
                         isLast: false
                         onClicked: {
@@ -378,7 +420,8 @@ PanelWindow {
                         icon: Theme.iconPin
                         label: "pin"
                         connected: true
-                        isFirst: Boolean(hudCard.cap?.prettified)
+                        fillWidth: true
+                        isFirst: false
                         isLast: false
                         onClicked: {
                             ScreenshotService.pinLast();
@@ -390,6 +433,7 @@ PanelWindow {
                         icon: Theme.iconCopy
                         label: hudRoot.justCopied ? "copied" : "copy"
                         connected: true
+                        fillWidth: true
                         isFirst: false
                         isLast: false
                         onClicked: {
@@ -406,6 +450,7 @@ PanelWindow {
                         icon: Theme.iconText
                         label: "ocr"
                         connected: true
+                        fillWidth: true
                         isFirst: false
                         isLast: false
                         onClicked: {
@@ -418,6 +463,7 @@ PanelWindow {
                         icon: Theme.iconQr
                         label: "qr"
                         connected: true
+                        fillWidth: true
                         isFirst: false
                         isLast: true
                         onClicked: {
@@ -427,12 +473,11 @@ PanelWindow {
                     }
                 }
 
-                Item { Layout.fillWidth: true }
-
                 HudActionChip {
                     visible: Boolean(hudCard.cap?.saved && hudCard.cap?.destPath)
                     icon: Theme.iconTrash
                     danger: true
+                    Layout.preferredWidth: 30
                     onClicked: {
                         let p = hudCard.cap?.destPath;
                         if (p) {
@@ -465,6 +510,7 @@ PanelWindow {
 
                     Text {
                         text: ScreenshotService.pickedColorHex
+                        textFormat: Text.PlainText
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.pixelSize: Theme.fontSizeMd
@@ -542,7 +588,7 @@ PanelWindow {
                             icon: Theme.iconCopy
                             label: hudRoot.justCopied ? "copied" : "copy"
                             connected: ScreenshotService.hudScanUrl !== ""
-                            isFirst: false
+                            isFirst: ScreenshotService.hudScanUrl === ""
                             isLast: true
                             onClicked: {
                                 ScreenshotService.copyText(ScreenshotService.hudScanText);
@@ -621,19 +667,36 @@ PanelWindow {
             }
         }
 
-        // smooth pill-capped timeout countdown bar
+        // inset rounded pill countdown track (never slices across card corners)
         Rectangle {
+            id: countdownTrack
+            readonly property bool paused: cardHoverMouse.containsMouse || hudRoot.btnAreaGuard
             anchors.left: parent.left
+            anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: 3
-            radius: hudRoot.isSharp ? 0 : 2
-            width: Math.max(0, Math.min(parent.width, parent.width * (hudRoot.remainingMs / Math.max(1, hudRoot.totalDurationMs))))
-            color: Theme.primary
-            opacity: 0.85
+            anchors.leftMargin: hudRoot.isSharp ? 12 : Math.max(12, Math.round(hudRoot.hudR * 0.85))
+            anchors.rightMargin: hudRoot.isSharp ? 12 : Math.max(12, Math.round(hudRoot.hudR * 0.85))
+            anchors.bottomMargin: 7
+            height: paused ? 4 : 3
+            radius: hudRoot.isSharp ? 0 : (height / 2)
+            color: Theme.alpha(Theme.primary, 0.16)
 
-            Behavior on width {
-                enabled: hudRoot.activeOnScreen && hudRoot.remainingMs < hudRoot.totalDurationMs
-                NumberAnimation { duration: 80; easing.type: Easing.Linear }
+            Behavior on height { NumberAnimation { duration: Theme.spatialFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionSpatialFast } }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                height: parent.height
+                radius: parent.radius
+                width: Math.max(0, Math.min(parent.width, parent.width * (hudRoot.remainingMs / Math.max(1, hudRoot.totalDurationMs))))
+                color: Theme.primary
+                opacity: countdownTrack.paused ? 0.55 : 0.92
+
+                Behavior on width {
+                    enabled: hudRoot.activeOnScreen && hudRoot.remainingMs < hudRoot.totalDurationMs
+                    NumberAnimation { duration: 80; easing.type: Easing.Linear }
+                }
+                Behavior on opacity { NumberAnimation { duration: Theme.effectsFastDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.motionEffectsFast } }
             }
         }
     }

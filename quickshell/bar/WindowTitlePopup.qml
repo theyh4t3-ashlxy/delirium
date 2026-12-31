@@ -537,6 +537,7 @@ PopupPanel {
                     font.pixelSize: Theme.fontSizeXs
                     color: Theme.on_surface
                     selectByMouse: true
+                    clip: true
                     onTextChanged: root.filterQuery = text
 
                     Text {
@@ -563,18 +564,23 @@ PopupPanel {
             }
         }
 
-        Flickable {
+        Item {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(188, Math.max(38, winListCol.implicitHeight))
-            contentWidth: width
-            contentHeight: winListCol.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
 
-            ColumnLayout {
-                id: winListCol
-                width: parent.width
-                spacing: 4
+            Flickable {
+                id: winListFlick
+                anchors.fill: parent
+                anchors.rightMargin: contentHeight > height ? 8 : 0
+                contentWidth: width
+                contentHeight: winListCol.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                ColumnLayout {
+                    id: winListCol
+                    width: parent.width
+                    spacing: 4
 
                 Text {
                     visible: root.filteredToplevels.length === 0
@@ -710,6 +716,14 @@ PopupPanel {
                         }
                     }
                 }
+            }
+            }
+
+            TabScrollTrack {
+                target: winListFlick
+                anchors.right: parent.right
+                rightInset: 0
+                verticalInset: 4
             }
         }
     }

@@ -20,12 +20,13 @@ PanelWindow {
 
     // avoid popping up underneath a bottom docked bar
     readonly property bool barAtBottom: (Settings?.barPosition ?? "top") === "bottom"
+    readonly property int bottomBarMargin: (Settings?.barFloating ?? false) ? (((Settings?.barMargin ?? 0) > 0 ? Settings.barMargin : 8) + 8) : 0
 
     anchors {
         bottom: true
     }
     margins {
-        bottom: barAtBottom ? (Theme.barHeight + 48) : 72
+        bottom: barAtBottom ? (Theme.barHeight + bottomBarMargin + 48) : 72
     }
 
     implicitWidth: Math.max(380, osdCard.width + 44)
@@ -379,6 +380,7 @@ PanelWindow {
 
                     Text {
                         text: osdRoot.osdType
+                        textFormat: Text.PlainText
                         font.family: Theme.fontDisplay
                         font.variableAxes: Theme.displayAxes
                         font.pixelSize: Theme.fontSizeSm
@@ -390,6 +392,7 @@ PanelWindow {
                         visible: osdRoot.osdSubtitle !== ""
                         Layout.fillWidth: true
                         text: "· " + osdRoot.osdSubtitle
+                        textFormat: Text.PlainText
                         font.family: Theme.fontFamily
                         font.variableAxes: Theme.sansAxes
                         font.weight: Theme.fontWeightRegular

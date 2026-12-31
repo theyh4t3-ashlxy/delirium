@@ -530,7 +530,7 @@ BarPill {
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.features: ({ "tnum": 1 })
-                                    font.pixelSize: 9
+                                    font.pixelSize: Theme.fontSizeXs
                                     color: Theme.on_surface_variant
                                 }
                             }
@@ -1001,7 +1001,7 @@ BarPill {
                         font.family: Theme.fontMono
                         font.variableAxes: Theme.monoAxes
                         font.features: ({ "tnum": 1 })
-                        font.pixelSize: 9
+                        font.pixelSize: Theme.fontSizeXs
                         color: Theme.on_surface_variant
                     }
 
@@ -1021,7 +1021,7 @@ BarPill {
                             text: "notes"
                             font.family: Theme.fontMono
                             font.variableAxes: Theme.monoAxes
-                            font.pixelSize: 9
+                            font.pixelSize: Theme.fontSizeXs
                             font.weight: Theme.monoWeightBold
                             color: Theme.primary
                         }
@@ -1297,7 +1297,9 @@ BarPill {
                                 Text {
                                     id: pomoTxt
                                     anchors.centerIn: parent
-                                    text: parent.pomoOn ? "stop pomo" : "pomo 25/5"
+                                    text: parent.pomoOn
+                                        ? "stop pomo"
+                                        : ("pomo " + (Settings?.pomodoroFocusMin ?? 25) + "/" + (Settings?.pomodoroBreakMin ?? 5))
                                     font.family: Theme.fontMono
                                     font.variableAxes: Theme.monoAxes
                                     font.pixelSize: 10

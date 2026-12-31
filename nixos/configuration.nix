@@ -228,6 +228,9 @@ in
         compositor = "kwin";
       };
       settings = {
+        General = {
+          GreeterEnvironment = "QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QML_XHR_ALLOW_FILE_READ=1";
+        };
         Theme = {
           CursorTheme = "breeze_cursors";
           CursorSize = 24;

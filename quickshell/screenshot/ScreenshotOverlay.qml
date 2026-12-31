@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Widgets
 import Quickshell.Io
 import ".."
 import "../controls"
@@ -527,7 +528,7 @@ PanelWindow {
 
             let rawDir = Settings?.screenshotDir || "~/Pictures/Screenshots";
             let dir = rawDir.replace(/^~/, Quickshell.env("HOME") || "");
-            Quickshell.execDetached(["mkdir", "-p", dir]);
+            Quickshell.execDetached(["mkdir", "-p", "--", dir]);
 
             ScreenshotService.submitExport(
                 rawTmp,
@@ -1455,7 +1456,7 @@ PanelWindow {
         y: Math.max(8, Math.min(overlayRoot.height - 32, (overlayRoot.activeY > 36) ? (overlayRoot.activeY - 30) : (overlayRoot.activeY + 14)))
         height: 24
         implicitWidth: badgeRow.implicitWidth + 16
-        radius: Theme.radiusPill
+        radius: Theme.widgetRadius <= 0 ? 0 : Math.round(height / 2)
         color: Theme.surface_container_highest
         border.color: Theme.outline_variant
         border.width: 1
@@ -1492,7 +1493,7 @@ PanelWindow {
                 visible: actionsBar.prettifyActive
                 height: 16
                 implicitWidth: prettyBadgeTxt.implicitWidth + 10
-                radius: Theme.radiusPill
+                radius: Theme.widgetRadius <= 0 ? 0 : Math.round(height / 2)
                 color: Theme.primary_overlay
                 border.color: Theme.primary
                 border.width: 1
@@ -1517,7 +1518,7 @@ PanelWindow {
         visible: overlayRoot.showLoupe
         width: 132
         height: 156
-        radius: Theme.radiusLg
+        radius: Theme.widgetRadius <= 0 ? 0 : Theme.radiusLg
         color: Theme.surface_container_highest
         border.color: Theme.outline_variant
         border.width: 1
@@ -1533,14 +1534,13 @@ PanelWindow {
             anchors.margins: 6
             spacing: 5
 
-            Rectangle {
+            ClippingRectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Theme.radiusMd
+                radius: Theme.widgetRadius <= 0 ? 0 : Theme.radiusMd
                 color: Theme.surface_container_lowest
                 border.color: Theme.outline_variant
                 border.width: 1
-                clip: true
 
                 ShaderEffectSource {
                     anchors.fill: parent
@@ -1612,7 +1612,7 @@ PanelWindow {
         y: overlayRoot.pendingTextY
         width: Math.max(150, inlineTextField.implicitWidth + 24)
         height: 36
-        radius: Theme.radiusSm
+        radius: Theme.widgetRadius <= 0 ? 0 : Theme.radiusSm
         color: Theme.alpha(Theme.surface_container_lowest, 0.92)
         border.color: actionsBar.strokeColor
         border.width: 2

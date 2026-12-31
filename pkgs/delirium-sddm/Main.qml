@@ -219,6 +219,8 @@ Rectangle {
     readonly property color colOnAccent: tdHex("palette", "onPrimary", cfgStr("onAccentColor", "#381e72"))
     readonly property color colTertiary: tdHex("palette", "tertiary", String(colAccent))
     readonly property color colBase: tdHex("palette", "surface", cfgStr("surfaceBase", "#141218"))
+    readonly property color colContainerLowest: tdHex("palette", "surfaceContainerLowest", String(colBase))
+    readonly property color colContainerLow: tdHex("palette", "surfaceContainerLow", String(colBase))
     readonly property color colContainer: tdHex("palette", "surfaceContainer", cfgStr("surfaceContainer", "#211f26"))
     readonly property color colContainerHigh: tdHex("palette", "surfaceContainerHigh", cfgStr("surfaceContainerHigh", "#2b2930"))
     readonly property color colOutline: tdHex("palette", "outlineVariant", cfgStr("outlineColor", "#49454f"))
@@ -251,8 +253,8 @@ Rectangle {
 
     readonly property bool showClock: tdBool("clock", "showClock", true)
     readonly property bool showDate: tdBool("clock", "showDate", true)
-    readonly property bool clock24h: tdBool("clock", "clock24h", cfgBool("clock24h", true))
-    readonly property bool showSeconds: tdBool("clock", "showSeconds", cfgBool("showSeconds", true))
+    readonly property bool clock24h: tdBool("clock", "clock24h", cfgBool("clock24h", false))
+    readonly property bool showSeconds: tdBool("clock", "showSeconds", cfgBool("showSeconds", false))
     readonly property string dateFormat: tdStr("clock", "dateFormat", "").trim() || "dddd, MMMM d"
     readonly property bool dateAboveClock: tdBool("clock", "dateAboveClock", true)
     readonly property string clockStyle: tdEnum("clock", "clockStyle", ["inline", "stacked", "split", "typo", "digital", "editorial", "minimal"], cfgStr("clockStyle", "inline"))
@@ -296,27 +298,64 @@ Rectangle {
     readonly property int stageWidth: tdInt("ui", "stageWidth", cfgInt("stageWidth", 448), 340, 620)
     readonly property int stageBlockGap: tdInt("ui", "stageBlockGap", cfgInt("stageBlockGap", 20), 4, 48)
     readonly property string stageAlign: tdEnum("ui", "stageAlign", ["left", "center", "right"], cfgStr("stageAlign", "center"))
-    readonly property string shapePreset: tdEnum("ui", "shapePreset", ["theme", "pill", "squircle", "sharp", "custom"], cfgStr("shapePreset", "squircle"))
+    readonly property string shapePreset: tdEnum("ui", "shapePreset", ["theme", "pill", "squircle", "sharp", "custom"], cfgStr("shapePreset", "theme"))
     readonly property int customCornerRadius: tdInt("ui", "customCornerRadius", cfgInt("customCornerRadius", 18), 0, 44)
     readonly property int cardBorderWidth: tdInt("ui", "cardBorderWidth", cfgInt("cardBorderWidth", 1), 0, 3)
-    readonly property string backdropTexture: tdEnum("ui", "backdropTexture", ["none", "dots", "grid"], cfgStr("backdropTexture", "dots"))
+    readonly property string backdropTexture: tdEnum("ui", "backdropTexture", ["none", "dots", "grid"], cfgStr("backdropTexture", "none"))
     readonly property real backdropTexOpacity: tdNum("ui", "backdropTexOpacity", cfgReal("backdropTexOpacity", isLight ? 0.12 : 0.09), 0.02, 0.40)
     readonly property int backdropTexSpacing: tdInt("ui", "backdropTexSpacing", cfgInt("backdropTexSpacing", 28), 12, 72)
     readonly property bool ambientOrbs: tdBool("ui", "ambientOrbs", cfgBool("ambientOrbs", true))
     readonly property real orbOpacity: tdNum("ui", "orbOpacity", cfgReal("orbOpacity", 0.85), 0.0, 1.0)
     readonly property real orbScale: tdNum("ui", "orbScale", cfgReal("orbScale", 1.0), 0.50, 1.80)
-    readonly property real scrimDim: tdNum("ui", "scrimDim", 0.60, 0.05, 0.96)
+    readonly property real scrimDim: tdNum("ui", "scrimDim", 0.58, 0.05, 0.96)
     readonly property real vignetteStrength: tdNum("ui", "vignetteStrength", 0.35, 0.0, 0.95)
-    readonly property real cardOpacityBase: tdNum("ui", "cardOpacity", 0.92, 0.35, 1.0)
+    readonly property real cardOpacityBase: tdNum("ui", "cardOpacity", 0.95, 0.35, 1.0)
     readonly property real cardOpacityBoost: tdNum("ui", "cardOpacityBoost", 0.0, -0.35, 0.35)
     readonly property real cardOpacity: Math.max(0.30, Math.min(1.0, cardOpacityBase + cardOpacityBoost))
     readonly property int popupRadius: tdInt("ui", "popupRadius", 16, 6, 32)
 
-    readonly property int uiRadiusSm: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 0.45)) : (shapePreset === "sharp" ? 0 : (shapePreset === "pill" ? 9999 : (shapePreset === "squircle" ? 10 : Math.max(4, Math.round(popupRadius * 0.5)))))
-    readonly property int uiRadiusMd: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 0.65)) : (shapePreset === "sharp" ? 2 : (shapePreset === "pill" ? 9999 : (shapePreset === "squircle" ? 14 : Math.max(6, Math.round(popupRadius * 0.65)))))
-    readonly property int uiRadiusLg: shapePreset === "custom" ? Math.max(0, customCornerRadius) : (shapePreset === "sharp" ? 2 : (shapePreset === "pill" ? 32 : (shapePreset === "squircle" ? 22 : Math.max(10, popupRadius))))
-    readonly property int uiRadiusXl: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 1.25)) : (shapePreset === "sharp" ? 4 : (shapePreset === "pill" ? 42 : (shapePreset === "squircle" ? 28 : Math.max(14, Math.round(popupRadius * 1.5)))))
-    readonly property int uiRadiusPill: shapePreset === "custom" ? (customCornerRadius <= 3 ? customCornerRadius : (customCornerRadius >= 22 ? 9999 : customCornerRadius)) : (shapePreset === "sharp" ? 2 : 9999)
+    readonly property string barStyle: tdEnum("ui", "barStyle", ["solid", "glass", "frosted", "outlined", "tinted", "oled", "islands", "monochrome"], "solid")
+    readonly property bool isGlass: barStyle === "glass" || barStyle === "frosted"
+    readonly property bool isOutlined: barStyle === "outlined"
+    readonly property int widgetRadius: tdInt("ui", "widgetRadius", 8, 0, 9999)
+    readonly property int connectedGap: tdInt("ui", "connectedGap", 2, 0, 16)
+    readonly property int connectedInnerRadius: tdInt("ui", "connectedInnerRadius", widgetRadius <= 0 ? 0 : Math.max(2, Math.min(8, Math.round(widgetRadius * 0.5))), 0, 16)
+    readonly property real focusZoom: tdNum("ui", "focusZoom", 1.05, 1.0, 1.25)
+    readonly property string quoteMode: tdEnum("ui", "quoteMode", ["delirium", "hyprland", "quotes", "actions", "smart", "custom", "off"], "delirium")
+    readonly property bool isSharp: shapePreset === "sharp" || (shapePreset === "theme" && widgetRadius === 0)
+    readonly property int restingBorderW: (isOutlined || cardBorderWidth > 1) ? Math.max(1, cardBorderWidth) : 0
+
+    function applyAlphaBoost(c, boost) {
+        if (!boost) return c;
+        return Qt.rgba(c.r, c.g, c.b, Math.max(0.08, Math.min(1.0, c.a + boost)));
+    }
+
+    readonly property color uiPillBg: {
+        let base = !isLight
+            ? hexWithAlpha(colContainer, isGlass ? 0.68 : 0.88)
+            : hexWithAlpha(colContainerLowest, isGlass ? 0.82 : 0.92);
+        return applyAlphaBoost(base, cardOpacityBoost);
+    }
+    readonly property color uiPillHover: {
+        let base = !isLight
+            ? blendColors(colContainer, colAccent, 0.12)
+            : hexWithAlpha(colContainerHigh, 0.94);
+        return applyAlphaBoost(base, cardOpacityBoost);
+    }
+    readonly property color uiPillBorder: hexWithAlpha(colAccent, isLight ? 0.24 : 0.28)
+    readonly property color uiCardBg: {
+        let base = !isLight
+            ? hexWithAlpha(colContainerLow, isGlass ? 0.72 : 0.90)
+            : hexWithAlpha(colContainerLow, isGlass ? 0.85 : 0.94);
+        return applyAlphaBoost(base, cardOpacityBoost);
+    }
+    readonly property color uiCardBorder: hexWithAlpha(colAccent, isLight ? 0.22 : 0.26)
+
+    readonly property int uiRadiusSm: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 0.45)) : (shapePreset === "sharp" ? 0 : (shapePreset === "pill" ? 9999 : (shapePreset === "squircle" ? 10 : Math.max(3, Math.round(widgetRadius * 0.75)))))
+    readonly property int uiRadiusMd: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 0.65)) : (shapePreset === "sharp" ? 2 : (shapePreset === "pill" ? 9999 : (shapePreset === "squircle" ? 14 : Math.max(4, widgetRadius))))
+    readonly property int uiRadiusLg: shapePreset === "custom" ? Math.max(0, customCornerRadius) : (shapePreset === "sharp" ? 2 : (shapePreset === "pill" ? 32 : (shapePreset === "squircle" ? 22 : Math.max(8, popupRadius))))
+    readonly property int uiRadiusXl: shapePreset === "custom" ? Math.max(0, Math.round(customCornerRadius * 1.25)) : (shapePreset === "sharp" ? 4 : (shapePreset === "pill" ? 42 : (shapePreset === "squircle" ? 28 : Math.max(14, Math.round(popupRadius * 1.75)))))
+    readonly property int uiRadiusPill: isSharp ? 0 : (shapePreset === "custom" ? (customCornerRadius <= 3 ? customCornerRadius : (customCornerRadius >= 22 ? 9999 : customCornerRadius)) : 9999)
 
     readonly property bool showUser: tdBool("ui", "showUser", true)
     readonly property bool showStatusBar: tdBool("ui", "showStatusBar", true)
@@ -324,7 +363,7 @@ Rectangle {
     readonly property bool confirmPowerActions: tdBool("ui", "confirmPowerActions", true)
     readonly property bool showAttemptBadge: tdBool("ui", "showAttemptBadge", false)
     readonly property string sddmIdentityLabel: tdStr("ui", "sddmIdentityLabel", cfgStr("sddmIdentityLabel", ""))
-    readonly property bool sddmShowDateBadge: tdBool("ui", "sddmShowDateBadge", cfgBool("sddmShowDateBadge", true))
+    readonly property bool sddmShowDateBadge: tdBool("ui", "sddmShowDateBadge", cfgBool("sddmShowDateBadge", false))
     readonly property string sddmGreetingOverride: tdStr("ui", "sddmGreetingOverride", cfgStr("sddmGreetingOverride", ""))
 
     readonly property var quotesPool: tdQuotesPool
@@ -337,7 +376,11 @@ Rectangle {
         return tdStr("ui", "greeting", "welcome back");
     }
 
-    readonly property string placeholderText: tdStr("ui", "passwordPlaceholder", "").trim() || "password..."
+    readonly property string placeholderText: {
+        let raw = tdStr("ui", "passwordPlaceholder", "").trim();
+        if (!raw || raw.toLowerCase() === "enter password to unlock...") return "enter password...";
+        return raw;
+    }
     readonly property string wrongPwText: tdStr("ui", "wrongPasswordText", "").trim() || "incorrect password"
     readonly property string checkingPwText: tdStr("ui", "checkingText", "").trim() || "authenticating..."
     readonly property string unlockedPwText: tdStr("ui", "unlockedText", "").trim() || "unlocked"
@@ -612,18 +655,18 @@ Rectangle {
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         visible: status === Image.Ready
-        scale: (pwInput.activeFocus && pwInput.text.length > 0) ? 1.04 : (root.entered ? 1.0 : 1.03)
+        scale: (pwInput.activeFocus && pwInput.text.length > 0) ? root.focusZoom : (root.entered ? 1.0 : 1.02)
         Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
     }
 
     // Single light/dark backdrop scrim matching LockScreen.qml
     Rectangle {
         anchors.fill: parent
-        color: root.isLight ? root.colBase : root.colScrim
+        color: (root.isLight || bgImage.status !== Image.Ready) ? root.colBase : root.colScrim
         opacity: {
             let hasWp = (bgImage.status === Image.Ready);
             if (!hasWp) return 1.0;
-            let base = root.scrimDim + ((pwInput.text.length > 0 || root.sessionPickerOpen) ? 0.06 : 0.0);
+            let base = root.scrimDim + ((pwInput.text.length > 0 || root.isAuthenticating || root.sessionPickerOpen) ? 0.08 : 0.0);
             if (root.isLight) return Math.min(0.96, Math.max(0.32, base + 0.14));
             return Math.min(0.96, base);
         }
@@ -686,11 +729,11 @@ Rectangle {
 
         Canvas {
             id: orbPrimary
-            readonly property real baseSize: Math.min(parent.width, parent.height) * 0.60
+            readonly property real baseSize: Math.min(parent.width, parent.height) * 0.62
             width: Math.max(64, Math.round(baseSize))
             height: width
-            x: centerStage.x - width * 0.28
-            y: centerStage.y - height * 0.22
+            x: centerStage.x - width * 0.30
+            y: centerStage.y - height * 0.25
             scale: root.orbScale
             opacity: root.orbOpacity
             property color orbColor: root.colAccent
@@ -704,9 +747,9 @@ Rectangle {
                 if (width <= 0) return;
                 let r = width * 0.5;
                 let g = ctx.createRadialGradient(r, r, 0, r, r, r);
-                let peak = lightMode ? 0.24 : 0.19;
+                let peak = lightMode ? 0.26 : 0.22;
                 g.addColorStop(0.0, root.hexWithAlpha(orbColor, peak));
-                g.addColorStop(0.45, root.hexWithAlpha(orbColor, peak * 0.36));
+                g.addColorStop(0.45, root.hexWithAlpha(orbColor, peak * 0.38));
                 g.addColorStop(1.0, root.hexWithAlpha(orbColor, 0.0));
                 ctx.fillStyle = g;
                 ctx.fillRect(0, 0, width, height);
@@ -715,7 +758,7 @@ Rectangle {
 
         Canvas {
             id: orbTertiary
-            readonly property real baseSize: Math.min(parent.width, parent.height) * 0.52
+            readonly property real baseSize: Math.min(parent.width, parent.height) * 0.54
             width: Math.max(64, Math.round(baseSize))
             height: width
             x: centerStage.x + centerStage.width * 0.25
@@ -733,9 +776,9 @@ Rectangle {
                 if (width <= 0) return;
                 let r = width * 0.5;
                 let g = ctx.createRadialGradient(r, r, 0, r, r, r);
-                let peak = lightMode ? 0.20 : 0.16;
+                let peak = lightMode ? 0.22 : 0.18;
                 g.addColorStop(0.0, root.hexWithAlpha(orbColor, peak));
-                g.addColorStop(0.45, root.hexWithAlpha(orbColor, peak * 0.34));
+                g.addColorStop(0.45, root.hexWithAlpha(orbColor, peak * 0.35));
                 g.addColorStop(1.0, root.hexWithAlpha(orbColor, 0.0));
                 ctx.fillStyle = g;
                 ctx.fillRect(0, 0, width, height);
@@ -762,25 +805,29 @@ Rectangle {
         }
     }
 
-    // Top-left host / greeter identity pill (balances top-right status pill, twin of LockSessionPill)
+    // Top-left user + host pill (mirrors LockSessionPill.qml; clickable to cycle users)
     Rectangle {
         id: leftIdentityPill
-        visible: root.showUser
+        visible: root.showUser && opacity > 0.01
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 32
         anchors.topMargin: root.entered ? 32 : 12
-        height: 36
+        height: 38
         implicitWidth: leftPillRow.implicitWidth + 24
-        radius: root.uiRadiusPill
-        color: root.hexWithAlpha(root.colContainer, Math.min(0.95, root.cardOpacity))
+        radius: root.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
+        color: (userMouse.containsMouse && root.usersList.length > 1) ? root.uiPillHover : root.uiPillBg
         border.color: root.failedAttempts > 0
             ? root.hexWithAlpha(root.colError, 0.65)
-            : root.hexWithAlpha(root.colAccent, 0.25)
-        border.width: 1
+            : ((userMouse.containsMouse && root.usersList.length > 1) ? root.hexWithAlpha(root.colAccent, 0.45) : root.uiPillBorder)
+        border.width: (root.failedAttempts > 0 || (userMouse.containsMouse && root.usersList.length > 1) || root.restingBorderW > 0)
+            ? Math.max(1, root.cardBorderWidth)
+            : 0
         opacity: root.entered ? 1.0 : 0.0
         Behavior on anchors.topMargin { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: 140 } }
+        Behavior on border.color { ColorAnimation { duration: 140 } }
 
         RowLayout {
             id: leftPillRow
@@ -796,23 +843,39 @@ Rectangle {
 
             Text {
                 textFormat: Text.PlainText
-                text: root.hostLabel !== ""
-                    ? (root.hostLabel + " • " + root.fmtText("sddm"))
-                    : root.fmtText("delirium • sddm")
+                text: root.activeDisplayName
                 font.family: root.monoFont
                 font.pixelSize: 12
-                font.weight: Font.Medium
+                font.weight: Font.Bold
                 color: root.colText
+            }
+
+            Text {
+                visible: root.hostLabel !== ""
+                textFormat: Text.PlainText
+                text: "• " + root.hostLabel
+                font.family: root.monoFont
+                font.pixelSize: 11
+                font.weight: Font.Normal
+                color: root.colMuted
+            }
+
+            GlyphText {
+                visible: root.usersList.length > 1
+                materialCode: "\uE5D5"
+                fallbackGlyph: "⇄"
+                font.pixelSize: root.hasMaterialIcons ? 13 : 10
+                color: root.colMuted
             }
 
             Rectangle {
                 visible: root.failedAttempts > 0
-                height: 20
+                height: 22
                 implicitWidth: sddmFailTxt.implicitWidth + 12
-                radius: root.uiRadiusPill
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Math.max(0, leftIdentityPill.radius - 8))
                 color: root.hexWithAlpha(root.colError, 0.18)
-                border.color: root.hexWithAlpha(root.colError, 0.55)
-                border.width: 1
+                border.color: root.isOutlined ? root.hexWithAlpha(root.colError, 0.55) : "transparent"
+                border.width: root.isOutlined ? 1 : 0
 
                 Text {
                     id: sddmFailTxt
@@ -825,41 +888,107 @@ Rectangle {
                 }
             }
         }
+
+        MouseArea {
+            id: userMouse
+            anchors.fill: parent
+            hoverEnabled: root.usersList.length > 1 && !root.isAuthenticating
+            enabled: root.usersList.length > 1 && !root.isAuthenticating
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: root.cycleUser()
+        }
     }
 
-    // Top-right LockStatusBar twin
+    // Top-right LockStatusBar twin (session picker + keymap + fallback date)
     Rectangle {
         id: statusPill
-        visible: root.showStatusBar
+        visible: opacity > 0.01
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 32
         anchors.topMargin: root.entered ? 32 : 12
-        height: 36
-        implicitWidth: statusRow.implicitWidth + 22
-        radius: root.uiRadiusPill
-        color: root.hexWithAlpha(root.colContainer, Math.min(0.95, root.cardOpacity))
-        border.color: root.hexWithAlpha(root.colAccent, 0.25)
-        border.width: 1
+        height: 38
+        implicitWidth: statusRow.implicitWidth + 20
+        radius: root.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
+        color: root.sessionPickerOpen ? root.hexWithAlpha(root.colAccent, 0.22) : root.uiPillBg
+        border.color: root.sessionPickerOpen ? root.hexWithAlpha(root.colAccent, 0.55) : root.uiPillBorder
+        border.width: (root.sessionPickerOpen || root.restingBorderW > 0) ? Math.max(1, root.cardBorderWidth) : 0
         opacity: root.entered ? 1.0 : 0.0
         Behavior on anchors.topMargin { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: 140 } }
+        Behavior on border.color { ColorAnimation { duration: 140 } }
 
         RowLayout {
             id: statusRow
             anchors.centerIn: parent
-            spacing: 10
+            spacing: 12
 
             Rectangle {
-                visible: root.kbLayoutCount > 0 || true
-                height: 22
-                implicitWidth: kbRow.implicitWidth + 12
-                radius: root.uiRadiusPill
-                color: (root.kbLayoutCount > 1 && kbMouse.containsMouse)
-                    ? root.colContainerHigh
-                    : root.hexWithAlpha(root.colContainerHigh, 0.72)
-                border.color: root.colOutline
-                border.width: 1
+                height: 24
+                implicitWidth: envBtnRow.implicitWidth + 12
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Math.max(0, statusPill.radius - 7))
+                color: envBtnMouse.containsMouse
+                    ? root.uiPillHover
+                    : root.hexWithAlpha(root.colContainer, root.isLight ? 0.65 : 0.55)
+                border.color: envBtnMouse.containsMouse
+                    ? root.hexWithAlpha(root.colAccent, 0.45)
+                    : (root.isOutlined ? root.uiPillBorder : "transparent")
+                border.width: (envBtnMouse.containsMouse || root.isOutlined) ? 1 : 0
+
+                Behavior on color { ColorAnimation { duration: 140 } }
+
+                RowLayout {
+                    id: envBtnRow
+                    anchors.centerIn: parent
+                    spacing: 5
+
+                    GlyphText {
+                        materialCode: "\uE1A0"
+                        fallbackGlyph: "::"
+                        font.pixelSize: root.hasMaterialIcons ? 13 : 10
+                        color: root.colAccent
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        text: root.activeSessionName
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        color: root.colText
+                    }
+
+                    GlyphText {
+                        materialCode: "\uE5CF"
+                        fallbackGlyph: "v"
+                        font.pixelSize: root.hasMaterialIcons ? 13 : 10
+                        color: root.colMuted
+                    }
+                }
+
+                MouseArea {
+                    id: envBtnMouse
+                    anchors.fill: parent
+                    hoverEnabled: !root.isAuthenticating
+                    enabled: !root.isAuthenticating
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: root.openSessionPicker()
+                }
+            }
+
+            Rectangle {
+                visible: root.showStatusBar
+                height: 24
+                implicitWidth: kbRow.implicitWidth + (root.kbLayoutCount > 1 ? 12 : 4)
+                radius: root.isSharp ? 0 : Math.min(Math.round(height / 2), Math.max(0, statusPill.radius - 7))
+                color: root.kbLayoutCount > 1
+                    ? (kbMouse.containsMouse ? root.uiPillHover : root.hexWithAlpha(root.colContainer, root.isLight ? 0.65 : 0.55))
+                    : "transparent"
+                border.color: (root.kbLayoutCount > 1 && (kbMouse.containsMouse || root.isOutlined))
+                    ? root.hexWithAlpha(root.colAccent, 0.45)
+                    : "transparent"
+                border.width: (root.kbLayoutCount > 1 && (kbMouse.containsMouse || root.isOutlined)) ? 1 : 0
 
                 RowLayout {
                     id: kbRow
@@ -893,32 +1022,13 @@ Rectangle {
                 }
             }
 
-            Rectangle {
-                visible: root.capsLockOn
-                height: 22
-                implicitWidth: capsBadgeTxt.implicitWidth + 12
-                radius: root.uiRadiusPill
-                color: root.hexWithAlpha(root.colWarn, 0.18)
-                border.color: root.hexWithAlpha(root.colWarn, 0.55)
-                border.width: 1
-
-                Text {
-                    id: capsBadgeTxt
-                    anchors.centerIn: parent
-                    text: root.fmtText("caps")
-                    font.family: root.monoFont
-                    font.pixelSize: 11
-                    font.weight: Font.Bold
-                    color: root.colWarn
-                }
-            }
-
             Text {
-                visible: root.sddmShowDateBadge
+                visible: root.showStatusBar && root.sddmShowDateBadge && !(root.showClock && root.showDate)
                 text: root.fmtText(Qt.formatDateTime(root.now, "ddd d"))
                 font.family: root.monoFont
                 font.pixelSize: 11
                 font.weight: Font.Medium
+                font.features: ({ "tnum": 1 })
                 color: root.colMuted
             }
         }
@@ -992,6 +1102,10 @@ Rectangle {
             readonly property string secondsDigits: (displaySecNum < 10 ? "0" : "") + displaySecNum
             readonly property string amPmText: root.fmtText(rawHours >= 12 ? "PM" : "AM")
             readonly property string formattedDateText: root.fmtText(Qt.formatDateTime(root.now, root.dateFormat))
+            readonly property string editorialDateText: {
+                let fmt = root.dateFormat.replace(/\bdddd\b[\s,•·-]*/g, "").replace(/\bddd\b[\s,•·-]*/g, "").trim();
+                return root.fmtText(Qt.formatDateTime(root.now, fmt || "MMMM d"));
+            }
 
             Text {
                 visible: root.showDate && root.dateAboveClock && root.clockStyle !== "editorial"
@@ -1329,10 +1443,10 @@ Rectangle {
                 Layout.alignment: centerStage.stageHAlign
                 implicitWidth: digRow.implicitWidth + 36
                 implicitHeight: digRow.implicitHeight + 24
-                radius: root.uiRadiusLg
-                color: root.hexWithAlpha(root.colContainer, root.cardOpacity)
+                radius: root.isSharp ? 0 : Math.min(Math.round(implicitHeight / 2), root.uiRadiusLg)
+                color: root.uiCardBg
                 border.color: root.hexWithAlpha(root.colAccent, 0.55)
-                border.width: root.cardBorderWidth
+                border.width: root.restingBorderW
 
                 RowLayout {
                     id: digRow
@@ -1345,6 +1459,7 @@ Rectangle {
                         font.pixelSize: Math.round(54 * root.fontScale * root.clockScale)
                         font.weight: Font.Bold
                         font.letterSpacing: root.clockLetterSpacing
+                        font.features: ({ "tnum": 1 })
                         color: root.hasCustomClockColor ? root.colClock : root.colAccent
                     }
 
@@ -1386,7 +1501,7 @@ Rectangle {
                     Rectangle {
                         height: 34
                         implicitWidth: edTimeTxt.implicitWidth + 24
-                        radius: root.uiRadiusPill
+                        radius: root.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
                         color: root.colAccent
 
                         Text {
@@ -1398,6 +1513,7 @@ Rectangle {
                             font.family: root.monoFont
                             font.pixelSize: Math.round(13 * root.fontScale)
                             font.weight: Font.Bold
+                            font.features: ({ "tnum": 1 })
                             color: root.colOnAccent
                         }
                     }
@@ -1406,16 +1522,16 @@ Rectangle {
                         visible: root.showDate
                         height: Math.max(30, Math.round(34 * root.dateScale))
                         implicitWidth: edDateTxt.implicitWidth + 24
-                        radius: root.uiRadiusPill
-                        color: root.hexWithAlpha(root.colContainer, root.cardOpacity)
-                        border.color: root.colOutline
-                        border.width: root.cardBorderWidth
+                        radius: root.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
+                        color: root.uiPillBg
+                        border.color: root.uiPillBorder
+                        border.width: root.restingBorderW
 
                         Text {
                             id: edDateTxt
                             anchors.centerIn: parent
                             textFormat: Text.PlainText
-                            text: clockBlock.formattedDateText
+                            text: clockBlock.editorialDateText
                             font.family: root.uiFont
                             font.pixelSize: Math.max(10, Math.round(11 * root.fontScale * root.dateScale))
                             font.weight: Font.DemiBold
@@ -1484,6 +1600,7 @@ Rectangle {
                     font.family: root.uiFont
                     font.pixelSize: Math.max(10, Math.round(11 * root.quoteScale))
                     font.weight: Font.Medium
+                    font.italic: root.quoteMode === "quotes" || root.quoteMode === "custom"
                     text: root.fmtText(root.greetingText)
                 }
 
@@ -1496,16 +1613,17 @@ Rectangle {
                             : Math.max(0, Math.round((parent.width - width) * 0.5)))
                     width: Math.min(parent.width - 16, Math.max(80, quoteMetrics.advanceWidth + 28))
                     height: quoteTxt.implicitHeight + 14
-                    radius: root.uiRadiusPill
+                    radius: root.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
                     color: quoteMouse.containsMouse
-                        ? root.hexWithAlpha(root.colContainerHigh, Math.min(0.96, root.cardOpacity))
-                        : root.hexWithAlpha(root.colContainer, Math.max(0.35, root.cardOpacity * 0.55))
+                        ? root.uiPillHover
+                        : root.hexWithAlpha(root.uiPillBg, root.isLight ? 0.76 : 0.56)
                     border.color: quoteMouse.containsMouse
-                        ? root.hexWithAlpha(root.colAccent, 0.45)
-                        : root.hexWithAlpha(root.colOutline, 0.55)
-                    border.width: root.cardBorderWidth
+                        ? root.uiPillBorder
+                        : root.hexWithAlpha(root.uiPillBorder, 0.55)
+                    border.width: quoteMouse.containsMouse ? 1 : root.restingBorderW
 
                     Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on border.color { ColorAnimation { duration: 140 } }
 
                     Text {
                         id: quoteTxt
@@ -1516,6 +1634,7 @@ Rectangle {
                         font.family: root.uiFont
                         font.pixelSize: quoteMetrics.font.pixelSize
                         font.weight: Font.Medium
+                        font.italic: root.quoteMode === "quotes" || root.quoteMode === "custom"
                         color: quoteMouse.containsMouse ? root.colText : root.colQuote
                         horizontalAlignment: centerStage.stageTxtAlign
                         wrapMode: Text.WordWrap
@@ -1536,416 +1655,310 @@ Rectangle {
             }
         }
 
-        // Frosted LockAuthCard container (clean tonal card + single focused password pill)
-        Rectangle {
-            id: authCard
+        // Bare floating password pill matching LockAuthCard.qml
+        ColumnLayout {
             Layout.fillWidth: true
-            implicitHeight: authCol.implicitHeight + 24
-            radius: root.uiRadiusLg
-            color: root.hexWithAlpha(root.colContainer, root.cardOpacity)
-            border.color: root.authFailed
-                ? root.hexWithAlpha(root.colError, 0.70)
-                : root.hexWithAlpha(root.colOutline, 0.75)
-            border.width: root.cardBorderWidth
+            spacing: 8
 
-            Behavior on border.color { ColorAnimation { duration: 150 } }
-
-            transform: Translate { id: pwShake }
-
-            SequentialAnimation {
-                id: shakeAnim
-                NumberAnimation { target: pwShake; property: "x"; from: 0; to: -14; duration: 42; easing.type: Easing.OutQuad }
-                NumberAnimation { target: pwShake; property: "x"; from: -14; to: 14; duration: 42; easing.type: Easing.InOutQuad }
-                NumberAnimation { target: pwShake; property: "x"; from: 14; to: -8; duration: 42; easing.type: Easing.InOutQuad }
-                NumberAnimation { target: pwShake; property: "x"; from: -8; to: 8; duration: 42; easing.type: Easing.InOutQuad }
-                NumberAnimation { target: pwShake; property: "x"; from: 8; to: 0; duration: 42; easing.type: Easing.OutQuad }
-            }
-
-            SequentialAnimation {
-                id: keyPulseAnim
-                NumberAnimation { target: lockGlyph; property: "scale"; from: 1.0; to: 1.24; duration: 60; easing.type: Easing.OutQuad }
-                NumberAnimation { target: lockGlyph; property: "scale"; from: 1.24; to: 1.0; duration: 120; easing.type: Easing.OutBack }
-            }
-
-            ColumnLayout {
-                id: authCol
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 10
-
-                // User & "which environment do you want?" trigger strip
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Rectangle {
-                        visible: root.showUser
-                        height: 28
-                        implicitWidth: userChipRow.implicitWidth + 18
-                        radius: root.uiRadiusPill
-                        color: userMouse.containsMouse && root.usersList.length > 1
-                            ? root.colContainerHigh
-                            : root.hexWithAlpha(root.colBase, 0.42)
-                        border.color: (userMouse.containsMouse && root.usersList.length > 1)
-                            ? root.hexWithAlpha(root.colAccent, 0.55)
-                            : root.hexWithAlpha(root.colOutline, 0.65)
-                        border.width: 1
-
-                        RowLayout {
-                            id: userChipRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            GlyphText {
-                                materialCode: "\uF0D3"
-                                fallbackGlyph: "@"
-                                font.pixelSize: root.hasMaterialIcons ? 14 : 12
-                                color: root.colAccent
-                            }
-
-                            Text {
-                                textFormat: Text.PlainText
-                                text: root.activeDisplayName
-                                font.family: root.monoFont
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                                color: root.colText
-                            }
-
-                            GlyphText {
-                                visible: root.usersList.length > 1
-                                materialCode: "\uE5D5"
-                                fallbackGlyph: "⇄"
-                                font.pixelSize: root.hasMaterialIcons ? 12 : 10
-                                color: root.colMuted
-                            }
-                        }
-
-                        MouseArea {
-                            id: userMouse
-                            anchors.fill: parent
-                            hoverEnabled: root.usersList.length > 1
-                            enabled: root.usersList.length > 1
-                            cursorShape: root.usersList.length > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: root.cycleUser()
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    // Interactive environment button opening "which environment do you want?" sheet
-                    Rectangle {
-                        height: 28
-                        implicitWidth: envBtnRow.implicitWidth + 18
-                        radius: root.uiRadiusPill
-                        color: envBtnMouse.containsMouse
-                            ? root.hexWithAlpha(root.colAccent, 0.16)
-                            : root.hexWithAlpha(root.colBase, 0.42)
-                        border.color: envBtnMouse.containsMouse
+            Rectangle {
+                id: pwContainer
+                Layout.fillWidth: true
+                Layout.preferredHeight: 52
+                radius: root.isSharp ? 0 : Math.min(root.uiRadiusPill, Math.round(height / 2))
+                color: pwInput.activeFocus ? root.uiPillHover : root.uiPillBg
+                border.color: root.authFailed
+                    ? root.colError
+                    : (root.capsLockOn && pwInput.text.length > 0
+                        ? root.colWarn
+                        : (pwInput.text.length > 0 || root.isAuthenticating
                             ? root.colAccent
-                            : root.hexWithAlpha(root.colAccent, 0.35)
-                        border.width: 1
+                            : (pwInput.activeFocus ? root.hexWithAlpha(root.colAccent, 0.72) : root.uiPillBorder)))
+                border.width: (pwInput.activeFocus || pwInput.text.length > 0 || root.authFailed || root.isAuthenticating)
+                    ? Math.max(2, root.cardBorderWidth)
+                    : root.restingBorderW
 
-                        Behavior on color { ColorAnimation { duration: 140 } }
-                        Behavior on border.color { ColorAnimation { duration: 140 } }
+                Behavior on color { ColorAnimation { duration: 140 } }
+                Behavior on border.color { ColorAnimation { duration: 140 } }
 
-                        RowLayout {
-                            id: envBtnRow
-                            anchors.centerIn: parent
-                            spacing: 6
+                transform: Translate { id: pwShake }
 
-                            GlyphText {
-                                materialCode: "\uE1A0"
-                                fallbackGlyph: "::"
-                                font.pixelSize: root.hasMaterialIcons ? 14 : 11
-                                color: root.colAccent
-                            }
-
-                            Text {
-                                textFormat: Text.PlainText
-                                text: root.activeSessionName
-                                font.family: root.monoFont
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                                color: root.colText
-                            }
-
-                            GlyphText {
-                                materialCode: "\uE5CF"
-                                fallbackGlyph: "v"
-                                font.pixelSize: root.hasMaterialIcons ? 14 : 10
-                                color: root.colMuted
-                            }
-                        }
-
-                        MouseArea {
-                            id: envBtnMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.openSessionPicker()
-                        }
-                    }
+                SequentialAnimation {
+                    id: shakeAnim
+                    NumberAnimation { target: pwShake; property: "x"; from: 0; to: -14; duration: 48; easing.type: Easing.OutQuad }
+                    NumberAnimation { target: pwShake; property: "x"; from: -14; to: 14; duration: 64; easing.type: Easing.InOutQuad }
+                    NumberAnimation { target: pwShake; property: "x"; from: 14; to: -8; duration: 56; easing.type: Easing.InOutQuad }
+                    NumberAnimation { target: pwShake; property: "x"; from: -8; to: 6; duration: 52; easing.type: Easing.InOutQuad }
+                    NumberAnimation { target: pwShake; property: "x"; from: 6; to: 0; duration: 60; easing.type: Easing.OutQuad }
                 }
 
-                // Rounded password pill
-                Rectangle {
-                    id: pwContainer
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 50
-                    radius: root.uiRadiusPill
-                    color: pwInput.activeFocus ? root.colContainerHigh : root.hexWithAlpha(root.colBase, 0.65)
-                                border.color: root.authFailed
-                                    ? root.colError
-                                    : (root.capsLockOn && pwInput.text.length > 0
-                                        ? root.colWarn
-                                        : (pwInput.text.length > 0 || root.isAuthenticating
-                                            ? root.colAccent
-                                            : (pwInput.activeFocus ? root.hexWithAlpha(root.colAccent, 0.70) : root.colOutline)))
-                                border.width: (pwInput.activeFocus || pwInput.text.length > 0 || root.authFailed || root.capsLockOn) ? Math.max(2, root.cardBorderWidth) : root.cardBorderWidth
+                SequentialAnimation {
+                    id: keyPulseAnim
+                    NumberAnimation { target: lockGlyph; property: "scale"; from: 1.0; to: 1.22; duration: 75; easing.type: Easing.OutQuad }
+                    NumberAnimation { target: lockGlyph; property: "scale"; from: 1.22; to: 1.0; duration: 120; easing.type: Easing.OutBack }
+                }
 
-                    Behavior on color { ColorAnimation { duration: 140 } }
-                    Behavior on border.color { ColorAnimation { duration: 140 } }
+                MouseArea {
+                    anchors.fill: parent
+                    z: -1
+                    cursorShape: Qt.IBeamCursor
+                    onClicked: pwInput.forceActiveFocus()
+                }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        z: -1
-                        cursorShape: Qt.IBeamCursor
-                        onClicked: pwInput.forceActiveFocus()
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 8
+                    spacing: 10
+
+                    GlyphText {
+                        id: lockGlyph
+                        materialCode: root.authFailed ? "\uE5CD" : (root.isAuthenticating ? "\uE5D5" : "\uE899")
+                        fallbackGlyph: root.authFailed ? "!" : (root.isAuthenticating ? "~" : "*")
+                        font.pixelSize: root.hasMaterialIcons ? 17 : 14
+                        color: root.authFailed ? root.colError : (pwInput.activeFocus ? root.colAccent : root.colMuted)
+
+                        Behavior on color { ColorAnimation { duration: 140 } }
+
+                        RotationAnimator on rotation {
+                            running: root.isAuthenticating
+                            loops: Animation.Infinite
+                            from: 0
+                            to: 360
+                            duration: 900
+                        }
                     }
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 8
-                        spacing: 10
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
 
-                        GlyphText {
-                            id: lockGlyph
-                            materialCode: root.authFailed ? "\uE5CD" : (root.isAuthenticating ? "\uE5D5" : "\uE899")
-                            fallbackGlyph: root.authFailed ? "!" : (root.isAuthenticating ? "~" : "*")
-                            font.pixelSize: root.hasMaterialIcons ? 17 : 14
-                            color: root.authFailed ? root.colError : (pwInput.activeFocus ? root.colAccent : root.colMuted)
-
-                            RotationAnimator on rotation {
-                                running: root.isAuthenticating
-                                loops: Animation.Infinite
-                                from: 0
-                                to: 360
-                                duration: 900
-                            }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            visible: pwInput.text.length === 0 || (root.pwMaskChar === "none" && !root.showPassword)
+                            text: root.isAuthenticating
+                                ? root.fmtText(root.checkingPwText)
+                                : (root.pwMaskChar === "none" && pwInput.text.length > 0
+                                    ? root.fmtText("typing (stealth)...")
+                                    : root.fmtText(root.placeholderText))
+                            font.family: root.uiFont
+                            font.pixelSize: 13
+                            color: (root.pwMaskChar === "none" && pwInput.text.length > 0)
+                                ? root.colAccent
+                                : root.hexWithAlpha(root.colMuted, 0.58)
                         }
 
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                elide: Text.ElideRight
-                                textFormat: Text.PlainText
-                                visible: pwInput.text.length === 0 || (root.pwMaskChar === "none" && !root.showPassword)
-                                text: root.isAuthenticating
-                                    ? root.fmtText(root.checkingPwText)
-                                    : (root.pwMaskChar === "none" && pwInput.text.length > 0
-                                        ? root.fmtText("typing (stealth)...")
-                                        : root.fmtText(root.placeholderText))
-                                font.family: root.monoFont
-                                font.pixelSize: 13
-                                color: (root.pwMaskChar === "none" && pwInput.text.length > 0)
-                                    ? root.colAccent
-                                    : root.hexWithAlpha(root.colMuted, 0.72)
-                            }
-
-                            TextInput {
-                                id: pwInput
-                                anchors.fill: parent
-                                verticalAlignment: TextInput.AlignVCenter
-                                echoMode: root.showPassword
-                                    ? TextInput.Normal
-                                    : (root.pwMaskChar === "none" ? TextInput.NoEcho : TextInput.Password)
-                                inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData
-                                passwordCharacter: (root.pwMaskChar !== "" && root.pwMaskChar !== "none") ? root.pwMaskChar : "•"
-                                passwordMaskDelay: 0
-                                color: root.colText
-                                selectionColor: root.hexWithAlpha(root.colAccent, 0.35)
-                                selectedTextColor: root.colText
-                                font.family: root.monoFont
-                                font.pixelSize: 14
-                                clip: true
-                                enabled: !root.isAuthenticating && !root.sessionPickerOpen
-                                onTextChanged: {
-                                    if (root.authFailed) {
-                                        root.authFailed = false;
-                                        root.statusMessage = "";
-                                    }
-                                    keyPulseAnim.restart();
+                        TextInput {
+                            id: pwInput
+                            anchors.fill: parent
+                            verticalAlignment: TextInput.AlignVCenter
+                            echoMode: root.showPassword
+                                ? TextInput.Normal
+                                : (root.pwMaskChar === "none" ? TextInput.NoEcho : TextInput.Password)
+                            inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData
+                            passwordCharacter: (root.pwMaskChar !== "" && root.pwMaskChar !== "none") ? root.pwMaskChar : "•"
+                            passwordMaskDelay: 0
+                            color: root.colText
+                            selectionColor: root.hexWithAlpha(root.colAccent, 0.35)
+                            selectedTextColor: root.colText
+                            font.family: root.monoFont
+                            font.pixelSize: 14
+                            clip: true
+                            enabled: !root.isAuthenticating && !root.sessionPickerOpen
+                            onTextChanged: {
+                                if (root.authFailed) {
+                                    root.authFailed = false;
+                                    root.statusMessage = "";
                                 }
-                                Keys.onReturnPressed: root.submitLogin()
-                                Keys.onEnterPressed: root.submitLogin()
-                                Keys.onPressed: (ev) => {
-                                    if (ev.key === Qt.Key_F2 || (ev.modifiers & Qt.ControlModifier && ev.key === Qt.Key_E)) {
-                                        root.openSessionPicker();
-                                        ev.accepted = true;
-                                    } else if (ev.key === Qt.Key_Escape) {
-                                        pwInput.text = "";
-                                        root.authFailed = false;
-                                        root.statusMessage = "";
-                                        ev.accepted = true;
-                                    }
-                                }
+                                keyPulseAnim.restart();
                             }
-                        }
-
-                        Rectangle {
-                            visible: root.capsLockOn
-                            height: 22
-                            implicitWidth: capsInnerTxt.implicitWidth + 12
-                            radius: root.uiRadiusPill
-                            color: root.hexWithAlpha(root.colWarn, 0.16)
-                            border.color: root.hexWithAlpha(root.colWarn, 0.65)
-                            border.width: 1
-
-                            Text {
-                                id: capsInnerTxt
-                                anchors.centerIn: parent
-                                text: root.fmtText("caps")
-                                font.family: root.monoFont
-                                font.pixelSize: 10
-                                font.weight: Font.Bold
-                                color: root.colWarn
-                            }
-                        }
-
-                        Rectangle {
-                            visible: pwInput.text.length > 0 && !root.isAuthenticating
-                            Layout.preferredWidth: 28
-                            Layout.preferredHeight: 28
-                            radius: root.uiRadiusPill
-                            color: clearMouse.containsMouse ? root.hexWithAlpha(root.colText, 0.08) : "transparent"
-
-                            GlyphText {
-                                anchors.centerIn: parent
-                                materialCode: "\uE5CD"
-                                fallbackGlyph: "×"
-                                font.pixelSize: root.hasMaterialIcons ? 14 : 11
-                                color: clearMouse.containsMouse ? root.colText : root.colMuted
-                            }
-
-                            MouseArea {
-                                id: clearMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
+                            Keys.onReturnPressed: root.submitLogin()
+                            Keys.onEnterPressed: root.submitLogin()
+                            Keys.onPressed: (ev) => {
+                                if (ev.key === Qt.Key_F2 || (ev.modifiers & Qt.ControlModifier && ev.key === Qt.Key_E)) {
+                                    root.openSessionPicker();
+                                    ev.accepted = true;
+                                } else if (ev.key === Qt.Key_Escape) {
                                     pwInput.text = "";
                                     root.authFailed = false;
                                     root.statusMessage = "";
-                                    pwInput.forceActiveFocus();
+                                    ev.accepted = true;
                                 }
                             }
                         }
+                    }
 
-                        Rectangle {
-                            visible: pwInput.text.length > 0 && !root.isAuthenticating
-                            Layout.preferredWidth: 28
-                            Layout.preferredHeight: 28
-                            radius: root.uiRadiusPill
-                            color: eyeMouse.containsMouse ? root.hexWithAlpha(root.colText, 0.08) : "transparent"
+                    Rectangle {
+                        visible: root.capsLockOn
+                        height: 24
+                        implicitWidth: capsInnerTxt.implicitWidth + 12
+                        radius: root.isSharp ? 0 : Math.min(12, Math.max(0, pwContainer.radius - 10))
+                        color: root.hexWithAlpha(root.colWarn, 0.16)
+                        border.color: root.isOutlined ? root.hexWithAlpha(root.colWarn, 0.65) : "transparent"
+                        border.width: root.isOutlined ? 1 : 0
 
-                            GlyphText {
-                                anchors.centerIn: parent
-                                materialCode: root.showPassword ? "\uE8F5" : "\uE8F4"
-                                fallbackGlyph: root.showPassword ? "hide" : "show"
-                                font.pixelSize: root.hasMaterialIcons ? 16 : 10
-                                color: eyeMouse.containsMouse ? root.colText : root.colMuted
-                            }
+                        Text {
+                            id: capsInnerTxt
+                            anchors.centerIn: parent
+                            text: root.fmtText("caps")
+                            font.family: root.monoFont
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                            color: root.colWarn
+                        }
+                    }
 
-                            MouseArea {
-                                id: eyeMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.showPassword = !root.showPassword;
-                                    pwInput.forceActiveFocus();
-                                }
-                            }
+                    Rectangle {
+                        visible: pwInput.text.length > 0 && !root.isAuthenticating
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
+                        radius: root.isSharp ? 0 : Math.min(root.uiRadiusPill, 14)
+                        color: clearMouse.containsMouse ? root.hexWithAlpha(root.colText, 0.08) : "transparent"
+
+                        GlyphText {
+                            anchors.centerIn: parent
+                            materialCode: "\uE5CD"
+                            fallbackGlyph: "×"
+                            font.pixelSize: root.hasMaterialIcons ? 14 : 11
+                            color: clearMouse.containsMouse ? root.colText : root.colMuted
                         }
 
-                        Rectangle {
-                            Layout.preferredWidth: 36
-                            Layout.preferredHeight: 36
-                            radius: root.uiRadiusPill
-                            color: (pwInput.text.length > 0 || submitMouse.containsMouse)
-                                ? root.colAccent
-                                : root.colContainer
-                            border.color: (pwInput.text.length > 0 || submitMouse.containsMouse) ? "transparent" : root.colOutline
-                            border.width: 1
-
-                            Behavior on color { ColorAnimation { duration: 140 } }
-
-                            GlyphText {
-                                anchors.centerIn: parent
-                                materialCode: "\uE5CC"
-                                fallbackGlyph: "->"
-                                font.pixelSize: root.hasMaterialIcons ? 19 : 12
-                                font.weight: Font.Bold
-                                color: (pwInput.text.length > 0 || submitMouse.containsMouse) ? root.colOnAccent : root.colMuted
+                        MouseArea {
+                            id: clearMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                pwInput.text = "";
+                                root.authFailed = false;
+                                root.statusMessage = "";
+                                pwInput.forceActiveFocus();
                             }
+                        }
+                    }
 
-                            MouseArea {
-                                id: submitMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.submitLogin()
+                    Rectangle {
+                        visible: pwInput.text.length > 0 && !root.isAuthenticating
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 28
+                        radius: root.isSharp ? 0 : Math.min(root.uiRadiusPill, 14)
+                        color: eyeMouse.containsMouse ? root.hexWithAlpha(root.colText, 0.08) : "transparent"
+
+                        GlyphText {
+                            anchors.centerIn: parent
+                            materialCode: root.showPassword ? "\uE8F5" : "\uE8F4"
+                            fallbackGlyph: root.showPassword ? "hide" : "show"
+                            font.pixelSize: root.hasMaterialIcons ? 16 : 10
+                            color: eyeMouse.containsMouse ? root.colText : root.colMuted
+                        }
+
+                        MouseArea {
+                            id: eyeMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.showPassword = !root.showPassword;
+                                pwInput.forceActiveFocus();
                             }
+                        }
+                    }
+
+                    Rectangle {
+                        id: submitBtn
+                        readonly property bool canSubmit: pwInput.text.length > 0 && !root.isAuthenticating
+                        Layout.preferredWidth: canSubmit ? 40 : 0
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: 40
+                        Layout.preferredHeight: 36
+                        Layout.alignment: Qt.AlignVCenter
+                        clip: true
+                        opacity: canSubmit ? 1.0 : 0.0
+                        visible: width > 0 || canSubmit
+                        scale: submitMouse.pressed ? 0.90 : 1.0
+                        radius: root.isSharp
+                            ? 0
+                            : (submitMouse.pressed
+                                ? 10
+                                : Math.min(root.uiRadiusPill, Math.round(Layout.preferredHeight / 2)))
+                        color: submitMouse.pressed
+                            ? root.blendColors(root.colAccent, root.colOnAccent, 0.16)
+                            : (submitMouse.containsMouse
+                                ? root.blendColors(root.colAccent, root.colOnAccent, 0.08)
+                                : root.colAccent)
+
+                        Behavior on Layout.preferredWidth { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on radius { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on color { ColorAnimation { duration: 140 } }
+
+                        GlyphText {
+                            anchors.centerIn: parent
+                            visible: submitBtn.width > 12
+                            materialCode: "\uE5CC"
+                            fallbackGlyph: "->"
+                            font.pixelSize: root.hasMaterialIcons ? 19 : 12
+                            font.weight: Font.Bold
+                            color: root.colOnAccent
+                        }
+
+                        MouseArea {
+                            id: submitMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.submitLogin()
                         }
                     }
                 }
             }
-        }
 
-        // Wrapped auth status / caps feedback line
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: feedbackLabel.text !== "" ? Math.max(18, feedbackLabel.implicitHeight + 2) : 0
-            visible: opacity > 0.01
-            opacity: feedbackLabel.text !== "" ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 140 } }
+            // Wrapped auth status feedback line (caps lock lives inline in pwContainer)
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: feedbackLabel.text !== "" ? Math.max(18, feedbackLabel.implicitHeight + 2) : 0
+                visible: opacity > 0.01
+                opacity: feedbackLabel.text !== "" ? 1.0 : 0.0
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 140 } }
 
-            Text {
-                id: feedbackLabel
-                anchors.centerIn: parent
-                width: parent.width
-                horizontalAlignment: centerStage.stageTxtAlign
-                wrapMode: Text.WordWrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                textFormat: Text.PlainText
-                text: {
-                    if (root.statusMessage !== "") return root.fmtText(root.statusMessage);
-                    if (root.capsLockOn) return root.fmtText("caps lock is on");
-                    return "";
+                Text {
+                    id: feedbackLabel
+                    anchors.centerIn: parent
+                    width: parent.width
+                    horizontalAlignment: centerStage.stageTxtAlign
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    text: root.statusMessage !== "" ? root.fmtText(root.statusMessage) : ""
+                    font.family: root.uiFont
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    color: root.authFailed ? root.colError : root.colAccent
                 }
-                font.family: root.monoFont
-                font.pixelSize: 12
-                font.weight: Font.Medium
-                color: root.authFailed ? root.colError : (root.capsLockOn ? root.colWarn : root.colAccent)
             }
         }
     }
 
-    // Bottom LockPowerDock twin (matching LockPowerDock.qml action order: poweroff, reboot, suspend)
+    // Connected expressive bottom LockPowerDock twin (poweroff, reboot, suspend)
     RowLayout {
-        visible: root.showPowerDock
+        id: powerDock
+        readonly property bool canOff: (typeof sddm === "undefined" || !sddm || sddm.canPowerOff)
+        readonly property bool canReb: (typeof sddm === "undefined" || !sddm || sddm.canReboot)
+        readonly property bool canSus: (typeof sddm === "undefined" || !sddm || sddm.canSuspend)
+        readonly property int outerCap: root.isSharp ? 0 : Math.min(root.uiRadiusPill, 22)
+        readonly property int innerCap: root.isSharp ? 0 : Math.min(outerCap, Math.max(4, root.connectedInnerRadius))
+
+        visible: root.showPowerDock && (canOff || canReb || canSus) && opacity > 0.01
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: root.entered ? 36 : 12
-        spacing: 12
+        spacing: root.connectedGap
         opacity: root.entered ? (root.sessionPickerOpen ? 0.0 : 1.0) : 0.0
         Behavior on anchors.bottomMargin { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -1956,22 +1969,35 @@ Rectangle {
             property string materialCode: ""
             property string fallbackGlyph: ""
             property string label: ""
+            property bool isFirst: false
+            property bool isLast: false
             readonly property bool armed: root.pendingPowerAction === actionId
+            readonly property real leftCap: (armed || isFirst) ? powerDock.outerCap : powerDock.innerCap
+            readonly property real rightCap: (armed || isLast) ? powerDock.outerCap : powerDock.innerCap
 
-            height: 40
-            implicitWidth: armed ? (btnRow.implicitWidth + 28) : 40
-            radius: armed ? root.uiRadiusMd : root.uiRadiusPill
+            height: 44
+            implicitWidth: armed ? (btnRow.implicitWidth + 28) : 46
+            topLeftRadius: Math.min(leftCap, Math.round(height / 2))
+            bottomLeftRadius: Math.min(leftCap, Math.round(height / 2))
+            topRightRadius: Math.min(rightCap, Math.round(height / 2))
+            bottomRightRadius: Math.min(rightCap, Math.round(height / 2))
+            scale: btnMouse.pressed ? 0.93 : 1.0
             color: armed
-                ? root.colError
-                : (btnMouse.containsMouse ? root.colContainerHigh : root.hexWithAlpha(root.colContainer, root.cardOpacity))
+                ? (btnMouse.pressed ? root.blendColors(root.colError, root.colOnError, 0.16) : root.colError)
+                : (btnMouse.containsMouse ? root.uiPillHover : root.uiPillBg)
             border.color: armed
                 ? root.colError
-                : (btnMouse.containsMouse ? root.hexWithAlpha(root.colAccent, 0.55) : root.colOutline)
-            border.width: 1
+                : (btnMouse.containsMouse ? root.hexWithAlpha(root.colAccent, 0.55) : root.uiPillBorder)
+            border.width: (armed || btnMouse.containsMouse || root.restingBorderW > 0) ? Math.max(1, root.cardBorderWidth) : 0
 
             Behavior on implicitWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            Behavior on radius { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on topLeftRadius { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on bottomLeftRadius { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on topRightRadius { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on bottomRightRadius { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: 140 } }
+            Behavior on border.color { ColorAnimation { duration: 140 } }
 
             RowLayout {
                 id: btnRow
@@ -2005,7 +2031,9 @@ Rectangle {
         }
 
         DockBtn {
-            visible: (typeof sddm === "undefined" || !sddm || sddm.canPowerOff)
+            visible: powerDock.canOff
+            isFirst: true
+            isLast: !powerDock.canReb && !powerDock.canSus
             actionId: "poweroff"
             materialCode: "\uF8C7"
             fallbackGlyph: "pwr"
@@ -2013,7 +2041,9 @@ Rectangle {
         }
 
         DockBtn {
-            visible: (typeof sddm === "undefined" || !sddm || sddm.canReboot)
+            visible: powerDock.canReb
+            isFirst: !powerDock.canOff
+            isLast: !powerDock.canSus
             actionId: "reboot"
             materialCode: "\uF053"
             fallbackGlyph: "rst"
@@ -2021,7 +2051,9 @@ Rectangle {
         }
 
         DockBtn {
-            visible: (typeof sddm === "undefined" || !sddm || sddm.canSuspend)
+            visible: powerDock.canSus
+            isFirst: !powerDock.canOff && !powerDock.canReb
+            isLast: true
             actionId: "suspend"
             materialCode: "\uF159"
             fallbackGlyph: "zzz"
@@ -2317,7 +2349,7 @@ Rectangle {
                             Layout.alignment: Qt.AlignHCenter
                             Layout.topMargin: 8
                             Layout.bottomMargin: 8
-                            text: root.fmtText("no sessions reported by sddm")
+                            text: root.fmtText("no desktop sessions found")
                             font.family: root.monoFont
                             font.pixelSize: 12
                             color: root.colMuted
